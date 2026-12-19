@@ -12,9 +12,15 @@ import pytest
 
 from collector_server.apps.collect.drivers.base import (
     DriverCapabilities,
+    DriverConnection,
     DriverNotConnected,
     RejectedPoint,
 )
+from collector_server.apps.collect.drivers.http.driver import HttpDriver
+from collector_server.apps.collect.drivers.modbus_tcp.driver import (
+    ModbusTcpDriver,
+)
+from collector_server.apps.collect.drivers.s7.driver import S7Driver
 from collector_server.apps.collect.runtime.session import (
     BASE_BACKOFF_S,
     SessionOptions,
@@ -585,3 +591,134 @@ async def test_a_stopped_session_reports_itself_offline(
     last = reporter.reported[-1]
     assert (last.state, last.point_count) == (STATE_OFFLINE, 0)
     assert (last.error_category, last.error_detail) == (None, None)
+
+
+async def test_live_apply_to_empty_points_tears_down_non_empty_source(
+    reporter: Any, build_driver: Any, build_source: Any
+) -> None:
+    """不支持空源连接的协议在线删空全部点位后，必须立刻断连转 offline。"""
+    driver = build_driver(
+        capabilities=DriverCapabilities(
+            is_subscribe_supported=False,
+            is_browse_supported=False,
+            is_write_supported=False,
+            is_empty_source_connection_supported=False,
+        )
+    )
+    session = SourceSession(
+        source=build_source(read_mode=READ_MODE_POLL),
+        driver=driver,
+        sink=lambda *_args: None,
+        options=SessionOptions(heartbeat_interval_s=30.0, max_backoff_s=60.0),
+        reporter=reporter,
+    )
+    task = asyncio.create_task(session.run())
+    try:
+        await _until(lambda: STATE_ONLINE in reporter.states())
+        assert driver.is_connected is True
+        await session.apply(build_source(read_mode=READ_MODE_POLL, points=()))
+        await _until(lambda: STATE_OFFLINE in reporter.states())
+        assert session.is_online is False
+        assert driver.is_connected is False
+        offline = [s for s in reporter.reported if s.state == STATE_OFFLINE]
+        assert offline[-1].error_detail == "这个数据源没有可读取的有效点位"
+    finally:
+        await session.stop()
+        async with asyncio.timeout(2):
+            await task
+
+
+async def test_apply_wakes_offline_backoff_session_immediately(
+    reporter: Any, build_driver: Any, build_source: Any, build_point: Any
+) -> None:
+    """离线长退避中的数据源补齐有效点位后，apply 须立刻唤醒恢复上线。"""
+    driver = build_driver(
+        capabilities=DriverCapabilities(
+            is_subscribe_supported=False,
+            is_browse_supported=False,
+            is_write_supported=False,
+            is_empty_source_connection_supported=False,
+        )
+    )
+    session = SourceSession(
+        source=build_source(read_mode=READ_MODE_POLL, points=()),
+        driver=driver,
+        sink=lambda *_args: None,
+        options=SessionOptions(heartbeat_interval_s=30.0, max_backoff_s=60.0),
+        reporter=reporter,
+    )
+    task = asyncio.create_task(session.run())
+    try:
+        await _until(lambda: STATE_OFFLINE in reporter.states())
+        assert session.is_online is False
+        await session.apply(
+            build_source(
+                read_mode=READ_MODE_POLL,
+                points=(build_point("outlet_temp"),),
+            )
+        )
+        await _until(lambda: STATE_ONLINE in reporter.states(), timeout_s=1.0)
+        assert session.is_online is True
+    finally:
+        await session.stop()
+        async with asyncio.timeout(2):
+            await task
+
+
+async def test_invalid_driver_options_construct_session_and_report_offline(
+    reporter: Any, build_source: Any
+) -> None:
+    """Modbus/HTTP/S7 驱动非法配置延迟到会话内暴露，运行态可上报 offline。"""
+    modbus_driver = ModbusTcpDriver(
+        connection=DriverConnection(
+            endpoint="modbus.tcp://127.0.0.1:502",
+            options={"device_id": "999"},
+        )
+    )
+    http_driver = HttpDriver(
+        connection=DriverConnection(
+            endpoint="http://127.0.0.1:18080/data",
+            options={"auth_type": "bearer"},
+            password=None,
+        )
+    )
+    s7_driver = S7Driver(
+        connection=DriverConnection(
+            endpoint="s7://127.0.0.1:102",
+            options={"rack": "not-an-int"},
+        )
+    )
+    for driver in (modbus_driver, http_driver, s7_driver):
+        reporter.reported.clear()
+        session = _session(
+            build_source(read_mode=READ_MODE_POLL), driver, reporter
+        )
+        task = asyncio.create_task(session.run())
+        try:
+            await _until(lambda: STATE_OFFLINE in reporter.states())
+            offline = [s for s in reporter.reported if s.state == STATE_OFFLINE]
+            assert offline[-1].error_category == "config"
+        finally:
+            await session.stop()
+            async with asyncio.timeout(2):
+                await task
+
+
+async def test_direct_apply_to_empty_points_closes_driver_without_run_loop(
+    reporter: Any, build_driver: Any, build_source: Any
+) -> None:
+    """未跑 run 循环时直接 apply 空点位，也须断连并上报 offline。"""
+    driver = build_driver(
+        capabilities=DriverCapabilities(
+            is_subscribe_supported=False,
+            is_browse_supported=False,
+            is_write_supported=False,
+            is_empty_source_connection_supported=False,
+        )
+    )
+    session = _session(build_source(read_mode=READ_MODE_POLL), driver, reporter)
+    await session._open()
+    await session.apply(build_source(read_mode=READ_MODE_POLL, points=()))
+    assert session.is_online is False
+    assert driver.is_connected is False
+    assert reporter.reported[-1].state == STATE_OFFLINE

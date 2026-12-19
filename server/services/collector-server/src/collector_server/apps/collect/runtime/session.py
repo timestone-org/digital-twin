@@ -110,6 +110,10 @@ class SourceSession:
         self._options = options
         self._reporter = reporter
         self._stopped = asyncio.Event()
+        self._retry_now = asyncio.Event()
+        self._watch_wakeup = asyncio.Event()
+        self._pending_failure: Exception | None = None
+        self._is_watching = False
         self._subscribed: dict[str, PointSpec] = {}
         self._attaching: set[str] = set()
         self._invalidate_point: Callable[[str], None] | None = None
@@ -152,6 +156,9 @@ class SourceSession:
         attempt = 0
         while not self._stopped.is_set():
             delay_s = 0.0
+            self._retry_now.clear()
+            self._watch_wakeup.clear()
+            self._pending_failure = None
             try:
                 await self._open()
                 attempt = 0
@@ -164,7 +171,8 @@ class SourceSession:
             await self._close()
             if self._stopped.is_set():
                 return
-            await self._pause(delay_s)
+            if await self._pause_backoff(delay_s):
+                attempt = 0
 
     async def stop(self) -> None:
         """叫停并拆掉会话。"""
@@ -209,15 +217,26 @@ class SourceSession:
         Args: source。
         """
         async with self._attach_lock:
-            await self._retarget(source)
+            is_empty_teardown = await self._retarget(source)
+        if is_empty_teardown:
+            if not self._is_watching:
+                pending = self._pending_failure
+                self._pending_failure = None
+                await self._close()
+                if pending is not None and not self._stopped.is_set():
+                    await self._on_failure(pending, 1)
+            return
         if self._is_online:
             # ⚠ 这一次补报不能省：运行态只在建连那一刻写过一次，而点位往往是
             # 之后才导进来的。不补，那一行就永远停在建连时的点位数，界面报
             # 「全都没订上」，而现场其实一直在推值——一个不报错的假故障
             await self._reporter.report(self._status(STATE_ONLINE))
+        elif not self._stopped.is_set():
+            # ⚠ 离线退避中的数据源新增或修正了点位，立刻唤醒重试而不是死等满退避
+            self._retry_now.set()
 
-    async def _retarget(self, source: PlanSource) -> None:
-        """换上新计划并对齐挂载。调用方持有 `_attach_lock`。
+    async def _retarget(self, source: PlanSource) -> bool:
+        """换上新计划并对齐挂载，返回是否空源退场；调用方持有 `_attach_lock`。
 
         Args: source。
         """
@@ -242,7 +261,7 @@ class SourceSession:
             await self._stop_polling()
         if removed:
             await self._driver.unsubscribe(removed)
-        await self._attach()
+        return await self._attach()
 
     async def _open(self) -> None:
         """建连并挂上取数。"""
@@ -262,20 +281,31 @@ class SourceSession:
         self._is_online = True
         async with self._attach_lock:
             await self._attach()
-        if not self._stopped.is_set():
+        if self._is_online and not self._stopped.is_set():
             await self._reporter.report(self._status(STATE_ONLINE))
 
-    async def _attach(self) -> None:
+    async def _attach(self) -> bool:
         """按能力与配置选订阅还是轮询，调用方持有 `_attach_lock`。
 
         ⚠ 驱动不支持订阅时**自动降级为轮询**，降级方向是显式的：宁可多问
         几次，也不要静默变成一个不产值的会话（COLLECT_DESIGN.md §4.1）。
         ⚠ 在线状态要在拿到锁之后再判：排队期间会话可能已被撤销。
+        返回 True 表示在线点位已清空且驱动不允许空源连接，须退场断连。
         """
         if not self._is_online or self._stopped.is_set():
-            return
+            return False
         specs = specs_of(self._source)
         self._loaded_count = self._driver.load_points(specs)
+        is_empty_allowed = (
+            self._driver.capabilities.is_empty_source_connection_supported
+        )
+        if self._loaded_count == 0 and not is_empty_allowed:
+            self._is_online = False
+            self._pending_failure = NoReadablePoints(
+                "这个数据源没有可读取的有效点位"
+            )
+            self._watch_wakeup.set()
+            return True
         if self._wants_subscribe():
             await self._subscribe(
                 [
@@ -284,8 +314,9 @@ class SourceSession:
                     if spec.point_code not in self._subscribed
                 ]
             )
-            return
+            return False
         await self._start_polling()
+        return False
 
     def _wants_subscribe(self) -> bool:
         """这条会话该走订阅吗。"""
@@ -379,11 +410,25 @@ class SourceSession:
 
     async def _watch(self) -> None:
         """心跳循环：探不到就抛，交给 `run` 去重连。"""
-        while not self._stopped.is_set():
-            await self._pause(self._options.heartbeat_interval_s)
-            if self._stopped.is_set():
-                return
-            await self._driver.healthcheck()
+        self._is_watching = True
+        try:
+            while not self._stopped.is_set():
+                if self._pending_failure is not None:
+                    error, self._pending_failure = self._pending_failure, None
+                    raise error
+                await _wait_events(
+                    (self._stopped, self._watch_wakeup),
+                    self._options.heartbeat_interval_s,
+                )
+                if self._stopped.is_set():
+                    return
+                if self._pending_failure is not None:
+                    error, self._pending_failure = self._pending_failure, None
+                    raise error
+                self._watch_wakeup.clear()
+                await self._driver.healthcheck()
+        finally:
+            self._is_watching = False
 
     async def _on_failure(self, error: BaseException, attempt: int) -> float:
         """记一次失败并算出该等多久。
@@ -434,10 +479,21 @@ class SourceSession:
 
         Args: delay_s。
         """
-        if delay_s <= 0:
-            return
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(self._stopped.wait(), timeout=delay_s)
+        await _wait_events((self._stopped,), delay_s)
+
+    async def _pause_backoff(self, delay_s: float) -> bool:
+        """退避等待；被点位变更提前唤醒时返回 True。
+
+        Args: delay_s。
+        """
+        if self._retry_now.is_set():
+            self._retry_now.clear()
+            return True
+        await _wait_events((self._stopped, self._retry_now), delay_s)
+        if self._retry_now.is_set():
+            self._retry_now.clear()
+            return True
+        return False
 
     def _status(
         self,
@@ -487,3 +543,24 @@ def _detail_of(error: BaseException) -> str:
     if isinstance(error, CollectError) and message:
         return message
     return type(error).__name__
+
+
+async def _wait_events(
+    events: Sequence[asyncio.Event], timeout_s: float
+) -> None:
+    """等待任一事件触发或超时，确保收尾无悬挂等待任务。
+
+    Args: events, timeout_s。
+    """
+    if timeout_s <= 0 or any(event.is_set() for event in events):
+        return
+    waiters = [asyncio.create_task(event.wait()) for event in events]
+    try:
+        await asyncio.wait(
+            waiters, timeout=timeout_s, return_when=asyncio.FIRST_COMPLETED
+        )
+    finally:
+        for waiter in waiters:
+            if not waiter.done():
+                waiter.cancel()
+        await asyncio.gather(*waiters, return_exceptions=True)

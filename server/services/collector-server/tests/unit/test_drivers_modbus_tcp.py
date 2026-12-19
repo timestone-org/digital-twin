@@ -188,15 +188,16 @@ def test_register_decoding_honors_word_order() -> None:
     ) == pytest.approx(12.5)
 
 
-def test_unknown_connection_option_is_rejected() -> None:
+async def test_unknown_connection_option_is_rejected() -> None:
+    driver = ModbusTcpDriver(
+        connection=DriverConnection(
+            endpoint="modbus.tcp://127.0.0.1:502",
+            options={"mystery": "on"},
+        ),
+        client=RecordingClient([]),
+    )
     with pytest.raises(AddressInvalid):
-        ModbusTcpDriver(
-            connection=DriverConnection(
-                endpoint="modbus.tcp://127.0.0.1:502",
-                options={"mystery": "on"},
-            ),
-            client=RecordingClient([]),
-        )
+        await driver.connect()
 
 
 async def test_reads_are_batched_aligned_and_read_only() -> None:

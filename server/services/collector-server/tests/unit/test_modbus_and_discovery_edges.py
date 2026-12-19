@@ -161,11 +161,12 @@ async def test_modbus_connect_rejects_invalid_or_disallowed_targets(
         {"word_order": "swap"},
     ],
 )
-def test_modbus_options_validation_and_little_order(
+async def test_modbus_options_validation_and_little_order(
     options: dict[str, str],
 ) -> None:
+    invalid = ModbusTcpDriver(connection=_conn(options=options))
     with pytest.raises(AddressInvalid):
-        ModbusTcpDriver(connection=_conn(options=options))
+        await invalid.connect()
     valid = ModbusTcpDriver(
         connection=_conn(
             options={"byte_order": "little", "word_order": "little"}
