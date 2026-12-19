@@ -274,12 +274,13 @@ def _round(context: Context, args: list[object]) -> object:
     number = to_decimal(args[0], where="ROUND")
     if number is None:
         return None
-    digits = to_decimal(args[1] if len(args) > 1 else 0, where="ROUND 的小数位")
-    places = (
-        int(digits.to_integral_value(rounding=ROUND_DOWN))
-        if digits is not None
-        else 0
-    )
+    if len(args) <= 1:
+        places = 0
+    else:
+        digits = to_decimal(args[1], where="ROUND 的小数位")
+        if digits is None:
+            return None
+        places = int(digits.to_integral_value(rounding=ROUND_DOWN))
     precision = len(number.as_tuple().digits)
     target = -places
     if number.is_zero() or target <= number.adjusted() + 1 - precision:

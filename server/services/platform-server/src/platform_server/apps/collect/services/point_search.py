@@ -60,7 +60,6 @@ class PointSearch:
     async def _prepare_probe(
         self, query: str
     ) -> tuple[str | None, list[float] | None, str | None]:
-        signature: str | None = None if self.ai is None else ""
         try:
             profile = await load_profile(self.ai)
         except Exception as error:
@@ -69,14 +68,14 @@ class PointSearch:
                 "语义搜索暂不可用",
                 error_type=type(error).__name__,
             )
-            return signature, None, "语义检索暂不可用，本次仅按关键词查找"
+            return None, None, "语义检索暂不可用，本次仅按关键词查找"
         if profile is None:
             note = (
                 "未分配智能搜索嵌入模型，本次仅按关键词查找"
                 if self.ai is not None
                 else None
             )
-            return signature, None, note
+            return None, None, note
         return await self._probe_for_profile(profile, query)
 
     async def _probe_for_profile(

@@ -160,7 +160,7 @@ async def update_pipeline(
         )
     if payload.name is not None:
         row.name = payload.name
-    if payload.description is not None:
+    if "description" in payload.model_fields_set:
         row.description = payload.description
     if payload.graph is not None:
         require_current(

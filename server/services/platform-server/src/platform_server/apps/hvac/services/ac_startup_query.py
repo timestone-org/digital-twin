@@ -9,7 +9,7 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.errors import FieldError, ValidationFailed
-from lib.utils.timeutils import format_rfc3339
+from lib.utils.timeutils import format_rfc3339, to_utc
 from lib.web import CursorPage, CursorParams, decode_cursor, encode_cursor
 from platform_server.apps.hvac.crud import (
     EpisodePage,
@@ -149,8 +149,11 @@ def _anchor_of(after: str | None) -> datetime | None:
     if moment is None:
         raise _rejected("after", "游标不可解析，请从上一页响应里原样带回")
     try:
-        return datetime.fromisoformat(moment)
-    except ValueError as error:
+        parsed = datetime.fromisoformat(moment)
+        if parsed.tzinfo is None:
+            raise ValueError("游标时间戳缺少时区")
+        return to_utc(parsed)
+    except (ValueError, OverflowError) as error:
         raise _rejected(
             "after", "游标不可解析，请从上一页响应里原样带回"
         ) from error

@@ -119,8 +119,12 @@ async def delete_workshop(
     workshop = await require_workshop(session, workshop_id)
     if await room_crud.count_by_workshop(session, workshop.id) > 0:
         raise WorkshopNotEmpty("该车间下还有房间，请先删除房间")
-    _logger.info("workshop_deleted", "车间已删除", workshop_id=str(workshop.id))
     await workshop_crud.delete(session, workshop)
+    try:
+        await session.flush()
+    except IntegrityError as error:
+        raise WorkshopNotEmpty("该车间下还有房间，请先删除房间") from error
+    _logger.info("workshop_deleted", "车间已删除", workshop_id=str(workshop.id))
 
 
 async def require_workshop(

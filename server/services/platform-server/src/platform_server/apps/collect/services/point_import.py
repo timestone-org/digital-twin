@@ -53,7 +53,7 @@ async def import_points(
     point_service.raise_if_duplicated_codes(
         [item.code for item in payload.items]
     )
-    addresses = await _import_addresses(session, payload)
+    addresses, skipped_codes = await _import_addresses(session, payload)
     await release_read_transaction(session)
     checks = (
         await check_addresses(
@@ -63,7 +63,9 @@ async def import_points(
         else []
     )
     raise_if_rejected(checks, field_of=addresses)
-    result = await _save_import(session, payload, checks, actor)
+    result = await _save_import(
+        session, payload, checks, actor, skipped_codes=skipped_codes
+    )
     await commit_before_receipt(session)
     _logger.info(
         "collect_points_imported",
@@ -77,20 +79,22 @@ async def import_points(
 
 async def _import_addresses(
     session: AsyncSession, payload: PointImportIn
-) -> dict[str, str]:
-    """静态预检整批有效字段，返回需现场复核的寻址串与行号。"""
+) -> tuple[dict[str, str], frozenset[str]]:
+    """静态预检整批有效字段，返回需现场复核的寻址串与本次跳过的编码集。"""
     source = await source_service.require_source(session, payload.source_id)
     points = await point_crud.list_by_codes(
         session, payload.source_id, [item.code for item in payload.items]
     )
     existing = {point.code: point for point in points}
     addresses: dict[str, str] = {}
+    skipped_codes: set[str] = set()
     for position, item in enumerate(payload.items):
         point = existing.get(item.code)
         prefix = f"items[{position}]."
         if point is None:
             _new_item(item, position, source.protocol)
         elif payload.is_skipping_existing:
+            skipped_codes.add(item.code)
             continue
         else:
             check_modbus_update(source.protocol, point, item, prefix=prefix)
@@ -100,7 +104,7 @@ async def _import_addresses(
                 )
         if item.address is not None:
             addresses.setdefault(item.address, f"{prefix}address")
-    return addresses
+    return addresses, frozenset(skipped_codes)
 
 
 async def _save_import(
@@ -108,6 +112,8 @@ async def _save_import(
     payload: PointImportIn,
     checks: list[AddressCheckOut],
     actor: audit.AuditActor,
+    *,
+    skipped_codes: frozenset[str] = frozenset(),
 ) -> PointImportOut:
     """锁定匹配项后应用非空字段。Args: session, payload, checks, actor。"""
     # 与来源级联删除采用相同的加锁顺序。
@@ -127,6 +133,10 @@ async def _save_import(
     for position, item in enumerate(payload.items):
         point = existing.get(item.code)
         if point is None:
+            if item.code in skipped_codes:
+                raise PointCodeTaken(
+                    "导入期间跳过的点位已被并发删除，未做地址校验，请刷新后重试"
+                )
             validated = _new_item(item, position, source.protocol)
             point = CollectPoint(source_id=source.id, **validated.model_dump())
             point_crud.add(session, point)

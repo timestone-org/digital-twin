@@ -1,7 +1,9 @@
 """项目管理面。事务边界在这一层：crud 不提交，api 不写业务。"""
 
 import uuid
+from typing import Literal
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.logging import get_logger
@@ -115,21 +117,33 @@ async def delete_project(
 
     Args: session, project_id。
     """
-    project = await require_project(session, project_id)
+    project = await require_project(session, project_id, lock="update")
     if await dashboard_crud.count_by_project(session, project.id) > 0:
         raise ProjectNotEmpty("该项目下还有大屏，请先删除大屏")
-    _logger.info("project_deleted", "项目已删除", project_id=str(project.id))
     await project_crud.delete(session, project)
+    try:
+        await session.flush()
+    except IntegrityError as error:
+        raise ProjectNotEmpty("该项目下还有大屏，请先删除大屏") from error
+    _logger.info("project_deleted", "项目已删除", project_id=str(project.id))
 
 
 async def require_project(
-    session: AsyncSession, project_id: uuid.UUID
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    lock: Literal["update", "key_share"] | None = None,
 ) -> DashboardProject:
     """取项目，取不到即 404。
 
-    Args: session, project_id。
+    Args: session, project_id, lock。
     """
-    project = await project_crud.get(session, project_id)
+    if lock is None:
+        project = await project_crud.get(session, project_id)
+    else:
+        project = await project_crud.get_locked(
+            session, project_id, is_deleting=lock == "update"
+        )
     if project is None:
         raise ProjectNotFound("项目不存在")
     return project

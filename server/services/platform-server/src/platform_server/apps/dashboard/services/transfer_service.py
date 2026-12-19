@@ -150,7 +150,9 @@ async def import_dashboard(
     context: ValidationContext,
 ) -> DashboardImportOut:
     """将一份包导入新屏或覆盖指定屏。Args: session, payload, context。"""
-    project = await require_project(session, payload.project_id)
+    project = await require_project(
+        session, payload.project_id, lock="key_share"
+    )
     target = await _overwrite_target(
         session,
         project_id=project.id,

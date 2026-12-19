@@ -106,7 +106,9 @@ async def create_dashboard(
 
     Args: session, payload。
     """
-    project = await require_project(session, payload.project_id)
+    project = await require_project(
+        session, payload.project_id, lock="key_share"
+    )
     dashboard = Dashboard(
         project_id=project.id,
         name=payload.name,
