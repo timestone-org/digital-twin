@@ -19,6 +19,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql.elements import conv
 
 from lib.db import TimestampMixin
 from platform_server.apps.assets.models.base import Base
@@ -54,15 +55,15 @@ class AssetModelVariant(TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint(
             f"variant IN ({_KNOWN_VARIANTS})",
-            name="asset_model_variants_variant_known",
+            name=conv("asset_model_variants_variant_known"),
         ),
         CheckConstraint(
             f"status IN ({_KNOWN_STATUSES})",
-            name="asset_model_variants_status_known",
+            name=conv("asset_model_variants_status_known"),
         ),
         CheckConstraint(
             "size_bytes IS NULL OR size_bytes > 0",
-            name="asset_model_variants_size_positive",
+            name=conv("asset_model_variants_size_positive"),
         ),
         # ⚠ 这一对是幂等的落点：队列是 at-least-once，重复投递是常态，
         # 靠它让「再压一遍」写不出第二行

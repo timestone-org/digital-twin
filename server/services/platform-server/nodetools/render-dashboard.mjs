@@ -132,10 +132,17 @@ try {
   await page.waitForLoadState('networkidle')
   await page.evaluate(() => document.fonts.ready)
   if (sampleEntries.length > 0) {
-    await Promise.race([
-      samplesDelivered,
-      new Promise(resolve => setTimeout(resolve, 1500)),
-    ])
+    let sampleTimer
+    try {
+      await Promise.race([
+        samplesDelivered,
+        new Promise(resolve => {
+          sampleTimer = setTimeout(resolve, 1500)
+        }),
+      ])
+    } finally {
+      clearTimeout(sampleTimer)
+    }
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   }
   if (input.stageOnly) {

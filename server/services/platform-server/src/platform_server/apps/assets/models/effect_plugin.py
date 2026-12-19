@@ -35,6 +35,11 @@ PLUGIN_SOURCES = ("builtin", "uploaded")
 PLUGIN_RUNTIMES = ("declarative", "shader", "esm")
 PLUGIN_STATUSES = ("draft", "published", "deprecated", "disabled")
 
+_KNOWN_CATEGORIES = ", ".join(f"'{item}'" for item in PLUGIN_CATEGORIES)
+_KNOWN_SOURCES = ", ".join(f"'{item}'" for item in PLUGIN_SOURCES)
+_KNOWN_RUNTIMES = ", ".join(f"'{item}'" for item in PLUGIN_RUNTIMES)
+_KNOWN_STATUSES = ", ".join(f"'{item}'" for item in PLUGIN_STATUSES)
+
 
 class EffectPlugin(TimestampMixin, Base):
     """全局可复用的三维特效插件身份行。"""
@@ -68,9 +73,15 @@ class EffectPlugin(TimestampMixin, Base):
 
     __table_args__ = (
         UniqueConstraint("slug", name="uq_effect_plugins_slug"),
+        CheckConstraint("length(name) > 0", name="name_nonempty"),
         CheckConstraint(
-            "length(name) > 0", name="ck_effect_plugins_name_nonempty"
+            f"category IN ({_KNOWN_CATEGORIES})", name="category_valid"
         ),
+        CheckConstraint(f"source IN ({_KNOWN_SOURCES})", name="source_valid"),
+        CheckConstraint(
+            f"runtime IN ({_KNOWN_RUNTIMES})", name="runtime_valid"
+        ),
+        CheckConstraint(f"status IN ({_KNOWN_STATUSES})", name="status_valid"),
         Index(
             "ix_effect_plugins_status_category",
             "status",
@@ -128,6 +139,12 @@ class EffectPluginVersion(TimestampMixin, Base):
             "version",
             name="uq_effect_plugin_versions_plugin_version",
         ),
+        CheckConstraint("api_version >= 1", name="api_positive"),
+        CheckConstraint("package_size_bytes >= 0", name="size_nonneg"),
+        CheckConstraint(
+            f"runtime IN ({_KNOWN_RUNTIMES})", name="runtime_valid"
+        ),
+        CheckConstraint(f"status IN ({_KNOWN_STATUSES})", name="status_valid"),
         Index(
             "ix_effect_plugin_versions_plugin_id",
             "plugin_id",
