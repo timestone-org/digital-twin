@@ -14,10 +14,10 @@
 import type {
   AssistantToolCall,
   BindingPayload,
+  BindingSpec,
   DashboardNodePayload,
   ModuleManifest,
 } from '@dt/contracts'
-import { resolveBindingSpec } from '@dt/runtime'
 
 import { manifestBindingRows } from '@/features/ai/bindingReport'
 import { assertConfigRemovalSafe } from '@/features/ai/configBindings'
@@ -51,6 +51,13 @@ export type { ComposeDeps, EditorSurfaceDeps, EditorToolDeps }
 
 /** 快照里最多列几个画布节点。再多就只给计数——列到第 200 个也没人读得完。 */
 const MAX_LISTED = 120
+/** 快照里最多列出多少条选中项：防止全选/arrange 大批节点突破后端 40k 上下文上限。 */
+const MAX_SELECTED = 30
+/** 节点名片标签最大字符数：防止超长自定义 `__label` 撑爆上下文。 */
+const MAX_BRIEF_LABEL = 60
+/** 规范的数组子槽键：`slotKey[0].subKey`（非负无前导零整数索引 + 显式子槽名）。 */
+const STRICT_ARRAY_FIELD_KEY =
+  /^(?<key>[A-Za-z_$][\w$-]*)\[(?<index>0|[1-9]\d*)\]\.(?<sub>[A-Za-z_$][\w$-]*)$/
 
 /** 模块级卡片外观住在配置袋子的这一段。 */
 const CARD_STYLE = '__cardStyle'
@@ -82,19 +89,28 @@ export function createEditorSurface(deps: EditorToolDeps): AiSurface {
   }
 }
 
+function clipLabel(label: string): string {
+  return label.length > MAX_BRIEF_LABEL
+    ? `${label.slice(0, MAX_BRIEF_LABEL)}…`
+    : label
+}
+
 function snapshotOf(deps: EditorSurfaceDeps): SurfaceSnapshot {
   const nodes = deps.editor.nodes.value
+  const allSelectedIds = deps.editor.selectedIds.value
+  const allSelectedNodes = deps.editor.selectedNodes.value
   return {
     node_count: nodes.length,
     // ⚠ 单选那一格**留着**：会话是跨版本的，删掉它会让老前端发来的快照
     //   在后端连选中项都读不出来（docs/AI_ASSISTANT_DESIGN.md §1.3.2）
     selected_id: deps.editor.selectedId.value,
-    selected_ids: [...deps.editor.selectedIds.value],
-    // ⚠ 选中集**单拎出来给一份**：埋在几十个画布节点中间的几格 id，模型
-    // 十次里有三次读不出「用户说的『这几个』指的是它们」，而那三次它会去改别的
-    selected: deps.editor.selectedNodes.value.map((node) =>
-      briefOf(deps, node),
-    ),
+    selected_ids: allSelectedIds.slice(-MAX_SELECTED),
+    // ⚠ 选中集**单拎出来给一份**并限幅：既让模型看得清「这几个」，又防止全选撑爆 40k 上限
+    selected: allSelectedNodes
+      .slice(-MAX_SELECTED)
+      .map((node) => briefOf(deps, node)),
+    selected_count: allSelectedIds.length,
+    selected_truncated: allSelectedIds.length > MAX_SELECTED,
     nodes: nodes.slice(0, MAX_LISTED).map((node) => briefOf(deps, node)),
     is_truncated: nodes.length > MAX_LISTED,
   }
@@ -108,7 +124,7 @@ function briefOf(
   return {
     id: node.id,
     module_type: node.moduleType,
-    label: nodeLabelOf(node, deps.getManifest),
+    label: clipLabel(nodeLabelOf(node, deps.getManifest)),
     x: node.x,
     y: node.y,
     w: node.w,
@@ -166,6 +182,73 @@ function dispatch(deps: EditorToolDeps, call: AssistantToolCall): unknown {
   throw new Error(`当前页面没有实现 ${call.name}`)
 }
 
+interface ParsedArrayFieldKey {
+  slotKey: string
+  index: number
+  subKey: string
+}
+
+function parseArrayFieldKey(fieldKey: string): ParsedArrayFieldKey | null {
+  const groups = STRICT_ARRAY_FIELD_KEY.exec(fieldKey)?.groups
+  if (
+    groups?.key === undefined ||
+    groups.index === undefined ||
+    groups.sub === undefined
+  ) {
+    return null
+  }
+  return {
+    slotKey: groups.key,
+    index: Number(groups.index),
+    subKey: groups.sub,
+  }
+}
+
+function resolveStrictSpec(
+  specs: readonly BindingSpec[],
+  fieldKey: string,
+): { parent: BindingSpec; spec: BindingSpec; arrayIndex: number | null } {
+  const parsed = parseArrayFieldKey(fieldKey)
+  if (parsed === null) {
+    const scalar = specs.find(
+      (one) => one.key === fieldKey && one.isArray !== true,
+    )
+    if (scalar === undefined) {
+      throw new Error(`没有声明过的绑定子槽 ${fieldKey}`)
+    }
+    return { parent: scalar, spec: scalar, arrayIndex: null }
+  }
+  const parent = specs.find(
+    (one) => one.key === parsed.slotKey && one.isArray === true,
+  )
+  const sub = parent?.arrayFields?.find((one) => one.key === parsed.subKey)
+  if (parent === undefined || sub === undefined) {
+    throw new Error(`没有声明过的绑定子槽 ${fieldKey}`)
+  }
+  return { parent, spec: sub, arrayIndex: parsed.index }
+}
+
+function arrayRowIndices(
+  bindings: readonly BindingPayload[],
+  slotKey: string,
+): Set<number> {
+  const indices = new Set<number>()
+  for (const binding of bindings) {
+    const parsed = parseArrayFieldKey(binding.fieldKey)
+    if (parsed !== null && parsed.slotKey === slotKey) {
+      indices.add(parsed.index)
+    }
+  }
+  return indices
+}
+
+function isContiguousFromZero(indices: ReadonlySet<number>): boolean {
+  for (let i = 0; i < indices.size; i += 1) {
+    if (!indices.has(i)) return false
+  }
+  return true
+}
+
 function writeBinding(
   deps: EditorSurfaceDeps,
   call: AssistantToolCall,
@@ -186,8 +269,8 @@ function writeBinding(
     call,
     true,
   )
-  assertSeriesSource(deps, node.moduleType, written)
-  assertPinnedTarget(deps, node, fieldKey)
+  const resolved = assertSeriesSource(deps, node.moduleType, written)
+  assertArrayTarget(deps, node, fieldKey, resolved.parent, resolved.arrayIndex)
   deps.actions.writeBinding(written)
   return {
     ok: true,
@@ -201,36 +284,44 @@ function assertSeriesSource(
   deps: EditorSurfaceDeps,
   moduleType: string,
   written: BindingPayload,
-): void {
+): { parent: BindingSpec; spec: BindingSpec; arrayIndex: number | null } {
   const manifest = deps.getManifest(moduleType)
-  const spec = resolveBindingSpec(manifest?.bindings ?? [], written.fieldKey)
-  if (spec === undefined || spec.isArray === true)
-    throw new Error(`没有声明过的绑定子槽 ${written.fieldKey}`)
+  const resolved = resolveStrictSpec(manifest?.bindings ?? [], written.fieldKey)
   const isSeries =
     written.sourceKind === 'archive' || written.sourceKind === 'dataset'
-  if (spec.isTimeSeries === true && !isSeries)
+  if (resolved.spec.isTimeSeries === true && !isSeries)
     throw new Error('此槽需要历史序列，请使用 archive 或 dataset 来源')
-  if (isSeries && spec.isTimeSeries !== true)
+  if (isSeries && resolved.spec.isTimeSeries !== true)
     throw new Error('此槽不接收历史序列，请先读取模块的时序槽声明')
+  return resolved
 }
 
-function assertPinnedTarget(
+function assertArrayTarget(
   deps: EditorSurfaceDeps,
   node: DashboardNodePayload,
   fieldKey: string,
+  parent: BindingSpec,
+  arrayIndex: number | null,
 ): void {
-  const manifest = deps.getManifest(node.moduleType)
-  const pinned = manifest?.bindings.some(
-    (spec) => spec.isEntityPinned && fieldKey.startsWith(`${spec.key}[`),
-  )
-  if (!pinned) return
-  const rows = manifestBindingRows({
-    manifest,
-    config: node.configJson,
-    bindings: node.bindings,
-  })
-  if (!rows.some((row) => row.fieldKey === fieldKey))
-    throw new Error('该槽没有对应的配置实体，请先添加配置项')
+  if (arrayIndex === null) return
+  if (parent.isEntityPinned === true) {
+    const manifest = deps.getManifest(node.moduleType)
+    const rows = manifestBindingRows({
+      manifest,
+      config: node.configJson,
+      bindings: node.bindings,
+    })
+    if (!rows.some((row) => row.fieldKey === fieldKey))
+      throw new Error('该槽没有对应的配置实体，请先添加配置项')
+    return
+  }
+  const indices = arrayRowIndices(node.bindings, parent.key)
+  indices.add(arrayIndex)
+  if (!isContiguousFromZero(indices)) {
+    throw new Error(
+      `数组槽 ${parent.key} 的索引必须从 0 连续递增，不能跳过前序行写入 ${fieldKey}`,
+    )
+  }
 }
 
 /** 解掉一条绑定。⚠ 换点位不要用它——直接重写那一条，绑定 id 要沿用。 */
@@ -245,6 +336,24 @@ function dropBinding(
   }
   deps.editor.select(node.id)
   deps.editor.flush()
+  const parsed = parseArrayFieldKey(fieldKey)
+  const parent =
+    parsed === null
+      ? undefined
+      : deps
+          .getManifest(node.moduleType)
+          ?.bindings.find((one) => one.key === parsed.slotKey)
+  if (
+    parsed !== null &&
+    parent?.isArray === true &&
+    parent.isEntityPinned !== true
+  ) {
+    const remaining = node.bindings.filter((one) => one.fieldKey !== fieldKey)
+    if (!isContiguousFromZero(arrayRowIndices(remaining, parent.key))) {
+      deps.actions.removeBindingRow(parent.key, parsed.index)
+      return { ok: true, node_id: node.id, field_key: fieldKey }
+    }
+  }
   deps.actions.dropSlot(fieldKey)
   return { ok: true, node_id: node.id, field_key: fieldKey }
 }
