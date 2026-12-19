@@ -13,7 +13,7 @@ import {
   DtSwitch,
   DtTag,
 } from '@dt/ui'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import {
   buildDefaultListItem,
@@ -66,6 +66,29 @@ const listItems = computed<readonly Record<string, unknown>[]>(() =>
     : [],
 )
 
+let nextListRowId = 1
+const listRowIds = ref<number[]>([])
+
+watch(
+  () => listItems.value.length,
+  (length) => {
+    while (listRowIds.value.length < length) {
+      listRowIds.value.push(nextListRowId++)
+    }
+    if (listRowIds.value.length > length) {
+      listRowIds.value.splice(length)
+    }
+  },
+  { immediate: true, flush: 'sync' },
+)
+
+const listRows = computed(() =>
+  listItems.value.map((item, position) => ({
+    key: listRowIds.value[position] ?? 0,
+    item,
+  })),
+)
+
 const isSpatial = computed(
   () =>
     props.field.type === 'vec3' ||
@@ -107,6 +130,7 @@ function addCustomNode(): void {
 }
 
 function addListItem(): void {
+  listRowIds.value.push(nextListRowId++)
   emit('update:modelValue', [
     ...listItems.value,
     buildDefaultListItem(props.field.itemFields ?? []),
@@ -114,6 +138,7 @@ function addListItem(): void {
 }
 
 function removeListItem(idx: number): void {
+  listRowIds.value.splice(idx, 1)
   emit(
     'update:modelValue',
     listItems.value.filter((_item, i) => i !== idx),
@@ -291,8 +316,8 @@ const fieldLabel = computed(() =>
         </DtButton>
       </div>
       <div
-        v-for="(item, idx) in listItems"
-        :key="`item-${field.key}-${idx}`"
+        v-for="(row, idx) in listRows"
+        :key="`item-${field.key}-${row.key}`"
         class="dt-cfg-field__card"
       >
         <div class="flex items-center justify-between">
@@ -308,9 +333,9 @@ const fieldLabel = computed(() =>
         </div>
         <template v-for="sub in field.itemFields ?? []" :key="sub.key">
           <EffectConfigFieldItem
-            v-if="isFieldVisible(sub, item, rootConfig)"
+            v-if="isFieldVisible(sub, row.item, rootConfig)"
             :field="sub"
-            :model-value="item[sub.key]"
+            :model-value="row.item[sub.key]"
             :root-config="rootConfig"
             :node-names="nodeNames"
             :material-names="materialNames"

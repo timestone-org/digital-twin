@@ -84,6 +84,21 @@ function applyStyle(
     )
   }
   const manifest = deps.getManifest(node.moduleType)
+  const chromeKeys = Object.keys(chrome)
+  if (chromeKeys.length > 0 && manifest !== undefined) {
+    if (manifest.chromeConfigurable === false) {
+      throw new Error(`${manifest.type} 自绘外壳，统一外观键对它没有效果`)
+    }
+    const unsupported = manifest.unsupportedChromeKeys ?? []
+    const rejected = chromeKeys.filter((key) =>
+      unsupported.some((one) => one === key),
+    )
+    if (rejected.length > 0) {
+      throw new Error(
+        `${manifest.type} 画不出 ${rejected.join('、')}，写了也看不见`,
+      )
+    }
+  }
   const allowed = new Set(manifest === undefined ? [] : styleKeysOf(manifest))
   const stray = Object.keys(config).filter((key) => !allowed.has(key))
   if (stray.length > 0) {

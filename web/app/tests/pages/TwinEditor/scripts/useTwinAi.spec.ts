@@ -297,6 +297,49 @@ describe('复制绑定', () => {
     doc.undo()
     expect(doc.bindings.value).toEqual(before)
   })
+
+  it('单条 write_binding 前后闭合合并窗口，不覆盖前序手动编辑也不并入后续编辑', async ({
+    onTestFinished,
+  }) => {
+    const doc = createTwinDoc({ config: CONFIG, bindings: [] })
+    const { wrapper } = setup([], doc)
+    onTestFinished(() => wrapper.unmount())
+
+    const manualBefore: BindingPayload = {
+      ...createBinding(NODE.id, 'anchorValues[0].value'),
+      sourceKind: 'static',
+      staticValueJson: 10,
+    }
+    doc.commitBindings(
+      [manualBefore],
+      `binding:${NODE.id}:anchorValues[0].value`,
+    )
+
+    await runClientTool({
+      call_id: 'c-ai-write',
+      name: 'dashboard.write_binding',
+      arguments: {
+        field_key: 'anchorValues[0].value',
+        source_kind: 'static',
+        value: 20,
+      },
+    })
+
+    const current = doc.bindings.value[0]
+    expect(current?.staticValueJson).toBe(20)
+    if (current === undefined) throw new Error('expected binding')
+    doc.commitBindings(
+      [{ ...current, staticValueJson: 30 }],
+      `binding:${NODE.id}:anchorValues[0].value`,
+    )
+
+    doc.undo()
+    expect(doc.bindings.value[0]?.staticValueJson).toBe(20)
+    doc.undo()
+    expect(doc.bindings.value[0]?.staticValueJson).toBe(10)
+    doc.undo()
+    expect(doc.bindings.value).toEqual([])
+  })
 })
 
 describe('落库', () => {

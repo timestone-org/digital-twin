@@ -420,6 +420,32 @@ describe('EffectConfigFieldItem', () => {
       [{ name: '出口', boost: 3 }],
     ])
 
+    // 删除首项时剩余子项保持稳定实例键，不泄漏已删项的局部输入草稿
+    const draftField: EffectPluginConfigField = {
+      key: 'groups',
+      label: '分组',
+      type: 'list',
+      itemFields: [{ key: 'nodes', label: '节点', type: 'nodeNameList' }],
+    }
+    const stableW = mount(EffectConfigFieldItem, {
+      props: {
+        ...baseProps,
+        field: draftField,
+        modelValue: [{ nodes: ['Fan_A'] }, { nodes: ['Fan_B'] }],
+      },
+    })
+    const initialChildren = stableW.findAllComponents(EffectConfigFieldItem)
+    await initialChildren[0]?.find('input').setValue('stale-draft-from-row-0')
+    await stableW
+      .findAllComponents(DtIconButton)[0]
+      ?.get('button')
+      .trigger('click')
+    await stableW.setProps({ modelValue: [{ nodes: ['Fan_B'] }] })
+    expect(
+      stableW.findAllComponents(EffectConfigFieldItem)[0]?.find('input').element
+        .value,
+    ).toBe('')
+
     // 非数组 modelValue 渲染 0 项
     const emptyW = mount(EffectConfigFieldItem, {
       props: { ...baseProps, field: listField, modelValue: 'invalid' },

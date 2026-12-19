@@ -51,7 +51,11 @@ export function useTwin2dAi(
           doc.commit(next)
         },
         bindings: () => binding.bindings.value,
-        write: binding.write,
+        write: (written) => {
+          page.doc.value?.endMerge()
+          binding.write(written)
+          page.doc.value?.endMerge()
+        },
         writeMany: binding.writeMany,
         drop: binding.drop,
         nodeId,

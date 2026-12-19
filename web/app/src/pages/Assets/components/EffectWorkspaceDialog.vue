@@ -101,9 +101,9 @@ const modalTitle = computed(() => {
   return `配置模型特效 · ${props.effect.name}`
 })
 
+// 由 DtModal 自身的 :dirty 两次 Esc 守卫处理未保存拦截，避免再弹第二套确认框
 function onModalToggle(nextOpen: boolean): void {
-  if (nextOpen) emit('update:modelValue', true)
-  else void ws.requestClose()
+  emit('update:modelValue', nextOpen)
 }
 </script>
 
