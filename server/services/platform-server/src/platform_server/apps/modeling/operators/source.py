@@ -6,9 +6,9 @@
 """
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from platform_server.apps.modeling.operators.base import (
     CONTRACT_FRAME,
@@ -125,6 +125,13 @@ class LedgerSourceConfig(OperatorConfig):
             "排除查询时段内所有值均为空的列。" "下游算子引用已排除的列时将报错"
         ),
     )
+
+    @model_validator(mode="after")
+    def unique_columns(self) -> Self:
+        """保证取数列不重复，维持特征帧列键唯一不变量。"""
+        if len(self.columns) != len(set(self.columns)):
+            raise ValueError("取数列不能重复")
+        return self
 
 
 @register_operator

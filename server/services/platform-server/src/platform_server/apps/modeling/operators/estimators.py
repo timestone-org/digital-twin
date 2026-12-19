@@ -198,13 +198,17 @@ class BinaryLogit:
                 "请先把它归成两类，或换一个分类算法"
             )
         self._classes = classes
+        encoded = np.asarray(
+            [1 if float(value) == classes[1] else 0 for value in target],
+            dtype=int,
+        )
         estimator = LogisticRegression(
             fit_intercept=self._use_intercept, C=self._strength
         )
         # pyright: ignore 的理由 —— 逻辑回归的 fit 在 sklearn 类型面上部分未知
         estimator.fit(  # pyright: ignore[reportUnknownMemberType]
             np.asarray(rows, dtype=float),
-            np.asarray(target, dtype=float),
+            encoded,
         )
         # pyright: ignore 的理由 —— coef_ / intercept_ 在类型面上部分未知
         raw_coef = cast(
