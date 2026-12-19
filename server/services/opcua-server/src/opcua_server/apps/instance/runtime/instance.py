@@ -35,6 +35,7 @@ from opcua_server.apps.instance.errors import (
     NodeIdentifierTaken,
     NodeNotFound,
     NodeNotWritable,
+    NodeValueRejected,
 )
 from opcua_server.apps.instance.runtime.addressspace import (
     BuiltNode,
@@ -129,9 +130,23 @@ class InstanceSpec:
         return f"urn:digitaltwin:opcua:{self.instance_id}"
 
 
+_VANISHED_STATUS_CODES = frozenset(
+    {
+        ua.StatusCodes.BadNodeIdUnknown,
+        ua.StatusCodes.BadNodeIdInvalid,
+    }
+)
+_UNWRITABLE_STATUS_CODES = frozenset(
+    {
+        ua.StatusCodes.BadNotWritable,
+        ua.StatusCodes.BadUserAccessDenied,
+    }
+)
+
+
 @contextlib.contextmanager
 def _vanished(identifier: str) -> Generator[None]:
-    """把「节点在读写途中被删掉」翻译成领域异常。
+    """把 OPC UA 协议状态码精确映射为领域异常，绝不把所有状态都误判成 404。
 
     ⚠ api-contract 不允许第三方异常穿透到响应：`UaStatusCodeError` 既没有本仓
     的错误码，也会把 asyncua 的内部措辞带进 message。
@@ -141,7 +156,13 @@ def _vanished(identifier: str) -> Generator[None]:
     try:
         yield
     except ua.UaStatusCodeError as error:
-        raise NodeNotFound(f"节点 {identifier} 不存在于本实例") from error
+        if error.code in _VANISHED_STATUS_CODES:
+            raise NodeNotFound(f"节点 {identifier} 不存在于本实例") from error
+        if error.code in _UNWRITABLE_STATUS_CODES:
+            raise NodeNotWritable(f"节点 {identifier} 不可写") from error
+        raise NodeValueRejected(
+            f"节点 {identifier} 读写被 OPC UA 服务端拒绝"
+        ) from error
 
 
 def _probe_host(bind_host: str) -> str:
@@ -565,7 +586,7 @@ class RunningInstance:
         Args: identifier, value。
         """
         node = self._require_node(identifier)
-        if not node.definition.is_writable:
+        if not node.definition.has_value() or not node.definition.is_writable:
             raise NodeNotWritable(f"节点 {identifier} 不可写")
         with _vanished(identifier):
             return await write_node_value(node, value)
@@ -583,6 +604,8 @@ class RunningInstance:
     ) -> tuple[object, str | None]:
         """从同一运行时节点读取当前值与数据类型。Args: identifier。"""
         node = self._require_node(identifier)
+        if not node.definition.has_value():
+            return None, None
         with _vanished(identifier):
             return (
                 await read_node_value(node),

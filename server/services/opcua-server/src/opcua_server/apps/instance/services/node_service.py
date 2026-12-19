@@ -261,14 +261,34 @@ class NodeService:
                 updated = to_node_out(row)
                 identifier = row.identifier
                 is_writable = bool(row.access_level & ACCESS_LEVEL_WRITE)
+                was_pending_restart = instance.has_pending_restart
             # ⚠ 热改在事务之外，但在实例操作锁内：按提交序串行应用，防权限倒挂
-            if HOT_FIELD_ACCESS_LEVEL in changed:
+            should_rewrite_access = HOT_FIELD_ACCESS_LEVEL in changed or (
+                payload.access_level is not None and was_pending_restart
+            )
+            if should_rewrite_access:
                 applied = await self._sync.rewrite_access(
                     instance_id, identifier, is_writable=is_writable
                 )
                 if not applied:
                     pending = sorted({*pending, HOT_FIELD_ACCESS_LEVEL})
+                elif was_pending_restart:
+                    await self._reconcile_after_hot_update(instance_id)
             return NodeMutationOut(node=updated, pending_fields=pending)
+
+    async def _reconcile_after_hot_update(self, instance_id: uuid.UUID) -> None:
+        """access_level 热改落定后复核待重启标记，解除残留提示。
+
+        Args: instance_id。
+        """
+        async with self._database.session() as session:
+            instance = await instance_crud.get(
+                session, instance_id, should_lock=True
+            )
+            if instance is not None and instance.has_pending_restart:
+                await reconcile_node_state(
+                    session, instance, self._supervisor.find(instance_id)
+                )
 
     async def delete_node(
         self, instance_id: uuid.UUID, node_id: uuid.UUID
