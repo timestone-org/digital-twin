@@ -27,7 +27,14 @@ _RECLAIM = text("""
     ), stale AS MATERIALIZED (
         SELECT d.base_id,d.id FROM knowledge.kb_documents d
         WHERE d.status='pending' AND d.updated_at < :cutoff
-          AND d.source_revision_state IN ('pending','current')
+          AND (
+            d.source_revision_state IN ('pending','current')
+            OR EXISTS (
+              SELECT FROM knowledge.kb_source_records r
+              WHERE r.pending_document_id = d.id
+                 OR r.current_document_id = d.id
+            )
+          )
         ORDER BY d.updated_at,d.id LIMIT 32
     ), candidates AS (
         SELECT base_id,id,0 AS priority FROM ready

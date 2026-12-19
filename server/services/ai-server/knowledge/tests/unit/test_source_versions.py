@@ -1,0 +1,293 @@
+"""来源记录版本切换与失败/停滞版本重排单元测试。"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any, cast
+
+import pytest
+
+from knowledge_server.apps.knowledge import crud
+from knowledge_server.apps.knowledge.services import source_versions
+from lib.utils.timeutils import utcnow
+
+BASE_ID = uuid.UUID("00000000-0000-7000-8000-000000000101")
+SOURCE_ID = uuid.UUID("00000000-0000-7000-8000-000000000102")
+UPLOAD_SOURCE_ID = uuid.UUID("00000000-0000-7000-8000-000000000103")
+GRACE = timedelta(minutes=10)
+
+
+@dataclass
+class _DocumentStub:
+    id: uuid.UUID
+    base_id: uuid.UUID
+    source_id: uuid.UUID
+    content_hash: str
+    status: str
+    source_revision_state: str | None
+    updated_at: datetime = field(default_factory=utcnow)
+    ingest_generation: uuid.UUID | None = None
+    failure_reason: str = ""
+    ready_at: datetime | None = None
+
+
+@dataclass
+class _RecordStub:
+    source_id: uuid.UUID
+    record_key: str
+    current_document_id: uuid.UUID | None = None
+    pending_document_id: uuid.UUID | None = None
+
+
+class _FakeSession:
+    def __init__(self) -> None:
+        self.flushed = 0
+        self.refreshed: list[object] = []
+
+    async def flush(self) -> None:
+        self.flushed += 1
+
+    async def refresh(self, instance: object) -> None:
+        self.refreshed.append(instance)
+
+
+def _item(record_key: str, content_hash: str) -> source_versions.SourceItem:
+    return source_versions.SourceItem(
+        record_key=record_key,
+        write=crud.document.DocumentWrite(
+            document_id=uuid.uuid4(),
+            base_id=BASE_ID,
+            source_id=SOURCE_ID,
+            external_ref="knowledge/doc.md",
+            title="doc.md",
+            media_type="text/markdown",
+            object_key="knowledge/doc.md",
+            byte_size=12,
+            content_hash=content_hash,
+        ),
+    )
+
+
+def _patch_records(
+    monkeypatch: pytest.MonkeyPatch,
+    record: _RecordStub,
+    documents: dict[str, _DocumentStub],
+    requeued: list[tuple[uuid.UUID, uuid.UUID | None]],
+) -> None:
+    async def _claim(
+        _session: Any, _source: uuid.UUID, _record_key: str
+    ) -> _RecordStub:
+        return record
+
+    async def _by_hash(
+        _session: Any, _base: uuid.UUID, digest: str
+    ) -> _DocumentStub | None:
+        return documents.get(digest)
+
+    async def _lock(_session: Any, _ids: Any) -> bool:
+        return True
+
+    async def _refresh(_session: Any, _ids: Any) -> None:
+        return None
+
+    async def _publish(
+        _session: Any, _base: uuid.UUID, _doc_id: uuid.UUID
+    ) -> bool:
+        return True
+
+    async def _mark_requeued(
+        _session: Any, doc_id: uuid.UUID, generation: uuid.UUID | None
+    ) -> int:
+        requeued.append((doc_id, generation))
+        for doc in documents.values():
+            if doc.id == doc_id:
+                doc.status = "pending"
+                doc.failure_reason = ""
+                doc.ready_at = None
+                doc.ingest_generation = generation
+                doc.updated_at = utcnow()
+        return 1
+
+    monkeypatch.setattr(source_versions.records, "claim", _claim)
+    monkeypatch.setattr(source_versions.records, "by_hash", _by_hash)
+    monkeypatch.setattr(source_versions.records, "lock_documents", _lock)
+    monkeypatch.setattr(source_versions.records, "refresh_visibility", _refresh)
+    monkeypatch.setattr(source_versions.records, "publish_ready", _publish)
+    monkeypatch.setattr(
+        source_versions.crud.document, "mark_requeued", _mark_requeued
+    )
+
+
+async def test_revert_to_historical_failed_document_requeues_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """回退到历史 failed 快照时保留当前 ready 版本并将失败快照重置入队。"""
+    failed_doc = _DocumentStub(
+        id=uuid.uuid4(),
+        base_id=BASE_ID,
+        source_id=SOURCE_ID,
+        content_hash="a" * 64,
+        status="failed",
+        source_revision_state="historical",
+        failure_reason="上游超时",
+    )
+    current_doc = _DocumentStub(
+        id=uuid.uuid4(),
+        base_id=BASE_ID,
+        source_id=SOURCE_ID,
+        content_hash="b" * 64,
+        status="ready",
+        source_revision_state="current",
+    )
+    record = _RecordStub(
+        source_id=SOURCE_ID,
+        record_key="row-1",
+        current_document_id=current_doc.id,
+        pending_document_id=None,
+    )
+    requeued: list[tuple[uuid.UUID, uuid.UUID | None]] = []
+    _patch_records(
+        monkeypatch,
+        record,
+        {failed_doc.content_hash: failed_doc},
+        requeued,
+    )
+
+    session = _FakeSession()
+    result = await source_versions.observe(
+        cast("Any", session), _item("row-1", failed_doc.content_hash), GRACE
+    )
+
+    assert result.is_changed is True
+    assert result.queued is failed_doc
+    assert record.current_document_id == current_doc.id
+    assert record.pending_document_id == failed_doc.id
+    assert failed_doc.status == "pending"
+    assert failed_doc.failure_reason == ""
+    assert failed_doc.ingest_generation is not None
+    assert session.flushed == 1
+
+
+async def test_new_record_matching_failed_platform_doc_requeues_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """新记录命中已有 failed 平台文档时，必须将其重排入队。"""
+    failed_doc = _DocumentStub(
+        id=uuid.uuid4(),
+        base_id=BASE_ID,
+        source_id=SOURCE_ID,
+        content_hash="c" * 64,
+        status="failed",
+        source_revision_state="current",
+        failure_reason="解析失败",
+    )
+    record = _RecordStub(source_id=SOURCE_ID, record_key="row-2")
+    requeued: list[tuple[uuid.UUID, uuid.UUID | None]] = []
+    _patch_records(
+        monkeypatch,
+        record,
+        {failed_doc.content_hash: failed_doc},
+        requeued,
+    )
+
+    result = await source_versions.observe(
+        cast("Any", _FakeSession()),
+        _item("row-2", failed_doc.content_hash),
+        GRACE,
+    )
+
+    assert result.is_changed is False
+    assert result.queued is failed_doc
+    assert record.current_document_id == failed_doc.id
+    assert record.pending_document_id is None
+    assert failed_doc.status == "pending"
+    assert failed_doc.ingest_generation is not None
+
+
+async def test_record_matching_failed_manual_upload_requeues_repeatedly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """来源记录命中失败的手动上传文档时，首次与重复同步均可重排且不改写上传可见态。"""
+    upload_doc = _DocumentStub(
+        id=uuid.uuid4(),
+        base_id=BASE_ID,
+        source_id=UPLOAD_SOURCE_ID,
+        content_hash="d" * 64,
+        status="failed",
+        source_revision_state=None,
+        failure_reason="嵌入失败",
+    )
+    record = _RecordStub(source_id=SOURCE_ID, record_key="row-3")
+    requeued: list[tuple[uuid.UUID, uuid.UUID | None]] = []
+    _patch_records(
+        monkeypatch,
+        record,
+        {upload_doc.content_hash: upload_doc},
+        requeued,
+    )
+
+    first = await source_versions.observe(
+        cast("Any", _FakeSession()),
+        _item("row-3", upload_doc.content_hash),
+        GRACE,
+    )
+    assert first.queued is upload_doc
+    assert upload_doc.source_revision_state is None
+    assert upload_doc.status == "pending"
+    assert record.current_document_id == upload_doc.id
+
+    # 若再次失败，第二次同步走 _resume_pending 同样应当重排入队
+    upload_doc.status = "failed"
+    upload_doc.failure_reason = "再次失败"
+    second = await source_versions.observe(
+        cast("Any", _FakeSession()),
+        _item("row-3", upload_doc.content_hash),
+        GRACE,
+    )
+    assert second.is_changed is False
+    assert second.queued is upload_doc
+    assert upload_doc.source_revision_state is None
+    assert upload_doc.status == "pending"
+    assert len(requeued) == 1
+
+
+async def test_fresh_pending_legacy_doc_is_not_requeued_prematurely(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """未超时的 pending 文档被匹配时不重复入队，超过 grace 后才重排。"""
+    fresh_doc = _DocumentStub(
+        id=uuid.uuid4(),
+        base_id=BASE_ID,
+        source_id=SOURCE_ID,
+        content_hash="e" * 64,
+        status="pending",
+        source_revision_state=None,
+        updated_at=utcnow(),
+    )
+    record = _RecordStub(source_id=SOURCE_ID, record_key="row-4")
+    requeued: list[tuple[uuid.UUID, uuid.UUID | None]] = []
+    _patch_records(
+        monkeypatch,
+        record,
+        {fresh_doc.content_hash: fresh_doc},
+        requeued,
+    )
+
+    first = await source_versions.observe(
+        cast("Any", _FakeSession()),
+        _item("row-4", fresh_doc.content_hash),
+        GRACE,
+    )
+    assert first.queued is None
+    assert fresh_doc.source_revision_state == "current"
+
+    fresh_doc.updated_at = utcnow() - GRACE - timedelta(seconds=5)
+    second = await source_versions.observe(
+        cast("Any", _FakeSession()),
+        _item("row-4", fresh_doc.content_hash),
+        GRACE,
+    )
+    assert second.queued is fresh_doc
+    assert len(requeued) == 1

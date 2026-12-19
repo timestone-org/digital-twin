@@ -163,13 +163,16 @@ async def persist_figures(
     where: tuple[uuid.UUID, uuid.UUID],
     prepared: PreparedFigures,
 ) -> dict[str, uuid.UUID]:
-    """把图引用并入文档发布事务。Args: session, where, prepared。"""
-    if not prepared.rows:
-        return {}
+    """把图引用并入文档发布事务；空集合也清理旧图行。
+
+    Args: session, where, prepared。
+    """
     base_id, document_id = where
     made = await crud.figure.replace_figures(
         session, base_id, document_id, prepared.rows
     )
+    if not prepared.rows:
+        return {}
     return {
         ref: made[digest]
         for ref, digest in prepared.by_ref.items()
@@ -183,10 +186,11 @@ async def store_figures(
     where: tuple[uuid.UUID, uuid.UUID],
     parsed: ParsedDocument,
 ) -> dict[str, uuid.UUID]:
-    """独立保存解析图像与元数据。Args: sessions, store, where, parsed。"""
+    """独立保存解析图像与元数据；空集合也清理旧图行。
+
+    Args: sessions, store, where, parsed。
+    """
     prepared = await prepare_figures(store, where, parsed)
-    if not prepared.rows:
-        return {}
     async with sessions() as session:
         return await persist_figures(session, where, prepared)
 
@@ -201,15 +205,20 @@ def links_of(
     ⚠ 认不出的 ref 直接跳过而不是抛：解析后端可能给了一个没有对应字节的引用，
     而为它整份判失败会把一份好文档挡在外面。
 
+    ⚠ 同一块内不同 ref 若内容去重后指向同一 figure_id，只联结一次，否则撞
+    `(chunk_id, figure_id)` 复合主键。
+
     Args: chunks, chunk_ids, figure_ids。
     """
     made: list[tuple[uuid.UUID, uuid.UUID, int]] = []
     for chunk, chunk_id in zip(chunks, chunk_ids, strict=True):
+        seen: set[uuid.UUID] = set()
         at = 0
         for ref in chunk.figure_refs:
             figure_id = figure_ids.get(ref)
-            if figure_id is None:
+            if figure_id is None or figure_id in seen:
                 continue
+            seen.add(figure_id)
             made.append((chunk_id, figure_id, at))
             at += 1
     return made
