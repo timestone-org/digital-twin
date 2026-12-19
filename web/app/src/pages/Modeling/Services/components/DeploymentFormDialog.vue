@@ -30,8 +30,8 @@ const emit = defineEmits<{
 interface DeploymentForm {
   name: string
   versionId: string
-  maxRows: number
-  rateLimit: number
+  maxRows: number | undefined
+  rateLimit: number | undefined
 }
 
 const form = ref<DeploymentForm>({
@@ -43,11 +43,31 @@ const form = ref<DeploymentForm>({
 
 const versionReady = ref(false)
 
+function isValidQuota(value: number | undefined, max: number): value is number {
+  return (
+    value !== undefined && Number.isInteger(value) && value >= 1 && value <= max
+  )
+}
+
+const maxRowsError = computed(() =>
+  isValidQuota(form.value.maxRows, MAX_ROWS)
+    ? undefined
+    : `请输入 1 至 ${MAX_ROWS} 之间的整数`,
+)
+
+const rateLimitError = computed(() =>
+  isValidQuota(form.value.rateLimit, MAX_RATE)
+    ? undefined
+    : `请输入 1 至 ${MAX_RATE} 之间的整数`,
+)
+
 const canSubmit = computed(
   () =>
     versionReady.value &&
     form.value.name.trim() !== '' &&
-    form.value.versionId !== '',
+    form.value.versionId !== '' &&
+    isValidQuota(form.value.maxRows, MAX_ROWS) &&
+    isValidQuota(form.value.rateLimit, MAX_RATE),
 )
 
 // ⚠ 这个弹窗有五个输入，关掉前必须问一句：直接关等于把刚填的一整屏悄悄丢掉
@@ -73,12 +93,20 @@ watch(
 )
 
 function submit(): void {
-  if (props.isBusy || !canSubmit.value) return
+  const { maxRows, rateLimit } = form.value
+  if (
+    props.isBusy ||
+    !canSubmit.value ||
+    !isValidQuota(maxRows, MAX_ROWS) ||
+    !isValidQuota(rateLimit, MAX_RATE)
+  ) {
+    return
+  }
   emit('submit', {
     model_version_id: form.value.versionId,
     name: form.value.name.trim(),
-    max_rows_per_call: form.value.maxRows,
-    rate_limit_per_minute: form.value.rateLimit,
+    max_rows_per_call: maxRows,
+    rate_limit_per_minute: rateLimit,
   })
 }
 </script>
@@ -112,6 +140,8 @@ function submit(): void {
         v-model="form.maxRows"
         label="单次请求行数上限"
         :range="{ min: 1, max: MAX_ROWS }"
+        :error="maxRowsError"
+        required
         hint="允许范围为 1 至 1000 行。"
       >
         <template #label-extra
@@ -124,6 +154,8 @@ function submit(): void {
         v-model="form.rateLimit"
         label="每分钟调用次数上限"
         :range="{ min: 1, max: MAX_RATE }"
+        :error="rateLimitError"
+        required
         hint="允许范围为 1 至 6000 次。"
       >
         <template #label-extra

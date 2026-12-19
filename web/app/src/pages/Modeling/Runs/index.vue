@@ -168,7 +168,13 @@ watch(hasActiveRuns, (isActive) => {
   stopActivePolling()
   if (!isActive) return
   pollTimer = setInterval(() => {
-    if (!runs.loading.value && ops.busyId.value === '') void runs.refresh()
+    if (
+      !runs.isFetching.value &&
+      ops.busyId.value === '' &&
+      !bulk.batch.isBusy.value
+    ) {
+      void runs.refresh({ background: true })
+    }
   }, ACTIVE_POLL_MS)
 })
 watch(

@@ -93,7 +93,8 @@ export async function select(
   if (
     sessionId !== null &&
     sessionId === state.selectedId.value &&
-    state.error.value === ''
+    state.error.value === '' &&
+    !state.hasReplayFailed.value
   ) {
     return
   }

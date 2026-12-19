@@ -129,8 +129,10 @@ function fail<TItem, TProblem>(
   state: PagesState<TItem, TProblem>,
   caught: unknown,
   trail: Trail,
+  isBackground: boolean,
 ): void {
   state.problem.value = state.describe(caught)
+  if (isBackground) return
   state.items.value = []
   state.hasNext.value = false
   state.cursor.value = null
@@ -153,7 +155,7 @@ async function go<TItem, TProblem>(
   const after = trail[trail.length - 1] ?? null
   await state.raced.run((signal) => state.fetcher(after, signal), {
     ok: (page) => accept(state, page, trail),
-    fail: (caught) => fail(state, caught, trail),
+    fail: (caught) => fail(state, caught, trail, isBackground),
     settled: () => {
       state.loading.value = false
       state.isFetching.value = false
