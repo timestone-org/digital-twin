@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import ConfigDict, Field
 
+from lib.web import MAX_PAGE
 from platform_server.apps.modeling.canvas_protocol import omit_canvas_field
 from platform_server.apps.modeling.protocols import ObservationKind
 from platform_server.apps.modeling.schemas.common import (
@@ -24,7 +25,7 @@ class PipelineListQuery(InputModel):
 
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
-    page: int = Field(default=1, ge=1)
+    page: int = Field(default=1, ge=1, le=MAX_PAGE)
     size: int = Field(default=20, ge=1, le=200)
     q: SearchText = None
     should_include_instances: bool = Field(

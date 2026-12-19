@@ -13,6 +13,8 @@ from lib.errors.base import FieldError, ValidationFailed
 
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 200
+MAX_PAGE = 100_000
+MAX_OFFSET = MAX_PAGE * MAX_PAGE_SIZE
 DEFAULT_CURSOR_LIMIT = 100
 CURSOR_FIELD = "after"
 
@@ -59,10 +61,10 @@ class CursorPage[ItemT](BaseModel):
 
 
 def page_params(
-    page: int = Query(default=1, ge=1),
+    page: int = Query(default=1, ge=1, le=MAX_PAGE),
     size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
 ) -> PageParams:
-    """分页依赖。超出 size 上限直接 400，不静默截断。
+    """分页依赖。超出 page 或 size 上限直接 400，不静默截断。
 
     Args: page, size。
     """
