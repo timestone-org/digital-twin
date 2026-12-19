@@ -69,11 +69,14 @@ def capability_of(
     Args: models, profiles（各自此刻能不能用）, default_effort。
     """
     ready = [one.id for one in profiles if one.is_ready]
+    default_model_id = model_profiles.default_id_of(models, profiles)
     return CapabilityOut(
         is_model_enabled=bool(ready),
         skills=skill_catalog(skills),
         models=profiles,
-        default_model_id=model_profiles.default_id_of(models, profiles),
-        default_effort=default_effort,
+        default_model_id=default_model_id,
+        default_effort=models.default_effort_of(
+            default_model_id, default_effort
+        ),
         attachment_suffixes=list(accepted_suffixes()),
     )

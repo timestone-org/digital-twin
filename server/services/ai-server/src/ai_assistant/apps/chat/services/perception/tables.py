@@ -14,12 +14,14 @@
 
 import csv
 import io
+import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 
 from ai_assistant.apps.chat.services.perception.ports import UnsupportedInput
 
@@ -114,6 +116,19 @@ _XLSX_CHUNK_BYTES = 64 * 1024
 _ALLOWED_XLSX_COMPRESS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
 
+_XLSX_CORRUPT_ERRORS = (
+    zipfile.BadZipFile,
+    zlib.error,
+    EOFError,
+    RuntimeError,
+    KeyError,
+    ValueError,
+    OSError,
+    ET.ParseError,
+    InvalidFileException,
+)
+
+
 def _read_xlsx(content: bytes) -> ParsedTable:
     """读 xlsx 的第一张工作表，边读边截，不把整张表读进内存。
 
@@ -125,7 +140,7 @@ def _read_xlsx(content: bytes) -> ParsedTable:
         book = load_workbook(
             io.BytesIO(content), read_only=True, data_only=True
         )
-    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as error:
+    except _XLSX_CORRUPT_ERRORS as error:
         raise UnsupportedTable("这份表格文件已损坏，无法读取") from error
     try:
         sheet = book.worksheets[0] if book.worksheets else None
@@ -135,7 +150,7 @@ def _read_xlsx(content: bytes) -> ParsedTable:
             [_cell(value) for value in row]
             for row in sheet.iter_rows(values_only=True)
         )
-    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as error:
+    except _XLSX_CORRUPT_ERRORS as error:
         raise UnsupportedTable("这份表格文件已损坏，无法读取") from error
     finally:
         book.close()
@@ -216,13 +231,13 @@ def _shape(grid: Iterable[list[str]]) -> ParsedTable:
         if not any(cell.strip() for cell in row):
             continue
         if header is None:
-            header = [cell.strip() for cell in row[:MAX_COLUMNS]]
+            header = [cell.strip()[:MAX_CELL] for cell in row[:MAX_COLUMNS]]
             continue
         if total >= MAX_COUNTED_ROWS:
             return _table(header, kept, total, is_capped=True)
         total += 1
         if len(kept) < MAX_ROWS:
-            kept.append([cell.strip() for cell in row[:MAX_COLUMNS]])
+            kept.append([cell.strip()[:MAX_CELL] for cell in row[:MAX_COLUMNS]])
     if header is None:
         return ParsedTable()
     return _table(header, kept, total, is_capped=False)
@@ -280,7 +295,13 @@ def to_text(table: ParsedTable) -> str:
         lines.append(
             f"（只列了前 {MAX_ROWS} 行，整张表共 {table.total_rows} 行）"
         )
-    return "\n".join(lines)
+    rendered = "\n".join(lines)
+    if len(rendered) > MAX_TEXT_CHARS:
+        return (
+            f"{rendered[:MAX_TEXT_CHARS]}\n"
+            f"（表格内容过长，仅展示前 {MAX_TEXT_CHARS} 字）"
+        )
+    return rendered
 
 
 def summary_of(table: ParsedTable) -> str:

@@ -21,7 +21,7 @@ from ai_assistant.apps.chat.catalog import ASSISTANT_USE
 from ai_assistant.apps.chat.deps import get_advance_deps
 from ai_assistant.apps.chat.schemas.advance import AdvanceIn
 from ai_assistant.apps.chat.services import advance_service
-from ai_assistant.apps.chat.services.perception import UnsupportedInput
+from ai_assistant.apps.chat.services.perception import UnsupportedInput, vision
 from ai_assistant.apps.chat.services.perception.decoders.image import (
     normalised_data_uri,
 )
@@ -67,7 +67,8 @@ async def advance_turn(
     """
     await require_session(session, chat_session_id=session_id, caller=caller)
     images = _checked_images(payload)
-    stream = _frames(deps, session_id, _to_input(payload, images))
+    results = _checked_tool_results(payload)
+    stream = _frames(deps, session_id, _to_input(payload, images, results))
     return ClosingStreamingResponse(
         stream, media_type="text/event-stream", headers=_STREAM_HEADERS
     )
@@ -90,6 +91,31 @@ def _checked_images(payload: AdvanceIn) -> list[str]:
             checked.append(normalised_data_uri(uri, f"第 {at} 张图"))
         except UnsupportedInput as error:
             raise ValidationFailed(str(error)) from error
+    return checked
+
+
+def _checked_tool_results(
+    payload: AdvanceIn,
+) -> list[advance_service.ClientToolResult]:
+    """校验并规范工具回执中附带的截图数据 URI，避免绕过魔数与 SVG 拦截。
+
+    Args: payload。
+    """
+    checked: list[advance_service.ClientToolResult] = []
+    for at, result in enumerate(payload.tool_results, start=1):
+        output = result.output
+        if result.error is None and vision.is_image(output):
+            try:
+                output = normalised_data_uri(str(output), f"第 {at} 条工具截图")
+            except UnsupportedInput as error:
+                raise ValidationFailed(str(error)) from error
+        checked.append(
+            advance_service.ClientToolResult(
+                call_id=result.call_id,
+                output=output,
+                error=result.error,
+            )
+        )
     return checked
 
 
@@ -145,8 +171,13 @@ def _frame_of(item: advance_service.AdvanceEvent) -> str:
 
 
 def _to_input(
-    payload: AdvanceIn, images: list[str]
+    payload: AdvanceIn,
+    images: list[str],
+    results: list[advance_service.ClientToolResult] | None = None,
 ) -> advance_service.AdvanceInput:
+    resolved_results = (
+        results if results is not None else _checked_tool_results(payload)
+    )
     return advance_service.AdvanceInput(
         surface_kind=payload.surface_kind,
         surface_label=payload.surface_label,
@@ -154,12 +185,5 @@ def _to_input(
         client_tools=payload.client_tools,
         user_text=payload.user_text,
         user_images=images,
-        tool_results=[
-            advance_service.ClientToolResult(
-                call_id=result.call_id,
-                output=result.output,
-                error=result.error,
-            )
-            for result in payload.tool_results
-        ],
+        tool_results=resolved_results,
     )

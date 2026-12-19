@@ -60,7 +60,10 @@ async def summary_of(
         and stored.through_seq >= through
     ):
         return stored
-    fold_rows, previous = bounded_fold(dropped, stored, window)
+    previous_stored = (
+        stored if stored is not None and stored.model == stamp else None
+    )
+    fold_rows, previous = bounded_fold(dropped, previous_stored, window)
     folded = await deps.summarizer(loaded.choice.profile).fold(
         fold_rows, through, previous
     )

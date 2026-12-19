@@ -94,6 +94,7 @@ CLIENT_SPECS: tuple[ToolSpec, ...] = (
             ["question", "options"],
         ),
         runs_on="client",
+        is_exclusive=True,
     ),
     ToolSpec(
         name="dataset.read_columns",
