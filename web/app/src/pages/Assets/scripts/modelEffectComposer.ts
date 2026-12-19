@@ -44,6 +44,16 @@ export interface DraftScenarioPreset {
   color: string
   description: string
   presetValues: Record<string, number>
+  /** 自动工况匹配的 AND 条件，编辑往返时完整保留。 */
+  all?: readonly Record<string, unknown>[]
+  /** 自动工况匹配的 OR 条件，编辑往返时完整保留。 */
+  any?: readonly Record<string, unknown>[]
+  /** 自动工况触发时的图层显隐覆写，编辑往返时完整保留。 */
+  layerOverrides?: Record<string, boolean>
+  /** 为 false 表示仅工作台手动模拟预设，不参与自动工况匹配。 */
+  autoMatch?: boolean
+  /** 未被表单直接编辑的其余场景字段，往返时原样保留。 */
+  extra?: Record<string, unknown>
 }
 
 export interface DraftCameraPreset {
@@ -175,6 +185,38 @@ function parseXrayDraft(raw: unknown): DraftXrayConfig {
   }
 }
 
+const KNOWN_SCENARIO_KEYS = new Set([
+  'key',
+  'label',
+  'color',
+  'description',
+  'presetValues',
+  'all',
+  'any',
+  'layerOverrides',
+  'autoMatch',
+])
+
+function cloneRecordList(raw: unknown): Record<string, unknown>[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const out: Record<string, unknown>[] = []
+  for (const item of raw) {
+    if (!isRec(item)) continue
+    const cloned = cloneConfigValue(item)
+    out.push(isRec(cloned) ? cloned : { ...item })
+  }
+  return out
+}
+
+function parseBoolRecord(raw: unknown): Record<string, boolean> | undefined {
+  if (!isRec(raw)) return undefined
+  const out: Record<string, boolean> = {}
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'boolean') out[k] = v
+  }
+  return out
+}
+
 function parseScenarioItem(raw: unknown): DraftScenarioPreset | null {
   if (!isRec(raw)) return null
   const key = readStr(raw.key)
@@ -185,12 +227,24 @@ function parseScenarioItem(raw: unknown): DraftScenarioPreset | null {
       if (typeof v === 'number' && Number.isFinite(v)) presetValues[k] = v
     }
   }
+  const all = cloneRecordList(raw.all)
+  const any = cloneRecordList(raw.any)
+  const layerOverrides = parseBoolRecord(raw.layerOverrides)
+  const extra: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(raw)) {
+    if (!KNOWN_SCENARIO_KEYS.has(k)) extra[k] = cloneConfigValue(v)
+  }
   return {
     key,
     label: readStr(raw.label, key),
     color: readStr(raw.color, '#00e5ff'),
     description: readStr(raw.description),
     presetValues,
+    ...(all !== undefined ? { all } : {}),
+    ...(any !== undefined ? { any } : {}),
+    ...(layerOverrides !== undefined ? { layerOverrides } : {}),
+    ...(typeof raw.autoMatch === 'boolean' ? { autoMatch: raw.autoMatch } : {}),
+    ...(Object.keys(extra).length > 0 ? { extra } : {}),
   }
 }
 
@@ -394,13 +448,30 @@ function serializeExtras(
     }
   }
   if (extras.scenarios.length > 0) {
-    out.scenarios = extras.scenarios.map((item) => ({
-      key: item.key,
-      label: item.label.trim() || item.key,
-      color: item.color || '#00e5ff',
-      description: item.description.trim(),
-      presetValues: { ...item.presetValues },
-    }))
+    out.scenarios = extras.scenarios.map((item) => {
+      const clonedExtra =
+        item.extra !== undefined ? cloneConfigValue(item.extra) : undefined
+      return {
+        ...(isRec(clonedExtra) ? clonedExtra : {}),
+        key: item.key,
+        label: item.label.trim() || item.key,
+        color: item.color || '#00e5ff',
+        description: item.description.trim(),
+        presetValues: { ...item.presetValues },
+        ...(item.all !== undefined
+          ? { all: item.all.map((cond) => cloneConfigValue(cond)) }
+          : {}),
+        ...(item.any !== undefined
+          ? { any: item.any.map((cond) => cloneConfigValue(cond)) }
+          : {}),
+        ...(item.layerOverrides !== undefined
+          ? { layerOverrides: { ...item.layerOverrides } }
+          : {}),
+        ...(typeof item.autoMatch === 'boolean'
+          ? { autoMatch: item.autoMatch }
+          : {}),
+      }
+    })
   }
   if (extras.cameraPresets.length > 0) {
     out.cameraPresets = extras.cameraPresets.map((item) => ({

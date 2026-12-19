@@ -49,6 +49,7 @@ function matchesScenario(
   spec: EffectScenarioSpec,
   readVar: (key: string) => number,
 ): boolean {
+  if (spec.autoMatch === false) return false
   const allOk = spec.all.every((c) => matchesCondition(c, readVar))
   const anyOk =
     spec.any.length === 0 || spec.any.some((c) => matchesCondition(c, readVar))

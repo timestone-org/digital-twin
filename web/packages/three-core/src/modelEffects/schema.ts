@@ -86,6 +86,8 @@ export interface EffectScenarioSpec {
   all: readonly EffectScenarioCondition[]
   any: readonly EffectScenarioCondition[]
   layerOverrides: Readonly<Record<string, boolean>>
+  /** 仅用于工作台模拟预设，不参与运行态自动工况匹配。 */
+  autoMatch?: boolean
 }
 
 export interface AirflowStreamlineSpec {
@@ -894,6 +896,14 @@ function parseScenario(raw: unknown): EffectScenarioSpec | null {
   const any = (Array.isArray(raw.any) ? raw.any : [])
     .map(parseScenarioCondition)
     .filter((c): c is EffectScenarioCondition => c !== null)
+  const hasPresetValues =
+    isRec(raw.presetValues) &&
+    Object.values(raw.presetValues).some(
+      (v) => typeof v === 'number' && Number.isFinite(v),
+    )
+  const isManualPreset =
+    raw.autoMatch === false ||
+    (all.length === 0 && any.length === 0 && hasPresetValues)
   return {
     key,
     label: str(raw.label, key),
@@ -902,6 +912,7 @@ function parseScenario(raw: unknown): EffectScenarioSpec | null {
     all,
     any,
     layerOverrides: parseBoolMap(raw.layerOverrides),
+    ...(isManualPreset ? { autoMatch: false } : {}),
   }
 }
 

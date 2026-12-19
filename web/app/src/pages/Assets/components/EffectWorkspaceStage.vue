@@ -13,7 +13,6 @@ import {
   createWebGLRenderer,
   disposeScene,
   disposeSceneGraph,
-  inspectModelStructure,
   useRenderLoop,
   type EffectAnchorPreset,
   type EffectPluginDiagnostic,
@@ -34,16 +33,17 @@ import {
   watch,
 } from 'vue'
 
-import { uploadEffectPluginThumbnail } from '@/api/effectPlugins'
 import { useAuthStore } from '@/stores/auth'
 import {
   applyStageCameraPreset,
   applyStagePreviewCamera,
+  attachStageModelRoot,
   buildStageModelEffectArgs,
-  captureCleanStageSnapshot,
+  captureAndUploadStageCover,
   captureStageCameraSnapshot,
   diagnosticStatusBadge,
   disposeStageHelpers,
+  isReadyForAutoCover,
   resolveStageModelRoot,
   singleSpecIdentity,
   syncStageHelpers,
@@ -105,6 +105,7 @@ const showAxes = ref(false)
 const showBbox = ref(false)
 const capturingCover = ref(false)
 
+let disposed = false
 let modelAbort: AbortController | null = null
 let mountedSpecKey = ''
 let configTimer: ReturnType<typeof setTimeout> | null = null
@@ -214,7 +215,7 @@ function syncModelEffect(): void {
 }
 
 async function mountSinglePluginOnStage(): Promise<void> {
-  if (props.mode !== 'single') return
+  if (disposed || core.value === null || props.mode !== 'single') return
   const root = stageModel.value
   const spec = props.spec
   if (root === null || spec === null) {
@@ -238,11 +239,25 @@ async function mountSinglePluginOnStage(): Promise<void> {
     headers,
     activeCoordTransform.value ?? undefined,
   )
+  if (disposed || core.value === null) singleHost.dispose()
+  else if (stageModel.value !== root) singleHost.clear()
+}
+
+function isStageLoadActive(
+  scene: SceneCore,
+  controller: AbortController,
+): boolean {
+  return (
+    !disposed &&
+    !controller.signal.aborted &&
+    modelAbort === controller &&
+    core.value === scene
+  )
 }
 
 async function loadStageModel(): Promise<void> {
   const scene = core.value
-  if (scene === null) return
+  if (disposed || scene === null) return
   modelAbort?.abort()
   const controller = new AbortController()
   modelAbort = controller
@@ -255,31 +270,30 @@ async function loadStageModel(): Promise<void> {
       controller.signal,
     )
     if (nextRoot === null) return
+    if (!isStageLoadActive(scene, controller)) {
+      disposeSceneGraph(nextRoot)
+      return
+    }
     releaseStage()
     stageModel.value = nextRoot
-    scene.modelRoot.add(nextRoot)
-    applyStagePreviewCamera(
+    const { coordTransform, structure } = attachStageModelRoot({
       scene,
-      nextRoot,
-      props.mode,
-      hasRealModel.value,
-      props.previewSpec,
-    )
-    if (props.mode === 'single') {
-      const nextTransform = hasRealModel.value
-        ? computeAutoCoordTransform(nextRoot)
-        : null
-      activeCoordTransform.value = nextTransform
-      emit('coordTransform', nextTransform)
-    } else {
-      activeCoordTransform.value = props.coordTransform
-    }
-    syncStageHelpers(helpers, scene, nextRoot, showAxes.value, showBbox.value)
-    emit('structure', inspectModelStructure(nextRoot))
+      root: nextRoot,
+      mode: props.mode,
+      hasRealModel: hasRealModel.value,
+      previewSpec: props.previewSpec,
+      coordTransform: props.coordTransform,
+      helpers,
+      showAxes: showAxes.value,
+      showBbox: showBbox.value,
+    })
+    activeCoordTransform.value = coordTransform
+    if (props.mode === 'single') emit('coordTransform', coordTransform)
+    emit('structure', structure)
     if (props.mode === 'single') await mountSinglePluginOnStage()
     else syncModelEffect()
   } catch (caught) {
-    if (!controller.signal.aborted) {
+    if (isStageLoadActive(scene, controller)) {
       modelError.value =
         caught instanceof Error ? caught.message : '加载预览舞台失败'
     }
@@ -297,29 +311,29 @@ function setCoordTransformInPlace(ct: StageCoordTransform): void {
   else modelHost.setCoordTransform(ct)
 }
 
-function applyAutoFit(): void {
-  const root = stageModel.value
-  if (root === null) return
-  const next = computeAutoCoordTransform(root)
+function emitCoordTransform(next: StageCoordTransform): void {
   setCoordTransformInPlace(next)
   emit('coordTransform', next)
+}
+
+function applyAutoFit(): void {
+  if (stageModel.value !== null)
+    emitCoordTransform(computeAutoCoordTransform(stageModel.value))
 }
 
 function applyAnchorPreset(preset: EffectAnchorPreset): void {
-  const root = stageModel.value
-  if (root === null) return
-  const next = computeAnchorCoordTransform(
-    root,
-    preset,
-    activeCoordTransform.value?.scale,
-  )
-  setCoordTransformInPlace(next)
-  emit('coordTransform', next)
+  if (stageModel.value !== null)
+    emitCoordTransform(
+      computeAnchorCoordTransform(
+        stageModel.value,
+        preset,
+        activeCoordTransform.value?.scale,
+      ),
+    )
 }
 
 function onManualCoordChange(next: StageCoordTransform): void {
-  setCoordTransformInPlace(next)
-  emit('coordTransform', next)
+  emitCoordTransform(next)
 }
 
 function toggleHelper(which: 'axes' | 'bbox'): void {
@@ -359,19 +373,14 @@ async function captureCover(isAuto = false): Promise<void> {
   const scene = core.value
   const pluginId = props.coverPluginId?.trim() ?? ''
   if (scene === null || pluginId === '' || capturingCover.value) return
-  const dataUrl = captureCleanStageSnapshot(scene, helpers)
-  if (dataUrl === null) {
-    if (!isAuto) toast.error('当前画面暂无法截取封面')
-    return
-  }
   capturingCover.value = true
   try {
-    const updated = await uploadEffectPluginThumbnail(pluginId, dataUrl)
-    emit('coverUpdated', pluginId, updated.thumbnailUrl)
-    if (!isAuto) toast.success('已更新特效封面')
-  } catch (caught) {
-    if (!isAuto) {
-      toast.error(caught instanceof Error ? caught.message : '封面上传失败')
+    const res = await captureAndUploadStageCover(scene, helpers, pluginId)
+    if (res.ok) {
+      emit('coverUpdated', pluginId, res.thumbnailUrl)
+      if (!isAuto) toast.success('已更新特效封面')
+    } else if (!isAuto) {
+      toast.error(res.message)
     }
   } finally {
     capturingCover.value = false
@@ -445,13 +454,7 @@ watch(
   () => props.variables,
   (next) => {
     if (props.mode === 'single') singleHost.setVariables(next)
-    else {
-      modelHost.setValues(
-        undefined,
-        buildStageModelEffectArgs(next, previewTheme.value, previewXray.value)
-          .overrides,
-      )
-    }
+    else applyModelOverrides()
   },
   { deep: true },
 )
@@ -480,19 +483,18 @@ watch(
     () => stageModel.value,
   ],
   ([auto, canCap, pluginId, status, loading, root]) => {
-    if (
-      props.mode !== 'single' ||
-      !auto ||
-      !canCap ||
-      !pluginId ||
-      hasCapturedAutoCover ||
-      loading ||
-      root === null ||
-      status !== 'active' ||
-      core.value === null
-    ) {
-      return
-    }
+    const ready = isReadyForAutoCover({
+      mode: props.mode,
+      auto,
+      canCap,
+      pluginId,
+      alreadyCaptured: hasCapturedAutoCover,
+      loading,
+      hasRoot: root !== null,
+      status,
+      hasCore: core.value !== null,
+    })
+    if (!ready) return
     hasCapturedAutoCover = true
     autoCaptureRaf = requestAnimationFrame(() => {
       autoCaptureRaf = null
@@ -515,6 +517,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   if (configTimer !== null) clearTimeout(configTimer)
   if (autoCaptureRaf !== null) cancelAnimationFrame(autoCaptureRaf)
   modelAbort?.abort()

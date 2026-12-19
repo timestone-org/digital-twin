@@ -120,6 +120,69 @@ describe('素材徽章与 v2 扩展配置往返', () => {
     expect(parsed.extras.themes).toHaveLength(1)
   })
 
+  it('parseV2Draft 与 buildV2Definition 往返保留工况的 all、any、layerOverrides 与 autoMatch', () => {
+    const raw: Record<string, unknown> = {
+      schemaVersion: 2,
+      name: '带条件工况方案',
+      description: '',
+      coordTransform: defaultCoordTransform(),
+      plugins: [],
+      scenarios: [
+        {
+          key: 'fault',
+          label: '故障告警',
+          color: '#ef4444',
+          description: '超频报警',
+          all: [{ var: 'fanFrequency', op: 'gt', value: 60 }],
+          any: [{ var: 'alarmFlag', op: 'gte', value: 1 }],
+          layerOverrides: { airflow: false, thermal: true },
+          presetValues: { fanFrequency: 65 },
+        },
+        {
+          key: 'sim_preset',
+          label: '工况预设 1',
+          color: '#00e5ff',
+          description: '',
+          presetValues: { fanFrequency: 30 },
+          autoMatch: false,
+        },
+      ],
+    }
+    const draft = parseV2Draft(raw)
+    expect(draft.extras.scenarios[0]?.all).toEqual([
+      { var: 'fanFrequency', op: 'gt', value: 60 },
+    ])
+    expect(draft.extras.scenarios[0]?.any).toEqual([
+      { var: 'alarmFlag', op: 'gte', value: 1 },
+    ])
+    expect(draft.extras.scenarios[0]?.layerOverrides).toEqual({
+      airflow: false,
+      thermal: true,
+    })
+    expect(draft.extras.scenarios[1]?.autoMatch).toBe(false)
+
+    const rebuilt = buildV2Definition({
+      name: '带条件工况方案',
+      description: '',
+      coordTransform: draft.coordTransform,
+      slots: draft.slots,
+      catalogBySlug: new Map(),
+      extras: draft.extras,
+    })
+    const scenarios = rebuilt.scenarios as Record<string, unknown>[]
+    expect(scenarios[0]?.all).toEqual([
+      { var: 'fanFrequency', op: 'gt', value: 60 },
+    ])
+    expect(scenarios[0]?.any).toEqual([
+      { var: 'alarmFlag', op: 'gte', value: 1 },
+    ])
+    expect(scenarios[0]?.layerOverrides).toEqual({
+      airflow: false,
+      thermal: true,
+    })
+    expect(scenarios[1]?.autoMatch).toBe(false)
+  })
+
   it('ModelEffectExtrasPanel 支持切换外壳透视、存当前模拟值为工况与记录视角', async () => {
     const emitted: ReturnType<typeof defaultSchemeExtras>[] = []
     const captureSpy = vi.fn()
@@ -144,6 +207,7 @@ describe('素材徽章与 v2 扩展配置往返', () => {
     expect(emitted.at(-1)?.scenarios[0]?.presetValues).toEqual({
       fanFrequency: 45,
     })
+    expect(emitted.at(-1)?.scenarios[0]?.autoMatch).toBe(false)
 
     const captureBtn = wrapper
       .findAllComponents(DtButton)

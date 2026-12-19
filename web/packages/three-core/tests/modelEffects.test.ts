@@ -576,6 +576,42 @@ describe('自动工况匹配与扩展三机特效能力', () => {
     ).toBe('vent')
   })
 
+  it('仅含 presetValues 或标记 autoMatch=false 的模拟预设不会在运行态无条件抢占工况', () => {
+    const pkg = parseModelEffectPackage({
+      ...sampleRawPackage(),
+      scenarios: [
+        {
+          key: 'sim_only',
+          label: '模拟预设 1',
+          color: '#00e5ff',
+          presetValues: { fanFrequency: 45 },
+        },
+        {
+          key: 'sim_empty',
+          label: '空模拟预设',
+          color: '#00e5ff',
+          autoMatch: false,
+          presetValues: {},
+        },
+        {
+          key: 'fault',
+          label: '故障告警',
+          color: '#ef4444',
+          all: [{ var: 'fanFrequency', op: 'gt', value: 60 }],
+        },
+      ],
+    })
+    const readFrom = (vals: Record<string, number>) => (k: string) =>
+      vals[k] ?? 0
+    expect(
+      evaluateEffectScenario(pkg.scenarios, readFrom({ fanFrequency: 0 })),
+    ).toBeNull()
+    expect(
+      evaluateEffectScenario(pkg.scenarios, readFrom({ fanFrequency: 65 }))
+        ?.key,
+    ).toBe('fault')
+  })
+
   it('应用场景图层覆盖并遵守 用户覆写 > 配置覆写 > 场景覆写 优先级', () => {
     const { root } = makeFakeModel()
     const base = sampleRawPackage()
