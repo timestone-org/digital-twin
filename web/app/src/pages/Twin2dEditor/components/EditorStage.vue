@@ -31,7 +31,7 @@ import type {
   Twin2dNodeStyle,
   Twin2dWaypoint,
 } from '@dt/twin2d'
-import { computed, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 
 import { addEdge } from '../scripts/edgeOps'
 import { markSnapBox, nodeSnapBox, pointsBox } from '../scripts/entityBoxes'
@@ -362,10 +362,18 @@ function pickMany(
 ): void {
   props.selection.selectMany(kind, ids, additive)
 }
+const canvasRef = ref<{ cancelGesture: () => boolean } | null>(null)
+
+function cancelGesture(): boolean {
+  return canvasRef.value?.cancelGesture() ?? false
+}
+
+defineExpose({ cancelGesture })
 </script>
 
 <template>
   <EditorCanvas
+    ref="canvasRef"
     :canvas="config.canvas"
     :fit-request="fitAt"
     @background-down="marqueeSource = $event"

@@ -39,7 +39,7 @@ import {
   DtNumberInput,
   DtSelect,
 } from '@dt/ui'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import {
   TWIN_2D_UNIT_RANGE,
@@ -110,8 +110,28 @@ const usedBy = computed(
   () => twin2dEdgeStyleUsage(props.config, props.edgeStyle.id).length,
 )
 
-/** 虚线节奏摆成一行文本。 */
-const dashText = computed(() => props.edgeStyle.flow.dash.join(' '))
+/** 虚线节奏输入草稿：获焦时留住原文，避免末尾空格在敲数字前被吃掉。 */
+const dashDraft = ref('')
+const dashFocused = ref(false)
+
+watch(
+  () => [props.edgeStyle.id, props.edgeStyle.flow.dash] as const,
+  () => {
+    if (!dashFocused.value) {
+      dashDraft.value = props.edgeStyle.flow.dash.join(' ')
+    }
+  },
+  { immediate: true },
+)
+
+function onDashFocusIn(): void {
+  dashFocused.value = true
+}
+
+function onDashFocusOut(): void {
+  dashFocused.value = false
+  dashDraft.value = props.edgeStyle.flow.dash.join(' ')
+}
 
 /**
  * 把补丁落到整份配置上。
@@ -201,6 +221,7 @@ function writeFont<K extends keyof FontValue>(
  * @param raw 框里的原文
  */
 function setDash(raw: string): void {
+  dashDraft.value = raw
   const dash = raw
     .trim()
     .split(DASH_SEP)
@@ -357,16 +378,18 @@ function endMerge(): void {
         data-test="edge-style-flow-on"
         @update:model-value="writeFlow({ enabled: $event })"
       />
-      <DtInput
-        :model-value="dashText"
-        label="虚线间隔模式"
-        help="按顺序填写线段长度与空白长度。例如 6 6 表示交替显示等长的线段和空白。"
-        placeholder="6 6"
-        hint="以空格或逗号分隔，无效项将被忽略。"
-        size="sm"
-        data-test="edge-style-flow-dash"
-        @update:model-value="setDash"
-      />
+      <div @focusin="onDashFocusIn" @focusout="onDashFocusOut">
+        <DtInput
+          :model-value="dashDraft"
+          label="虚线间隔模式"
+          help="按顺序填写线段长度与空白长度。例如 6 6 表示交替显示等长的线段和空白。"
+          placeholder="6 6"
+          hint="以空格或逗号分隔，无效项将被忽略。"
+          size="sm"
+          data-test="edge-style-flow-dash"
+          @update:model-value="setDash"
+        />
+      </div>
       <DtNumberInput
         :model-value="edgeStyle.flow.durationMs"
         :range="DURATION_RANGE"

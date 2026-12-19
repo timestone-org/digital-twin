@@ -12,7 +12,9 @@
  * ⚠ 只搬样式，不搬节点与连线：包里没有实例，所以改名不牵连任何东西。
  */
 import {
+  TWIN_2D_BUILTIN_NODE_STYLE_MAP,
   TWIN_2D_CONFIG_VERSION,
+  TWIN_2D_EDGE_PRESETS,
   isRecord,
   normalizeEdgeStyles,
   normalizeNodeStyles,
@@ -86,6 +88,8 @@ const FIRST_VERSION = 1
 interface Twin2dMerge<T extends { id: string }> {
   existing: readonly T[]
   incoming: readonly T[]
+  /** 预置样式 id；撞上时也算冲突，避免 rename/skip 静默覆盖内置样式。 */
+  builtinIds: ReadonlySet<string>
   mode: Twin2dImportMode
   /** 换 id 生一份新的；泛型里直接 `{ ...item, id }` 收窄不回 `T`。 */
   rename: (item: T, id: string) => T
@@ -124,7 +128,10 @@ function takeOne<T extends { id: string }>(
     return
   }
   if (input.mode === 'overwrite') {
-    state.list = state.list.map((row) => (row.id === item.id ? item : row))
+    const exists = state.list.some((row) => row.id === item.id)
+    state.list = exists
+      ? state.list.map((row) => (row.id === item.id ? item : row))
+      : [...state.list, item]
     state.overwritten.push(item.id)
     return
   }
@@ -146,7 +153,10 @@ function mergeInto<T extends { id: string }>(
 ): { list: readonly T[]; report: Twin2dImportReport } {
   const state: Twin2dMergeState<T> = {
     list: input.existing,
-    taken: new Set(input.existing.map((item) => item.id)),
+    taken: new Set([
+      ...input.existing.map((item) => item.id),
+      ...input.builtinIds,
+    ]),
     added: [],
     renamed: [],
     overwritten: [],
@@ -277,9 +287,20 @@ export function importTwin2dStyles(
   mode: Twin2dImportMode = 'rename',
   makeId: Twin2dIdFactory = newTwin2dId,
 ): Twin2dImportResult {
+  const usedNodeBuiltins = new Set(
+    config.nodes
+      .map((node) => node.styleId)
+      .filter((id) => TWIN_2D_BUILTIN_NODE_STYLE_MAP.has(id)),
+  )
+  const usedEdgeBuiltins = new Set(
+    config.edges
+      .map((edge) => edge.styleId)
+      .filter((id) => TWIN_2D_EDGE_PRESETS.some((style) => style.id === id)),
+  )
   const nodes = mergeInto<Twin2dNodeStyle>({
     existing: config.styles,
     incoming: pkg.styles,
+    builtinIds: usedNodeBuiltins,
     mode,
     rename: (style, id) => ({ ...style, id }),
     makeId,
@@ -287,6 +308,7 @@ export function importTwin2dStyles(
   const edges = mergeInto<Twin2dEdgeStyle>({
     existing: config.edgeStyles,
     incoming: pkg.edgeStyles,
+    builtinIds: usedEdgeBuiltins,
     mode,
     rename: (style, id) => ({ ...style, id }),
     makeId,

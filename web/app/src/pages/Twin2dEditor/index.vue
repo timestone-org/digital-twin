@@ -68,6 +68,7 @@ const selection = createTwin2dSelection()
 const showIssues = ref(false)
 /** 画布层按这个信号取一次景；「适应」每按一次加一。 */
 const fitRequest = ref(0)
+const stageRef = ref<{ cancelGesture: () => boolean } | null>(null)
 /** 样式库抽屉开着没有。 */
 const libraryOpen = ref(false)
 // ⚠ 编辑面开着时抽屉已经关闭，键盘手势仍必须暂停。
@@ -157,6 +158,9 @@ function endMerge(): void {
   page.doc.value?.endMerge()
 }
 
+const isOverlayOpen = (): boolean =>
+  libraryOpen.value || styleEditId.value !== '' || edgeStyleEditId.value !== ''
+
 const commands = createTwin2dCommands({
   config: () => config.value,
   selection,
@@ -166,6 +170,8 @@ const commands = createTwin2dCommands({
   undo: () => page.doc.value?.undo(),
   redo: () => page.doc.value?.redo(),
   save: () => void save(),
+  cancelGesture: () => stageRef.value?.cancelGesture() ?? false,
+  isOverlayOpen,
   selectedPrim: () => selectedPrim.value,
   pickPrim: (primId) => {
     selectedPrim.value = primId
@@ -178,10 +184,7 @@ useTwin2dShortcuts({
   grid: () => config.value?.canvas.grid ?? 0,
   // ⚠ 编辑面也算一道覆盖层：它开着的时候抽屉已经被 `focusStyle` 关掉了，只认
   //   `libraryOpen` 的话这道硬闸自己失效，Delete 会去删画布上选中的那个节点
-  suspended: () =>
-    libraryOpen.value ||
-    styleEditId.value !== '' ||
-    edgeStyleEditId.value !== '',
+  suspended: isOverlayOpen,
 })
 
 /**
@@ -433,6 +436,7 @@ onBeforeUnmount(page.dispose)
                   :data-fit-request="fitRequest"
                 >
                   <EditorStage
+                    ref="stageRef"
                     :config="config"
                     :selection="selection"
                     :fit-request="fitRequest"

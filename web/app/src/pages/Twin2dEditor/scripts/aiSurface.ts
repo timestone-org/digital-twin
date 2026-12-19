@@ -61,12 +61,23 @@ const BRIEF_KINDS: Readonly<Record<Twin2dPickKind, string>> = {
   marks: 'mark',
 }
 
+/** 快照里最多列出多少条选中项：防止全选几百个实体突破后端 40k 上下文上限。 */
+const MAX_SNAPSHOT_SELECTED = 50
+/** 单条选中名片名称最大字符数。 */
+const MAX_BRIEF_NAME = 120
+
 /** 快照里选中的一个。 */
 interface Twin2dBrief {
   kind: string
   id: string
   /** 用户在大纲里看到的那个名字。 */
   name: string
+}
+
+function clipBriefName(name: string): string {
+  return name.length > MAX_BRIEF_NAME
+    ? `${name.slice(0, MAX_BRIEF_NAME)}…`
+    : name
 }
 
 /** 造出 2D 孪生编辑器这个工作面。 */
@@ -84,7 +95,8 @@ export function createTwin2dSurface(deps: Twin2dSurfaceDeps): AiSurface {
 function snapshotOf(deps: Twin2dSurfaceDeps): SurfaceSnapshot {
   const config = deps.config()
   if (config === null) return { is_ready: false }
-  const selected = briefsOf(deps, config)
+  const allSelected = briefsOf(deps, config)
+  const selected = allSelected.slice(-MAX_SNAPSHOT_SELECTED)
   return {
     is_ready: true,
     node_id: deps.nodeId(),
@@ -104,7 +116,9 @@ function snapshotOf(deps: Twin2dSurfaceDeps): SurfaceSnapshot {
     //   与右栏检查器画的是同一个
     selected_id: selected.at(-1)?.id ?? null,
     selected_ids: selected.map((one) => one.id),
-    selected: selected,
+    selected,
+    selected_count: allSelected.length,
+    selected_truncated: allSelected.length > MAX_SNAPSHOT_SELECTED,
   }
 }
 
@@ -126,7 +140,7 @@ function briefsOf(
     kind: BRIEF_KINDS[pick.kind],
     id,
     // 大纲那一行的主名，就是用户嘴里的「这个」；查不到退回 id
-    name: rows.find((row) => row.key === id)?.title ?? id,
+    name: clipBriefName(rows.find((row) => row.key === id)?.title ?? id),
   }))
 }
 
