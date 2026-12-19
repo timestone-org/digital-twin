@@ -1095,6 +1095,116 @@ it('按名称跨页收集多个目标后逐个改名，不依赖界面多选且�
   expect(shot.selected_ids).toEqual(['other'])
 })
 
+describe('能量流多子槽绑定', () => {
+  function flowConfig(): TwinConfig {
+    return normalizeTwinConfig({
+      flows: [
+        { id: 'f1', name: '1号冷媒流' },
+        { id: 'f2', name: '2号冷媒流' },
+      ],
+    })
+  }
+
+  it('读绑定、写绑定、读实时值与照抄绑定均完整支持 flowValues.active 子槽', async () => {
+    const { surface, write, writeMany } = setup({
+      config: flowConfig(),
+      samples: {
+        'src:F1_INT': {
+          state: 'ok',
+          value: 0.8,
+          timestampMs: 10,
+          quality: 'good',
+        },
+        'src:F1_ON': {
+          state: 'ok',
+          value: true,
+          timestampMs: 10,
+          quality: 'good',
+        },
+      },
+    })
+
+    const initial = await run(surface, 'dashboard.read_bindings', {
+      slot_key: 'flowValues',
+    })
+    const slots = initial.slots as {
+      key: string
+      row_count: number
+      rows: { field_key: string; entity_id: string }[]
+    }[]
+    expect(slots[0]?.row_count).toBe(2)
+    expect(slots[0]?.rows.map((row) => row.field_key)).toEqual([
+      'flowValues[0].intensity',
+      'flowValues[0].active',
+      'flowValues[1].intensity',
+      'flowValues[1].active',
+    ])
+
+    const written = await run(surface, 'dashboard.write_binding', {
+      field_key: 'flowValues[0].active',
+      node_key: 'src:F1_ON',
+    })
+    expect(written).toMatchObject({
+      ok: true,
+      field_key: 'flowValues[0].active',
+      entity: '1号冷媒流',
+      source_kind: 'opcua',
+    })
+    expect(write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fieldKey: 'flowValues[0].active',
+        nodeKey: 'src:F1_ON',
+      }),
+    )
+
+    await run(surface, 'dashboard.write_binding', {
+      field_key: 'flowValues[0].intensity',
+      node_key: 'src:F1_INT',
+    })
+
+    const values = await run(surface, 'dashboard.read_values', {
+      slot_key: 'flowValues',
+      entity_id: 'f1',
+    })
+    const items = values.items as {
+      field_key: string
+      value: unknown
+      status: string
+    }[]
+    expect(items).toEqual([
+      expect.objectContaining({
+        field_key: 'flowValues[0].intensity',
+        value: 0.8,
+        status: 'has_value',
+      }),
+      expect.objectContaining({
+        field_key: 'flowValues[0].active',
+        value: true,
+        status: 'has_value',
+      }),
+    ])
+
+    const plan = await run(surface, 'dashboard.copy_bindings', {
+      from_entity_id: 'f1',
+      to_entity_id: 'f2',
+    })
+    expect(plan.skipped).toEqual([])
+    expect(plan.copied).toEqual([
+      expect.objectContaining({
+        from_field_key: 'flowValues[0].intensity',
+        to_field_key: 'flowValues[1].intensity',
+        node_key: 'src:F1_INT',
+      }),
+      expect.objectContaining({
+        from_field_key: 'flowValues[0].active',
+        to_field_key: 'flowValues[1].active',
+        node_key: 'src:F1_ON',
+      }),
+    ])
+    expect(writeMany).toHaveBeenCalledTimes(1)
+  })
+})
+
 function targetIds(items: unknown): string[] {
   if (!Array.isArray(items)) throw new Error('缺少工具名片数组')
   return items.map((item: unknown) => {

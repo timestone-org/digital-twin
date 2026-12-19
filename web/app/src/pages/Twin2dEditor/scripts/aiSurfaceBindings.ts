@@ -36,6 +36,7 @@ import {
   toolValueReport,
   type ToolValueReport,
 } from '@/features/ai/valueReport'
+import { expandSubSlotRows } from '@/features/dashboard/bindingSlots'
 import { createBinding } from '@/features/dashboard/editorDoc'
 import {
   bindingReportQuery,
@@ -107,7 +108,10 @@ function readBindings(
     nodeId: deps.nodeId(),
     moduleType: deps.moduleType(),
     nodeLabel: deps.nodeLabel(),
-    rows: twin2dBindingRows(twin2dConfigOf(deps)),
+    rows: expandSubSlotRows(
+      twin2dBindingRows(twin2dConfigOf(deps)),
+      TWIN_2D_VIEW_BINDINGS,
+    ),
     bindings: deps.bindings(),
     slotLabels: SLOT_LABELS,
     query: bindingReportQuery(call.arguments),
@@ -126,7 +130,10 @@ function readValues(
       node_id: optionalReadNodeId(call.arguments),
     },
   })
-  const rows = twin2dBindingRows(twin2dConfigOf(deps))
+  const rows = expandSubSlotRows(
+    twin2dBindingRows(twin2dConfigOf(deps)),
+    TWIN_2D_VIEW_BINDINGS,
+  )
   return toolValueReport(call.arguments, {
     rows: pairRows(rows, deps.bindings(), TWIN_2D_VIEW_BINDINGS),
     read: deps.read,
@@ -155,7 +162,10 @@ function alignRowsOf(
   config: Twin2dConfig,
   entityId: string,
 ): BindingRowInput[] {
-  return twin2dRowsOfEntity(config, entityId).map((row) => ({
+  return expandSubSlotRows(
+    twin2dRowsOfEntity(config, entityId),
+    TWIN_2D_VIEW_BINDINGS,
+  ).map((row) => ({
     ...row,
     label: alignLabelOf(row),
   }))

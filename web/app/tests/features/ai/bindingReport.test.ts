@@ -270,4 +270,38 @@ describe('靠现成行表摊', () => {
       rowCount: 2,
     })
   })
+
+  it('多子槽展开后的行表按实体行号去重计数', () => {
+    const expanded: BindingRowInput[] = [
+      {
+        slotKey: 'edgeValues',
+        index: 0,
+        fieldKey: 'edgeValues[0].active',
+        label: '连线1',
+        entityId: 'e1',
+      },
+      {
+        slotKey: 'edgeValues',
+        index: 0,
+        fieldKey: 'edgeValues[0].direction',
+        label: '连线1',
+        entityId: 'e1',
+      },
+      {
+        slotKey: 'edgeValues',
+        index: 0,
+        fieldKey: 'edgeValues[0].value',
+        label: '连线1',
+        entityId: 'e1',
+      },
+    ]
+    const slots = slotsFromRows(expanded, { edgeValues: '连线读数' })
+    expect(slots).toEqual([
+      expect.objectContaining({
+        key: 'edgeValues',
+        label: '连线读数',
+        rowCount: 1,
+      }),
+    ])
+  })
 })

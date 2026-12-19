@@ -30,6 +30,32 @@ export function rowFieldKey(
   return `${slotKey}[${index}].${sub}`
 }
 
+/**
+ * 按槽声明的 `arrayFields` 把实体级行表展开到每个可绑子槽；单子槽或无声明原样保留。
+ * ⚠ 保留底层行表「每实体一行」的不变量（计数/重排/界面标题依赖它），只在需要逐子槽
+ * 读写、校验或照抄的入口显式展开。
+ */
+export function expandSubSlotRows<
+  T extends { slotKey: string; index: number; fieldKey: string },
+>(rows: readonly T[], specs: readonly BindingSpec[]): T[] {
+  const subsBySlot = new Map(
+    specs
+      .filter(
+        (spec) => spec.isArray === true && (spec.arrayFields?.length ?? 0) > 1,
+      )
+      .map((spec) => [spec.key, spec.arrayFields ?? []]),
+  )
+  if (subsBySlot.size === 0) return [...rows]
+  return rows.flatMap((row) => {
+    const subs = subsBySlot.get(row.slotKey)
+    if (subs === undefined) return [row]
+    return subs.map((sub) => ({
+      ...row,
+      fieldKey: rowFieldKey(row.slotKey, row.index, sub.key),
+    }))
+  })
+}
+
 /** 一个数组槽当前有几行：按已有绑定里出现过的最大行号 + 1。 */
 export function arrayRowCount(
   bindings: readonly BindingPayload[],

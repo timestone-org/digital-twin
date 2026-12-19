@@ -7,6 +7,7 @@ import type { BindingPayload, BindingSpec } from '@dt/contracts'
 
 import {
   arrayRowCount,
+  expandSubSlotRows,
   rowFieldKey,
   slotGroups,
   slotRows,
@@ -95,6 +96,29 @@ describe('摊成面板行', () => {
     expect(groups).toHaveLength(1)
     expect(groups[0]?.rowIndex).toBeNull()
     expect(groups[0]?.title).toBeNull()
+  })
+
+  it('按槽声明展开多子槽行表，单子槽与无声明槽原样保留', () => {
+    const rows = [
+      { slotKey: 'rows', index: 0, fieldKey: 'rows[0].value', label: 'A' },
+      { slotKey: 'single', index: 0, fieldKey: 'single[0].value', label: 'B' },
+    ]
+    const expanded = expandSubSlotRows(rows, [
+      ARRAY,
+      {
+        key: 'single',
+        label: '单子槽',
+        dataType: 'number',
+        isArray: true,
+        arrayFields: [{ key: 'value', label: '数值', dataType: 'number' }],
+      },
+    ])
+    expect(expanded).toEqual([
+      { slotKey: 'rows', index: 0, fieldKey: 'rows[0].value', label: 'A' },
+      { slotKey: 'rows', index: 0, fieldKey: 'rows[0].status', label: 'A' },
+      { slotKey: 'single', index: 0, fieldKey: 'single[0].value', label: 'B' },
+    ])
+    expect(expandSubSlotRows(rows, [PLAIN])).toEqual(rows)
   })
 })
 

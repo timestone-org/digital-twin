@@ -32,6 +32,7 @@ import {
   toolValueReport,
   type ToolValueReport,
 } from '@/features/ai/valueReport'
+import { expandSubSlotRows } from '@/features/dashboard/bindingSlots'
 import { createBinding } from '@/features/dashboard/editorDoc'
 import {
   bindingReportQuery,
@@ -97,6 +98,10 @@ function configOf(deps: TwinSurfaceDeps): TwinConfig {
   return config
 }
 
+function expandedTwinRows(config: TwinConfig): TwinBindingRow[] {
+  return expandSubSlotRows(twinBindingRows(config), TWIN_VIEW_BINDINGS)
+}
+
 function readBindings(
   deps: TwinSurfaceDeps,
   call: AssistantToolCall,
@@ -106,7 +111,7 @@ function readBindings(
     nodeId: deps.nodeId(),
     moduleType: deps.moduleType(),
     nodeLabel: deps.nodeLabel(),
-    rows: twinBindingRows(configOf(deps)),
+    rows: expandedTwinRows(configOf(deps)),
     bindings: deps.bindings(),
     slotLabels: SLOT_LABELS,
     query: bindingReportQuery(call.arguments),
@@ -125,7 +130,7 @@ function readValues(
       node_id: optionalReadNodeId(call.arguments),
     },
   })
-  const rows = twinBindingRows(configOf(deps))
+  const rows = expandedTwinRows(configOf(deps))
   return toolValueReport(call.arguments, {
     rows: pairRows(rows, deps.bindings(), TWIN_VIEW_BINDINGS),
     read: deps.read,
@@ -171,7 +176,7 @@ function copyBindings(
   const fromId = textArg(call, 'from_entity_id')
   const toId = textArg(call, 'to_entity_id')
   if (fromId === toId) throw new Error('源与目标是同一个实体，没什么可抄的')
-  const rows = twinBindingRows(configOf(deps))
+  const rows = expandedTwinRows(configOf(deps))
   const bindings = deps.bindings()
   const from = { rows: rowsOrThrow(rows, fromId), bindings }
   const to = { rows: rowsOrThrow(rows, toId), bindings }

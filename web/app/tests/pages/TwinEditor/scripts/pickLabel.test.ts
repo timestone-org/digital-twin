@@ -19,3 +19,12 @@ it('认不出的行原样给键，不编一个名字', () => {
     'partValues[9].value',
   )
 })
+
+it('能量流的非首子槽同样拼出槽名、实体名与子槽名', () => {
+  const flowConfig = normalizeTwinConfig({
+    flows: [{ id: 'f1', name: '冷媒主路' }],
+  })
+  expect(twinPickLabel(flowConfig, 'flowValues[0].active')).toBe(
+    '能量流 · 冷媒主路 · 激活',
+  )
+})

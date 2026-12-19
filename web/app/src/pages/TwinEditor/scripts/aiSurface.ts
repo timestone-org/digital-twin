@@ -12,8 +12,13 @@
  * 接上」，快照里没有选中的话，模型只能挑一个它自己觉得像的去改。
  */
 import type { AssistantToolCall } from '@dt/contracts'
-import { twinBindingRows, type TwinConfig } from '@dt/twin-config'
+import {
+  TWIN_VIEW_BINDINGS,
+  twinBindingRows,
+  type TwinConfig,
+} from '@dt/twin-config'
 
+import { expandSubSlotRows } from '@/features/dashboard/bindingSlots'
 import { createBinding } from '@/features/dashboard/editorDoc'
 import { withSource } from '@/features/ai/bindingSource'
 import { captureCanvas } from '@/features/ai/captureWithGl'
@@ -206,7 +211,10 @@ function writeBinding(
   if (config === null) throw new Error('孪生配置还没读出来')
   const fieldKey = textArg(call, 'field_key')
   // 认不出的槽键一律拒：写进去会多出一条谁都不喂的绑定，而它在界面上不显示
-  const row = twinBindingRows(config).find((one) => one.fieldKey === fieldKey)
+  const row = expandSubSlotRows(
+    twinBindingRows(config),
+    TWIN_VIEW_BINDINGS,
+  ).find((one) => one.fieldKey === fieldKey)
   if (row === undefined) {
     throw new Error(`这段孪生里没有 ${fieldKey} 这一行，先读一次绑定行`)
   }

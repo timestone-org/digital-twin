@@ -227,18 +227,20 @@ export function slotsFromRows(
   rows: readonly BindingRowInput[],
   labels?: Readonly<Record<string, string>>,
 ): BindingSlotInput[] {
-  const counts = new Map<string, number>()
+  const indicesBySlot = new Map<string, Set<number>>()
   for (const row of rows) {
-    counts.set(row.slotKey, (counts.get(row.slotKey) ?? 0) + 1)
+    const indices = indicesBySlot.get(row.slotKey) ?? new Set<number>()
+    indices.add(row.index)
+    indicesBySlot.set(row.slotKey, indices)
   }
-  return [...counts].map(([key, rowCount]) => ({
+  return [...indicesBySlot].map(([key, indices]) => ({
     key,
     label: labels?.[key] ?? key,
     dataType: null,
     isArray: true,
     isEntityPinned: true,
     isRequired: false,
-    rowCount,
+    rowCount: indices.size,
   }))
 }
 

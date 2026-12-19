@@ -8,9 +8,14 @@
 import type { BindingPayload, CollectPoint } from '@dt/contracts'
 import type { BindingValueReader } from '@dt/runtime'
 import type { TwinSceneValues } from '@dt/twin-config'
-import { twinBindingRows, type TwinConfig } from '@dt/twin-config'
+import {
+  TWIN_VIEW_BINDINGS,
+  twinBindingRows,
+  type TwinConfig,
+} from '@dt/twin-config'
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 
+import { expandSubSlotRows } from '@/features/dashboard/bindingSlots'
 import { createBinding } from '@/features/dashboard/editorDoc'
 import type { ReadPointSample } from '@/runtime/bindingReader'
 
@@ -58,7 +63,10 @@ function applyPickedTwinPoint(
   const current = doc.bindings.value.find((item) => item.fieldKey === fieldKey)
   if (
     current === undefined &&
-    !twinBindingRows(doc.config.value).some((row) => row.fieldKey === fieldKey)
+    !expandSubSlotRows(
+      twinBindingRows(doc.config.value),
+      TWIN_VIEW_BINDINGS,
+    ).some((row) => row.fieldKey === fieldKey)
   )
     return
   const actions = createTwinBindingActions(doc, () => nodeId)
