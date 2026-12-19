@@ -65,6 +65,22 @@ describe('读列', () => {
       formula: '{本期} - PREV({本期}, 1)',
     })
   })
+
+  it('snapshot 对大量超长公式列做有界截断，避免突破 40000 字符上下文上限', () => {
+    const longFormula = `{a} + ${'1'.repeat(1800)}`
+    const columns = Array.from({ length: 100 }, (_, idx) =>
+      column(`col_${idx}`, longFormula),
+    )
+    const table = setup(columns)
+    const snap = table.surface.snapshot()
+    const serialized = JSON.stringify(snap)
+    expect(serialized.length).toBeLessThan(40_000)
+    expect(snap.column_count).toBe(100)
+    expect(snap.columns_truncated).toBe(true)
+    const listed = snap.columns as Record<string, unknown>[]
+    expect(listed).toHaveLength(60)
+    expect(listed[0]?.formula_truncated).toBe(true)
+  })
 })
 
 describe('提议公式', () => {

@@ -50,7 +50,10 @@ export function insertNode(
     code: prefix + String(index).padStart(3, '0'),
     name: kind === 'meter' ? '新计量节点' : '新汇流点',
     parameter: kind === 'meter' ? '1.0级' : '',
-    order: Math.max(0, ...result.nodes.map((node) => node.order)) + 1,
+    order: Math.min(
+      99999,
+      Math.max(0, ...result.nodes.map((node) => node.order)) + 1,
+    ),
     position: location,
   })
   return validate(result)

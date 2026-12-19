@@ -61,7 +61,48 @@ export function createTableSurface(deps: TableSurfaceDeps): TableSurface {
   }
 }
 
+/** `surface_context` 中最多直列多少列，防止超长公式撑爆 40,000 字符上限。 */
+const MAX_SNAPSHOT_COLUMNS = 60
+const MAX_SNAPSHOT_FORMULA_CHARS = 120
+const MAX_SNAPSHOT_TEXT_CHARS = 80
+
+function clipText(value: string, maxChars: number): string {
+  return value.length <= maxChars ? value : `${value.slice(0, maxChars)}…`
+}
+
 function snapshotOf(deps: TableSurfaceDeps): SurfaceSnapshot {
+  const all = deps.columns()
+  const listed = all.slice(0, MAX_SNAPSHOT_COLUMNS)
+  return {
+    table_id: deps.tableId(),
+    table_name: clipText(deps.tableName(), MAX_SNAPSHOT_TEXT_CHARS),
+    column_count: all.length,
+    ...(all.length > MAX_SNAPSHOT_COLUMNS ? { columns_truncated: true } : {}),
+    columns: listed.map(snapshotColumnOf),
+  }
+}
+
+function snapshotColumnOf(column: DatasetColumn): SurfaceSnapshot {
+  const formula = column.formula
+  const formulaPreview =
+    formula === null ? null : clipText(formula, MAX_SNAPSHOT_FORMULA_CHARS)
+  return {
+    key: column.key,
+    name: clipText(column.name, MAX_SNAPSHOT_TEXT_CHARS),
+    unit:
+      column.unit === null
+        ? null
+        : clipText(column.unit, MAX_SNAPSHOT_TEXT_CHARS),
+    data_type: column.data_type,
+    source: column.source,
+    formula: formulaPreview,
+    ...(formula !== null && formula.length > MAX_SNAPSHOT_FORMULA_CHARS
+      ? { formula_truncated: true, formula_length: formula.length }
+      : {}),
+  }
+}
+
+function readColumnsOf(deps: TableSurfaceDeps): SurfaceSnapshot {
   return {
     table_id: deps.tableId(),
     table_name: deps.tableName(),
@@ -105,7 +146,7 @@ function dispatch(
   proposal: Ref<FormulaProposal | null>,
   call: AssistantToolCall,
 ): unknown {
-  if (call.name === 'dataset.read_columns') return snapshotOf(deps)
+  if (call.name === 'dataset.read_columns') return readColumnsOf(deps)
   if (call.name === 'dataset.propose_formula') {
     return propose(deps, proposal, call)
   }

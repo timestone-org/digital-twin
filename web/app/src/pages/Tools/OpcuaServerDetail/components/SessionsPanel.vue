@@ -9,7 +9,7 @@
  * 列表用 `DtDataView` 而不是裸 `DtTable`：与系统管理各页同一套工具条、
  * 空态与表格/卡片切换，两处长得不一样才是需要解释的那个。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import type { DtDataColumn, OpcuaInstance, OpcuaSession } from '@dt/contracts'
 import { DtDataView, DtNotice } from '@dt/ui'
@@ -71,6 +71,15 @@ const fetchedAt = computed(() => formatTimestampMs(now.value))
 
 const rows = computed(() =>
   sessions.value.map((session) => ({ id: session.session_id, ...session })),
+)
+
+watch(
+  () => props.instance.id,
+  () => {
+    sessions.value = []
+    error.value = null
+    void load()
+  },
 )
 
 onMounted(() => {

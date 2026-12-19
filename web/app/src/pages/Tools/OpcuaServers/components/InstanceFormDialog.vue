@@ -83,7 +83,7 @@ const pool = usePortPool()
 const poolInfo = computed(() => pool.current.value)
 
 // ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
-const { isDirty } = useFormDirty(
+const { isDirty, markClean } = useFormDirty(
   [
     name,
     description,
@@ -153,8 +153,17 @@ watch(
     namespaceTouched.value = false
     portMode.value = 'auto'
     port.value = ''
-    // 编辑时改不了端口，没必要去问池子
-    if (target === null) void pool.load(port)
+    // 编辑时改不了端口，没必要去问池子；异步预填默认端口不该把未改动的表单标脏
+    if (target === null) {
+      void pool.load(port, (defaultPort) => {
+        if (!props.modelValue || props.instance !== null || port.value !== '') {
+          return
+        }
+        const wasClean = !isDirty.value
+        port.value = defaultPort
+        if (wasClean) markClean()
+      })
+    }
   },
   { immediate: true },
 )

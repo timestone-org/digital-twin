@@ -145,7 +145,7 @@ function onMore(): void {
 watch(datasetKey, () => {
   selected.value = defaultMetrics(metrics.value)
 })
-watch([from, to, datasetKey], () => reloadAll())
+watch([acUnitId, from, to, datasetKey], () => reloadAll())
 watch(view, (next) => {
   if (next === 'chart' && selected.value.length > 0) {
     void series.load(metrics.value)

@@ -8,7 +8,7 @@
  * 两张表用 `DtDataView` 而不是手写 `<ul>`：与系统管理各页同一套空态与表格
  * 样式。这里关掉视图切换器——两张小表各摆一个切换器只是噪音。
  */
-import { onMounted, ref } from 'vue'
+import { ref, watch } from 'vue'
 
 import type {
   DtDataColumn,
@@ -33,6 +33,7 @@ import {
 } from '@dt/ui'
 
 import * as opcua from '@/api/opcua'
+import { useRacedFetch } from '@/composables/useRacedFetch'
 import PermGuard from '@/components/PermGuard.vue'
 import { describeError } from '@/composables/useAsyncList'
 import IssuedPasswordDialog from './IssuedPasswordDialog.vue'
@@ -81,14 +82,30 @@ const busy = ref(false)
 /** ⚠ 只此一次的明文口令。非 null 时弹出，用户确认抄走后才清掉。 */
 const issuedPassword = ref<{ username: string; password: string } | null>(null)
 
+const loadRaced = useRacedFetch()
+
 async function load(): Promise<void> {
-  try {
-    credentials.value = await opcua.listCredentials(props.instance.id)
-    certificates.value = await opcua.listTrustedCertificates(props.instance.id)
-    error.value = null
-  } catch (caught) {
-    error.value = describeError(caught)
-  }
+  const id = props.instance.id
+  await loadRaced.run(
+    async () => {
+      const [creds, certs] = await Promise.all([
+        opcua.listCredentials(id),
+        opcua.listTrustedCertificates(id),
+      ])
+      return { creds, certs }
+    },
+    {
+      ok: ({ creds, certs }) => {
+        credentials.value = creds
+        certificates.value = certs
+        error.value = null
+      },
+      fail: (caught) => {
+        error.value = describeError(caught)
+      },
+      settled: () => undefined,
+    },
+  )
 }
 
 async function runBusy(work: () => Promise<void>): Promise<void> {
@@ -166,9 +183,17 @@ async function removeCertificate(
   })
 }
 
-onMounted(() => {
-  void load()
-})
+watch(
+  () => props.instance.id,
+  () => {
+    credentials.value = []
+    certificates.value = []
+    error.value = null
+    issuedPassword.value = null
+    void load()
+  },
+  { immediate: true },
+)
 </script>
 
 <template>

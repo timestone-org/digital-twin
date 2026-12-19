@@ -115,13 +115,15 @@ function describe(caught: unknown, fallback: string): string {
 
 async function onSaveProfile(): Promise<void> {
   profileState.value = { busy: true, note: null, ok: true }
+  const submitted: ProfileDraft = {
+    full_name: profile.value.full_name,
+    email: profile.value.email,
+    phone: profile.value.phone,
+  }
   try {
-    await authApi.updateMe({
-      full_name: profile.value.full_name,
-      email: profile.value.email,
-      phone: profile.value.phone,
-    })
-    lastSeed = { ...profile.value }
+    await authApi.updateMe(submitted)
+    // ⚠ 用提交前拍下的快照作为基准：保存途中用户若继续编辑，syncMe 不会把新草稿覆盖掉
+    lastSeed = submitted
     await auth.syncMe()
     reseedIfPristine()
     profileState.value = { busy: false, note: '资料已保存', ok: true }
