@@ -10,6 +10,7 @@ import uuid
 from sqlalchemy import BigInteger, CheckConstraint, Index, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql.elements import conv
 
 from lib.db import TimestampMixin
 from platform_server.apps.assets.kinds import ASSET_KINDS
@@ -47,9 +48,11 @@ class Asset(TimestampMixin, Base):
     )
 
     __table_args__ = (
-        CheckConstraint(f"kind IN ({_KNOWN_KINDS})", name="assets_kind_known"),
-        CheckConstraint("length(name) > 0", name="assets_name_nonempty"),
-        CheckConstraint("size_bytes > 0", name="assets_size_positive"),
+        CheckConstraint(
+            f"kind IN ({_KNOWN_KINDS})", name=conv("assets_kind_known")
+        ),
+        CheckConstraint("length(name) > 0", name=conv("assets_name_nonempty")),
+        CheckConstraint("size_bytes > 0", name=conv("assets_size_positive")),
         # 素材库按类型分页浏览，列表页恒带 kind 过滤
         Index("ix_assets_kind_created_at", "kind", "created_at"),
     )

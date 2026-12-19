@@ -45,14 +45,8 @@ class AssetModelEffect(TimestampMixin, Base):
     )
 
     __table_args__ = (
-        CheckConstraint(
-            "length(name) > 0", name="asset_model_effects_name_nonempty"
-        ),
-        CheckConstraint(
-            "size_bytes > 0", name="asset_model_effects_size_positive"
-        ),
-        CheckConstraint(
-            "schema_version >= 1", name="asset_model_effects_version_positive"
-        ),
+        CheckConstraint("length(name) > 0", name="name_nonempty"),
+        CheckConstraint("size_bytes > 0", name="size_positive"),
+        CheckConstraint("schema_version >= 1", name="version_positive"),
         Index("ix_asset_model_effects_asset_created", "asset_id", "created_at"),
     )
