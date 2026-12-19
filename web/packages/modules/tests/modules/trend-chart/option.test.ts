@@ -540,6 +540,10 @@ describe('提示框、标签与缩放条', () => {
     const label = asRecord(seriesAt(optionOf(config, views), 0).label)
 
     expect(asRecord(seriesAt(optionOf(BASE, views), 0).label).show).toBe(false)
+    expect(seriesAt(optionOf(BASE, views), 0).showSymbol).toBe(false)
+    expect(
+      seriesAt(optionOf({ ...BASE, showSymbol: true }, views), 0).showSymbol,
+    ).toBe(true)
     expect(call(label.formatter, { value: [1, 2.5] })).toBe('2.5&')
     expect(call(label.formatter, { value: [1, 'x'] })).toBe('')
   })

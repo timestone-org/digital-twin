@@ -600,7 +600,7 @@ function gaugeContext(input: GaugeViewsInput): GaugeContext {
     readout: readEnum(config.readout, GAUGE_READOUT_VALUES, 'value'),
     grouping: readBoolean(config.thousands, true),
     scale: readScale(config),
-    targetMark: readBoolean(config.targetMark),
+    targetMark: readBoolean(config.targetMark, true),
     targetLabel: readTrimmedText(config.targetLabel, '计划'),
     showPercent: readBoolean(config.showPercent, true),
     seen: new Map<string, number>(),

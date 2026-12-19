@@ -597,4 +597,28 @@ describe('绑点面板要的那两份', () => {
   it('一张都没有时行数也给 0，不许把键漏掉', () => {
     expect(metricRowCounts({})).toEqual({ dayValues: 0 })
   })
+
+  it('超出 JS Date 合法范围的有限时间戳返回空串而不抛 RangeError', () => {
+    const formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })
+    expect(dayKeyOf(formatter, 1e16)).toBe('')
+    expect(dayKeyOf(formatter, -1e16)).toBe('')
+    expect(dayKeyOf(formatter, 1.756e18)).toBe('')
+    const config = {
+      timezone: 'UTC',
+      [METRIC_ITEMS_KEY]: [{ name: '能耗' }],
+    }
+    const views = viewsOf(
+      config,
+      rowsOf({
+        series: 1,
+        seriesPoints: pointsOf([1e16, 42], [Date.UTC(2026, 2, 5), 12]),
+      }),
+    )
+    expect(views[0]?.cells).toEqual([{ day: '2026-03-05', value: 12 }])
+  })
 })

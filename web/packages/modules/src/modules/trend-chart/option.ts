@@ -271,7 +271,7 @@ function lineSeries(
     ...(area === undefined ? {} : { areaStyle: area }),
     // ⚠ 缺口就是缺口：连起来会把「这段时间没采到数」画成一条平滑过渡的假线
     connectNulls: false,
-    showSymbol: readBoolean(config.showSymbol, true),
+    showSymbol: readBoolean(config.showSymbol, false),
     symbolSize: readNumber(config.symbolSize, 6),
     lineStyle: {
       type: view.lineType,

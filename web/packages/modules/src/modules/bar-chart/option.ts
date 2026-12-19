@@ -273,7 +273,7 @@ function seriesLabel(
   series: BarSeriesView,
   layout: BarLayout,
 ): OptionFragment {
-  if (!readBoolean(config.showValueLabel, true)) return { show: false }
+  if (!readBoolean(config.showValueLabel, false)) return { show: false }
   return {
     show: true,
     position: layout.horizontal ? 'right' : 'top',
@@ -383,7 +383,7 @@ function oneSeries(
   const line = series.item.plot === 'line'
   const color = ctx.layout.colorOf(series)
   const stack = stackOf(series, ctx.view, ctx.layout)
-  const showLabel = readBoolean(config.showValueLabel, true)
+  const showLabel = readBoolean(config.showValueLabel, false)
   const axisIndex = series.item.axis === 'right' && ctx.layout.hasRight ? 1 : 0
   return {
     name: series.legendName,

@@ -264,14 +264,18 @@ describe('注入面与 tokens.scss 对得上', () => {
         expected.set(name, DECLARED.get(name) ?? '')
       }
     }
+    const normalizeCss = (raw: string): string =>
+      raw
+        .replace(/\s+/g, ' ')
+        .replace(/\(\s+/g, '(')
+        .replace(/\s+\)/g, ')')
+        .trim()
     for (const [name, value] of DECLARED) {
-      const target = /^var\((--[a-z0-9-]+)\)$/.exec(value)?.[1]
-      if (
-        !controlled.has(name) &&
-        target !== undefined &&
-        controlled.has(target)
-      ) {
-        expected.set(name, value)
+      const referencesControlled = [...value.matchAll(/var\((--[a-z0-9-]+)\)/g)]
+        .map((match) => match[1])
+        .some((target) => target !== undefined && controlled.has(target))
+      if (!controlled.has(name) && referencesControlled) {
+        expected.set(name, normalizeCss(value))
       }
     }
     expect(SCOPED_THEME_DEFAULTS).toEqual(Object.fromEntries(expected))

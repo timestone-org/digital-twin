@@ -418,12 +418,26 @@ describe('目标标记', () => {
 
   it('开关关着就不画，哪怕配了目标', () => {
     const view = only(
-      { [GAUGE_ITEMS_KEY]: [item({ target: 80 })] },
+      { [GAUGE_ITEMS_KEY]: [item({ target: 80 })], targetMark: false },
       [{ value: 42 }],
       slots,
     )
 
     expect(view.target).toBeNull()
+  })
+
+  it('省略 targetMark 时遵循 manifest 默认开启目标标记', () => {
+    const view = only(
+      { [GAUGE_ITEMS_KEY]: [item({ target: 80 })] },
+      [{ value: 42 }],
+      slots,
+    )
+
+    expect(view.target).toEqual({
+      percent: 80,
+      label: '计划80',
+      shift: '-50%',
+    })
   })
 
   it('落点走量程归一，标签是前缀加目标值', () => {

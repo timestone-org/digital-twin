@@ -248,7 +248,9 @@ export function validateTimezoneConfig(
  * @param at 采样时刻，UTC 毫秒
  */
 export function dayKeyOf(formatter: Intl.DateTimeFormat, at: number): string {
-  const parts = formatter.formatToParts(new Date(at))
+  const date = new Date(at)
+  if (Number.isNaN(date.getTime())) return ''
+  const parts = formatter.formatToParts(date)
   const pick = (type: string): string =>
     parts.find((part) => part.type === type)?.value ?? ''
   const year = pick('year')
