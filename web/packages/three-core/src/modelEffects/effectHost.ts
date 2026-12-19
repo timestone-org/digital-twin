@@ -139,6 +139,17 @@ export class ModelEffectHost {
     void this.fetchAndMount(url, modelRoot)
   }
 
+  private failRuntime(message: string): void {
+    this.loadedUrl = ''
+    this.lastScenarioKey = ''
+    this.runtime?.dispose()
+    this.runtime = null
+    this.onPackageChange?.(null)
+    this.onScenarioChange?.(null)
+    this.hooks?.onDiagnosticsChange?.([])
+    this.hooks?.onError?.(message)
+  }
+
   /** 直接从内存 JSON 定义挂载特效包（素材库可视化编辑器实时预览专用）。 */
   async loadFromDefinition(
     modelRoot: THREE.Object3D | null,
@@ -149,6 +160,10 @@ export class ModelEffectHost {
     this.lastConfig = config
     this.lastValues = undefined
     this.overrides = overrides
+    if (modelRoot !== this.modelRoot) {
+      this.clear()
+      this.modelRoot = modelRoot
+    }
     if (modelRoot === null) {
       this.clear()
       return
@@ -156,7 +171,6 @@ export class ModelEffectHost {
     const mine = ++this.seq
     this.abort?.abort()
     this.abort = null
-    this.modelRoot = modelRoot
     this.loadedUrl = '__inline__'
     try {
       const [{ ModelEffectRuntime }, { parseModelEffectPackage }] =
@@ -166,8 +180,7 @@ export class ModelEffectHost {
       this.mountPackage(ModelEffectRuntime, modelRoot, pkg)
     } catch (caught) {
       if (mine === this.seq) {
-        this.loadedUrl = ''
-        this.hooks?.onError?.(
+        this.failRuntime(
           caught instanceof Error ? caught.message : '加载模型特效失败',
         )
       }

@@ -84,6 +84,9 @@ export class PartsLayer {
   private effectValues: TwinPartEffectValues = {}
   /** 结构树里被手动勾掉的对象；距离规则说可见也压成不可见。 */
   private forcedHidden: ReadonlySet<THREE.Object3D> = new Set()
+  private baselineVisibility: ReadonlyMap<THREE.Object3D, boolean> = new Map()
+  /** 本层 `apply` 真正写过 `visible` 的对象，rebuild/dispose 时按基线复原。 */
+  private readonly touchedVisibility = new Set<THREE.Object3D>()
   private readonly colors: ColorSpecCache
 
   /**
@@ -100,6 +103,7 @@ export class PartsLayer {
    */
   build(index: NodeIndex, parts: readonly TwinPart[]): void {
     this.clear()
+    this.baselineVisibility = index.initialVisible
     // 换了一份配置就重解析：换肤后仍用上一套配色的话，只有染过色的部件不跟主题
     this.colors.clear()
     for (const part of parts) {
@@ -162,8 +166,10 @@ export class PartsLayer {
         entry.part.visibility,
         distanceResolver(context, entry.center, entry.center),
       )
-      for (const object of entry.objects)
+      for (const object of entry.objects) {
+        this.touchedVisibility.add(object)
         object.visible = state.visible && !this.forcedHidden.has(object)
+      }
       entry.fade = state.opacity
       this.dress(entry)
     }
@@ -301,6 +307,11 @@ export class PartsLayer {
   }
 
   private clear(): void {
+    for (const object of this.touchedVisibility) {
+      const baseline = this.baselineVisibility.get(object) ?? true
+      object.visible = baseline && !this.forcedHidden.has(object)
+    }
+    this.touchedVisibility.clear()
     // ⚠ 重叠部件的材质与几何形成借用栈，必须先释放后建部件再还原原件。
     for (const entry of [...this.entries].reverse()) entry.materials?.dispose()
     this.entries = []

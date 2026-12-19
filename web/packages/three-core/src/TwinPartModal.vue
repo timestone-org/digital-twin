@@ -47,6 +47,8 @@ const props = defineProps<{
   rendererFactory?: SceneRendererFactory
   /** 在编辑器里直接调整并应用独立模型视角。 */
   editable?: boolean
+  /** 主场景部件材质或模型重建版本；变化时重建独立预览以释放作废句柄。 */
+  revision?: number
 }>()
 
 const emit = defineEmits<{
@@ -251,7 +253,9 @@ function restoreDefaultView(): void {
   emit('viewChange', { partId: part.id, view: null })
 }
 
-watch([current, () => props.editable], rebuild, { flush: 'post' })
+watch([current, () => props.editable, () => props.revision], rebuild, {
+  flush: 'post',
+})
 
 // ⚠ 不用 `immediate: true` 代替这一句：那一档是在 setup 里同步跑的，那时弹窗的
 // DOM 还没建出来，两个 ref 都是 null，卡片与画布整份不建——而它不报任何错

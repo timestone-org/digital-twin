@@ -119,6 +119,7 @@ const model = useTwinModelLoad({
     animations?.dispose()
     animations = null
     layers?.parts.dispose()
+    detail.invalidate()
     structure.rebuild()
   },
   onReady: (asset) => {
@@ -296,6 +297,7 @@ function refreshLayers(): void {
   layers?.applyDistanceRules(distanceContextOf(core))
   scenePreview.applyNodes()
   scenePreview.applyTarget()
+  detail.invalidate()
 }
 
 function runPreviewAction(): void {
@@ -486,6 +488,7 @@ watch(
       :part-values="tintValues"
       :objects-of="partObjectsOf"
       :editable="previewAction?.kind === 'detail-edit'"
+      :revision="detail.revision.value"
       @view-change="emit('partDetailView', $event)"
       @close="closePartDetail"
       @select="detail.select($event)"

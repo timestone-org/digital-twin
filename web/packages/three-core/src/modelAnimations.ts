@@ -81,8 +81,17 @@ export class ModelAnimations {
         continue
       }
       action.timeScale = config.speed
+      action.setLoop(THREE.LoopRepeat, Number.POSITIVE_INFINITY)
+      action.clampWhenFinished = false
       if (wanted.has(name)) {
-        if (!this.active.has(name)) action.reset().play()
+        if (
+          !this.active.has(name) ||
+          action.paused ||
+          !action.enabled ||
+          !action.isScheduled()
+        ) {
+          action.reset().play()
+        }
         action.paused = false
         this.active.add(name)
       } else {
@@ -110,6 +119,13 @@ export class ModelAnimations {
     if (matched === true) {
       if (!this.active.has(control.clip)) {
         if (control.restart || !action.isScheduled()) action.reset()
+        action.paused = false
+        action.play()
+      } else if (
+        control.loop === 'repeat' &&
+        (action.paused || !action.enabled || !action.isScheduled())
+      ) {
+        action.reset()
         action.paused = false
         action.play()
       }

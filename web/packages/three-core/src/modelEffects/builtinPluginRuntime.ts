@@ -218,11 +218,46 @@ function mountXrayTarget(
   }
 }
 
+function resolveBindingValue(
+  expr: unknown,
+  config: Readonly<Record<string, unknown>>,
+): unknown {
+  if (typeof expr === 'string' && expr.startsWith('$config.')) {
+    return config[expr.slice('$config.'.length)]
+  }
+  if (Array.isArray(expr)) {
+    return expr.map((item) => resolveBindingValue(item, config))
+  }
+  if (typeof expr === 'object' && expr !== null) {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(expr)) {
+      const resolved = resolveBindingValue(v, config)
+      if (resolved !== undefined) out[k] = resolved
+    }
+    return out
+  }
+  return expr
+}
+
+function applyTemplateBindings(
+  baseDefaults: Readonly<Record<string, unknown>>,
+  nextConfig: Readonly<Record<string, unknown>>,
+  bindings: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...baseDefaults, ...nextConfig }
+  for (const [targetKey, expr] of Object.entries(bindings)) {
+    const resolved = resolveBindingValue(expr, nextConfig)
+    if (resolved !== undefined) merged[targetKey] = resolved
+  }
+  return merged
+}
+
 /** 构造一个支持热更新的内置/声明式插件运行时实例。 */
 export function createBuiltinPluginInstance(
   target: BuiltinTargetKind,
   baseDefaults: Readonly<Record<string, unknown>> = {},
   sharedThemeCtrl?: ModelThemeController,
+  bindings: Readonly<Record<string, unknown>> = {},
 ): EffectPluginRuntimeInstance {
   let handle: MountedHandle | null = null
   let visible = true
@@ -233,7 +268,7 @@ export function createBuiltinPluginInstance(
   ): void => {
     handle?.dispose()
     handle = null
-    const merged: Record<string, unknown> = { ...baseDefaults, ...nextConfig }
+    const merged = applyTemplateBindings(baseDefaults, nextConfig, bindings)
     handle =
       target === 'xray'
         ? mountXrayTarget(ctx, merged, visible, sharedThemeCtrl)
@@ -278,5 +313,16 @@ export async function loadDeclarativeTemplatePlugin(
     !Array.isArray(rec.defaults)
       ? (rec.defaults as Record<string, unknown>)
       : {}
-  return createBuiltinPluginInstance(target, defaults, sharedThemeCtrl)
+  const bindings =
+    typeof rec.bindings === 'object' &&
+    rec.bindings !== null &&
+    !Array.isArray(rec.bindings)
+      ? (rec.bindings as Record<string, unknown>)
+      : {}
+  return createBuiltinPluginInstance(
+    target,
+    defaults,
+    sharedThemeCtrl,
+    bindings,
+  )
 }

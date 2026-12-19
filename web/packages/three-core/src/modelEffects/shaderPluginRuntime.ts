@@ -18,11 +18,15 @@ interface ShaderUniformBinding {
   readonly type: 'float' | 'int' | 'vec2' | 'vec3' | 'color' | 'bool'
   readonly source: string
   readonly defaultValue: unknown
+  readonly min?: number
+  readonly max?: number
+  readonly normalize?: boolean
 }
 
 interface ParsedShaderSpec {
   readonly geometryKind: string
   readonly geometryRaw: Rec
+  readonly transformRaw: Rec
   readonly vertexShaderPath: string
   readonly fragmentShaderPath: string
   readonly transparent: boolean
@@ -101,11 +105,22 @@ function parseUniformBindings(raw: unknown): readonly ShaderUniformBinding[] {
   const uniforms: ShaderUniformBinding[] = []
   for (const [name, entry] of Object.entries(raw)) {
     if (!isRec(entry)) continue
+    const min =
+      typeof entry.min === 'number' && Number.isFinite(entry.min)
+        ? entry.min
+        : undefined
+    const max =
+      typeof entry.max === 'number' && Number.isFinite(entry.max)
+        ? entry.max
+        : undefined
     uniforms.push({
       name,
       type: parseUniformType(entry.type),
       source: typeof entry.source === 'string' ? entry.source.trim() : '',
       defaultValue: entry.default,
+      ...(min === undefined ? {} : { min }),
+      ...(max === undefined ? {} : { max }),
+      ...(entry.normalize === true ? { normalize: true } : {}),
     })
   }
   return uniforms
@@ -114,6 +129,7 @@ function parseUniformBindings(raw: unknown): readonly ShaderUniformBinding[] {
 function parseShaderSpec(raw: unknown): ParsedShaderSpec {
   if (!isRec(raw)) throw new Error('shader.json 必须是 JSON 对象')
   const geom = isRec(raw.geometry) ? raw.geometry : {}
+  const transform = isRec(raw.transform) ? raw.transform : {}
   const mat = isRec(raw.material) ? raw.material : {}
   const vertexShaderPath =
     typeof mat.vertexShader === 'string' ? mat.vertexShader.trim() : ''
@@ -125,6 +141,7 @@ function parseShaderSpec(raw: unknown): ParsedShaderSpec {
   return {
     geometryKind: typeof geom.kind === 'string' ? geom.kind : 'box',
     geometryRaw: geom,
+    transformRaw: transform,
     vertexShaderPath,
     fragmentShaderPath,
     transparent: mat.transparent !== false,
@@ -190,7 +207,10 @@ function buildGeometry(
 ): THREE.BufferGeometry {
   const g = spec.geometryRaw
   const size = readVec3(g.size, cfg, [1.2, 2.0, 1.2])
-  const seg = Math.max(8, Math.round(readNum(g.segments, cfg, 32)))
+  const seg = Math.max(
+    8,
+    Math.round(readNum(g.radialSegments ?? g.segments, cfg, 32)),
+  )
   const builder = GEOMETRY_BUILDERS[spec.geometryKind] ?? GEOMETRY_BUILDERS.box
   return builder !== undefined
     ? builder(g, cfg, size, seg)
@@ -211,6 +231,22 @@ function buildTubePoints(
   return [new THREE.Vector3(-1, 1, 0), new THREE.Vector3(1, 1, 0)]
 }
 
+function resolveVarKey(
+  token: string,
+  config: Readonly<Record<string, unknown>>,
+): string {
+  if (token.startsWith('$config.')) {
+    const mapped = config[token.slice('$config.'.length)]
+    return typeof mapped === 'string' && mapped.trim() !== ''
+      ? mapped.trim()
+      : ''
+  }
+  const mapped = config[token]
+  return typeof mapped === 'string' && mapped.trim() !== ''
+    ? mapped.trim()
+    : token
+}
+
 function resolveUniformSource(
   binding: ShaderUniformBinding,
   config: Readonly<Record<string, unknown>>,
@@ -221,11 +257,8 @@ function resolveUniformSource(
     return v !== undefined ? v : binding.defaultValue
   }
   if (binding.source.startsWith('$var.')) {
-    const token = binding.source.slice('$var.'.length)
-    const mapped = config[token]
-    const varKey =
-      typeof mapped === 'string' && mapped.trim() !== '' ? mapped : token
-    return readVar(varKey)
+    const varKey = resolveVarKey(binding.source.slice('$var.'.length), config)
+    return varKey === '' ? (binding.defaultValue ?? 0) : readVar(varKey)
   }
   return binding.defaultValue
 }
@@ -252,6 +285,23 @@ function assignVectorUniform(target: unknown, value: unknown): void {
   }
 }
 
+function scaleNumericUniform(
+  raw: number,
+  binding: ShaderUniformBinding,
+): number {
+  if (binding.normalize === true) {
+    const lo = binding.min ?? 0
+    const hi = binding.max ?? 1
+    const span = hi - lo
+    if (span === 0) return 0
+    return Math.min(1, Math.max(0, (raw - lo) / span))
+  }
+  let n = raw
+  if (binding.min !== undefined && n < binding.min) n = binding.min
+  if (binding.max !== undefined && n > binding.max) n = binding.max
+  return n
+}
+
 function assignUniform(
   uniform: THREE.IUniform<unknown>,
   binding: ShaderUniformBinding,
@@ -269,8 +319,9 @@ function assignUniform(
     uniform.value = Boolean(value)
     return
   }
-  const n = typeof value === 'number' && Number.isFinite(value) ? value : 0
-  uniform.value = binding.type === 'int' ? Math.round(n) : n
+  const raw = typeof value === 'number' && Number.isFinite(value) ? value : 0
+  const scaled = scaleNumericUniform(raw, binding)
+  uniform.value = binding.type === 'int' ? Math.round(scaled) : scaled
 }
 
 function applyMeshTransform(
@@ -278,14 +329,28 @@ function applyMeshTransform(
   spec: ParsedShaderSpec,
   cfg: Readonly<Record<string, unknown>>,
 ): void {
-  const pos = readVec3(spec.geometryRaw.position, cfg, [0, 1.0, 0])
-  const rot = readVec3(spec.geometryRaw.rotation, cfg, [0, 0, 0])
+  const pos = readVec3(
+    spec.transformRaw.position ?? spec.geometryRaw.position,
+    cfg,
+    [0, 1.0, 0],
+  )
+  const rot = readVec3(
+    spec.transformRaw.rotation ?? spec.geometryRaw.rotation,
+    cfg,
+    [0, 0, 0],
+  )
+  const scale = readVec3(
+    spec.transformRaw.scale ?? spec.geometryRaw.scale,
+    cfg,
+    [1, 1, 1],
+  )
   mesh.position.set(pos[0], pos[1], pos[2])
   mesh.rotation.set(
     THREE.MathUtils.degToRad(rot[0]),
     THREE.MathUtils.degToRad(rot[1]),
     THREE.MathUtils.degToRad(rot[2]),
   )
+  mesh.scale.set(scale[0], scale[1], scale[2])
 }
 
 class ShaderPluginInstance implements EffectPluginRuntimeInstance {
