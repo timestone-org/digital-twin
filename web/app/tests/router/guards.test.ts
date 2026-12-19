@@ -401,4 +401,40 @@ describe('installAuthGuard 的判定', () => {
     expect(router.currentRoute.value.name).toBe('login')
     expect(refreshSpy).toHaveBeenCalledTimes(1)
   })
+
+  it('嵌入态访问无权限或不支持的路由后再跳回合法页面时清除 embed.error', async () => {
+    vi.spyOn(authApi, 'createSessionFromApiKey').mockResolvedValue(
+      embedSession('embed-access', ['dashboard:view']),
+    )
+    const { run } = fakeRouter()
+    await run({
+      path: '/dashboards/d1',
+      name: 'dashboard-view',
+      query: { token: 'dtk_prefix_secret' },
+      meta: { permissions: ['dashboard:view'] },
+    })
+    await run({
+      path: '/dashboards/d1',
+      name: 'dashboard-view',
+      query: { embed: '1' },
+      meta: { permissions: ['dashboard:view'] },
+    })
+    expect(useEmbedContext().error.value).toBeNull()
+
+    await run({
+      path: '/system/users',
+      name: 'system-users',
+      query: {},
+      meta: { permissions: ['user:view'] },
+    })
+    expect(useEmbedContext().error.value).toContain('不支持嵌入')
+
+    await run({
+      path: '/dashboards/d2',
+      name: 'dashboard-view',
+      query: {},
+      meta: { permissions: ['dashboard:view'] },
+    })
+    expect(useEmbedContext().error.value).toBeNull()
+  })
 })

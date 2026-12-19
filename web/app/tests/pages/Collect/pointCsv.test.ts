@@ -272,6 +272,16 @@ describe('模板与导出', () => {
     expect(parsePointCsv(csv).rows[0]?.item?.description).toBe('一号机送风温度')
   })
 
+  it('多行描述经引号包裹导出后再导入保持完整不拆行', () => {
+    const multiline = '第一行备注\n第二行备注\r\n第三行含"引号",逗号'
+    const csv = pointsToCsv([exported({ description: multiline })])
+    const parsed = parsePointCsv(csv)
+    expect(parsed.fatal).toBeNull()
+    expect(parsed.rows).toHaveLength(1)
+    expect(parsed.rows[0]?.error).toBeNull()
+    expect(parsed.rows[0]?.item?.description).toBe(multiline)
+  })
+
   it('老模板的「死区」表头照样认成归档死区', () => {
     const parsed = parsePointCsv('点位编码,死区\r\nt1,0.5\r\n')
     expect(parsed.rows[0]?.item?.deadband).toBe(0.5)

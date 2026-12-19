@@ -66,10 +66,10 @@ export function createSender(
     try {
       await runTurn(
         inputOf(parts, id, advance, { text, images: images ?? [] }, controller),
-        sinkOf(parts),
+        sinkOf(parts, controller),
       )
     } catch (error) {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && parts.state.running === controller) {
         parts.edit((log) => withSaid(log, 'error', reason(error)))
       }
     } finally {
@@ -108,23 +108,31 @@ function inputOf(
   }
 }
 
-function sinkOf(parts: SenderParts): Parameters<typeof runTurn>[1] {
+function sinkOf(
+  parts: SenderParts,
+  controller: AbortController,
+): Parameters<typeof runTurn>[1] {
+  // 清屏、掐回合或发起下一轮后，旧回合迟到的回执与报错不能写进新时间线
+  const isCurrent = () =>
+    parts.state.running === controller && !controller.signal.aborted
+  const edit = (next: (given: ConversationLog) => ConversationLog) => {
+    if (isCurrent()) parts.edit(next)
+  }
   return {
-    onDelta: (channel, text) =>
-      parts.edit((log) => withDelta(log, channel, text)),
-    onStep: (step) => parts.edit((log) => withStep(log, step)),
+    onDelta: (channel, text) => edit((log) => withDelta(log, channel, text)),
+    onStep: (step) => edit((log) => withStep(log, step)),
     // 客户端工具是助手真正改动画布的地方，服务端看不见它们——不记的话，
     // 一次绑二十个点在界面上是二十秒的空白
-    onToolsRun: (steps) => parts.edit((log) => steps.reduce(withStep, log)),
-    onDone: (reply) => parts.edit((log) => withReply(log, reply)),
-    onError: (message) => parts.edit((log) => withSaid(log, 'error', message)),
+    onToolsRun: (steps) => edit((log) => steps.reduce(withStep, log)),
+    onDone: (reply) => edit((log) => withReply(log, reply)),
+    onError: (message) => edit((log) => withSaid(log, 'error', message)),
     onPlan: (plan) => {
-      parts.plan.value = plan
+      if (isCurrent()) parts.plan.value = plan
     },
     onContext: (usage) => {
-      parts.contextUsage.value = usage
+      if (isCurrent()) parts.contextUsage.value = usage
     },
-    onNote: (text) => parts.edit((log) => withSaid(log, 'note', text)),
+    onNote: (text) => edit((log) => withSaid(log, 'note', text)),
   }
 }
 

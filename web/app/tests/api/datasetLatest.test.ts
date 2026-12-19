@@ -52,28 +52,43 @@ describe('最新值的业务口径', () => {
     expect(requestMock).toHaveBeenCalledTimes(2)
   })
 
-  it('空表显示暂无数据；列不存在显示明确错误', async () => {
-    requestMock.mockResolvedValueOnce({ ts: null, values: {}, computed: {} })
+  it('空表校验列存在性；非空表稀疏缺键按已声明空值返回，不存在列明确报错', async () => {
+    requestMock
+      .mockResolvedValueOnce({ ts: null, values: {}, computed: {} })
+      .mockResolvedValueOnce([{ key: 'heat' }])
     const empty = await readDatasetLatest(
-      ['ds:demo_heat_recovery:heat'],
+      ['ds:demo_heat_recovery:heat', 'ds:demo_heat_recovery:ghost'],
       controller.signal,
     )
     expect(empty.get('ds:demo_heat_recovery:heat')?.slot).toEqual({
       state: 'ok',
       value: null,
     })
-    requestMock.mockResolvedValueOnce({
-      items: [TABLE],
-      page: 1,
-      size: 200,
-      total: 1,
+    expect(empty.get('ds:demo_heat_recovery:ghost')?.slot).toEqual({
+      state: 'error',
+      message: '台账最新行缺少列：ghost',
     })
-    requestMock.mockResolvedValueOnce({ ts: TS, values: {}, computed: {} })
-    const absent = await readDatasetLatest(
-      ['ds:demo_heat_recovery:heat'],
+
+    requestMock
+      .mockResolvedValueOnce({
+        items: [TABLE],
+        page: 1,
+        size: 200,
+        total: 1,
+      })
+      .mockResolvedValueOnce({ ts: TS, values: {}, computed: {} })
+      .mockResolvedValueOnce([{ key: 'manual_note' }])
+    const sparse = await readDatasetLatest(
+      ['ds:demo_heat_recovery:manual_note', 'ds:demo_heat_recovery:heat'],
       controller.signal,
     )
-    expect(absent.get('ds:demo_heat_recovery:heat')?.slot).toEqual({
+    expect(sparse.get('ds:demo_heat_recovery:manual_note')?.slot).toEqual({
+      state: 'ok',
+      value: null,
+      timestampMs: Date.parse(TS),
+      dependsOnRealtime: false,
+    })
+    expect(sparse.get('ds:demo_heat_recovery:heat')?.slot).toEqual({
       state: 'error',
       message: '台账最新行缺少列：heat',
     })

@@ -99,6 +99,8 @@ describe('startPcmCapture 音频图生命周期', () => {
   function installAudioHost(options: {
     initialState?: AudioContextState
     addModuleFails?: boolean
+    workletCtorFails?: boolean
+    resumeFails?: boolean
   }) {
     Object.defineProperty(window, 'isSecureContext', {
       value: true,
@@ -116,7 +118,9 @@ describe('startPcmCapture 音频图生命周期', () => {
     const sourceDisconnect = vi.fn()
     const nodeConnect = vi.fn()
     const nodeDisconnect = vi.fn()
-    const resume = vi.fn().mockResolvedValue(undefined)
+    const resume = options.resumeFails
+      ? vi.fn().mockRejectedValue(new Error('resume rejected'))
+      : vi.fn().mockResolvedValue(undefined)
     const close = vi.fn().mockResolvedValue(undefined)
     const addModule = options.addModuleFails
       ? vi.fn().mockRejectedValue(new Error('worklet load failed'))
@@ -147,6 +151,11 @@ describe('startPcmCapture 音频图生命周期', () => {
       port = port
       connect = nodeConnect
       disconnect = nodeDisconnect
+      constructor() {
+        if (options.workletCtorFails) {
+          throw new Error('worklet ctor failed')
+        }
+      }
     }
 
     vi.stubGlobal('AudioContext', FakeAudioContext)
@@ -192,6 +201,30 @@ describe('startPcmCapture 音频图生命周期', () => {
     await expect(startPcmCapture(() => undefined)).rejects.toThrow(
       'worklet load failed',
     )
+    expect(host.close).toHaveBeenCalledTimes(1)
+    expect(host.trackStop).toHaveBeenCalledTimes(1)
+  })
+
+  it('AudioWorkletNode 构造失败时断开 source、关闭 AudioContext 并停止轨道', async () => {
+    const host = installAudioHost({ workletCtorFails: true })
+    await expect(startPcmCapture(() => undefined)).rejects.toThrow(
+      'worklet ctor failed',
+    )
+    expect(host.sourceDisconnect).toHaveBeenCalledTimes(1)
+    expect(host.close).toHaveBeenCalledTimes(1)
+    expect(host.trackStop).toHaveBeenCalledTimes(1)
+  })
+
+  it('context.resume 拒绝时释放全部音频节点、麦克风轨道与 AudioContext', async () => {
+    const host = installAudioHost({
+      initialState: 'suspended',
+      resumeFails: true,
+    })
+    await expect(startPcmCapture(() => undefined)).rejects.toThrow(
+      'resume rejected',
+    )
+    expect(host.nodeDisconnect).toHaveBeenCalledTimes(1)
+    expect(host.sourceDisconnect).toHaveBeenCalledTimes(1)
     expect(host.close).toHaveBeenCalledTimes(1)
     expect(host.trackStop).toHaveBeenCalledTimes(1)
   })

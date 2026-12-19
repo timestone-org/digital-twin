@@ -14,6 +14,7 @@ import { isAllowed, isTokenExpired } from '@dt/security'
 import { REFRESH_SKEW_S } from '@/config/app'
 import {
   activateEmbed,
+  clearEmbedError,
   EMBED_MARKER_QUERY,
   EMBED_MARKER_VALUE,
   EMBED_RELOAD_ERROR,
@@ -168,10 +169,12 @@ async function guardEmbeddedRoute(
   navigation: EmbedNavigationState,
 ): Promise<GuardResult> {
   await awaitPendingEmbedExchange(navigation)
-  if (!isEmbeddableRoute(to)) showEmbedError(EMBED_UNSUPPORTED_ERROR)
-  if (embed.error.value !== null) return true
+  if (!isEmbeddableRoute(to)) {
+    showEmbedError(EMBED_UNSUPPORTED_ERROR)
+    return true
+  }
   if (!auth.isAuthenticated) {
-    showEmbedError(EMBED_RELOAD_ERROR)
+    if (embed.error.value === null) showEmbedError(EMBED_RELOAD_ERROR)
     return true
   }
   if (
@@ -183,7 +186,9 @@ async function guardEmbeddedRoute(
   const required = to.meta.permissions ?? []
   if (!isAllowed(auth.permissions, required, to.meta.permissionMode)) {
     showEmbedError(EMBED_PERMISSION_ERROR)
+    return true
   }
+  if (embed.error.value !== null) clearEmbedError()
   return true
 }
 
