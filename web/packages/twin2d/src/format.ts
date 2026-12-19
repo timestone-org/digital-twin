@@ -174,8 +174,10 @@ function enumText(
 ): string | null {
   const kind = typeof value
   if (kind !== 'number' && kind !== 'string' && kind !== 'boolean') return null
-  const hit = enumMap[String(value)]
-  return hit === undefined || hit === '' ? null : hit
+  const key = String(value)
+  if (!Object.hasOwn(enumMap, key)) return null
+  const hit = enumMap[key]
+  return typeof hit !== 'string' || hit === '' ? null : hit
 }
 
 /**

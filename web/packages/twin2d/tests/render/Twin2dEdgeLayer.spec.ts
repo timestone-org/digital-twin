@@ -684,3 +684,21 @@ it('默认正交线从两端的右端口向外引出，避开终点设备', () =
   expect(Number(beforeEnd[0])).toBeGreaterThan(500)
   expect(Number(beforeEnd[1])).toBe(30)
 })
+
+it('连线 id 与 Object.prototype 键同名时保持默认活跃与流动，不被原型方法污染', () => {
+  const wrapper = render(
+    {
+      edges: [
+        { ...EDGE, id: 'toString' },
+        { ...EDGE, id: 'constructor' },
+      ],
+    },
+    { animateFlow: true, states: {} },
+  )
+  const groups = wrapper.findAll('[data-test="edge"]')
+  expect(groups).toHaveLength(2)
+  for (const group of groups) {
+    expect(group.attributes('opacity')).toBeUndefined()
+  }
+  expect(wrapper.findAll('.t2-anim-dash')).toHaveLength(2)
+})

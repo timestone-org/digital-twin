@@ -368,6 +368,20 @@ describe('formatSlotValue 的四档格式', () => {
     expect(formatSlotValue(1, slot)).toBe('运行')
     expect(formatSlotValue(null, slot)).toBe('--')
   })
+
+  it('原型链键名不会命中 Object.prototype 方法，显式配置的自有键仍生效', () => {
+    const empty = slotOf({ enumMap: {} })
+    for (const key of [
+      'toString',
+      'constructor',
+      'valueOf',
+      'hasOwnProperty',
+    ]) {
+      expect(formatSlotValue(key, empty)).toBe(key)
+    }
+    const explicit = slotOf({ enumMap: { toString: '自定义映射' } })
+    expect(formatSlotValue('toString', explicit)).toBe('自定义映射')
+  })
 })
 
 describe('舍入后归零的小负数', () => {

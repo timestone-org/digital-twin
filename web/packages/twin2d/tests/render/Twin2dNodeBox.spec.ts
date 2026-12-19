@@ -10,6 +10,13 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { defineComponent, h } from 'vue'
 
+import {
+  TWIN_2D_SENSOR_DEFS,
+  TWIN_2D_SENSOR_DEFAULT_AT,
+  twin2dSensorIdPrefix,
+  twin2dSensorPill,
+  twin2dSensorSlot,
+} from '../../src/presets/sensors'
 import Twin2dNodeBox from '../../src/render/Twin2dNodeBox.vue'
 import Twin2dPrimView from '../../src/render/Twin2dPrimView.vue'
 import { pin } from '../../src/testing/layoutPin'
@@ -699,6 +706,53 @@ describe('两个注入槽', () => {
     })
 
     expect(render({ nodeStyle, readSlot: read }).text()).toBe('63.4 kW')
+  })
+
+  it('预置传感器药丸有独立单位片时读数不再重复拼单位，单独 slot 文本仍带单位', () => {
+    const tt = TWIN_2D_SENSOR_DEFS[0]
+    const ft = TWIN_2D_SENSOR_DEFS[1]
+    const slots = new Map<
+      string,
+      { slot: ReturnType<typeof twin2dSensorSlot>; value: number }
+    >([
+      [tt.slotKey, { slot: twin2dSensorSlot(tt), value: 65.2 }],
+      [ft.slotKey, { slot: twin2dSensorSlot(ft), value: 12.5 }],
+    ])
+    const read: SlotReader = (key) => {
+      const hit = slots.get(key)
+      return hit === undefined
+        ? null
+        : { slot: hit.slot, value: hit.value, state: 'ok', reason: '' }
+    }
+    const nodeStyle = styleOf({
+      prims: [
+        twin2dSensorPill(
+          tt,
+          TWIN_2D_SENSOR_DEFAULT_AT,
+          twin2dSensorIdPrefix(tt),
+        ),
+        twin2dSensorPill(
+          ft,
+          TWIN_2D_SENSOR_DEFAULT_AT,
+          twin2dSensorIdPrefix(ft),
+        ),
+        txtOf({ id: 'standalone-tt', src: { kind: 'slot', slot: tt.slotKey } }),
+      ],
+    })
+
+    const wrapper = render({ nodeStyle, readSlot: read })
+    const ttPieces = wrapper
+      .get('[data-prim-id="sensor-tt-pill"]')
+      .findAll('[data-prim-id]')
+      .map((el) => el.text())
+    const ftPieces = wrapper
+      .get('[data-prim-id="sensor-ft-pill"]')
+      .findAll('[data-prim-id]')
+      .map((el) => el.text())
+
+    expect(ttPieces).toEqual(['TT', '65.2', '℃'])
+    expect(ftPieces).toEqual(['FT', '12.5', 'm³/h'])
+    expect(wrapper.get('[data-prim-id="standalone-tt"]').text()).toBe('65.2℃')
   })
 
   // 未注入时那一格显示占位符：空串看着像「这一格没配」，而实际是「没人喂读数」
