@@ -420,7 +420,7 @@ def test_the_category_hits_are_counted_on_the_whole_frame() -> None:
     blocks = blocks_of(
         "one_hot",
         frame,
-        plan=half_split(TEXT_KEY),
+        plan=half_split(),
         columns=[TEXT_KEY],
     )
     red = item_of(blocks, f"{TEXT_KEY}=红")
@@ -436,9 +436,7 @@ def test_the_two_kinds_of_miss_are_reported_apart() -> None:
     frame = text_frame(
         {TEXT_KEY: ["红", "红", "蓝", "蓝", "红", "绿", "绿", None]}
     )
-    blocks = blocks_of(
-        "one_hot", frame, plan=half_split(TEXT_KEY), columns=[TEXT_KEY]
-    )
+    blocks = blocks_of("one_hot", frame, plan=half_split(), columns=[TEXT_KEY])
     params = params_of(blocks, TEXT_KEY)
     assert params["hit_rows"] == 5
     assert params["unseen_rows"] == 2

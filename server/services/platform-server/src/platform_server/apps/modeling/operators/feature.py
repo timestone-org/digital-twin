@@ -25,6 +25,7 @@ from platform_server.apps.modeling.operators.featureblocks import (
     scale_blocks,
 )
 from platform_server.apps.modeling.operators.fitting import (
+    PLAN_TARGET,
     fit_columns,
     training_frame,
 )
@@ -374,8 +375,8 @@ class OneHot(OperatorBase):
 
     @classmethod
     def accepts_empty_fit(cls, config: OperatorConfig) -> bool:
-        """一列都没选时什么都不编。Args: config。"""
-        return isinstance(config, OneHotConfig) and not config.columns
+        """未选列或仅含目标列时允许空类目表。Args: config。"""
+        return isinstance(config, OneHotConfig)
 
     def dump_fitted(self) -> dict[str, Any] | None:
         """按列 key 建键的类目清单，顺序即编码顺序。"""
@@ -408,8 +409,13 @@ class OneHot(OperatorBase):
 
     def _fits(self, train: Frame) -> None:
         config = self._config
+        target = (
+            None
+            if self.split_plan is None
+            else self.split_plan.get(PLAN_TARGET)
+        )
         for key in config.columns:
-            if train.column_of(key).role == ROLE_TARGET:
+            if key == target or train.column_of(key).role == ROLE_TARGET:
                 continue
             ranked = _ranked_categories(train, key)
             self._ranked[key] = ranked

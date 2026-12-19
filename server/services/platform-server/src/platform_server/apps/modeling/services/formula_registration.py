@@ -42,6 +42,8 @@ from platform_server.apps.modeling.services.publish_service import (
 # 公式条目里那种形参。⚠ 只有列形参进得了特征矩阵
 PARAM_COLUMN = "column"
 _KEY_SHAPE = re.compile(KEY_PATTERN)
+_MAX_PARAM_LENGTH = 64
+_DISALLOWED_PARAM_CHARS = re.compile(r"[\s@'\"(),.:{}\[\]]+")
 
 
 @dataclass(frozen=True)
@@ -126,7 +128,10 @@ def param_names_of(version: ModelVersion) -> list[str]:
         signature, [str(item) for item in version.feature_keys]
     )
     labels = _labels_of(signature)
-    chosen = [_named(key, labels.get(key, "")) for key in keys]
+    chosen = [
+        _named(key, labels.get(key, ""), position)
+        for position, key in enumerate(keys)
+    ]
     return _deduplicated(chosen, keys)
 
 
@@ -142,16 +147,27 @@ def _labels_of(signature: dict[str, object]) -> dict[str, str]:
     return found
 
 
-def _named(key: str, label: str) -> str:
+def _sanitize_name(raw: str, fallback: str) -> str:
+    """将任意标识规整为满足 ColumnKey 字符集与 64 字符上限的合法形参名。"""
+    cleaned = _DISALLOWED_PARAM_CHARS.sub("_", raw).strip("_")
+    candidate = cleaned[:_MAX_PARAM_LENGTH]
+    if candidate and _KEY_SHAPE.match(candidate):
+        return candidate
+    return fallback
+
+
+def _named(key: str, label: str, position: int) -> str:
     """这一列的形参名。
 
-    Args: key, label。
+    Args: key, label, position。
     """
-    return label if label and _KEY_SHAPE.match(label) else key
+    if label and len(label) <= _MAX_PARAM_LENGTH and _KEY_SHAPE.match(label):
+        return label
+    return _sanitize_name(key, f"x{position + 1}")
 
 
 def _deduplicated(chosen: list[str], keys: list[str]) -> list[str]:
-    """重名的那些退回列 key。
+    """重名的退回清洗后列 key，并迭代消除二次撞名。
 
     ⚠ 重名不能放过：形参名是条目上的唯一标识，两个同名形参会让调用点上的
     第二个位置永远拿不到值。
@@ -160,7 +176,24 @@ def _deduplicated(chosen: list[str], keys: list[str]) -> list[str]:
     seen: dict[str, int] = {}
     for name in chosen:
         seen[name] = seen.get(name, 0) + 1
-    return [
-        key if seen[name] > 1 else name
-        for name, key in zip(chosen, keys, strict=True)
+    first_pass = [
+        _sanitize_name(key, f"x{position + 1}") if seen[name] > 1 else name
+        for position, (name, key) in enumerate(zip(chosen, keys, strict=True))
     ]
+    used: set[str] = set()
+    resolved: list[str] = []
+    for candidate in first_pass:
+        if candidate not in used:
+            used.add(candidate)
+            resolved.append(candidate)
+            continue
+        suffix = 2
+        while True:
+            tag = f"_{suffix}"
+            numbered = f"{candidate[: _MAX_PARAM_LENGTH - len(tag)]}{tag}"
+            if numbered not in used:
+                used.add(numbered)
+                resolved.append(numbered)
+                break
+            suffix += 1
+    return resolved
