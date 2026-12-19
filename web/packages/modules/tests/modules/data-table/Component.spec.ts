@@ -171,7 +171,7 @@ describe('列内百分比细轨', () => {
     expect(wrapper.findAll('.dtb-cell').map((cell) => cell.text())).toEqual([
       '72 %',
       'true %',
-      '— %',
+      '—',
       CELL_MARKS.pending,
       CELL_MARKS.error,
       CELL_MARKS.unbound,

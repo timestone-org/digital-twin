@@ -358,11 +358,14 @@ function readoutOf(
 ): { text: string; percentText: string } {
   if (!isPresent(raw)) return { text: ctx.emptyText, percentText: '' }
   if (ctx.readout === 'none') return { text: '', percentText: '' }
-  const share = `${fmtTrim(percent, scale.precision)}%`
-  if (ctx.readout === 'percent') return { text: share, percentText: '' }
+  // ⚠ 量程无效（min >= max）时 percent 为 null，不得拼出「—%」或「(—%)」
+  const share = percent === null ? '' : `${fmtTrim(percent, scale.precision)}%`
+  if (ctx.readout === 'percent') {
+    return { text: share === '' ? ctx.emptyText : share, percentText: '' }
+  }
   return {
     text: scaleText(raw, scale),
-    percentText: ctx.readout === 'both' ? `(${share})` : '',
+    percentText: ctx.readout === 'both' && share !== '' ? `(${share})` : '',
   }
 }
 
@@ -397,6 +400,7 @@ function pillTextOf(
 function ticksOf(scale: GaugeScale, ctx: GaugeContext): GaugeTick[] {
   if (!ctx.scale.ticks) return []
   const span = scale.max - scale.min
+  if (span <= 0) return []
   return tickPercents(ctx.scale.tickCount).map((percent, index) => ({
     key: `tick-${String(index)}`,
     percent,
@@ -490,8 +494,12 @@ function labelOf(
  * @param state 这一个所在的档
  * @param ctx 整块共用的展示口径
  */
-function showsUnit(state: GaugeState, ctx: GaugeContext): boolean {
-  if (state !== 'ok') return false
+function showsUnit(
+  state: GaugeState,
+  raw: unknown,
+  ctx: GaugeContext,
+): boolean {
+  if (state !== 'ok' || !isPresent(raw)) return false
   return ctx.readout === 'value' || ctx.readout === 'both'
 }
 
@@ -541,7 +549,7 @@ function toView(item: GaugeItem, index: number, ctx: GaugeContext): GaugeView {
     reason: reasonOf(state, slot),
     ...labelOf(item, hit),
     ...readoutOf(reading, percent, scale, ctx),
-    unit: showsUnit(state, ctx) ? item.unit : '',
+    unit: showsUnit(state, reading, ctx) ? item.unit : '',
     percent,
     fill: isFillVisible(percent) ? `${fillPercent(percent)}%` : '',
     dashOffset: arcDashOffset(percent),

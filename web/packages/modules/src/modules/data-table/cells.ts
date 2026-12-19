@@ -323,11 +323,18 @@ function toCell(input: CellInput, rules: readonly TableRule[]): TableCellView {
     }
   }
   const digits = input.column.precision ?? input.format.precision
+  const hasValue =
+    isPresent(input.raw) ||
+    typeof input.raw === 'boolean' ||
+    (typeof input.raw === 'string' && input.raw.trim() !== '')
   const text = cellText(input.raw, digits, input.format.grouping)
   const hit = evaluateTableRules(input.raw, input.column.key, rules)
   return {
     ...base,
-    text: input.column.unit === '' ? text : `${text} ${input.column.unit}`,
+    text:
+      !hasValue || input.column.unit === ''
+        ? text
+        : `${text} ${input.column.unit}`,
     title: hit?.label ?? '',
     color: hit?.color ?? '',
     blink: hit?.blink ?? false,

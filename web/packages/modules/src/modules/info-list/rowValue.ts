@@ -79,6 +79,14 @@ export function absentReading(
   return { state, text: NO_DATA, unit: '', reason: reasonOf(state, slot) }
 }
 
+function hasDisplayValue(raw: unknown): boolean {
+  return (
+    isPresent(raw) ||
+    typeof raw === 'boolean' ||
+    (typeof raw === 'string' && raw.trim() !== '')
+  )
+}
+
 /**
  * 一格读数。
  * @param input 这一槽的结论、原值与展示口径
@@ -89,7 +97,7 @@ export function readingOf(input: ReadingInput): ReadingView {
   return {
     state,
     text: valueText(input.raw, input.precision, input.grouping),
-    unit: input.unit,
+    unit: hasDisplayValue(input.raw) ? input.unit : '',
     reason: '',
   }
 }

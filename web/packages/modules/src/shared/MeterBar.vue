@@ -68,10 +68,12 @@ function edgeShift(frac: number): string {
   return frac >= 1 - EDGE_FRAC ? '-100%' : '-50%'
 }
 
-/** 目标标记落在量程上的比例；量程倒挂或没配目标一律不画。 */
+/** 目标标记落在量程上的比例；量程倒挂、非粗轨道档或没配目标一律不画。 */
 const targetFrac = computed(() => {
   const scale = props.scale
-  if (scale === null || scale.target === null) return null
+  if (props.kind !== 'track' || scale === null || scale.target === null) {
+    return null
+  }
   const span = scale.max - scale.min
   if (span <= 0) return null
   return Math.max(0, Math.min(1, (scale.target - scale.min) / span))
@@ -79,7 +81,9 @@ const targetFrac = computed(() => {
 
 const targetText = computed(() => {
   const scale = props.scale
-  if (scale === null || scale.target === null) return ''
+  if (targetFrac.value === null || scale === null || scale.target === null) {
+    return ''
+  }
   return `${scale.targetLabel}${readoutText(scale.target)}`
 })
 
@@ -88,11 +92,12 @@ const targetLabelStyle = computed<CSSProperties>(() => {
   return { left: `${frac * 100}%`, transform: `translateX(${edgeShift(frac)})` }
 })
 
-/** 四根等距刻度，只有粗轨道档带量程时才画。 */
+/** 四根等距刻度，只有粗轨道档带有效量程时才画。 */
 const ticks = computed(() => {
   const scale = props.scale
   if (scale === null || props.kind !== 'track') return []
   const span = scale.max - scale.min
+  if (span <= 0) return []
   return Array.from({ length: TICK_COUNT }, (_, index) => {
     const frac = index / (TICK_COUNT - 1)
     return {
@@ -276,7 +281,7 @@ const pillText = computed(() => {
 
 .dt-meter__block--on {
   background: var(--dt-meter-ink);
-  box-shadow: 0 0 var(--dt-meter-glow, 6px) var(--dt-meter-ink);
+  box-shadow: 0 0 var(--dt-meter-glow, 0px) var(--dt-meter-ink);
 }
 
 .dt-meter__fill {
@@ -286,7 +291,7 @@ const pillText = computed(() => {
   height: 100%;
   border-radius: var(--radius-pill);
   background: var(--dt-meter-ink);
-  box-shadow: 0 0 var(--dt-meter-glow, 6px) var(--dt-meter-ink);
+  box-shadow: 0 0 var(--dt-meter-glow, 0px) var(--dt-meter-ink);
   transition: width 0.4s ease;
 }
 

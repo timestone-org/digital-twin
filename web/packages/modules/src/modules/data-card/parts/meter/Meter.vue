@@ -111,7 +111,8 @@ const view = computed<MeterView>(() => {
     text: readBoolean(props.part.showPercent, true)
       ? `${fmtTrim(pct, 1)}%`
       : '',
-    fill: `${fmtTrim(clamped, 1)}%`,
+    // ⚠ 0% 传空串不画填充条：.dt-meter__fill 有 min-width: 2px，传 '0%' 会留一道发光细线
+    fill: clamped > 0 ? `${fmtTrim(clamped, 1)}%` : '',
     segments:
       look.value === 'segments'
         ? litSegments(pct, readNumber(props.part.segments, DEFAULT_SEGMENTS))
