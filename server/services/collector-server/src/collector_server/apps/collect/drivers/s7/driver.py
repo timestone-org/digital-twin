@@ -98,7 +98,12 @@ class S7Driver:
         client_factory: ClientFactory = build_client,
     ) -> None:
         self._connection = connection
-        self._options = S7Options.from_options(connection.options)
+        self._config_error: S7ConfigInvalid | None = None
+        try:
+            self._options = S7Options.from_options(connection.options)
+        except S7ConfigInvalid as error:
+            self._config_error = error
+            self._options = S7Options()
         self._client = client
         self._client_factory = client_factory
         self._points: dict[str, S7Point] = {}
@@ -117,6 +122,8 @@ class S7Driver:
         return CAPABILITIES
 
     def load_points(self, points: Sequence[PointSpec]) -> int:
+        if self._config_error is not None:
+            raise self._config_error
         parsed: dict[str, S7Point] = {}
         max_bytes = self._max_read_bytes()
         for point in points:
@@ -139,6 +146,8 @@ class S7Driver:
     async def connect(self) -> None:
         if self._is_revoked:
             raise DriverNotConnected("采集租约已经失效")
+        if self._config_error is not None:
+            raise self._config_error
         _authorized_target(self._connection)
         if self._connection.username or self._connection.password:
             raise S7ConfigInvalid("西门子 S7 采集不接受账号与口令")

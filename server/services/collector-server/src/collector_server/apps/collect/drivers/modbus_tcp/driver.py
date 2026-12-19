@@ -146,7 +146,12 @@ class ModbusTcpDriver:
         client: ModbusClient | None = None,
     ) -> None:
         self._connection = connection
-        self._options = _options(connection)
+        self._config_error: AddressInvalid | None = None
+        try:
+            self._options = _options(connection)
+        except AddressInvalid as error:
+            self._config_error = error
+            self._options = _Options.defaults()
         # ⚠ pymodbus 的异步客户端构造器要求已有运行中的事件循环。
         self._client = client
         self._points: dict[str, ModbusPoint] = {}
@@ -165,6 +170,8 @@ class ModbusTcpDriver:
         return CAPABILITIES
 
     def load_points(self, points: Sequence[PointSpec]) -> int:
+        if self._config_error is not None:
+            raise self._config_error
         parsed: dict[str, ModbusPoint] = {}
         for point in points:
             try:
@@ -191,6 +198,8 @@ class ModbusTcpDriver:
     async def connect(self) -> None:
         if self._is_revoked:
             raise DriverNotConnected("采集租约已经失效")
+        if self._config_error is not None:
+            raise self._config_error
         _authorized_target(self._connection)
         if self._connection.username or self._connection.password:
             raise AddressInvalid("Modbus TCP 首版不接受账号口令")
@@ -392,6 +401,11 @@ class _Options:
         )
         self.byte_order: Order = _order(options.get("byte_order", "big"))
         self.word_order: Order = _order(options.get("word_order", "big"))
+
+    @classmethod
+    def defaults(cls) -> "_Options":
+        """构造默认参数，供配置非法延迟到 connect/load_points 报出时占位。"""
+        return cls(DriverConnection(endpoint="modbus.tcp://127.0.0.1:502"))
 
 
 def _options(connection: DriverConnection) -> _Options:

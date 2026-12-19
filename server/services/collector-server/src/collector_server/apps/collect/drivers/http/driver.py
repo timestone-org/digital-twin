@@ -66,13 +66,20 @@ class HttpDriver:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._connection = connection
+        self._config_error: HttpConfigurationInvalid | None = None
+        self._authentication: HttpAuthentication | None = None
         try:
             self._options = HttpOptions.from_options(connection.options)
+            self._authentication = HttpAuthentication(
+                connection, self._options, clock
+            )
+        except HttpConfigurationInvalid as error:
+            self._config_error = error
+            self._options = HttpOptions()
         except ValueError as error:
-            raise HttpConfigurationInvalid("HTTP 请求配置不合法") from error
-        self._authentication = HttpAuthentication(
-            connection, self._options, clock
-        )
+            self._config_error = HttpConfigurationInvalid("HTTP 请求配置不合法")
+            self._config_error.__cause__ = error
+            self._options = HttpOptions()
         self._transport = transport
         self._clock_ms = clock_ms
         self._client: httpx.AsyncClient | None = None
@@ -87,6 +94,8 @@ class HttpDriver:
         return CAPABILITIES
 
     def load_points(self, points: Sequence[PointSpec]) -> int:
+        if self._config_error is not None:
+            raise self._config_error
         accepted: dict[str, PointSpec] = {}
         for point in points:
             try:
@@ -99,6 +108,8 @@ class HttpDriver:
 
     async def connect(self) -> None:
         self._check_revocation()
+        if self._config_error is not None:
+            raise self._config_error
         authorize_targets(self._connection, self._options)
         await self.disconnect()
         self._client = httpx.AsyncClient(
@@ -121,13 +132,15 @@ class HttpDriver:
 
     async def disconnect(self) -> None:
         client, self._client = self._client, None
-        self._authentication.clear()
+        if self._authentication is not None:
+            self._authentication.clear()
         if client is not None:
             await client.aclose()
 
     def revoke(self) -> None:
         self._is_revoked = True
-        self._authentication.clear()
+        if self._authentication is not None:
+            self._authentication.clear()
         for task in self._requests:
             task.cancel()
 
@@ -202,8 +215,13 @@ class HttpDriver:
             await limiter.acquire()
         try:
             client = self._connected_client()
+            authentication = self._authentication
+            if authentication is None:
+                if self._config_error is not None:
+                    raise self._config_error
+                raise HttpConfigurationInvalid("HTTP 请求配置不合法")
             headers = self._options.headers()
-            headers.update(await self._authentication.headers(client))
+            headers.update(await authentication.headers(client))
             self._check_revocation()
             target = await resolve_target(self._connection.endpoint)
             self._check_revocation()
@@ -220,7 +238,7 @@ class HttpDriver:
                 target,
                 max_bytes=self._options.max_response_bytes,
                 request=request,
-                auth=self._authentication.challenge_auth(),
+                auth=authentication.challenge_auth(),
             )
         finally:
             if limiter is not None:
