@@ -24,11 +24,14 @@ interface Deps {
   reload: () => Promise<void>
   formOpen: Ref<boolean>
   editing: Ref<OpcuaInstance | null>
+  saving: Ref<boolean>
 }
 
 export interface InstanceOps {
   formOpen: Ref<boolean>
   editing: Ref<OpcuaInstance | null>
+  /** 有创建或更新在途。 */
+  saving: Ref<boolean>
   openCreate: () => void
   openEdit: (instance: OpcuaInstance) => void
   create: (input: Parameters<typeof opcua.createInstance>[0]) => Promise<void>
@@ -58,10 +61,16 @@ async function create(
   deps: Deps,
   input: Parameters<typeof opcua.createInstance>[0],
 ): Promise<void> {
-  await guarded(deps, async () => {
-    await opcua.createInstance(input)
-    await afterWrite(deps, '实例已创建')
-  })
+  if (deps.saving.value) return
+  deps.saving.value = true
+  try {
+    await guarded(deps, async () => {
+      await opcua.createInstance(input)
+      await afterWrite(deps, '实例已创建')
+    })
+  } finally {
+    deps.saving.value = false
+  }
 }
 
 async function update(
@@ -69,16 +78,21 @@ async function update(
   input: Parameters<typeof opcua.updateInstance>[1],
 ): Promise<void> {
   const target = deps.editing.value
-  if (target === null) return
-  await guarded(deps, async () => {
-    const saved = await opcua.updateInstance(target.id, input)
-    await afterWrite(
-      deps,
-      saved.pending_fields.length > 0
-        ? pendingSummary(saved.pending_fields)
-        : '实例已保存',
-    )
-  })
+  if (target === null || deps.saving.value) return
+  deps.saving.value = true
+  try {
+    await guarded(deps, async () => {
+      const saved = await opcua.updateInstance(target.id, input)
+      await afterWrite(
+        deps,
+        saved.pending_fields.length > 0
+          ? pendingSummary(saved.pending_fields)
+          : '实例已保存',
+      )
+    })
+  } finally {
+    deps.saving.value = false
+  }
 }
 
 async function remove(deps: Deps, instance: OpcuaInstance): Promise<void> {
@@ -105,17 +119,20 @@ async function remove(deps: Deps, instance: OpcuaInstance): Promise<void> {
 export function useInstanceOps(reload: () => Promise<void>): InstanceOps {
   const formOpen = ref(false)
   const editing = ref<OpcuaInstance | null>(null)
+  const saving = ref(false)
   const deps: Deps = {
     toast: useToast(),
     confirm: useConfirm(),
     reload,
     formOpen,
     editing,
+    saving,
   }
   const actions = useInstanceActions(reload)
   return {
     formOpen,
     editing,
+    saving,
     openCreate: () => {
       editing.value = null
       formOpen.value = true

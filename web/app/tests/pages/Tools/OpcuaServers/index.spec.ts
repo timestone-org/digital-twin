@@ -277,3 +277,68 @@ describe('一键复制端点地址', () => {
     expect(toastError).toHaveBeenCalledWith('复制失败，请手动复制端点地址')
   })
 })
+
+describe('新建实例防重复提交', () => {
+  it('创建实例在途时按钮进入加载态，连续点击只发一次创建请求', async () => {
+    vi.spyOn(opcuaApi, 'getPortPool').mockResolvedValue({
+      total: 10,
+      used: 1,
+      available: 9,
+      instance_count: 1,
+      max_instances: 10,
+      free_ports: [4841],
+    })
+    vi.spyOn(opcuaApi, 'listInstances').mockResolvedValue({
+      items: [],
+      page: 1,
+      size: 20,
+      total: 0,
+    })
+    let resolveCreate: ((value: OpcuaInstance) => void) | undefined
+    const createSpy = vi.spyOn(opcuaApi, 'createInstance').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve
+        }),
+    )
+
+    const wrapper = mount(OpcuaServersPage, {
+      attachTo: document.body,
+      global: {
+        stubs: {
+          RouterLink: { props: ['to'], template: '<a><slot /></a>' },
+          Teleport: true,
+        },
+      },
+    })
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '新建实例')
+      ?.trigger('click')
+    await flushPromises()
+
+    const nameInput = wrapper.find(
+      'input[placeholder="字母开头，可含数字、下划线与短横"]',
+    )
+    await nameInput.setValue('plant_a')
+    await flushPromises()
+
+    const submitBtn = () =>
+      wrapper.findAll('button').find((b) => b.text() === '创建')
+    await submitBtn()?.trigger('click')
+    await flushPromises()
+
+    expect(createSpy).toHaveBeenCalledTimes(1)
+    expect(submitBtn()?.attributes('disabled')).toBeDefined()
+
+    await submitBtn()?.trigger('click')
+    await flushPromises()
+    expect(createSpy).toHaveBeenCalledTimes(1)
+
+    resolveCreate?.(instance({ id: 'i-new', name: 'plant_a' }))
+    await flushPromises()
+    expect(toastSuccess).toHaveBeenCalledWith('实例已创建')
+  })
+})

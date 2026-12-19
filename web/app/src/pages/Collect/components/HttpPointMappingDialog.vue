@@ -185,7 +185,9 @@ async function submit(): Promise<void> {
     title="从 JSON 响应生成点位"
     width="68rem"
     :close-on-backdrop="!isBusy"
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="
+      ($event || !isBusy) && emit('update:modelValue', $event)
+    "
   >
     <div class="flex flex-col gap-3">
       <!-- 部分批次失败时弹窗留着：结果放最上面，不压在滚动区底部 -->

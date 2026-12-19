@@ -9,7 +9,7 @@
  * 这里只管呈现与「把勾中的变量导入成点位」。导入前经 ImportNodesDialog
  * 统一设采样间隔与记录历史默认。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { CollectPointItemInput, CollectSource } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import {
@@ -42,6 +42,10 @@ const busy = ref(false)
 const importOpen = ref(false)
 /** 待导入的草稿；编码在弹窗里逐行确认，推不出来的等人填。 */
 const pending = ref<ImportDraft[]>([])
+let active = true
+onUnmounted(() => {
+  active = false
+})
 
 const {
   addresses: takenAddresses,
@@ -94,9 +98,11 @@ async function toggle(address: string): Promise<void> {
 async function openImport(): Promise<void> {
   if (tree.selectedCount.value === 0 || busy.value || takenError.value !== null)
     return
+  const sourceId = props.source.id
   busy.value = true
   try {
     const romanize = await loadRomanize()
+    if (!active || props.source.id !== sourceId) return
     pending.value = toDrafts(
       [...tree.selected.value],
       tree.index.value,
@@ -106,7 +112,8 @@ async function openImport(): Promise<void> {
   } finally {
     busy.value = false
   }
-  if (pending.value.length === 0) return
+  if (!active || props.source.id !== sourceId || pending.value.length === 0)
+    return
   importOpen.value = true
 }
 
@@ -133,9 +140,11 @@ function keepFailed(
 /** 提交批量导入；全部成功才清空选择并关弹窗，失败的批次留在弹窗里方便重试。 */
 async function doImport(items: CollectPointItemInput[]): Promise<void> {
   if (busy.value) return
+  const sourceId = props.source.id
   busy.value = true
   try {
-    const outcome = await importPoints(props.source.id, items)
+    const outcome = await importPoints(sourceId, items)
+    if (!active || props.source.id !== sourceId) return
     if (outcome.created > 0) {
       if (outcome.failures.length === 0) {
         importOpen.value = false
@@ -143,6 +152,7 @@ async function doImport(items: CollectPointItemInput[]): Promise<void> {
       } else
         keepFailed(items, new Set(outcome.failures.flatMap((f) => f.codes)))
       await loadTaken()
+      if (!active || props.source.id !== sourceId) return
       emit('imported', outcome.created)
     }
     for (const failure of outcome.failures) {
@@ -152,7 +162,9 @@ async function doImport(items: CollectPointItemInput[]): Promise<void> {
       toast.warning(`${outcome.unverified} 条寻址串尚未经现场验证`)
     }
   } catch (caught) {
-    toast.error(describeError(caught))
+    if (active && props.source.id === sourceId) {
+      toast.error(describeError(caught))
+    }
   } finally {
     busy.value = false
   }

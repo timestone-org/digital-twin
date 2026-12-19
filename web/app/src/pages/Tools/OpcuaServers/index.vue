@@ -266,6 +266,7 @@ onMounted(() => {
     <InstanceFormDialog
       v-model="ops.formOpen.value"
       :instance="ops.editing.value"
+      :loading="ops.saving.value"
       @create="ops.create"
       @update="ops.update"
     />

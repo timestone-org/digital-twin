@@ -274,4 +274,26 @@ describe('HTTP JSON 点位映射', () => {
     await wrapper.find('.dt-modal__backdrop').trigger('click')
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([false])
   })
+  it('批量创建在途时拦截弹窗关闭事件', async () => {
+    let resolveCreate:
+      | ((value: Awaited<ReturnType<typeof collect.createPoints>>) => void)
+      | undefined
+    vi.spyOn(collect, 'createPoints').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve
+        }),
+    )
+    const wrapper = await render()
+    await wrapper.find('textarea').setValue('{"temperature":23.5}')
+    await press(wrapper, '解析并预览')
+    await press(wrapper, '创建 1 个点位')
+
+    await wrapper.find('button[aria-label="关闭"]').trigger('click')
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+
+    resolveCreate?.({ items: [point('temperature')], address_checks: [] })
+    await flushPromises()
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
+  })
 })

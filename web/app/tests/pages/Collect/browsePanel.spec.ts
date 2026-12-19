@@ -820,6 +820,40 @@ describe('导入选中', () => {
     await flushPromises()
     expect(create).not.toHaveBeenCalled()
   })
+
+  it('批量导入在途时切换数据源，旧源回执不清空新源选择也不弹窗或提示', async () => {
+    const wrapper = await render({ [ROOT]: [leaf('Temp'), leaf('Flow')] })
+    let resolveCreate:
+      | ((value: Awaited<ReturnType<typeof collectApi.createPoints>>) => void)
+      | undefined
+    vi.spyOn(collectApi, 'createPoints').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve
+        }),
+    )
+
+    await check(box(wrapper, 'Temp'))
+    await openImport(wrapper)
+    dialogButton(/^导入 \d+ 个节点$/)?.click()
+    await flushPromises()
+
+    await wrapper.setProps({ source: { ...source(), id: 's2' } })
+    await flushPromises()
+    await check(box(wrapper, 'Flow'))
+    expect(wrapper.text()).toContain('已选 1')
+
+    resolveCreate?.({
+      items: [point('ns=2;s=Temp', 'temp')],
+      address_checks: [],
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('已选 1')
+    expect(toastSuccess).not.toHaveBeenCalled()
+    expect(toastError).not.toHaveBeenCalled()
+    expect(dialogButton(/^导入 \d+ 个节点$/)).toBeUndefined()
+  })
 })
 
 /**

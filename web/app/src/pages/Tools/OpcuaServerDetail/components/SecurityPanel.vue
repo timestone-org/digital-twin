@@ -76,6 +76,7 @@ const credentialFormOpen = ref(false)
 const certificateFormOpen = ref(false)
 const newUsername = ref('')
 const certificatePem = ref('')
+const busy = ref(false)
 
 /** ⚠ 只此一次的明文口令。非 null 时弹出，用户确认抄走后才清掉。 */
 const issuedPassword = ref<{ username: string; password: string } | null>(null)
@@ -90,10 +91,22 @@ async function load(): Promise<void> {
   }
 }
 
+async function runBusy(work: () => Promise<void>): Promise<void> {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await work()
+  } catch (caught) {
+    toast.error(describeError(caught))
+  } finally {
+    busy.value = false
+  }
+}
+
 async function addCredential(): Promise<void> {
   const username = newUsername.value.trim()
-  if (username === '') return
-  try {
+  if (username === '' || busy.value) return
+  await runBusy(async () => {
     const created = await opcua.createCredential(props.instance.id, {
       username,
     })
@@ -104,12 +117,11 @@ async function addCredential(): Promise<void> {
       password: created.password,
     }
     await load()
-  } catch (caught) {
-    toast.error(describeError(caught))
-  }
+  })
 }
 
 async function removeCredential(credential: OpcuaCredential): Promise<void> {
+  if (busy.value) return
   const ok = await confirm.ask({
     title: '删除凭据',
     message: `用「${credential.username}」连接的上位机将无法再建立新会话。`,
@@ -117,32 +129,29 @@ async function removeCredential(credential: OpcuaCredential): Promise<void> {
     danger: true,
   })
   if (!ok) return
-  try {
+  await runBusy(async () => {
     await opcua.deleteCredential(props.instance.id, credential.id)
     toast.success('凭据已删除')
     await load()
-  } catch (caught) {
-    toast.error(describeError(caught))
-  }
+  })
 }
 
 async function addCertificate(): Promise<void> {
   const pem = certificatePem.value.trim()
-  if (pem === '') return
-  try {
+  if (pem === '' || busy.value) return
+  await runBusy(async () => {
     await opcua.addTrustedCertificate(props.instance.id, pem)
     certificateFormOpen.value = false
     certificatePem.value = ''
     toast.success('证书已加入白名单')
     await load()
-  } catch (caught) {
-    toast.error(describeError(caught))
-  }
+  })
 }
 
 async function removeCertificate(
   certificate: OpcuaTrustedCertificate,
 ): Promise<void> {
+  if (busy.value) return
   const ok = await confirm.ask({
     title: '移出白名单',
     message: `持有该证书的上位机将无法再建立新会话（${certificate.subject}）。`,
@@ -150,13 +159,11 @@ async function removeCertificate(
     danger: true,
   })
   if (!ok) return
-  try {
+  await runBusy(async () => {
     await opcua.deleteTrustedCertificate(props.instance.id, certificate.id)
     toast.success('证书已移出白名单')
     await load()
-  } catch (caught) {
-    toast.error(describeError(caught))
-  }
+  })
 }
 
 onMounted(() => {
@@ -216,6 +223,7 @@ onMounted(() => {
               intent="danger"
               icon="trash"
               label="删除"
+              :disabled="busy"
               @click="removeCredential(row)"
             />
           </PermGuard>
@@ -272,6 +280,7 @@ onMounted(() => {
               intent="danger"
               icon="trash"
               label="移除"
+              :disabled="busy"
               @click="removeCertificate(row)"
             />
           </PermGuard>
@@ -280,9 +289,11 @@ onMounted(() => {
     </DtCard>
 
     <DtModal
-      v-model="credentialFormOpen"
+      :model-value="credentialFormOpen"
       title="新建接入凭据"
       :dirty="newUsername.trim() !== ''"
+      :close-on-backdrop="!busy"
+      @update:model-value="($event || !busy) && (credentialFormOpen = $event)"
     >
       <div class="flex flex-col gap-3">
         <DtNotice intent="warning" icon="alert-triangle">
@@ -296,20 +307,27 @@ onMounted(() => {
         <DtButton
           variant="ghost"
           intent="neutral"
+          :disabled="busy"
           @click="credentialFormOpen = false"
         >
           取消
         </DtButton>
-        <DtButton :disabled="newUsername.trim() === ''" @click="addCredential">
+        <DtButton
+          :loading="busy"
+          :disabled="busy || newUsername.trim() === ''"
+          @click="addCredential"
+        >
           创建
         </DtButton>
       </template>
     </DtModal>
 
     <DtModal
-      v-model="certificateFormOpen"
+      :model-value="certificateFormOpen"
       title="添加信任证书"
       :dirty="certificatePem.trim() !== ''"
+      :close-on-backdrop="!busy"
+      @update:model-value="($event || !busy) && (certificateFormOpen = $event)"
     >
       <DtField label="证书 PEM" required>
         <DtTextarea v-model="certificatePem" :rows="8" />
@@ -318,12 +336,14 @@ onMounted(() => {
         <DtButton
           variant="ghost"
           intent="neutral"
+          :disabled="busy"
           @click="certificateFormOpen = false"
         >
           取消
         </DtButton>
         <DtButton
-          :disabled="certificatePem.trim() === ''"
+          :loading="busy"
+          :disabled="busy || certificatePem.trim() === ''"
           @click="addCertificate"
         >
           添加
