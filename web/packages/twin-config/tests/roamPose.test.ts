@@ -73,4 +73,26 @@ describe('interpTwinPose', () => {
     const pose = interpTwinPose(LEFT, almost, 0.5)
     expect(pose.position.every((axis) => Number.isFinite(axis))).toBe(true)
   })
+
+  it('正相反机位（180°）全程保持球面半径，不在中点塌陷到注视点', () => {
+    const back = poseAt([0, 0, -10])
+    for (const t of [0, 0.1, 0.25, 0.3, 0.5, 0.55, 0.75, 0.9, 1]) {
+      const pose = interpTwinPose(FRONT, back, t)
+      expect(pose.position.every((axis) => Number.isFinite(axis))).toBe(true)
+      expect(Math.hypot(...pose.position)).toBeCloseTo(10, 6)
+    }
+    const mid = interpTwinPose(FRONT, back, 0.5)
+    expect(Math.abs(mid.position[0])).toBeCloseTo(10, 6)
+    expect(mid.position[1]).toBeCloseTo(0, 6)
+  })
+
+  it('上下正相反（+Y 到 -Y）时回退正交切向，保持球面半径且不产生 NaN', () => {
+    const top = poseAt([0, 10, 0])
+    const bottom = poseAt([0, -10, 0])
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+      const pose = interpTwinPose(top, bottom, t)
+      expect(pose.position.every((axis) => Number.isFinite(axis))).toBe(true)
+      expect(Math.hypot(...pose.position)).toBeCloseTo(10, 6)
+    }
+  })
 })
