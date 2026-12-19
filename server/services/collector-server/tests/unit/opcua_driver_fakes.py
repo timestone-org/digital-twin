@@ -283,9 +283,9 @@ class FakeClient:
         self.subscription.handler = handler
         return self.subscription
 
-    def get_keepalive_count(self, period: float) -> int:
-        period = period or 1000
-        return int((3_600_000 / period) * 0.75)
+    def get_keepalive_count(self, period_ms: float) -> int:
+        effective_ms = period_ms or 1000
+        return int((3_600_000 / effective_ms) * 0.75)
 
 
 def make_spec(code: str, interval_ms: int = 1000) -> PointSpec:
