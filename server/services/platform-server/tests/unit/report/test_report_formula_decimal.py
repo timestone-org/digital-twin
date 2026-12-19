@@ -131,7 +131,7 @@ def test_out_of_domain_and_overflow_expressions_yield_none(
         ("ROUND(2.675, 2)", {}, Decimal("2.68")),
         ("ROUND(-2.5, 0)", {}, Decimal("-3")),
         ("ROUND(1.6)", {}, Decimal("2")),
-        ("ROUND(1.6, {places})", {"places": None}, Decimal("2")),
+        ("ROUND(1.6, {places})", {"places": None}, None),
         ("ROUND({value}, 2)", {"value": None}, None),
         ("ROUND(1.25, 1e30)", {}, Decimal("1.25")),
         ("ROUND(1.25, -1e30)", {}, Decimal("0")),
