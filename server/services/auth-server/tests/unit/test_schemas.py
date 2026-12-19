@@ -11,6 +11,7 @@ from auth_server.apps.auth.schemas import (
     LoginIn,
     MeUpdateIn,
     RegistrationIn,
+    RoleUpdateIn,
     RouteRuleCreateIn,
     RouteRuleUpdateIn,
     UserCreateIn,
@@ -139,3 +140,23 @@ def test_route_rule_update_rejects_null_on_non_nullable_fields(
 def test_route_rule_update_may_clear_the_description() -> None:
     payload = RouteRuleUpdateIn.model_validate({"description": None})
     assert payload.model_dump(exclude_unset=True) == {"description": None}
+
+
+def test_role_update_rejects_explicit_null_name() -> None:
+    """角色名非空：显式 null 必须当场 422，不能落库撞 NOT NULL 返回假 409。"""
+    with pytest.raises(ValidationError, match="name"):
+        RoleUpdateIn.model_validate({"name": None})
+    assert "name" not in RoleUpdateIn.model_validate({}).model_dump(
+        exclude_unset=True
+    )
+    cleared = RoleUpdateIn.model_validate({"description": None})
+    assert cleared.model_dump(exclude_unset=True) == {"description": None}
+
+
+def test_login_accepts_rfc5321_long_emails_up_to_254_chars() -> None:
+    long_email = f"{'a' * 64}@{'b' * 60}.{'c' * 60}.{'d' * 59}.example"
+    assert len(long_email) == 254
+    payload = LoginIn(username=long_email, password="Passw0rd12")
+    assert payload.username == long_email
+    with pytest.raises(ValidationError, match="username"):
+        LoginIn(username="a" * 255, password="Passw0rd12")

@@ -9,7 +9,8 @@ from auth_server.apps.auth.schemas.user import UserDetailOut
 class LoginIn(InputModel):
     """账号口令登录。"""
 
-    username: str = Field(min_length=1, max_length=64)
+    # 覆盖 RFC 5321 最长 254 字节邮箱，允许超 64 字符邮箱正常登录
+    username: str = Field(min_length=1, max_length=254)
     password: str = Field(min_length=1, max_length=128)
 
 

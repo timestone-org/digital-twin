@@ -4,7 +4,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth_server.apps.auth.models import RouteRule
-from lib.db import CrudBase
+from lib.db import LIKE_ESCAPE, CrudBase, escape_like
 
 SORTABLE = {
     "priority": RouteRule.priority,
@@ -67,9 +67,11 @@ class RouteRuleCrud(CrudBase[RouteRule]):
         """
         statement = select(RouteRule)
         if keyword:
-            pattern = f"%{keyword.lower()}%"
+            pattern = f"%{escape_like(keyword.lower())}%"
             statement = statement.where(
-                func.lower(RouteRule.path_pattern).like(pattern)
+                func.lower(RouteRule.path_pattern).like(
+                    pattern, escape=LIKE_ESCAPE
+                )
             )
         if is_enabled is not None:
             statement = statement.where(RouteRule.is_enabled.is_(is_enabled))

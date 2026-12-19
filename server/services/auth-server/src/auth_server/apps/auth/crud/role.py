@@ -11,7 +11,7 @@ from auth_server.apps.auth.models import (
     RolePermission,
     User,
 )
-from lib.db import CrudBase
+from lib.db import LIKE_ESCAPE, CrudBase, escape_like
 
 SORTABLE = {"name": Role.name, "created_at": Role.created_at}
 DEFAULT_ORDER = (Role.name.asc(),)
@@ -120,8 +120,10 @@ class RoleCrud(CrudBase[Role]):
         """
         statement = select(Role)
         if keyword:
-            pattern = f"%{keyword.lower()}%"
-            statement = statement.where(func.lower(Role.name).like(pattern))
+            pattern = f"%{escape_like(keyword.lower())}%"
+            statement = statement.where(
+                func.lower(Role.name).like(pattern, escape=LIKE_ESCAPE)
+            )
         return statement
 
 

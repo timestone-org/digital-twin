@@ -48,6 +48,7 @@ from auth_server.apps.auth.services.identity import (
 )
 from auth_server.apps.auth.services.presenters import to_api_key_out
 from lib.cache import CacheLike
+from lib.db import after_commit
 from lib.errors import DependencyUnavailable, NotFound
 from lib.logging import get_logger
 from lib.utils.timeutils import Clock, to_utc
@@ -63,6 +64,11 @@ _SEGMENTS = 3
 # 32 字节 ≈ 256 位熵，与 JWT 的签名强度同档
 _SECRET_BYTES = 32
 _CACHE_PREFIX = "auth:apikey:verified:"
+# 前缀不存在或不可用时也走一次散列校验，避免通过响应耗时探测有效前缀
+_TIMING_DECOY = (
+    "$argon2id$v=19$m=65536,t=3,p=4$"
+    "AAAAAAAAAAAAAAAAAAAAAA$0000000000000000000000000000000"
+)
 
 SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
@@ -184,15 +190,21 @@ class ApiKeyService:
         parsed = parse_api_key(raw)
         if parsed is None:
             raise TokenInvalid("API 密钥无效或已失效")
+        snapshot: tuple[uuid.UUID, uuid.UUID, str, bool] | None = None
         async with sessions() as session:
             row = await api_key_crud.get_by_prefix(session, parsed[0])
             now = self.clock()
-            if row is None or not row.is_usable(now):
-                raise TokenInvalid("API 密钥无效或已失效")
-            key_id = row.id
-            user_id = row.user_id
-            hashed_secret = row.hashed_secret
-            should_touch = self._needs_touch(row.last_used_at, now)
+            if row is not None and row.is_usable(now):
+                snapshot = (
+                    row.id,
+                    row.user_id,
+                    row.hashed_secret,
+                    self._needs_touch(row.last_used_at, now),
+                )
+        if snapshot is None:
+            await self.hasher.verify(parsed[1], _TIMING_DECOY)
+            raise TokenInvalid("API 密钥无效或已失效")
+        key_id, user_id, hashed_secret, should_touch = snapshot
         await self._assert_secret_hash(
             key_id, hashed_secret, secret=parsed[1], raw=raw
         )
@@ -225,6 +237,7 @@ class ApiKeyService:
         row = await api_key_crud.get_by_prefix(session, parsed[0])
         now = self.clock()
         if row is None or not row.is_usable(now):
+            await self.hasher.verify(parsed[1], _TIMING_DECOY)
             raise TokenInvalid("API 密钥无效或已失效")
         await self._assert_secret(row, secret=parsed[1], raw=raw)
         return row, now
@@ -339,11 +352,19 @@ class ApiKeyService:
             await session.flush()
             _audit(session, operation, ACTION_API_KEY_REVOKED, row)
             _logger.info("api_key_revoked", "", key_id=str(row.id))
-        # 顺手清掉散列校验缓存，省掉那一个窗口的无谓 argon2。
+        # 顺手在事务提交后清掉散列校验缓存，避免在持锁事务内做外部 Redis IO。
         # ⚠ 这不是吊销生效的手段：生效靠的是上面那一列 `revoked_at`，
         # 认证时每次回库判定。清缓存失败也不影响吊销，故它是尽力而为的。
-        await self._forget(row.id)
+        self._forget_after_commit(session, row.id)
         return to_api_key_out(row, now=now)
+
+    def _forget_after_commit(
+        self, session: AsyncSession, key_id: uuid.UUID
+    ) -> None:
+        async def forget() -> None:
+            await self._forget(key_id)
+
+        after_commit(session, forget)
 
     async def _assert_secret(
         self, row: ApiKey, *, secret: str, raw: str
