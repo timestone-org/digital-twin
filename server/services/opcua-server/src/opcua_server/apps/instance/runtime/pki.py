@@ -107,6 +107,21 @@ class PkiStore:
             _public_der, self.certificate_path(instance_id)
         )
 
+    async def remove(self, instance_id: UUID) -> None:
+        """删除已注销实例的证书、私钥与残留临时文件。Args: instance_id。"""
+        await asyncio.to_thread(self._remove_files, instance_id)
+
+    def _remove_files(self, instance_id: UUID) -> None:
+        cert = self.certificate_path(instance_id)
+        key = self.private_key_path(instance_id)
+        for path in (
+            cert,
+            key,
+            cert.with_name(f"{cert.name}{TEMP_SUFFIX}"),
+            key.with_name(f"{key.name}{TEMP_SUFFIX}"),
+        ):
+            path.unlink(missing_ok=True)
+
     async def material(self, instance_id: UUID) -> CertificateMaterial | None:
         """读已有证书的元信息；不存在则 None。
 

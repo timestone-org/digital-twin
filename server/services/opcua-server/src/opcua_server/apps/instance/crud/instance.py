@@ -15,6 +15,8 @@ SORTABLE = {
     "created_at": Instance.created_at,
 }
 DEFAULT_ORDER = (Instance.name.asc(),)
+# 实例创建事务级咨询锁键，串行容量校验与自动端口分配，避免并发越限或误报 409
+_CREATE_INSTANCE_LOCK_KEY = 5_715_141_635_493_023_315
 
 
 class InstanceCrud(CrudBase[Instance]):
@@ -22,6 +24,12 @@ class InstanceCrud(CrudBase[Instance]):
 
     def __init__(self) -> None:
         super().__init__(Instance)
+
+    async def lock_creation(self, session: AsyncSession) -> None:
+        """在当前事务内获取实例创建咨询锁，事务结束自动释放。Args: session。"""
+        await session.execute(
+            select(func.pg_advisory_xact_lock(_CREATE_INSTANCE_LOCK_KEY))
+        )
 
     async def get(
         self,

@@ -154,6 +154,8 @@ class InstanceService:
         Args: payload。
         """
         async with self._database.session() as session:
+            # ⚠ 咨询锁串行容量校验与自动端口分配，防并发越限或撞同端口
+            await instance_crud.lock_creation(session)
             await self._guard_capacity(session, payload.name)
             row = Instance(
                 name=payload.name,
@@ -224,10 +226,26 @@ class InstanceService:
             async with self._database.session() as session:
                 row = await self._require(session, instance_id)
                 await instance_crud.delete(session, row)
+            await self._remove_pki(instance_id)
         # ⚠ 注销放在删除**之后**且不抛：删了实例而主题还在，留下的是一个谁也
         # 推不到、却仍可被订阅的空主题——这条按 at-least-once 处理，失败只记
         # 日志。反过来「先注销再删」更糟：删除若失败，实例还在而主题没了。
         await self._realtime.revoke(instance_id)
+
+    async def _remove_pki(self, instance_id: uuid.UUID) -> None:
+        """删除已注销实例的本地证书与私钥；失败记告警不阻断删除。
+
+        Args: instance_id。
+        """
+        try:
+            await self._supervisor.remove_certificate(instance_id)
+        except OSError as error:
+            _logger.warning(
+                "opcua_pki_cleanup_failed",
+                "实例已删除，但证书与私钥文件清理失败",
+                instance_id=str(instance_id),
+                error_type=type(error).__name__,
+            )
 
     async def start_instance(self, instance_id: uuid.UUID) -> InstanceActionOut:
         """起实例。
@@ -275,14 +293,15 @@ class InstanceService:
         async with self._database.session() as session:
             occupied = await instance_crud.taken_ports(session)
             count = await instance_crud.count_all(session)
-        used = len(occupied)
+        pool_set = set(allocator.pool)
+        used = len(occupied & pool_set)
         total = len(allocator.pool)
         free = [port for port in allocator.pool if port not in occupied]
         return PortPoolOut(
             free_ports=free,
             total=total,
             used=used,
-            available=max(total - used, 0),
+            available=len(free),
             max_instances=self._supervisor.max_instances,
             instance_count=count,
         )
