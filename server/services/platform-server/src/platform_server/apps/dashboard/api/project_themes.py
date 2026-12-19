@@ -69,7 +69,7 @@ async def create_theme(
     Args: project_id, payload, session, write。
     """
     created = await write.run_once(
-        endpoint="create_project_theme",
+        endpoint=f"create_project_theme:{project_id}",
         model=ThemeOut,
         action=lambda: theme_service.create_theme(
             session, project_id=project_id, payload=payload
