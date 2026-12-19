@@ -11,12 +11,16 @@
 
 import hashlib
 
+from sqlalchemy.exc import IntegrityError
+
 from lib.db import Database
 from lib.logging import get_logger
 from realtime_hub.apps.channel.crud import PublicGrantCrud, TopicCrud
 from realtime_hub.apps.channel.errors import TopicNotDeclared
 
 _logger = get_logger("realtime.grants")
+_TOPIC_FK_CONSTRAINT = "fk_public_grant_topic"
+_PG_FK_VIOLATION_SQLSTATE = "23503"
 
 
 def ticket_fingerprint(ticket: str) -> str:
@@ -52,16 +56,23 @@ class PublicGrantRegistry:
 
         Args: ticket_hash, topic, publisher。
         """
-        async with self._database.session() as session:
-            declaration = await self._topics.get_by_topic(session, topic)
-            if declaration is None:
-                raise TopicNotDeclared(f"主题 {topic} 未登记")
-            await self._grants.upsert(
-                session,
-                ticket_hash=ticket_hash,
-                topic=topic,
-                publisher=publisher,
-            )
+        try:
+            async with self._database.session() as session:
+                declaration = await self._topics.get_by_topic(
+                    session, topic, should_lock_key_share=True
+                )
+                if declaration is None:
+                    raise TopicNotDeclared(f"主题 {topic} 未登记")
+                await self._grants.upsert(
+                    session,
+                    ticket_hash=ticket_hash,
+                    topic=topic,
+                    publisher=publisher,
+                )
+        except IntegrityError as error:
+            if _is_topic_fk_violation(error):
+                raise TopicNotDeclared(f"主题 {topic} 未登记") from error
+            raise
         _logger.info(
             "public_grant_declared",
             "匿名授权已登记",
@@ -105,3 +116,23 @@ class PublicGrantRegistry:
         """
         async with self._database.session() as session:
             return await self._grants.alive(session, sorted(ticket_hashes))
+
+
+def _is_topic_fk_violation(error: IntegrityError) -> bool:
+    """判断完整性异常是否由主题外键级联/并发注销触发。
+
+    Args: error。
+    """
+    candidates = (error.orig, getattr(error.orig, "__cause__", None))
+    for item in candidates:
+        if item is None:
+            continue
+        constraint = getattr(item, "constraint_name", None)
+        if constraint == _TOPIC_FK_CONSTRAINT:
+            return True
+        if constraint is None and (
+            getattr(item, "sqlstate", None) == _PG_FK_VIOLATION_SQLSTATE
+            or getattr(item, "pgcode", None) == _PG_FK_VIOLATION_SQLSTATE
+        ):
+            return True
+    return _TOPIC_FK_CONSTRAINT in str(error.orig)

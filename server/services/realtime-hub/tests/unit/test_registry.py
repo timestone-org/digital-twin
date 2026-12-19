@@ -22,6 +22,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 
 from lib.db import Database
+from lib.errors import Conflict
 from lib.utils.timeutils import utcnow
 
 TOPIC = "opcua:1"
@@ -283,3 +284,59 @@ async def test_revoke_unbinds_local_subscribers_and_broadcasts_control() -> (
     assert envelope["topic"] == TOPIC
     assert isinstance(envelope["traceparent"], str)
     assert envelope["traceparent"]
+
+
+class _RevokeRacingTopics:
+    """模拟冲突后被并发注销删行的主题表。"""
+
+    def __init__(self, *, succeed_on_attempt: int | None) -> None:
+        self._succeed_on_attempt = succeed_on_attempt
+        self.insert_attempts = 0
+        self.lookup_attempts = 0
+
+    async def insert_if_absent(
+        self, _session: object, **_fields: object
+    ) -> bool:
+        self.insert_attempts += 1
+        return self.insert_attempts == self._succeed_on_attempt
+
+    async def get_by_topic(
+        self, _session: object, _topic: str
+    ) -> TopicDeclaration | None:
+        self.lookup_attempts += 1
+        return None
+
+
+async def test_declare_retries_insert_when_conflicting_row_is_revoked() -> None:
+    """并发注销导致冲突后空查时必须重试插入，直到实际落库。"""
+    topics = _RevokeRacingTopics(succeed_on_attempt=2)
+    registry = TopicRegistry(
+        database=cast("Database", _RacedDatabase()),
+        catalog=cast("Any", _Catalog()),
+        topics=cast("TopicCrud", topics),
+    )
+
+    await registry.declare(topic=TOPIC, required_code=CODE, publisher="opcua")
+
+    assert topics.insert_attempts == 2
+    assert topics.lookup_attempts == 1
+
+
+async def test_declare_raises_conflict_after_exhausting_revoke_retries() -> (
+    None
+):
+    """持续并发注销耗尽重试次数时返回 409 Conflict，绝不静默返回成功。"""
+    topics = _RevokeRacingTopics(succeed_on_attempt=None)
+    registry = TopicRegistry(
+        database=cast("Database", _RacedDatabase()),
+        catalog=cast("Any", _Catalog()),
+        topics=cast("TopicCrud", topics),
+    )
+
+    with pytest.raises(Conflict):
+        await registry.declare(
+            topic=TOPIC, required_code=CODE, publisher="opcua"
+        )
+
+    assert topics.insert_attempts == 3
+    assert topics.lookup_attempts == 3
