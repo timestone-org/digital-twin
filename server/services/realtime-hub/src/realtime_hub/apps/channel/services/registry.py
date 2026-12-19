@@ -10,6 +10,7 @@ import asyncio
 from lib.cache import PubSub
 from lib.cache.pubsub import TRACEPARENT_KEY
 from lib.db import Database
+from lib.errors import Conflict
 from lib.logging import get_logger
 from lib.logging.trace import current_traceparent
 from realtime_hub.apps.channel.crud import TopicCrud
@@ -32,6 +33,8 @@ from realtime_hub.apps.channel.services.fanout import (
 )
 
 _logger = get_logger("realtime.registry")
+# 并发注销导致冲突后空查时的最大重插次数
+_DECLARE_MAX_ATTEMPTS = 3
 
 
 class TopicRegistry:
@@ -74,22 +77,26 @@ class TopicRegistry:
                 f"权限码 {required_code} 不在权限码目录里"
             )
         async with self._database.session() as session:
-            is_inserted = await self._topics.insert_if_absent(
-                session,
-                topic=topic,
-                required_code=required_code,
-                publisher=publisher,
-            )
-            if not is_inserted:
+            for _ in range(_DECLARE_MAX_ATTEMPTS):
+                is_inserted = await self._topics.insert_if_absent(
+                    session,
+                    topic=topic,
+                    required_code=required_code,
+                    publisher=publisher,
+                )
+                if is_inserted:
+                    break
                 existing = await self._topics.get_by_topic(session, topic)
-                if (
-                    existing is not None
-                    and existing.required_code != required_code
-                ):
+                if existing is None:
+                    # ⚠ 冲突行被并发注销删掉，必须重插而非静默成功
+                    continue
+                if existing.required_code != required_code:
                     raise TopicAlreadyDeclared(
                         "该主题已被登记，且声明的权限码与本次不同"
                     )
                 return
+            else:
+                raise Conflict("主题正在并发变更，请重试登记")
         _logger.info(
             "topic_declared",
             "主题已登记",

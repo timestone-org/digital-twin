@@ -275,3 +275,125 @@ async def test_resync_terminates_active_writer_task_when_close_fails(
         assert received == [{"topic": "test:1", "seq": 1}]
     finally:
         await listener.stop()
+
+
+@pytest.mark.usefixtures("fast_reconnect")
+async def test_resync_signals_credential_changed_only_after_close_frame() -> (
+    None
+):
+    """重同步关闭必须等 1013 关闭帧发出后再唤醒凭据驱动退出。"""
+    pubsub = RecoveringPubSub()
+    connections = ConnectionRegistry()
+    connection = make_connection([], asyncio.Event())
+    close_entered = asyncio.Event()
+    allow_close_finish = asyncio.Event()
+    observed_during_close: list[bool] = []
+
+    async def controlled_close(_code: int) -> None:
+        observed_during_close.append(connection.credential_changed.is_set())
+        close_entered.set()
+        await allow_close_finish.wait()
+
+    connection.close = controlled_close
+    await connections.add(connection)
+    await connections.bind(connection.id, "test:1")
+    listener = FanoutListener(
+        pubsub=pubsub, connections=connections, channel="ch"
+    )
+    await listener.start()
+    try:
+        async with asyncio.timeout(2):
+            await pubsub.attempts.get()
+            pubsub.messages.put_nowait(DependencyUnavailable("离线"))
+            await close_entered.wait()
+        assert observed_during_close == [False]
+        assert not connection.credential_changed.is_set()
+        allow_close_finish.set()
+        async with asyncio.timeout(2):
+            await connection.credential_changed.wait()
+            await pubsub.attempts.get()
+    finally:
+        await listener.stop()
+
+    assert connection.credential_changed.is_set()
+
+
+async def test_slow_eviction_waits_for_close_frame_before_signaling_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """慢连接淘汰必须等 1013 关闭帧送完再唤醒凭据驱动，避免 ASGI 先断开。"""
+    monkeypatch.setattr(fanout, "SEND_TIMEOUT_S", 5.0)
+    monkeypatch.setattr(fanout, "MAX_PENDING_FRAMES", 1)
+    pubsub = RecoveringPubSub()
+    connections = ConnectionRegistry()
+    slow = make_connection([], asyncio.Event())
+    close_entered = asyncio.Event()
+    allow_close_finish = asyncio.Event()
+    observed_during_close: list[bool] = []
+
+    async def never_drains(_frame: str) -> None:
+        await asyncio.Event().wait()
+
+    async def slow_close(_code: int) -> None:
+        observed_during_close.append(slow.credential_changed.is_set())
+        close_entered.set()
+        await allow_close_finish.wait()
+
+    slow.send_frame = never_drains
+    slow.close = slow_close
+    await connections.add(slow)
+    await connections.bind(slow.id, "test:1")
+    listener = FanoutListener(
+        pubsub=pubsub, connections=connections, channel="ch"
+    )
+    await listener.start()
+    try:
+        for seq in range(1, 4):
+            pubsub.messages.put_nowait({"topic": "test:1", "seq": seq})
+        async with asyncio.timeout(1):
+            await close_entered.wait()
+        assert observed_during_close == [False]
+        assert not slow.credential_changed.is_set()
+        allow_close_finish.set()
+        async with asyncio.timeout(1):
+            await slow.credential_changed.wait()
+    finally:
+        await listener.stop()
+
+    assert slow.credential_changed.is_set()
+
+
+async def test_stopping_during_slow_close_still_signals_credential_changed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """关停取消后台慢关闭时，finally 仍须唤醒凭据驱动避免协程悬挂。"""
+    monkeypatch.setattr(fanout, "SEND_TIMEOUT_S", 0.05)
+    pubsub = RecoveringPubSub()
+    connections = ConnectionRegistry()
+    stalled = make_connection([], asyncio.Event())
+    close_entered = asyncio.Event()
+
+    async def never_drains(_frame: str) -> None:
+        await asyncio.Event().wait()
+
+    async def never_closes(_code: int) -> None:
+        close_entered.set()
+        await asyncio.Event().wait()
+
+    stalled.send_frame = never_drains
+    stalled.close = never_closes
+    await connections.add(stalled)
+    await connections.bind(stalled.id, "test:1")
+    listener = FanoutListener(
+        pubsub=pubsub, connections=connections, channel="ch"
+    )
+    await listener.start()
+    pubsub.messages.put_nowait({"topic": "test:1", "seq": 1})
+    async with asyncio.timeout(1):
+        await close_entered.wait()
+    assert not stalled.credential_changed.is_set()
+
+    async with asyncio.timeout(1):
+        await listener.stop()
+
+    assert stalled.credential_changed.is_set()

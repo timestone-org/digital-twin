@@ -170,10 +170,13 @@ class FanoutListener:
             return
         writer = self._pop_writer(connection.id)
         await self._connections.remove(connection.id)
-        connection.credential_changed.set()
-        if writer is not None:
-            await asyncio.gather(writer.task, return_exceptions=True)
-        await _close_transport(close, timeout_s)
+        try:
+            if writer is not None:
+                await asyncio.gather(writer.task, return_exceptions=True)
+            await _close_transport(close, timeout_s)
+        finally:
+            # ⚠ 先送完 1013 再唤醒凭据驱动退出，否则 ASGI 先返回使对端看到 1006
+            connection.credential_changed.set()
 
     async def _deliver(self, envelope: dict[str, Any]) -> None:
         """把一条信封非阻塞入队给本副本上订了它的连接。
@@ -350,7 +353,6 @@ class FanoutListener:
         is_removed = await self._connections.remove(connection.id)
         if not is_removed:
             return
-        connection.credential_changed.set()
         _logger.warning(
             "fanout_slow_consumer_dropped",
             "连接消费过慢，已摘除并关闭",
@@ -389,10 +391,16 @@ class FanoutListener:
         """
         close = connection.close
         if close is None:
+            connection.credential_changed.set()
             return
         # ⚠ 存强引用，见模块头
         task = asyncio.create_task(
-            _close_after_writer(close, SLOW_CLOSE_TIMEOUT_S, writer_task),
+            _close_after_writer(
+                close,
+                SLOW_CLOSE_TIMEOUT_S,
+                writer_task,
+                connection.credential_changed,
+            ),
             name=f"realtime-slow-close-{connection.id}",
         )
         self._closing.add(task)
@@ -403,14 +411,19 @@ async def _close_after_writer(
     close: CloseFn,
     timeout_s: float,
     writer_task: asyncio.Task[None] | None,
+    credential_changed: asyncio.Event,
 ) -> None:
     """等写任务退出后再关底层连接，避免同 socket 并发写帧与关闭。
 
-    Args: close, timeout_s, writer_task。
+    Args: close, timeout_s, writer_task, credential_changed。
     """
-    if writer_task is not None and not writer_task.done():
-        await asyncio.gather(writer_task, return_exceptions=True)
-    await _close_transport(close, timeout_s)
+    try:
+        if writer_task is not None and not writer_task.done():
+            await asyncio.gather(writer_task, return_exceptions=True)
+        await _close_transport(close, timeout_s)
+    finally:
+        # ⚠ 等关闭帧送完再唤醒凭据驱动退出，避免 ASGI 先结束使对端看到 1006
+        credential_changed.set()
 
 
 async def _close_transport(close: CloseFn, timeout_s: float) -> None:

@@ -17,15 +17,22 @@ class TopicCrud(CrudBase[TopicDeclaration]):
         super().__init__(TopicDeclaration)
 
     async def get_by_topic(
-        self, session: AsyncSession, topic: str
+        self,
+        session: AsyncSession,
+        topic: str,
+        *,
+        should_lock_key_share: bool = False,
     ) -> TopicDeclaration | None:
         """按主题名取声明。主题名唯一，它是这张表的自然键。
 
-        Args: session, topic。
+        Args: session, topic, should_lock_key_share（锁父行防并发注销）。
         """
-        result = await session.execute(
-            select(TopicDeclaration).where(TopicDeclaration.topic == topic)
+        statement = select(TopicDeclaration).where(
+            TopicDeclaration.topic == topic
         )
+        if should_lock_key_share:
+            statement = statement.with_for_update(read=True, key_share=True)
+        result = await session.execute(statement)
         return result.scalars().one_or_none()
 
     async def required_codes_of(
