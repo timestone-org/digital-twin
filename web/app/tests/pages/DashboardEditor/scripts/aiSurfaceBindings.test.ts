@@ -52,13 +52,40 @@ const MANIFEST: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
-function node(id: string): DashboardNodePayload {
+const MULTI_SUB_MANIFEST: ModuleManifest = {
+  type: 'multi-demo',
+  displayName: '多子槽卡片',
+  category: '演示',
+  defaultSize: { width: 100, height: 50 },
+  configSchema: [],
+  bindings: [
+    {
+      key: 'cardValues',
+      label: '卡片读数',
+      dataType: 'number',
+      isArray: true,
+      isEntityPinned: true,
+      arrayFields: [
+        { key: 'value', label: '主值', dataType: 'number' },
+        { key: 'aux', label: '副值', dataType: 'number' },
+      ],
+    },
+  ],
+  bindingRowLabels: () => ({
+    'cardValues[0].value': { title: '温度', id: 'c-1' },
+    'cardValues[1].value': { title: '压力', id: 'c-2' },
+  }),
+  bindingRowCounts: () => ({ cardValues: 2 }),
+  component: () => Promise.resolve({ default: {} }),
+}
+
+function node(id: string, moduleType = 'demo'): DashboardNodePayload {
   return {
     id,
     dashboardId: 'd1',
     parentId: null,
     clientKey: null,
-    moduleType: 'demo',
+    moduleType,
     x: 10,
     y: 20,
     w: 100,
@@ -77,6 +104,7 @@ function call(name: string, args: Record<string, unknown>): AssistantToolCall {
 }
 
 interface Options {
+  manifest?: ModuleManifest
   read?: (nodeKey: string) => PointSample | undefined
   save?: () => Promise<SaveOutcome>
   savedVersion?: () => number | null
@@ -88,23 +116,27 @@ interface Harness {
 }
 
 function setup(options: Options = {}): Harness {
+  const activeManifest = options.manifest ?? MANIFEST
   let editor!: DashboardEditor
   let surface!: AiSurface
   const host = defineComponent({
     setup() {
-      editor = useDashboardEditor(() => MANIFEST)
-      editor.reset([node('a'), node('b')])
+      editor = useDashboardEditor(() => activeManifest)
+      editor.reset([
+        node('a', activeManifest.type),
+        node('b', activeManifest.type),
+      ])
       surface = createEditorSurface({
         editor,
         actions: createEditorActions({
           editor,
           dashboardId: () => 'd1',
-          getManifest: () => MANIFEST,
+          getManifest: () => activeManifest,
           design: () => ({ width: 1920, height: 1080 }),
         }),
         arrange: createArrangeActions({
           editor,
-          getManifest: () => MANIFEST,
+          getManifest: () => activeManifest,
           design: () => ({ width: 1920, height: 1080 }),
           steps: () => ({ x: 8, y: 8 }),
           dashboardId: () => 'd1',
@@ -123,7 +155,7 @@ function setup(options: Options = {}): Harness {
           setInteractions: vi.fn(),
         },
         stageEl: () => null,
-        getManifest: () => MANIFEST,
+        getManifest: () => activeManifest,
         readSample: options.read ?? (() => undefined),
         save:
           options.save ??
@@ -417,6 +449,38 @@ describe('照抄绑定', () => {
         }),
       ),
     ).rejects.toThrow(/by_name/)
+  })
+
+  it('多子槽模块默认按名称照抄时主副子槽各自对齐并写入目标节点', async () => {
+    const harness = setup({ manifest: MULTI_SUB_MANIFEST })
+    await bind(harness, 'a', 'cardValues[0].value', 's:t1')
+    await bind(harness, 'a', 'cardValues[0].aux', 's:t1_aux')
+    const found = (await harness.surface.run(
+      call('dashboard.copy_bindings', {
+        from_node_id: 'a',
+        to_node_id: 'b',
+      }),
+    )) as CopyPlan
+    expect(found.skipped).toEqual([])
+    expect(
+      found.copied.map((one) => [
+        one.from_field_key,
+        one.to_field_key,
+        one.node_key,
+      ]),
+    ).toEqual([
+      ['cardValues[0].value', 'cardValues[0].value', 's:t1'],
+      ['cardValues[0].aux', 'cardValues[0].aux', 's:t1_aux'],
+    ])
+    const target = harness.editor.nodes.value.find((one) => one.id === 'b')
+    expect(
+      new Map(target?.bindings.map((one) => [one.fieldKey, one.nodeKey])),
+    ).toEqual(
+      new Map([
+        ['cardValues[0].value', 's:t1'],
+        ['cardValues[0].aux', 's:t1_aux'],
+      ]),
+    )
   })
 })
 

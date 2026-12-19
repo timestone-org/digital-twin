@@ -13,7 +13,11 @@
  * 用户说「把我选的这几个接上」时，模型只动得了其中一个。
  */
 import type { AssistantToolCall } from '@dt/contracts'
-import { twin2dBindingRows, type Twin2dConfig } from '@dt/twin2d'
+import {
+  TWIN_2D_VIEW_BINDINGS,
+  twin2dBindingRows,
+  type Twin2dConfig,
+} from '@dt/twin2d'
 
 import { withSource } from '@/features/ai/bindingSource'
 import {
@@ -21,6 +25,7 @@ import {
   type AiSurface,
   type SurfaceSnapshot,
 } from '@/features/ai/surfaces'
+import { expandSubSlotRows } from '@/features/dashboard/bindingSlots'
 import { createBinding } from '@/features/dashboard/editorDoc'
 
 import {
@@ -162,7 +167,10 @@ function writeBinding(
   const config = twin2dConfigOf(deps)
   const fieldKey = textArg(call, 'field_key')
   // 认不出的槽键一律拒：写进去会多出一条谁都不喂的绑定，而它在界面上不显示
-  const row = twin2dBindingRows(config).find((one) => one.fieldKey === fieldKey)
+  const row = expandSubSlotRows(
+    twin2dBindingRows(config),
+    TWIN_2D_VIEW_BINDINGS,
+  ).find((one) => one.fieldKey === fieldKey)
   if (row === undefined) {
     throw new Error(`这张图里没有 ${fieldKey} 这一行，先读一次绑定`)
   }

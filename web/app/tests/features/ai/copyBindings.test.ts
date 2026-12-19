@@ -153,9 +153,123 @@ describe('按名字对齐', () => {
     })
     expect(found.skipped[0]?.reason).toBe('当前行缺少名称，无法按名称匹配。')
   })
+
+  it('多子槽数组按槽与子槽区分同名行，目标重排后各子槽照样精准对应', () => {
+    const multiRow = (
+      slotKey: string,
+      index: number,
+      sub: string,
+      label: string,
+    ): BindingRowInput => ({
+      slotKey,
+      index,
+      fieldKey: `${slotKey}[${index}].${sub}`,
+      label,
+      entityId: `${slotKey}-${index}`,
+    })
+    const found = planCopyBindings({
+      from: {
+        rows: [
+          multiRow('cardValues', 0, 'value', '温度'),
+          multiRow('cardValues', 0, 'aux', '温度'),
+          multiRow('cardValues', 1, 'value', '压力'),
+          multiRow('cardValues', 1, 'aux', '压力'),
+        ],
+        bindings: [
+          bound('cardValues[0].value', 's:t1'),
+          bound('cardValues[0].aux', 's:t1_aux'),
+          bound('cardValues[1].value', 's:p1'),
+          bound('cardValues[1].aux', 's:p1_aux'),
+        ],
+      },
+      to: {
+        rows: [
+          multiRow('cardValues', 0, 'value', '压力'),
+          multiRow('cardValues', 0, 'aux', '压力'),
+          multiRow('cardValues', 1, 'value', '温度'),
+          multiRow('cardValues', 1, 'aux', '温度'),
+        ],
+        bindings: [],
+      },
+      match: 'by_label',
+      isDryRun: false,
+    })
+    expect(found.skipped).toEqual([])
+    expect(
+      found.copied.map((one) => [
+        one.from_field_key,
+        one.to_field_key,
+        one.node_key,
+      ]),
+    ).toEqual([
+      ['cardValues[0].value', 'cardValues[1].value', 's:t1'],
+      ['cardValues[0].aux', 'cardValues[1].aux', 's:t1_aux'],
+      ['cardValues[1].value', 'cardValues[0].value', 's:p1'],
+      ['cardValues[1].aux', 'cardValues[0].aux', 's:p1_aux'],
+    ])
+  })
+
+  it('不同槽键即使行名相同也不跨槽照抄', () => {
+    const found = planCopyBindings({
+      from: {
+        rows: [row('itemValues', 0, '温度')],
+        bindings: [bound('itemValues[0].value', 's:t1')],
+      },
+      to: { rows: [row('gaugeValues', 0, '温度')], bindings: [] },
+      match: 'by_label',
+      isDryRun: false,
+    })
+    expect(found.copied).toEqual([])
+    expect(found.skipped).toEqual([
+      {
+        from_field_key: 'itemValues[0].value',
+        reason: '目标中未找到同名数据行。',
+      },
+    ])
+  })
 })
 
 describe('按行号对齐', () => {
+  it('多子槽按位置对齐时各子槽各自计数，不跨子槽错位', () => {
+    const multiRow = (
+      slotKey: string,
+      index: number,
+      sub: string,
+      label: string,
+    ): BindingRowInput => ({
+      slotKey,
+      index,
+      fieldKey: `${slotKey}[${index}].${sub}`,
+      label,
+      entityId: `${slotKey}-${index}`,
+    })
+    const found = planCopyBindings({
+      from: {
+        rows: [
+          multiRow('flowValues', 2, 'intensity', '冷媒1'),
+          multiRow('flowValues', 2, 'active', '冷媒1'),
+        ],
+        bindings: [bound('flowValues[2].active', 's:f1_on')],
+      },
+      to: {
+        rows: [
+          multiRow('flowValues', 5, 'intensity', '冷媒2'),
+          multiRow('flowValues', 5, 'active', '冷媒2'),
+        ],
+        bindings: [],
+      },
+      match: 'by_index',
+      isDryRun: false,
+    })
+    expect(found.skipped).toEqual([])
+    expect(found.copied).toEqual([
+      expect.objectContaining({
+        from_field_key: 'flowValues[2].active',
+        to_field_key: 'flowValues[5].active',
+        node_key: 's:f1_on',
+      }),
+    ])
+  })
   it('数的是「本槽里的第几个」，两个实体的文档序差着也对得上', () => {
     const found = planCopyBindings({
       from: {

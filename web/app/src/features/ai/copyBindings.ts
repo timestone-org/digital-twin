@@ -72,9 +72,21 @@ const NO_LABEL = '当前行缺少名称，无法按名称匹配。'
 const NO_MATCH_LABEL = '目标中未找到同名数据行。'
 const NO_MATCH_INDEX = '目标槽位的行数不足，无法按位置匹配。'
 
-/** 按名字对齐时的键。 */
+/** 数组子槽键（`slot[i].sub` 里的 `sub`）；标量槽或无子槽给空串。 */
+function subKeyOf(fieldKey: string): string {
+  const dot = fieldKey.lastIndexOf('].')
+  return dot < 0 ? '' : fieldKey.slice(dot + 2)
+}
+
+/**
+ * 按名字对齐时的键：空名保留空串走 `NO_LABEL`，其余按「槽 + 子槽 + 行名」限定。
+ * ⚠ 多子槽数组（如 `barValues[i].value` / `.label`）同一实体的各子槽共用行名，
+ * 不带子槽键会被全部误判成重名冲突。
+ */
 function labelKeyOf(row: BindingRowInput): string {
-  return row.label.trim()
+  const name = row.label.trim()
+  if (name === '') return ''
+  return `${row.slotKey}\0${subKeyOf(row.fieldKey)}\0${name}`
 }
 
 /** 一行加上它在自己那一侧的对齐键。 */
@@ -85,7 +97,7 @@ interface KeyedRow {
 
 /**
  * 给一侧的每一行算对齐键。
- * ⚠ `by_index` 的键是「本槽里的第几个」而不是 `index` 那个文档序：照抄常发生在
+ * ⚠ `by_index` 的键是「本槽本子槽里的第几个」而不是 `index` 那个文档序：照抄常发生在
  * 两个实体之间，两边的文档序差着一大截，按 `index` 对的话一条都对不上。
  * ⚠ 序号数的是**整张行表**，不是接了数据源的那些：只数已绑的行会让空行后面的
  * 每一行都错开一格，而错开之后每条都抄得进去、全接错对象。
@@ -96,11 +108,12 @@ function keyRows(
 ): KeyedRow[] {
   const ordinals = new Map<string, number>()
   return rows.map((row) => {
-    const ordinal = ordinals.get(row.slotKey) ?? 0
-    ordinals.set(row.slotKey, ordinal + 1)
+    const bucket = `${row.slotKey}\0${subKeyOf(row.fieldKey)}`
+    const ordinal = ordinals.get(bucket) ?? 0
+    ordinals.set(bucket, ordinal + 1)
     return {
       row,
-      key: match === 'by_label' ? labelKeyOf(row) : `${row.slotKey}#${ordinal}`,
+      key: match === 'by_label' ? labelKeyOf(row) : `${bucket}#${ordinal}`,
     }
   })
 }

@@ -526,3 +526,145 @@ describe('落库', () => {
     )
   })
 })
+
+describe('连线多子槽绑定', () => {
+  const TWO_EDGES: Twin2dConfig = normalizeTwin2dConfig({
+    canvas: { width: 800, height: 600, grid: 20 },
+    nodes: [
+      { id: 'n1', styleId: 'water-tank', x: 10, y: 10, label: '1号水箱' },
+      { id: 'n2', styleId: 'water-tank', x: 300, y: 10, label: '2号水箱' },
+    ],
+    edges: [
+      {
+        id: 'e1',
+        from: { nodeId: 'n1' },
+        to: { nodeId: 'n2' },
+        label: '供水管',
+      },
+      {
+        id: 'e2',
+        from: { nodeId: 'n2' },
+        to: { nodeId: 'n1' },
+        label: '回水管',
+      },
+    ],
+  })
+
+  it('读绑定、写绑定、读实时值与照抄绑定均完整支持连线三个子槽', async () => {
+    const { surface, write, writeMany } = setup({
+      config: TWO_EDGES,
+      bindings: [
+        point('edgeValues[0].active', 'src-1:E1_ON'),
+        point('edgeValues[0].direction', 'src-1:E1_DIR'),
+        point('edgeValues[0].value', 'src-1:E1_VAL'),
+      ],
+      samples: {
+        'src-1:E1_ON': {
+          state: 'ok',
+          value: true,
+          timestampMs: 10,
+          quality: 'good',
+        },
+        'src-1:E1_DIR': {
+          state: 'ok',
+          value: -1,
+          timestampMs: 10,
+          quality: 'good',
+        },
+        'src-1:E1_VAL': {
+          state: 'ok',
+          value: 12.5,
+          timestampMs: 10,
+          quality: 'good',
+        },
+      },
+    })
+
+    const bound = await run(surface, 'dashboard.read_bindings', {
+      slot_key: 'edgeValues',
+    })
+    const slots = bound.slots as {
+      key: string
+      row_count: number
+      rows: { field_key: string; entity_id: string }[]
+    }[]
+    expect(slots[0]?.row_count).toBe(2)
+    expect(slots[0]?.rows.map((row) => row.field_key)).toEqual([
+      'edgeValues[0].active',
+      'edgeValues[0].direction',
+      'edgeValues[0].value',
+      'edgeValues[1].active',
+      'edgeValues[1].direction',
+      'edgeValues[1].value',
+    ])
+
+    const writtenDir = await run(surface, 'dashboard.write_binding', {
+      field_key: 'edgeValues[1].direction',
+      node_key: 'src-1:E2_DIR',
+    })
+    const writtenVal = await run(surface, 'dashboard.write_binding', {
+      field_key: 'edgeValues[1].value',
+      node_key: 'src-1:E2_VAL',
+    })
+    expect(writtenDir).toMatchObject({
+      ok: true,
+      field_key: 'edgeValues[1].direction',
+    })
+    expect(writtenVal).toMatchObject({
+      ok: true,
+      field_key: 'edgeValues[1].value',
+    })
+    expect(write).toHaveBeenCalledTimes(2)
+
+    const values = await run(surface, 'dashboard.read_values', {
+      slot_key: 'edgeValues',
+      entity_id: 'e1',
+    })
+    const items = values.items as {
+      field_key: string
+      value: unknown
+      status: string
+    }[]
+    expect(items).toEqual([
+      expect.objectContaining({
+        field_key: 'edgeValues[0].active',
+        value: true,
+        status: 'has_value',
+      }),
+      expect.objectContaining({
+        field_key: 'edgeValues[0].direction',
+        value: -1,
+        status: 'has_value',
+      }),
+      expect.objectContaining({
+        field_key: 'edgeValues[0].value',
+        value: 12.5,
+        status: 'has_value',
+      }),
+    ])
+
+    const plan = await run(surface, 'dashboard.copy_bindings', {
+      from_entity_id: 'e1',
+      to_entity_id: 'e2',
+    })
+    expect(plan.skipped).toEqual([])
+    expect(plan.copied).toEqual([
+      expect.objectContaining({
+        from_field_key: 'edgeValues[0].active',
+        to_field_key: 'edgeValues[1].active',
+        node_key: 'src-1:E1_ON',
+      }),
+      expect.objectContaining({
+        from_field_key: 'edgeValues[0].direction',
+        to_field_key: 'edgeValues[1].direction',
+        node_key: 'src-1:E1_DIR',
+      }),
+      expect.objectContaining({
+        from_field_key: 'edgeValues[0].value',
+        to_field_key: 'edgeValues[1].value',
+        node_key: 'src-1:E1_VAL',
+      }),
+    ])
+    expect(writeMany).toHaveBeenCalledTimes(1)
+  })
+})

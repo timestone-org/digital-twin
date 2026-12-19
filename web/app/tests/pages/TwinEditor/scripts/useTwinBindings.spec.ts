@@ -183,3 +183,19 @@ it('动画首次挑点直接创建完整绑定，取消不创建，撤销一次�
   expect(doc.bindings.value).toEqual([])
   wrapper.unmount()
 })
+
+it('能量流非首子槽首次挑点直接创建完整绑定', () => {
+  const flowConfig = normalizeTwinConfig({
+    flows: [{ id: 'f1', name: '冷媒主路' }],
+  })
+  const doc = createTwinDoc({ config: flowConfig, bindings: [] })
+  const { api, wrapper } = mountBindings(doc)
+  api.pickingFieldKey.value = 'flowValues[0].active'
+  api.pickPoint(POINT)
+  expect(doc.bindings.value[0]).toMatchObject({
+    fieldKey: 'flowValues[0].active',
+    nodeKey: 'ns=2;s=T1',
+    sourceKind: 'opcua',
+  })
+  wrapper.unmount()
+})

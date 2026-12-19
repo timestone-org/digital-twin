@@ -5,6 +5,8 @@ import {
   type TwinConfig,
 } from '@dt/twin-config'
 
+import { expandSubSlotRows } from '@/features/dashboard/bindingSlots'
+
 /**
  * 一个绑定槽给人看的名字；认不出这一行时退回 fieldKey 原样。
  * ⚠ 不直接显示 fieldKey：`partValues[0].value` 这种内部键用户对不上号，
@@ -13,7 +15,10 @@ import {
  * @param fieldKey 正在挑点位的那一行
  */
 export function twinPickLabel(config: TwinConfig, fieldKey: string): string {
-  const row = twinBindingRows(config).find((item) => item.fieldKey === fieldKey)
+  const row = expandSubSlotRows(
+    twinBindingRows(config),
+    TWIN_VIEW_BINDINGS,
+  ).find((item) => item.fieldKey === fieldKey)
   if (row === undefined) return fieldKey
   const spec = TWIN_VIEW_BINDINGS.find((item) => item.key === row.slotKey)
   const sub = fieldKey.slice(fieldKey.lastIndexOf('.') + 1)
