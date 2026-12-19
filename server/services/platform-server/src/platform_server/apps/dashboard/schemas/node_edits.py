@@ -14,13 +14,16 @@ from platform_server.apps.dashboard.schemas.common import (
     OutputModel,
 )
 
+_MIN_INT4 = -2_147_483_648
+_MAX_INT4 = 2_147_483_647
+
 
 class Geometry(InputModel):
     x_px: int | None = Field(default=None, alias="x", ge=-100000, le=100000)
     y_px: int | None = Field(default=None, alias="y", ge=-100000, le=100000)
     width_px: int | None = Field(default=None, alias="w", ge=1, le=100000)
     height_px: int | None = Field(default=None, alias="h", ge=1, le=100000)
-    z_index: int | None = None
+    z_index: int | None = Field(default=None, ge=_MIN_INT4, le=_MAX_INT4)
     is_visible: bool | None = None
 
 
@@ -52,7 +55,7 @@ class NodeEdit(InputModel):
 
 
 class EditBatch(InputModel):
-    expected_version: int = Field(ge=1)
+    expected_version: int = Field(ge=1, le=_MAX_INT4)
     edits: list[NodeEdit] = Field(min_length=1, max_length=200)
 
     @model_validator(mode="after")

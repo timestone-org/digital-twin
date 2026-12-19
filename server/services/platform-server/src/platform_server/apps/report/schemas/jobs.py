@@ -78,7 +78,7 @@ class ScheduleCreateIn(ScheduleBody):
 class ScheduleUpdateIn(ScheduleBody):
     """按预期版本更新规则。"""
 
-    expected_version: int = Field(ge=1)
+    expected_version: int = Field(ge=1, le=2_147_483_647)
 
 
 class ScheduleOut(OutputModel):

@@ -51,6 +51,10 @@ class NodeOut(OutputModel):
     bindings: list[BindingOut] = Field(default_factory=list[BindingOut])
 
 
+_MIN_INT4 = -2_147_483_648
+_MAX_INT4 = 2_147_483_647
+
+
 class NodeCreateIn(InputModel):
     """新增一个节点。"""
 
@@ -65,7 +69,7 @@ class NodeCreateIn(InputModel):
     )
     width_px: int = Field(validation_alias="w", ge=1, le=MAX_DESIGN_EXTENT_PX)
     height_px: int = Field(validation_alias="h", ge=1, le=MAX_DESIGN_EXTENT_PX)
-    z_index: int = 0
+    z_index: int = Field(default=0, ge=_MIN_INT4, le=_MAX_INT4)
     is_visible: bool = True
     config_json: dict[str, Any] = Field(default_factory=dict[str, Any])
 
@@ -107,7 +111,7 @@ class NodeUpdateIn(UpdateModel):
     height_px: int | None = Field(
         default=None, validation_alias="h", ge=1, le=MAX_DESIGN_EXTENT_PX
     )
-    z_index: int | None = None
+    z_index: int | None = Field(default=None, ge=_MIN_INT4, le=_MAX_INT4)
     is_visible: bool | None = None
     config_json: dict[str, Any] | None = None
 

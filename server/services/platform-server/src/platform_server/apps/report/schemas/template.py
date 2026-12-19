@@ -57,7 +57,7 @@ class ReportTemplateCreateIn(TemplateBody):
 class TemplateUpdateIn(TemplateBody):
     """整份保存并校验读到的版本。"""
 
-    expected_version: int = Field(ge=1)
+    expected_version: int = Field(ge=1, le=2_147_483_647)
 
 
 class ReportTemplateSummaryOut(OutputModel):

@@ -64,10 +64,16 @@ NodeKey = Annotated[
 ]
 
 
+# PostgreSQL 有符号 32 位整型上限，避免超大入参越过校验落到 asyncpg 500
+MAX_INT4 = 2_147_483_647
+
+
 class InputModel(BaseModel):
     """全部请求体的基类。"""
 
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    model_config = ConfigDict(
+        extra="forbid", populate_by_name=True, allow_inf_nan=False
+    )
 
 
 class UpdateModel(InputModel):
