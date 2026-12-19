@@ -42,7 +42,12 @@ function scheduleRepaint(): void {
 async function attach(): Promise<void> {
   const el = host.value
   if (el === null) return
-  const handle = await createChart(el)
+  let handle: DtChartHandle
+  try {
+    handle = await createChart(el)
+  } catch {
+    return
+  }
   // ⚠ 动态 import 落地前组件可能已卸载：不判就会留下一个永不释放的实例
   if (isGone) {
     handle.dispose()

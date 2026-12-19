@@ -42,9 +42,24 @@ function decimalsOf(value: number): number {
   return Math.max(0, fraction - exponent)
 }
 
+const MAX_FIXED_DIGITS = 100
+
+function clampDecimals(decimals: number): number {
+  if (!Number.isFinite(decimals)) return 0
+  return Math.min(MAX_DECIMALS, Math.max(0, Math.trunc(decimals)))
+}
+
 function roundTo(value: number, decimals: number): number {
-  const scale = 10 ** Math.min(decimals, MAX_DECIMALS)
-  return Math.round(value * scale) / scale
+  if (!Number.isFinite(value)) return value
+  const clamped = clampDecimals(decimals)
+  // ⚠ |value| >= 2^53 时双精度浮点已无小数位；直接返回避免乘以 scale 溢出成 Infinity
+  if (clamped === 0 || Math.abs(value) >= Number.MAX_SAFE_INTEGER) {
+    return Math.round(value)
+  }
+  const scale = 10 ** clamped
+  const scaled = value * scale
+  if (!Number.isFinite(scaled)) return value
+  return Math.round(scaled) / scale
 }
 
 /**
@@ -77,7 +92,11 @@ export function formatValue(
 ): string {
   if (value === undefined || !Number.isFinite(value)) return ''
   const { precision } = range
-  return precision === undefined ? String(value) : value.toFixed(precision)
+  if (precision === undefined || !Number.isFinite(precision)) {
+    return String(value)
+  }
+  const digits = Math.min(MAX_FIXED_DIGITS, Math.max(0, Math.trunc(precision)))
+  return value.toFixed(digits)
 }
 
 /**

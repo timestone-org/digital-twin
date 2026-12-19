@@ -53,19 +53,33 @@ function toByte(value: number): string {
  * @param raw 原始文本，逗号与空格两种分隔都认（getComputedStyle 两种都会给）
  */
 export function rgbToHex(raw: string): string | null {
-  const srgb = /color\(\s*srgb\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)/i.exec(
-    raw,
-  )
+  const trimmed = raw.trim()
+  const srgb =
+    /^color\(\s*srgb\s+(-?(?:\d+\.?\d*|\.\d+))\s+(-?(?:\d+\.?\d*|\.\d+))\s+(-?(?:\d+\.?\d*|\.\d+))(?:\s*\/\s*[^)]+)?\s*\)$/i.exec(
+      trimmed,
+    )
   if (srgb !== null) {
     const channels = srgb.slice(1, 4).map((part) => Number(part) * 255)
     if (channels.some((value) => !Number.isFinite(value))) return null
     return `#${channels.map(toByte).join('')}`
   }
-  const match = /rgba?\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)[\s,]+(-?[\d.]+)/i.exec(
-    raw,
-  )
+  const match =
+    /^rgba?\(\s*(-?(?:\d+\.?\d*|\.\d+))(%?)[\s,]+(-?(?:\d+\.?\d*|\.\d+))(%?)[\s,]+(-?(?:\d+\.?\d*|\.\d+))(%?)(?:\s*[,/]\s*[^)]+)?\s*\)$/i.exec(
+      trimmed,
+    )
   if (match === null) return null
-  const channels = match.slice(1, 4).map(Number)
+  const pairs: readonly [string | undefined, string | undefined][] = [
+    [match[1], match[2]],
+    [match[3], match[4]],
+    [match[5], match[6]],
+  ]
+  const hasPercent = pairs.some(([, unit]) => unit === '%')
+  const allPercent = pairs.every(([, unit]) => unit === '%')
+  if (hasPercent && !allPercent) return null
+  const channels = pairs.map(([part, unit]) => {
+    const numeric = Number(part)
+    return unit === '%' ? (numeric / 100) * 255 : numeric
+  })
   if (channels.some((value) => !Number.isFinite(value))) return null
   return `#${channels.map(toByte).join('')}`
 }
@@ -107,6 +121,9 @@ export function toCssColor(spec: string | undefined | null): string {
 function probeNamedColor(value: string, host: HTMLElement): string | null {
   const probe = document.createElement('span')
   probe.style.color = value
+  // ⚠ 无效色值会被 CSS 引擎丢弃，style.color 保持空串；直接读 getComputedStyle
+  // 会拿到宿主继承文字色，冒充有效颜色
+  if (probe.style.color === '') return null
   probe.style.position = 'absolute'
   probe.style.visibility = 'hidden'
   host.appendChild(probe)

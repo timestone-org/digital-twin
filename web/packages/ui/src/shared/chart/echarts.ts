@@ -39,7 +39,11 @@ let core: ReturnType<typeof registerOnce> | null = null
  * @param host 承载画布的元素
  */
 export async function createChart(host: HTMLElement): Promise<DtChartHandle> {
-  core ??= registerOnce()
+  // ⚠ 失败不缓存：拉 chunk 失败一次就钉死的话，整个标签页的折线图直到刷新都无法恢复
+  core ??= registerOnce().catch((error: unknown) => {
+    core = null
+    throw error
+  })
   const instance = (await core).init(host)
   return {
     // ⚠ notMerge：系列减少时不这么给，被移掉的那几条会留在图上继续画

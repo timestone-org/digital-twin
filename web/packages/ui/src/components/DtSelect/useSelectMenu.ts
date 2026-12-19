@@ -2,7 +2,7 @@
  * @fileoverview DtSelect 浮层的开合与定位状态。抽出来是因为它与「选中什么」
  * 无关：组件那边只剩选项与键盘语义，这边只管浮层挂哪、放哪、什么时候收。
  */
-import { nextTick, ref } from 'vue'
+import { nextTick, onDeactivated, ref } from 'vue'
 import type { Ref } from 'vue'
 import { measureMenu, type DtSelectMenuWidth } from '../../overlay/placement'
 import { useOverlayTracking } from '../../overlay/useOverlayTracking'
@@ -71,6 +71,7 @@ export function useSelectMenu(options: SelectMenuOptions): SelectMenu {
   }
 
   const tracking = useOverlayTracking({ reposition, onOutside: close })
+  onDeactivated(close)
 
   /**
    * 浮层挂到哪。

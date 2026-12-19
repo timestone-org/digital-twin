@@ -65,9 +65,14 @@ const activeDay = computed(() => {
   return sameMonth ? found.day : 0
 })
 
-function localAt(day: number, nextHour: number, nextMinute: number): string {
+function localAt(
+  targetCursor: MonthCursor,
+  day: number,
+  nextHour: number,
+  nextMinute: number,
+): string {
   const local = joinLocalMinute({
-    ...cursor.value,
+    ...targetCursor,
     day,
     hour: nextHour,
     minute: nextMinute,
@@ -76,12 +81,17 @@ function localAt(day: number, nextHour: number, nextMinute: number): string {
 }
 
 function pickDay(day: number): void {
-  emit('pick', localAt(day, hour.value, minute.value))
+  emit('pick', localAt(cursor.value, day, hour.value, minute.value))
 }
 
-/** 还没选过日子时，改时分就落在当前翻到这个月的 1 号。 */
+/** 还没选过日子时，改时分就落在当前翻到这个月的 1 号；已选过则保留原日期。 */
 function pickTime(nextHour: number, nextMinute: number): void {
-  emit('change', localAt(parts.value?.day ?? 1, nextHour, nextMinute))
+  const current = parts.value
+  const targetCursor =
+    current === null
+      ? cursor.value
+      : { year: current.year, month: current.month }
+  emit('change', localAt(targetCursor, current?.day ?? 1, nextHour, nextMinute))
 }
 
 function labelOf(day: number): string {

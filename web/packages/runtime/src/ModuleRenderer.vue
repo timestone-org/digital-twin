@@ -185,7 +185,8 @@ function onHostClick(): void {
 }
 
 function onHostKeydown(event: KeyboardEvent): void {
-  if (!hostClickable.value) return
+  // ⚠ 只响应宿主自身获得的按键，不拦截内部交互控件（按钮/输入/菜单）的 Enter / Space
+  if (!hostClickable.value || event.target !== event.currentTarget) return
   if (event.key === 'Enter' || event.key === ' ') {
     event.preventDefault()
     forwardInteraction({ event: 'click' })

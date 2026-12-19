@@ -44,14 +44,19 @@ export function anchorOf(
   held: HTMLElement | null,
 ): HTMLElement | null {
   if (from === null) return null
-  // 指针还落在已接管的那只身上就别换人——它的 title 不在了，重找必然找到别人
-  if (held !== null && held.contains(from)) return held
   let node = from.closest<HTMLElement>('[title]')
   while (node !== null) {
-    if (!SKIP_TAGS.has(node.tagName.toUpperCase())) return node
+    if (!SKIP_TAGS.has(node.tagName.toUpperCase())) {
+      // ⚠ 若指针落在已接管元素的更内层带 title 后代上，优先切到该后代，
+      // 避免内层原生 title 未摘除导致双气泡或提示被外层吞掉
+      if (held !== null && held.contains(node) && node !== held) return node
+      break
+    }
     node = node.parentElement?.closest<HTMLElement>('[title]') ?? null
   }
-  return null
+  // 指针还落在已接管的那只身上且无更近后代就别换人——它的 title 已被摘走
+  if (held !== null && held.contains(from)) return held
+  return node
 }
 
 /**
