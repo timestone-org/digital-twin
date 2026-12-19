@@ -7,6 +7,7 @@ from pydantic import Field, StringConstraints
 
 from auth_server.apps.auth.schemas.common import (
     InputModel,
+    NotNull,
     OutputModel,
     Trimmed,
     Utc,
@@ -50,7 +51,7 @@ class RoleCreateIn(InputModel):
 class RoleUpdateIn(InputModel):
     """改角色。内置角色只允许改描述。"""
 
-    name: RoleName | None = None
+    name: Annotated[RoleName | None, NotNull] = None
     description: RoleDescription | None = None
 
 

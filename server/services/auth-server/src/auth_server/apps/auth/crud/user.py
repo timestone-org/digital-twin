@@ -16,7 +16,7 @@ from auth_server.apps.auth.models import (
     User,
     UserPermission,
 )
-from lib.db import CrudBase
+from lib.db import LIKE_ESCAPE, CrudBase, escape_like
 from lib.utils.ids import uuid7
 
 SORTABLE = {
@@ -255,13 +255,15 @@ class UserCrud(CrudBase[User]):
         """
         statement = select(User).options(selectinload(User.role))
         if keyword:
-            pattern = f"%{keyword.lower()}%"
+            pattern = f"%{escape_like(keyword.lower())}%"
             statement = statement.where(
                 or_(
                     User.id.cast(String) == keyword.lower(),
-                    func.lower(User.username).like(pattern),
-                    func.lower(User.email).like(pattern),
-                    func.lower(func.coalesce(User.full_name, "")).like(pattern),
+                    func.lower(User.username).like(pattern, escape=LIKE_ESCAPE),
+                    func.lower(User.email).like(pattern, escape=LIKE_ESCAPE),
+                    func.lower(func.coalesce(User.full_name, "")).like(
+                        pattern, escape=LIKE_ESCAPE
+                    ),
                 )
             )
         if is_active is not None:

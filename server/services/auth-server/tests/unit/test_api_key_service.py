@@ -6,21 +6,29 @@
 """
 
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from auth_server.apps.auth.crud import api_key_crud
 from auth_server.apps.auth.errors import TokenInvalid
-from auth_server.apps.auth.models import KEY_TAG, ApiKey
+from auth_server.apps.auth.models import KEY_TAG, ApiKey, User
 from auth_server.apps.auth.services.api_key_service import (
+    _TIMING_DECOY,
     ApiKeyService,
     looks_like_api_key,
     mint_key,
     parse_api_key,
 )
 from auth_server.apps.auth.services.bounded_hasher import BoundedHasher
+from auth_server.apps.auth.services.identity import Identity, Operation
 from lib.auth import PasswordHasher
 from lib.cache import CacheLike
+from lib.db import run_after_commit_hooks
 from lib.testing import FrozenClock, InMemoryCache, UnavailableCache
 
 NOW = datetime(2026, 8, 14, 9, 0, tzinfo=UTC)
@@ -173,3 +181,172 @@ def test_the_used_at_stamp_is_throttled_to_one_write_per_window() -> None:
 
     service._touch(row, clock.advance(2))
     assert row.last_used_at != first
+
+
+class _RecordingHasher:
+    """记录 verify 调用时的口令、目标散列与会话占用状态。"""
+
+    def __init__(self, *, open_sessions: list[int] | None = None) -> None:
+        self.calls: list[tuple[str, str, int]] = []
+        self._open_sessions = open_sessions
+
+    async def verify(self, raw: str, hashed: str) -> bool:
+        held = self._open_sessions[0] if self._open_sessions else 0
+        self.calls.append((raw, hashed, held))
+        return False
+
+
+class _HookableSession:
+    """支持 after_commit 钩子记录的最小假会话。"""
+
+    def __init__(self) -> None:
+        self.info: dict[str, object] = {}
+        self.added: list[object] = []
+
+    def add(self, item: object) -> None:
+        self.added.append(item)
+
+    async def flush(self) -> None:
+        return None
+
+
+@pytest.mark.parametrize("state", ["missing", "revoked", "expired"])
+async def test_missing_or_inactive_prefix_runs_decoy_hash_in_both_paths(
+    monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    """未知、已吊销或已过期前缀均须执行替代散列校验，避免时序侧信道。"""
+    open_sessions = [0]
+    recorder = _RecordingHasher(open_sessions=open_sessions)
+    service = ApiKeyService(
+        hasher=cast("BoundedHasher", recorder),
+        cache=InMemoryCache(),
+        clock=FrozenClock(NOW),
+        verify_cache_ttl_s=60,
+        touch_interval_s=TOUCH_INTERVAL_S,
+    )
+    row: ApiKey | None
+    if state == "missing":
+        row = None
+    elif state == "revoked":
+        row = ApiKey(
+            id=uuid.uuid4(),
+            user_id=uuid.uuid4(),
+            name="revoked",
+            prefix="deadbeef",
+            hashed_secret="real-hash",
+            revoked_at=NOW - timedelta(minutes=1),
+        )
+    else:
+        row = ApiKey(
+            id=uuid.uuid4(),
+            user_id=uuid.uuid4(),
+            name="expired",
+            prefix="deadbeef",
+            hashed_secret="real-hash",
+            expires_at=NOW - timedelta(minutes=1),
+        )
+
+    async def fake_get_by_prefix(
+        session: AsyncSession, prefix: str
+    ) -> ApiKey | None:
+        del session, prefix
+        return row
+
+    monkeypatch.setattr(api_key_crud, "get_by_prefix", fake_get_by_prefix)
+
+    @asynccontextmanager
+    async def sessions() -> AsyncIterator[AsyncSession]:
+        open_sessions[0] += 1
+        try:
+            yield cast("AsyncSession", _HookableSession())
+        finally:
+            open_sessions[0] -= 1
+
+    raw = f"{KEY_TAG}_deadbeef_probe-secret"
+    with pytest.raises(TokenInvalid):
+        await service.verify_detached(sessions, raw)
+    assert recorder.calls == [("probe-secret", _TIMING_DECOY, 0)]
+
+    recorder.calls.clear()
+    with pytest.raises(TokenInvalid):
+        await service._authenticate_row(
+            cast("AsyncSession", _HookableSession()), raw
+        )
+    assert recorder.calls == [("probe-secret", _TIMING_DECOY, 0)]
+
+
+async def test_revoke_defers_cache_delete_until_after_commit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """吊销不得在未提交数据库事务内执行 Redis DELETE，须延后到提交钩子。"""
+    cache = InMemoryCache()
+    service = build_service(cache, FrozenClock(NOW))
+    key_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    cache_key = f"auth:apikey:verified:{key_id}"
+    await cache.set_json(cache_key, "cached-digest", ttl_s=60)
+
+    row = ApiKey(
+        id=key_id,
+        user_id=user_id,
+        name="prod-key",
+        prefix="abcd1234",
+        hashed_secret="hashed",
+        created_at=NOW,
+    )
+    owner = Identity(
+        user=User(
+            id=user_id,
+            username="owner",
+            email="owner@example.com",
+            hashed_password="h",
+            role_id=uuid.uuid4(),
+            is_active=True,
+        ),
+        role_codes=frozenset(),
+        direct_codes=frozenset(),
+        builtin_codes=frozenset(),
+    )
+    operator = Identity(
+        user=User(
+            id=uuid.uuid4(),
+            username="admin",
+            email="admin@example.com",
+            hashed_password="h",
+            role_id=uuid.uuid4(),
+            is_active=True,
+        ),
+        role_codes=frozenset({"user:manage"}),
+        direct_codes=frozenset(),
+        builtin_codes=frozenset({"user:manage"}),
+    )
+
+    async def fake_get(
+        session: AsyncSession, entity_id: uuid.UUID
+    ) -> ApiKey | None:
+        del session, entity_id
+        return row
+
+    async def fake_load_owner(
+        session: AsyncSession, target_id: uuid.UUID
+    ) -> Identity | None:
+        del session, target_id
+        return owner
+
+    monkeypatch.setattr(api_key_crud, "get", fake_get)
+    monkeypatch.setattr(
+        "auth_server.apps.auth.services.api_key_service.load_identity_by_id",
+        fake_load_owner,
+    )
+
+    fake_session = _HookableSession()
+    session = cast("AsyncSession", fake_session)
+    result = await service.revoke(
+        session, Operation(operator=operator), key_id=key_id
+    )
+    assert result.revoked_at == NOW
+    # 事务尚未提交，缓存条目不得提前删除
+    assert await cache.get_json(cache_key) == "cached-digest"
+    # 提交后执行钩子才清理缓存
+    await run_after_commit_hooks(session)
+    assert await cache.get_json(cache_key) is None
