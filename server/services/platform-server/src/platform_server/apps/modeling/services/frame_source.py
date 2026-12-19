@@ -181,6 +181,17 @@ def _selected(
     """
     if not wanted:
         return specs
+    if len(set(wanted)) != len(wanted):
+        raise ValidationFailed(
+            "取数配置里的列不能重复",
+            details=(
+                FieldError(
+                    field="columns",
+                    code="duplicate_column",
+                    message="取数列不能重复",
+                ),
+            ),
+        )
     known = {spec.key: spec for spec in specs}
     missing = [key for key in wanted if key not in known]
     if missing:

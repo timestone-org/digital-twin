@@ -8,9 +8,9 @@
 """
 
 from dataclasses import replace
-from typing import Any, Literal, cast
+from typing import Any, Literal, Self, cast
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from platform_server.apps.modeling.operators.base import (
     CONTRACT_FRAME,
@@ -36,6 +36,7 @@ from platform_server.apps.modeling.operators.fitting import (
 )
 from platform_server.apps.modeling.operators.frame import (
     DTYPE_NUMBER,
+    ROLE_TARGET,
     Frame,
     FrameColumn,
     frame_input,
@@ -84,6 +85,13 @@ class SelectFeatureConfig(OperatorConfig):
         description="留空表示除目标列外的全部数值列",
         default_factory=list[str],
     )
+
+    @model_validator(mode="after")
+    def unique_columns(self) -> Self:
+        """拒绝重复列，避免占满 top_k 名额或触发回灌校验失败。"""
+        if len(self.columns) != len(set(self.columns)):
+            raise ValueError("候选特征列不能重复")
+        return self
 
 
 @register_operator
@@ -167,7 +175,7 @@ class SelectFeature(OperatorBase):
         Args: selected, candidates, dropped。
         """
         is_fallback = self._config.method == "correlation" and not _target_key(
-            self.split_plan
+            self.split_plan, selected
         )
         return SelectRun(
             result=selected,
@@ -178,7 +186,10 @@ class SelectFeature(OperatorBase):
             method="variance" if is_fallback else self._config.method,
             top_k=self._config.top_k,
             train_rows=self._train_rows,
-            is_degraded=self.split_plan is None,
+            is_degraded=(
+                self.split_plan is None
+                and not selected.keys_by_role(ROLE_TARGET)
+            ),
             is_fallback=is_fallback,
         )
 
@@ -226,7 +237,7 @@ class SelectFeature(OperatorBase):
 
     def _score(self, train: Frame, key: str) -> float:
         if self._config.method == "correlation":
-            target = _target_key(self.split_plan)
+            target = _target_key(self.split_plan, train)
             if target:
                 return abs(_correlation(train, key, target))
         return _variance(train, key)
@@ -247,6 +258,13 @@ class PcaConfig(OperatorConfig):
         description="留空表示除目标列外的全部数值列",
         default_factory=list[str],
     )
+
+    @model_validator(mode="after")
+    def unique_columns(self) -> Self:
+        """拒绝重复列，避免主成分矩阵重复加权或虚增秩。"""
+        if len(self.columns) != len(set(self.columns)):
+            raise ValueError("降维输入列不能重复")
+        return self
 
 
 @register_operator
@@ -372,6 +390,9 @@ class Pca(OperatorBase):
         axes = _as_list(params, _COMPONENTS)
         if not columns or not axes:
             raise OperatorError("主成分参数不完整")
+        names = [str(item) for item in columns]
+        if len(set(names)) != len(names):
+            raise OperatorError("主成分的输入列有重复")
         if len(mean) != len(columns):
             raise OperatorError("主成分的中心点与列数对不上")
         for row in axes:
@@ -446,13 +467,18 @@ def _correlation(train: Frame, key: str, target: str) -> float:
     return 0.0 if spread == 0.0 else covariance / spread
 
 
-def _target_key(split_plan: dict[str, Any] | None) -> str:
-    """下游切分指定的目标列；图里没有切分时给空串。
+def _target_key(
+    split_plan: dict[str, Any] | None, frame: Frame | None = None
+) -> str:
+    """取目标列：优先下游切分计划，切分下游无计划时读取帧上的目标角色。
 
-    Args: split_plan。
+    Args: split_plan, frame。
     """
     if split_plan is None:
-        return ""
+        if frame is None:
+            return ""
+        targets = frame.keys_by_role(ROLE_TARGET)
+        return targets[0] if len(targets) == 1 else ""
     target = split_plan.get(PLAN_TARGET)
     if not isinstance(target, str) or not target:
         raise OperatorError("相关性筛选需要目标列；无监督样本请改用方差筛选")

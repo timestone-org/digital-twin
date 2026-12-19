@@ -228,17 +228,21 @@ def drift_items(
     Args: scored, buckets。
     """
     index = scored.index
-    if index is None or len(index) < MIN_POINTS or index[-1] <= index[0]:
+    if index is None or len(index) < MIN_POINTS:
+        return []
+    since = min(index)
+    until = max(index)
+    if until <= since:
         return []
     seats = max(1, min(buckets, MAX_ITEMS))
-    width = (index[-1] - index[0]) / seats
+    width = (until - since) / seats
     sums = [0.0] * seats
     counts = [0] * seats
     for moment, value in zip(index, scored.residuals, strict=True):
-        seat = max(0, min(seats - 1, int((moment - index[0]) / width)))
+        seat = max(0, min(seats - 1, int((moment - since) / width)))
         sums[seat] += value
         counts[seat] += 1
-    return _drift_rows(index[0], width, sums, counts)
+    return _drift_rows(since, width, sums, counts)
 
 
 def fold_items(
