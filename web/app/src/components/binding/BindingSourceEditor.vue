@@ -98,6 +98,9 @@ const computeInputs = computed<readonly string[]>(
   () => props.binding.computeJson?.inputs ?? [],
 )
 const computeOp = computed<string>(() => props.binding.computeJson?.op ?? 'sum')
+const selectableSiblingKeys = computed<readonly string[]>(() =>
+  props.siblingKeys.filter((key) => key !== props.binding.fieldKey),
+)
 
 const window = computed(() => props.binding.detailJson?.range.lastWindow ?? '')
 
@@ -105,13 +108,22 @@ function writeStatic(value: unknown): void {
   emit('write', { ...props.binding, staticValueJson: value })
 }
 
+function writeCompute(op: ComputeOp, inputs: string[]): void {
+  const precision = props.binding.computeJson?.precision
+  emit('write', {
+    ...props.binding,
+    computeJson: {
+      op,
+      inputs,
+      ...(precision !== undefined ? { precision } : {}),
+    },
+  })
+}
+
 function writeOp(raw: string): void {
   const op = COMPUTE_OPS.find((item) => item === raw)
   if (op === undefined) return
-  emit('write', {
-    ...props.binding,
-    computeJson: { op, inputs: [...computeInputs.value] },
-  })
+  writeCompute(op, [...computeInputs.value])
 }
 
 function toggleInput(key: string, on: boolean): void {
@@ -119,7 +131,7 @@ function toggleInput(key: string, on: boolean): void {
     ? [...computeInputs.value, key]
     : computeInputs.value.filter((item) => item !== key)
   const op: ComputeOp = props.binding.computeJson?.op ?? 'sum'
-  emit('write', { ...props.binding, computeJson: { op, inputs: next } })
+  writeCompute(op, next)
 }
 
 /** 点位历史那一支的取数说明；这条绑定不是那一支时给 null。 */
@@ -336,13 +348,16 @@ function writeDataset(
         aria-label="运算"
         @update:model-value="writeOp"
       />
-      <fieldset v-if="siblingKeys.length" class="m-0 min-w-0 border-0 p-0">
+      <fieldset
+        v-if="selectableSiblingKeys.length"
+        class="m-0 min-w-0 border-0 p-0"
+      >
         <legend class="mb-1.5 text-xs text-text-secondary">
           参与运算的字段
         </legend>
         <div class="dt-config-grid [overflow-wrap:anywhere]">
           <DtCheckbox
-            v-for="key in siblingKeys"
+            v-for="key in selectableSiblingKeys"
             :key="key"
             :model-value="computeInputs.includes(key)"
             :label="key"

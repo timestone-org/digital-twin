@@ -13,6 +13,7 @@ import type { DashboardEditor } from '@/composables/useDashboardEditor'
 import { isUniformType } from '@/features/dashboard/batchConfig'
 import {
   arrayRowCount,
+  withPickedPoint,
   withRowRemoved,
 } from '@/features/dashboard/bindingSlots'
 import type { ConfigPath } from '@/features/dashboard/configPath'
@@ -254,7 +255,7 @@ function writeBindingIn(deps: EditorActionDeps, binding: BindingPayload): void {
   )
 }
 
-/** 把挑到的点位写进某条绑定：历史序列写 `detailJson`，其余写 `nodeKey`。 */
+/** 把挑到的点位写进某条绑定：历史序列写 `detailJson` 并保留分桶参数，其余写 `nodeKey`。 */
 function applyPickedPointIn(
   deps: EditorActionDeps,
   fieldKey: string,
@@ -263,18 +264,7 @@ function applyPickedPointIn(
   const node = deps.editor.selected.value
   const current = node?.bindings.find((item) => item.fieldKey === fieldKey)
   if (current === undefined) return
-  writeBindingIn(
-    deps,
-    current.sourceKind === 'archive'
-      ? {
-          ...current,
-          detailJson: {
-            nodeKey: pointKey,
-            range: current.detailJson?.range ?? { lastWindow: '1h' },
-          },
-        }
-      : { ...current, nodeKey: pointKey },
-  )
+  writeBindingIn(deps, withPickedPoint(current, pointKey))
 }
 
 /**

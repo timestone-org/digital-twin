@@ -7,8 +7,13 @@
  * ⚠ 按名字对不上的行进 `skipped`，**绝不退回按行号硬抄**：行号对齐是这套数组
  * 绑定最容易「每条都有值、全接错对象」的地方。
  */
-import type { BindingSourceKind, BindingView } from '@dt/contracts'
+import type {
+  BindingPayload,
+  BindingSourceKind,
+  BindingView,
+} from '@dt/contracts'
 
+import { createBinding } from '@/features/dashboard/editorDoc'
 import type { BindingRowInput } from './bindingReport'
 
 /** 两侧怎么对齐。⚠ 缺省按名字：行号相同不代表喂的是同一个实体。 */
@@ -71,6 +76,9 @@ const AMBIGUOUS_TARGET = '目标中存在同名数据行，无法确定复制位
 const NO_LABEL = '当前行缺少名称，无法按名称匹配。'
 const NO_MATCH_LABEL = '目标中未找到同名数据行。'
 const NO_MATCH_INDEX = '目标槽位的行数不足，无法按位置匹配。'
+const COMPUTE_UNMAPPED_INPUT =
+  '派生绑定的部分输入在目标中未匹配到对应槽位，无法复制。'
+const COMPUTE_SELF_CYCLE = '派生绑定的输入会形成自引用，无法复制。'
 
 /** 数组子槽键（`slot[i].sub` 里的 `sub`）；标量槽或无子槽给空串。 */
 function subKeyOf(fieldKey: string): string {
@@ -178,6 +186,99 @@ function candidatesOf(side: CopySide, match: CopyMatch): Candidate[] {
   return found
 }
 
+function cloneUnknownJson(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) return value.map((item) => cloneUnknownJson(item))
+  return Object.fromEntries(
+    Object.entries(value).map(([k, v]) => [k, cloneUnknownJson(v)]),
+  )
+}
+
+/**
+ * 构建源槽键到目标槽键的映射表：先收集全部无歧义的同名/同序行映射（含未绑行），
+ * 再叠加本次已确定的候选复制映射，供派生绑定重映射 `computeJson.inputs`。
+ */
+export function copyFieldKeyMap(
+  fromRows: readonly BindingRowInput[],
+  toRows: readonly BindingRowInput[],
+  match: CopyMatch,
+  copied: readonly Pick<CopiedBinding, 'from_field_key' | 'to_field_key'>[],
+): Map<string, string> {
+  const fromKeyed = keyRows(fromRows, match)
+  const toKeyed = keyRows(toRows, match)
+  const parts = {
+    match,
+    sourceDuplicated: duplicatesOf(fromKeyed),
+    targetDuplicated: duplicatesOf(toKeyed),
+    targetByKey: firstByKey(toKeyed),
+  }
+  const map = new Map<string, string>()
+  for (const keyed of fromKeyed) {
+    const found = matchOf({ keyed, ...parts })
+    if ('row' in found) map.set(keyed.row.fieldKey, found.row.fieldKey)
+  }
+  for (const one of copied) {
+    map.set(one.from_field_key, one.to_field_key)
+  }
+  return map
+}
+
+function computeCopyIssue(
+  inputs: readonly string[],
+  toFieldKey: string,
+  rowMap: ReadonlyMap<string, string>,
+  fromRowKeys: ReadonlySet<string>,
+): string | null {
+  for (const key of inputs) {
+    let mapped: string
+    if (rowMap.has(key)) {
+      mapped = rowMap.get(key) ?? key
+    } else if (fromRowKeys.has(key)) {
+      return COMPUTE_UNMAPPED_INPUT
+    } else {
+      mapped = key
+    }
+    if (mapped === toFieldKey) return COMPUTE_SELF_CYCLE
+  }
+  return null
+}
+
+/**
+ * 生成写入目标槽的独立绑定副本：深拷贝全部 JSON 载荷并按 `fieldKeyMap`
+ * 重映射派生绑定的 `computeJson.inputs`，避免引用共享或仍指向源实体槽。
+ */
+export function cloneCopiedBinding(
+  nodeId: string,
+  toFieldKey: string,
+  source: BindingPayload,
+  fieldKeyMap: ReadonlyMap<string, string>,
+): BindingPayload {
+  return {
+    ...createBinding(nodeId, toFieldKey),
+    sourceKind: source.sourceKind,
+    nodeKey: source.nodeKey,
+    staticValueJson: cloneUnknownJson(source.staticValueJson),
+    computeJson:
+      source.computeJson === null
+        ? null
+        : {
+            ...source.computeJson,
+            inputs: source.computeJson.inputs.map(
+              (key) => fieldKeyMap.get(key) ?? key,
+            ),
+          },
+    detailJson:
+      source.detailJson === null
+        ? null
+        : {
+            ...source.detailJson,
+            range: { ...source.detailJson.range },
+          },
+    transformJson:
+      source.transformJson === null ? null : { ...source.transformJson },
+  }
+}
+
 /**
  * 算一次照抄：抄哪些、跳哪些。
  * ⚠ 源那边没接数据源的行**不算候选**，也不进 `skipped`：几十个锚点里只接了
@@ -196,7 +297,7 @@ export function planCopyBindings(input: CopyPlanInput): CopyPlan {
     targetByKey: firstByKey(targetKeyed),
   }
   const toBound = new Set(input.to.bindings.map((one) => one.fieldKey))
-  const copied: CopiedBinding[] = []
+  const matched: Array<{ entry: CopiedBinding; binding: BindingView }> = []
   const skipped: SkippedBinding[] = []
   for (const { keyed, binding } of candidates) {
     const found = matchOf({ keyed, ...parts })
@@ -204,14 +305,40 @@ export function planCopyBindings(input: CopyPlanInput): CopyPlan {
       skipped.push({ from_field_key: keyed.row.fieldKey, reason: found.reason })
       continue
     }
-    copied.push({
-      from_field_key: keyed.row.fieldKey,
-      to_field_key: found.row.fieldKey,
-      source_kind: binding.sourceKind,
-      node_key: binding.nodeKey,
-      matched_by: input.match,
-      is_overwrite: toBound.has(found.row.fieldKey),
+    matched.push({
+      binding,
+      entry: {
+        from_field_key: keyed.row.fieldKey,
+        to_field_key: found.row.fieldKey,
+        source_kind: binding.sourceKind,
+        node_key: binding.nodeKey,
+        matched_by: input.match,
+        is_overwrite: toBound.has(found.row.fieldKey),
+      },
     })
+  }
+  const rowMap = copyFieldKeyMap(
+    input.from.rows,
+    input.to.rows,
+    input.match,
+    matched.map((one) => one.entry),
+  )
+  const fromRowKeys = new Set(input.from.rows.map((row) => row.fieldKey))
+  const copied: CopiedBinding[] = []
+  for (const { entry, binding } of matched) {
+    if (binding.sourceKind === 'computed' && binding.computeJson !== null) {
+      const issue = computeCopyIssue(
+        binding.computeJson.inputs,
+        entry.to_field_key,
+        rowMap,
+        fromRowKeys,
+      )
+      if (issue !== null) {
+        skipped.push({ from_field_key: entry.from_field_key, reason: issue })
+        continue
+      }
+    }
+    copied.push(entry)
   }
   return { copied, skipped, is_dry_run: input.isDryRun }
 }

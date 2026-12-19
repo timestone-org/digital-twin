@@ -7,11 +7,7 @@
  * ⚠ 读数走画布同一份快照缓存，不另发请求：另发一次会出现「助手说有值、
  * 画面上是占位符」。
  */
-import type {
-  AssistantToolCall,
-  BindingPayload,
-  DashboardNodePayload,
-} from '@dt/contracts'
+import type { AssistantToolCall, DashboardNodePayload } from '@dt/contracts'
 
 import {
   manifestBindingReport,
@@ -20,6 +16,8 @@ import {
   type BindingRowInput,
 } from '@/features/ai/bindingReport'
 import {
+  cloneCopiedBinding,
+  copyFieldKeyMap,
   copyMatchOf,
   planCopyBindings,
   type CopiedBinding,
@@ -32,7 +30,7 @@ import {
   type ToolValueReport,
   type ValueRow,
 } from '@/features/ai/valueReport'
-import { createBinding, upsertBinding } from '@/features/dashboard/editorDoc'
+import { upsertBinding } from '@/features/dashboard/editorDoc'
 import { nodeLabelOf } from '@/features/dashboard/nodeLabel'
 import {
   bindingReportQuery,
@@ -147,14 +145,19 @@ function copyBindings(deps: EditorToolDeps, call: AssistantToolCall): CopyPlan {
   const to = nodeOf(deps, call, 'to_node_id')
   if (from.id === to.id) throw new Error('源与目标是同一个节点，没什么可抄的')
   const isDryRun = call.arguments.dry_run === true
+  const fromRows = rowsOf(deps, from)
+  const toRows = rowsOf(deps, to)
+  const match = copyMatchOf(call.arguments.match)
   const plan = planCopyBindings({
-    from: { rows: rowsOf(deps, from), bindings: from.bindings },
-    to: { rows: rowsOf(deps, to), bindings: to.bindings },
-    match: copyMatchOf(call.arguments.match),
+    from: { rows: fromRows, bindings: from.bindings },
+    to: { rows: toRows, bindings: to.bindings },
+    match,
     isDryRun,
   })
-  if (!isDryRun && plan.copied.length > 0)
-    applyCopy(deps, from, to, plan.copied)
+  if (!isDryRun && plan.copied.length > 0) {
+    const keyMap = copyFieldKeyMap(fromRows, toRows, match, plan.copied)
+    applyCopy(deps, from, to, plan.copied, keyMap)
+  }
   return plan
 }
 
@@ -168,6 +171,7 @@ function applyCopy(
   from: DashboardNodePayload,
   to: DashboardNodePayload,
   copied: readonly CopiedBinding[],
+  keyMap: ReadonlyMap<string, string>,
 ): void {
   const source = new Map(from.bindings.map((one) => [one.fieldKey, one]))
   // 先选中目标：用户要看见助手在动哪一个
@@ -178,31 +182,14 @@ function applyCopy(
     for (const one of copied) {
       const found = source.get(one.from_field_key)
       if (found === undefined) continue
-      next = upsertBinding(next, to.id, writtenFrom(to.id, one, found))
+      next = upsertBinding(
+        next,
+        to.id,
+        cloneCopiedBinding(to.id, one.to_field_key, found, keyMap),
+      )
     }
     return next
   })
-}
-
-/**
- * 目标那一条要写成什么样。
- * ⚠ 取数明细整份誊过去（常量值、历史窗、派生规格、定值变换）：只誊 `nodeKey`
- * 的话，历史序列与台账那两种抄过去存得下、永远取不到数。
- */
-function writtenFrom(
-  nodeId: string,
-  one: CopiedBinding,
-  source: BindingPayload,
-): BindingPayload {
-  return {
-    ...createBinding(nodeId, one.to_field_key),
-    sourceKind: source.sourceKind,
-    nodeKey: source.nodeKey,
-    staticValueJson: source.staticValueJson,
-    computeJson: source.computeJson,
-    detailJson: source.detailJson,
-    transformJson: source.transformJson,
-  }
 }
 
 function nodeOf(

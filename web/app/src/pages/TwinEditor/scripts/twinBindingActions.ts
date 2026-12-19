@@ -8,7 +8,10 @@
  */
 import type { BindingPayload } from '@dt/contracts'
 
-import { withRowRemoved } from '@/features/dashboard/bindingSlots'
+import {
+  withPickedPoint,
+  withRowRemoved,
+} from '@/features/dashboard/bindingSlots'
 import { createBinding, sortBindings } from '@/features/dashboard/editorDoc'
 
 import type { TwinDoc } from './twinDoc'
@@ -48,21 +51,6 @@ function upsert(
     ...bindings.filter((item) => item.fieldKey !== binding.fieldKey),
     merged,
   ])
-}
-
-/**
- * 挑到的点位落到哪个字段上：历史序列写 `detailJson`，其余写 `nodeKey`。
- * ⚠ 写错字段的表现是「挑完了、标签也变了，但永远取不到值」。
- */
-function withPoint(current: BindingPayload, pointKey: string): BindingPayload {
-  if (current.sourceKind !== 'archive') return { ...current, nodeKey: pointKey }
-  return {
-    ...current,
-    detailJson: {
-      nodeKey: pointKey,
-      range: current.detailJson?.range ?? { lastWindow: '1h' },
-    },
-  }
 }
 
 /**
@@ -109,7 +97,10 @@ export function createTwinBindingActions(
         (item) => item.fieldKey === fieldKey,
       )
       if (current === undefined) return
-      commit(upsert(doc.bindings.value, withPoint(current, pointKey)), fieldKey)
+      commit(
+        upsert(doc.bindings.value, withPickedPoint(current, pointKey)),
+        fieldKey,
+      )
     },
   }
 }

@@ -25,6 +25,8 @@ import {
   type BindingRowInput,
 } from '@/features/ai/bindingReport'
 import {
+  cloneCopiedBinding,
+  copyFieldKeyMap,
   copyMatchOf,
   planCopyBindings,
   type CopiedBinding,
@@ -37,7 +39,6 @@ import {
   type ToolValueReport,
 } from '@/features/ai/valueReport'
 import { expandSubSlotRows } from '@/features/dashboard/bindingSlots'
-import { createBinding } from '@/features/dashboard/editorDoc'
 import {
   bindingReportQuery,
   optionalReadNodeId,
@@ -181,14 +182,20 @@ function copyBindings(
   if (fromId === toId) throw new Error('源与目标是同一个实体，没什么可抄的')
   const config = twin2dConfigOf(deps)
   const bindings = deps.bindings()
+  const fromRows = rowsOrThrow(config, fromId)
+  const toRows = rowsOrThrow(config, toId)
+  const match = copyMatchOf(call.arguments.match)
   const isDryRun = call.arguments.dry_run === true
   const plan = planCopyBindings({
-    from: { rows: rowsOrThrow(config, fromId), bindings },
-    to: { rows: rowsOrThrow(config, toId), bindings },
-    match: copyMatchOf(call.arguments.match),
+    from: { rows: fromRows, bindings },
+    to: { rows: toRows, bindings },
+    match,
     isDryRun,
   })
-  if (!isDryRun) applyCopy(deps, bindings, plan.copied)
+  if (!isDryRun) {
+    const keyMap = copyFieldKeyMap(fromRows, toRows, match, plan.copied)
+    applyCopy(deps, bindings, plan.copied, keyMap)
+  }
   return plan
 }
 
@@ -216,38 +223,18 @@ function applyCopy(
   deps: Twin2dSurfaceDeps,
   bindings: readonly BindingPayload[],
   copied: readonly CopiedBinding[],
+  keyMap: ReadonlyMap<string, string>,
 ): void {
   const source = new Map(bindings.map((one) => [one.fieldKey, one]))
   const written: BindingPayload[] = []
   for (const one of copied) {
     const found = source.get(one.from_field_key)
     if (found === undefined) continue
-    written.push(writtenFrom(deps.nodeId(), one.to_field_key, found))
+    written.push(
+      cloneCopiedBinding(deps.nodeId(), one.to_field_key, found, keyMap),
+    )
   }
   if (written.length > 0) deps.writeMany(written)
-}
-
-/**
- * 目标那一行要写成什么样。
- * ⚠ 取数明细整份誊过去（常量值、历史窗、派生规格、定值变换）：只誊 `nodeKey`
- * 的话，历史序列与台账那两种抄过去存得下、永远取不到数。
- * ⚠ 不在这里找旧绑定补 id：页面的 `write` 按 fieldKey 原地替换时**自己沿用**
- * 旧 id，两处都补一遍只会多一处能漏。
- */
-function writtenFrom(
-  nodeId: string,
-  fieldKey: string,
-  source: BindingPayload,
-): BindingPayload {
-  return {
-    ...createBinding(nodeId, fieldKey),
-    sourceKind: source.sourceKind,
-    nodeKey: source.nodeKey,
-    staticValueJson: source.staticValueJson,
-    computeJson: source.computeJson,
-    detailJson: source.detailJson,
-    transformJson: source.transformJson,
-  }
 }
 
 function textArg(call: AssistantToolCall, name: string): string {

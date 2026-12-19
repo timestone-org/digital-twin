@@ -133,6 +133,39 @@ export function withRowRemoved(
   return remapComputeBindings(kept, mapKey)
 }
 
+/**
+ * 把挑到的点位写进一条绑定：历史序列写 `detailJson.nodeKey` 并保留分桶口径
+ * （`interval` / `aggregate` / `timezone`），其余来源写 `nodeKey`。
+ * @param current 当前绑定
+ * @param pointKey 点位在设备上的身份
+ */
+export function withPickedPoint(
+  current: BindingPayload,
+  pointKey: string,
+): BindingPayload {
+  if (current.sourceKind !== 'archive') {
+    return { ...current, nodeKey: pointKey }
+  }
+  const detail = current.detailJson
+  const archive = detail !== null && 'nodeKey' in detail ? detail : null
+  return {
+    ...current,
+    detailJson: {
+      nodeKey: pointKey,
+      range: current.detailJson?.range ?? { lastWindow: '1h' },
+      ...(archive?.interval !== undefined
+        ? { interval: archive.interval }
+        : {}),
+      ...(archive?.aggregate !== undefined
+        ? { aggregate: archive.aggregate }
+        : {}),
+      ...(archive?.timezone !== undefined
+        ? { timezone: archive.timezone }
+        : {}),
+    },
+  }
+}
+
 /** 面板上的一组：普通槽只有一组，数组槽每行一组。 */
 export interface BindingSlotGroup {
   /** 组标题；普通槽没有。 */
