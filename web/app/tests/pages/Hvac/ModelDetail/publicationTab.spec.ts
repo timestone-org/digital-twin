@@ -12,7 +12,7 @@ import {
   onTestFinished,
   vi,
 } from 'vitest'
-import { effectScope } from 'vue'
+import { effectScope, ref } from 'vue'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { AcModelPublication, ModelPublishResult } from '@dt/contracts'
 import { DtButton, DtSelect, useConfirm, useToast } from '@dt/ui'
@@ -731,5 +731,88 @@ describe('点位绑定页签', () => {
       .findAll('button')
       .find((node) => node.text() === '立刻下发一次')
     expect(button?.attributes('disabled')).toBeDefined()
+  })
+
+  it('切换模型重置后，旧模型在途保存或下发回执不污染新模型绑定状态', async () => {
+    const currentId = ref('m1')
+    const currentModel = ref(model({ id: 'm1' }))
+    vi.spyOn(hvac, 'getModelPublication')
+      .mockResolvedValueOnce(publication({ model_id: 'm1' }))
+      .mockResolvedValueOnce(
+        publication({
+          model_id: 'm2',
+          recommendation_node_id: null,
+          recommendation_identifier: null,
+          set_bindings: [],
+          is_fully_bound: false,
+        }),
+      )
+    let resolvePut: ((value: AcModelPublication) => void) | undefined
+    vi.spyOn(hvac, 'putModelPublication').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePut = resolve
+        }),
+    )
+
+    const scope = effectScope()
+    onTestFinished(() => scope.stop())
+    const controller = scope.run(() =>
+      usePublication(
+        () => currentId.value,
+        () => currentModel.value,
+      ),
+    )
+    if (controller === undefined) throw new Error('发布配置页签未初始化')
+    await controller.load()
+    controller.setEnabled(false)
+    const staleSave = controller.save()
+
+    currentId.value = 'm2'
+    currentModel.value = model({ id: 'm2' })
+    controller.reset()
+    await controller.load()
+
+    resolvePut?.(publication({ model_id: 'm1', is_enabled: false }))
+    expect(await staleSave).toBe(false)
+    expect(controller.saved.value?.model_id).toBe('m2')
+    expect(controller.saved.value?.recommendation_node_id).toBeNull()
+  })
+
+  it('下发在途时阻止并发保存与解绑，保存与解绑按钮同步禁用', async () => {
+    vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(publication())
+    let resolvePublish: ((value: ModelPublishResult) => void) | undefined
+    vi.spyOn(hvac, 'publishModelNow').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePublish = resolve
+        }),
+    )
+    const putSpy = vi
+      .spyOn(hvac, 'putModelPublication')
+      .mockResolvedValue(publication())
+    const delSpy = vi
+      .spyOn(hvac, 'deleteModelPublication')
+      .mockResolvedValue(undefined)
+
+    const { controller, wrapper } = await openPublication()
+    controller.setEnabled(false)
+    await flushPromises()
+
+    const pendingPublish = controller.publishNow()
+    await flushPromises()
+
+    const button = (label: string) =>
+      wrapper.findAll('button').find((node) => node.text() === label)
+    expect(button('保存绑定')?.attributes('disabled')).toBeDefined()
+    expect(button('解绑')?.attributes('disabled')).toBeDefined()
+    expect(await controller.save()).toBe(false)
+    expect(await controller.unbind()).toBe(false)
+    expect(putSpy).not.toHaveBeenCalled()
+    expect(delSpy).not.toHaveBeenCalled()
+
+    resolvePublish?.(publishResult())
+    await pendingPublish
+    await flushPromises()
   })
 })

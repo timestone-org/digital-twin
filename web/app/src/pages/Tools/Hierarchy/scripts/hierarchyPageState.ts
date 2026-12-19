@@ -99,6 +99,7 @@ export class Controller {
     this.state.drawing.value = null
   }
   open = async (id: string) => {
+    if (this.state.busy.value) return
     await this.state.projects.open(id)
     this.state.mode.value = 'edit'
     this.state.drawing.value = null
@@ -131,11 +132,13 @@ export class Controller {
     this.state.editor.applyDrafts()
     const document = this.state.editor.document.value
     if (!document) return
+    const projectId = this.state.saving.projectId.value
     const before = signature(document),
       result = await this.state.compute.run({
         action: 'arrange',
         document: clone(document),
       })
+    if (projectId !== this.state.saving.projectId.value) return
     if (before !== signature(this.state.editor.document.value)) {
       this.state.toast.warning('整理期间配置已变化，请重新整理')
       return
@@ -151,11 +154,13 @@ export class Controller {
     this.state.editor.applyDrafts()
     const document = this.state.editor.document.value
     if (!document) return
+    const projectId = this.state.saving.projectId.value
     const before = drawingSignature(document),
       result = await this.state.compute.run({
         action: 'draw',
         document: clone(document),
       })
+    if (projectId !== this.state.saving.projectId.value) return
     if (before !== drawingSignature(this.state.editor.document.value)) return
     if (result?.kind === 'drawing') {
       this.state.drawing.value = result.drawing

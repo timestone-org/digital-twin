@@ -34,6 +34,8 @@ export function createState(editor: HierarchyEditor, canEdit: () => boolean) {
     holder,
     /** 组件已卸载；由 Controller 改写。 */
     disposed: false,
+    /** 安装代次；换项目或卸载时递增，阻止旧项目在途保存回写。 */
+    generation: 0,
     editor,
     canEdit,
   }
@@ -55,11 +57,15 @@ export class Controller {
     })
     onBeforeUnmount(() => {
       this.state.disposed = true
+      this.state.generation += 1
       clearTimeout(this.state.timer)
     })
   }
   install = (project: HierarchyProject | null) => {
+    this.state.generation += 1
     clearTimeout(this.state.timer)
+    this.state.holder.running = null
+    this.state.saving.value = false
     this.state.savedProject.value = project
     this.state.projectId.value = project?.id ?? ''
     this.state.revision.value = project?.revision ?? 0
@@ -68,10 +74,17 @@ export class Controller {
     this.state.error.value = ''
   }
   writeChanges = async () => {
+    const generation = this.state.generation
+    const targetId = this.state.projectId.value
+    const isCurrent = () =>
+      !this.state.disposed &&
+      this.state.generation === generation &&
+      this.state.projectId.value === targetId
+    if (!isCurrent() || targetId === '') return
     this.state.saving.value = true
     try {
       while (
-        !this.state.disposed &&
+        isCurrent() &&
         this.state.editor.document.value &&
         signature(this.state.editor.document.value) !==
           this.state.savedSignature.value
@@ -79,23 +92,24 @@ export class Controller {
         const snapshot = validate(clone(this.state.editor.document.value))
         this.state.editor.commit(snapshot, false)
         const result = await api.saveProject(
-          this.state.projectId.value,
+          targetId,
           this.state.revision.value,
           snapshot,
         )
-        if (this.state.disposed) return
+        if (!isCurrent()) return
         this.state.savedProject.value = result
         this.state.revision.value = result.revision
         this.state.savedSignature.value = signature(snapshot)
       }
-      this.state.error.value = ''
+      if (isCurrent()) this.state.error.value = ''
     } catch (caught) {
+      if (!isCurrent()) return
       clearTimeout(this.state.timer)
       this.state.error.value =
         caught instanceof Error ? caught.message : '保存失败'
       throw caught
     } finally {
-      if (!this.state.disposed) this.state.saving.value = false
+      if (isCurrent()) this.state.saving.value = false
     }
   }
   flush = async () => {
@@ -103,9 +117,10 @@ export class Controller {
     if (!this.state.canEdit()) return
     this.state.editor.applyDrafts()
     if (this.state.holder.running) return this.state.holder.running
-    this.state.holder.running = this.writeChanges().finally(() => {
-      this.state.holder.running = null
+    const run = this.writeChanges().finally(() => {
+      if (this.state.holder.running === run) this.state.holder.running = null
     })
-    return this.state.holder.running
+    this.state.holder.running = run
+    return run
   }
 }

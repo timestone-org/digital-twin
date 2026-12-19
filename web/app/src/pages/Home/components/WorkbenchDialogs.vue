@@ -112,6 +112,7 @@ watch(
   () => props.openName,
   (name) => {
     if (name !== 'import') dashboard.clearPayload()
+    if (name !== 'validate') dashboard.clearValidation()
     if (name === 'project-settings') void themes.load()
     if (name === 'new-dashboard') void copySources.load()
     const dash = props.target

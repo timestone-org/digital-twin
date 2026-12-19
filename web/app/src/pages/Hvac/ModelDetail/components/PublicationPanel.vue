@@ -186,6 +186,7 @@ async function save(): Promise<void> {
 const confirm = useConfirm()
 
 async function unbind(): Promise<void> {
+  if (state.value.isSaving.value || state.value.isPublishing.value) return
   const agreed = await confirm.ask({
     title: '解绑点位',
     message: '解绑后将停止自动下发，点位当前值保持不变。',
@@ -370,7 +371,8 @@ async function publishNow(): Promise<void> {
         :disabled="
           !state.isPublicationConfirmed.value ||
           state.saved.value === null ||
-          state.isSaving.value
+          state.isSaving.value ||
+          state.isPublishing.value
         "
         @click="unbind"
       >
@@ -385,7 +387,8 @@ async function publishNow(): Promise<void> {
           !state.saved.value.is_fully_bound ||
           (!state.hasArtifact.value &&
             !state.saved.value.shutdown_loss_node_id) ||
-          state.isPublishing.value
+          state.isPublishing.value ||
+          state.isSaving.value
         "
         @click="publishNow"
       >
@@ -398,6 +401,7 @@ async function publishNow(): Promise<void> {
           !state.isPublicationConfirmed.value ||
           !state.isDirty.value ||
           state.isSaving.value ||
+          state.isPublishing.value ||
           state.draft.value.instanceId === ''
         "
         @click="save"

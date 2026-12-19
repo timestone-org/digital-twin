@@ -287,6 +287,7 @@ function onRestore(revision: number) {
               style="width: 100%; flex: 1"
               :projects="projects"
               :selected="saving.projectId.value"
+              :busy="busy"
               @open="onOpen"
             />
           </template>

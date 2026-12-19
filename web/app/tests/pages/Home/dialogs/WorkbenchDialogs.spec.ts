@@ -496,3 +496,58 @@ describe('关闭', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 })
+
+describe('绑定自检竞态隔离', () => {
+  it('切换大屏自检时，前一张大屏晚到的自检结果不覆盖当前大屏', async () => {
+    let resolveFirst:
+      ((value: dashboardApi.ValidationReport) => void) | undefined
+    let resolveSecond:
+      ((value: dashboardApi.ValidationReport) => void) | undefined
+    vi.spyOn(dashboardApi, 'validateDashboard')
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve
+          }),
+      )
+
+    const wrapper = mountDialogs('validate')
+    await flushPromises()
+
+    await wrapper.setProps({ openName: null })
+    await wrapper.setProps({
+      openName: 'validate',
+      target: { ...DASHBOARD, id: 'd2', name: '二号屏' },
+    })
+    await flushPromises()
+
+    resolveFirst?.({
+      dashboardId: 'd1',
+      isValid: false,
+      issues: [
+        {
+          field: 'nodes[0].bindings[0].nodeKey',
+          code: 'point_missing',
+          message: '旧屏失联点位',
+        },
+      ],
+    })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('旧屏失联点位')
+
+    resolveSecond?.({
+      dashboardId: 'd2',
+      isValid: true,
+      issues: [],
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('二号屏')
+    expect(wrapper.text()).not.toContain('旧屏失联点位')
+  })
+})

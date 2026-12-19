@@ -14,10 +14,14 @@ import type { DtDataColumn, DtSegmentedOption } from '@dt/contracts'
 import { useViewMode } from '@/composables/useViewMode'
 import type { useHierarchyProjects } from '../scripts/useHierarchyProjects'
 import HierarchyProjectSummary from './HierarchyProjectSummary.vue'
-const props = defineProps<{
-  projects: ReturnType<typeof useHierarchyProjects>
-  selected: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    projects: ReturnType<typeof useHierarchyProjects>
+    selected: string
+    busy?: boolean | undefined
+  }>(),
+  { busy: false },
+)
 const emptyState = computed(() =>
   listEmptyState({
     isFiltered: props.projects.query.value.trim() !== '',
@@ -111,7 +115,7 @@ const COLUMNS: readonly DtDataColumn[] = [
         <DtButton
           class="project-card"
           variant="ghost"
-          :disabled="projects.loading.value"
+          :disabled="projects.loading.value || props.busy"
           :pressed="selected === row.id"
           :aria-label="row.title"
           :title="row.title"
@@ -124,7 +128,7 @@ const COLUMNS: readonly DtDataColumn[] = [
         <DtButton
           variant="ghost"
           size="sm"
-          :disabled="projects.loading.value"
+          :disabled="projects.loading.value || props.busy"
           :aria-pressed="selected === row.id"
           class="project-link"
           :title="row.title"
