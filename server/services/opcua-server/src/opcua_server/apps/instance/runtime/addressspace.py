@@ -98,11 +98,19 @@ class NodeDefinition:
         return {name for name, differs in differences.items() if differs}
 
     def matches(self, active: "NodeDefinition | None") -> bool:
-        """比对定义及初值的具体类型。Args: active。"""
+        """比对运行态有效定义及初值的具体类型。Args: active。"""
+        if active is None:
+            return False
         return (
-            active is not None
-            and self == active
+            self.identifier == active.identifier
+            and self.identifier_kind == active.identifier_kind
+            and self.browse_name == active.browse_name
+            and self.node_class == active.node_class
+            and self.parent_identifier == active.parent_identifier
+            and self.effective_data_type == active.effective_data_type
+            and self.initial_value == active.initial_value
             and type(self.initial_value) is type(active.initial_value)
+            and (not self.has_value() or self.is_writable == active.is_writable)
         )
 
     def has_value(self) -> bool:
@@ -425,6 +433,21 @@ async def write_node_value(node: BuiltNode, value: object) -> object:
 async def read_node_value(node: BuiltNode) -> object:
     """读节点当前值。
 
+    ⚠ 不直接调用 `read_value()`：变量处于 Bad 质量（如 BadSensorFailure）时，
+    `read_value()` 会抛 `UaStatusCodeError` 被误报为 404；这里只把节点消失状态码
+    上抛，其余质量仍返回当前 Variant 值。
+
     Args: node。
     """
+    read_data_value = getattr(node.handle, "read_data_value", None)
+    if callable(read_data_value):
+        data_value = await cast(Any, read_data_value)(raise_on_bad_status=False)
+        status = getattr(data_value, "StatusCode", None)
+        if status is not None and status.value in (
+            ua.StatusCodes.BadNodeIdUnknown,
+            ua.StatusCodes.BadNodeIdInvalid,
+        ):
+            raise ua.UaStatusCodeError(status.value)
+        variant = getattr(data_value, "Value", None)
+        return None if variant is None else cast(object, variant.Value)
     return cast(object, await node.handle.read_value())

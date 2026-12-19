@@ -51,8 +51,11 @@ NodeDescription = Annotated[
 
 # OPC UA ValueRank：-3 标量或一维 / -2 任意 / -1 标量 / 0 一维以上 / n 固定维数
 VALUE_RANK_MIN = -3
+INT32_MAX = 2**31 - 1
+ARRAY_DIMENSIONS_MAX_LENGTH = 32
 ACCESS_LEVEL_MIN = 0
 ACCESS_LEVEL_MAX = 255
+ArrayDimension = Annotated[int, Field(ge=0, le=INT32_MAX)]
 
 
 class NodeOut(OutputModel):
@@ -110,8 +113,10 @@ class NodeCreateIn(InputModel):
     node_class: NodeClass = "variable"
     parent_id: uuid.UUID | None = None
     data_type: DataType | None = None
-    value_rank: int = Field(default=-1, ge=VALUE_RANK_MIN)
-    array_dimensions: list[int] | None = None
+    value_rank: int = Field(default=-1, ge=VALUE_RANK_MIN, le=INT32_MAX)
+    array_dimensions: list[ArrayDimension] | None = Field(
+        default=None, max_length=ARRAY_DIMENSIONS_MAX_LENGTH
+    )
     access_level: int = Field(
         default=1, ge=ACCESS_LEVEL_MIN, le=ACCESS_LEVEL_MAX
     )

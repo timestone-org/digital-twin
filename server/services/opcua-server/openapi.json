@@ -1211,8 +1211,11 @@
             "anyOf": [
               {
                 "items": {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
                   "type": "integer"
                 },
+                "maxItems": 32,
                 "type": "array"
               },
               {
@@ -1316,6 +1319,7 @@
           },
           "value_rank": {
             "default": -1,
+            "maximum": 2147483647.0,
             "minimum": -3.0,
             "title": "Value Rank",
             "type": "integer"
