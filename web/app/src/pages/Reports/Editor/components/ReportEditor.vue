@@ -1,6 +1,15 @@
 <script setup lang="ts">
 /** @fileoverview Umo Editor 报告正文壳，保留结构化业务节点、离线字体、图片直传与自适应纸面缩放。 */
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import {
+  nextTick,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
 import { UmoEditor } from '@umoteam/editor'
 import type {
   UmoCreatedPayload,
@@ -16,6 +25,7 @@ import type {
   ReportPage,
 } from '@dt/contracts'
 import { uploadReportAsset } from '@/api/reports'
+import { useWorkspacePage } from '@/features/workspace/context'
 import { UMO_ASSETS_DIR } from '../../../../../umoAssets.shared'
 import { createBusinessExtensions } from '../scripts/businessNodes'
 import { reportTypography } from '../scripts/reportTypography'
@@ -34,6 +44,14 @@ import {
   UMO_LINE_HEIGHTS,
   UMO_PAGE_SIZES,
 } from '../scripts/umoConfig'
+import {
+  MARGIN_RANGE,
+  PAPER_HEIGHT_RANGE,
+  PAPER_WIDTH_RANGE,
+  WATERMARK_FONT_RANGE,
+  marginsFitPaperError,
+} from '../scripts/pageForm'
+import { acquireUmoTheme, releaseUmoTheme } from '../scripts/umoTheme'
 import { useReportAssetHydrator } from '../scripts/useReportAssetHydrator'
 import type { SourceColumn } from '../scripts/useReportSources'
 import NodeDialog from './NodeDialog.vue'
@@ -101,7 +119,7 @@ function updateNode(node: ReportDocument): void {
 
 let emitted = ''
 let pendingPage: ReportPage | null = null
-let syncingPage = false
+let syncDepth = 0
 
 const DEFAULT_MARGIN_CM = { top: 2.54, bottom: 2.54, left: 3.18, right: 3.18 }
 const DEFAULT_WATERMARK = {
@@ -134,12 +152,16 @@ function editorDocument(node: ReportDocument): Record<string, unknown> {
 }
 
 function patchPage(patch: Partial<ReportPage>): void {
-  if (syncingPage) return
+  if (syncDepth > 0) return
   const base = pendingPage ?? props.page
   const next = { ...base, ...patch }
   if (JSON.stringify(next) === JSON.stringify(base)) return
   pendingPage = next
   emit('update:page', next)
+}
+
+function inRange(value: number, range: { min: number; max: number }): boolean {
+  return Number.isFinite(value) && value >= range.min && value <= range.max
 }
 
 /** Umo 实例上推页面设置的方法；运行时检查后再调用。 */
@@ -212,7 +234,8 @@ function fitPaperZoom(): void {
 function pushPageToUmo(page: ReportPage): void {
   const editor: unknown = editorRef.value
   if (!hasPageApi(editor)) return
-  syncingPage = true
+  // ⚠ Umo 内部用 Vue watch 异步派发 changed:page* 事件，需延迟到 nextTick 之后再放开回写。
+  syncDepth += 1
   try {
     syncPaperSizeToUmo(editor, page)
     const text = page.watermark?.text ?? ''
@@ -223,7 +246,9 @@ function pushPageToUmo(page: ReportPage): void {
     }
     fitPaperZoom()
   } finally {
-    syncingPage = false
+    void nextTick(() => {
+      syncDepth = Math.max(0, syncDepth - 1)
+    })
   }
 }
 
@@ -251,12 +276,23 @@ function onPageSize(payload: unknown): void {
   const width = size['width']
   const height = size['height']
   if (typeof width !== 'number' || typeof height !== 'number') return
+  if (
+    !inRange(width, PAPER_WIDTH_RANGE) ||
+    !inRange(height, PAPER_HEIGHT_RANGE)
+  )
+    return
   const preset = matchPresetPageSize(width, height)
-  if (preset === 'custom') {
-    patchPage({ size: 'custom', width_cm: width, height_cm: height })
-  } else {
-    patchPage({ size: preset, width_cm: width, height_cm: height })
-  }
+  const current = pendingPage ?? props.page
+  const currentSize = current.size ?? 'A4'
+  if (preset !== 'custom' && currentSize === preset) return
+  if (
+    preset === 'custom' &&
+    currentSize === 'custom' &&
+    current.width_cm === width &&
+    current.height_cm === height
+  )
+    return
+  patchPage({ size: preset, width_cm: width, height_cm: height })
 }
 
 function onPageOrientation(payload: unknown): void {
@@ -271,16 +307,30 @@ function onPageMargin(payload: unknown): void {
   const margin = changedValue(payload, 'pageMargin')
   if (!isRecord(margin)) return
   const { top, bottom, left, right } = margin
-  if (![top, bottom, left, right].every((value) => typeof value === 'number'))
+  if (
+    typeof top !== 'number' ||
+    typeof bottom !== 'number' ||
+    typeof left !== 'number' ||
+    typeof right !== 'number'
+  )
     return
-  patchPage({
-    margins_cm: {
-      top: typeof top === 'number' ? top : DEFAULT_MARGIN_CM.top,
-      bottom: typeof bottom === 'number' ? bottom : DEFAULT_MARGIN_CM.bottom,
-      left: typeof left === 'number' ? left : DEFAULT_MARGIN_CM.left,
-      right: typeof right === 'number' ? right : DEFAULT_MARGIN_CM.right,
-    },
-  })
+  const nextMargins = { top, bottom, left, right }
+  if (
+    !Object.values(nextMargins).every((value) => inRange(value, MARGIN_RANGE))
+  )
+    return
+  const current = pendingPage ?? props.page
+  if (
+    marginsFitPaperError(
+      current.size ?? 'A4',
+      current.orientation === 'landscape' ? 'landscape' : 'portrait',
+      current.width_cm ?? 21,
+      current.height_cm ?? 29.7,
+      nextMargins,
+    ) !== ''
+  )
+    return
+  patchPage({ margins_cm: nextMargins })
 }
 
 function onPageWatermark(payload: unknown): void {
@@ -288,25 +338,35 @@ function onPageWatermark(payload: unknown): void {
   if (!isRecord(watermark)) return
   const text =
     typeof watermark['text'] === 'string' ? watermark['text'].trim() : ''
+  const current = (pendingPage ?? props.page).watermark
   if (!text) {
+    // ⚠ 超过 Umo 上限的长水印仅用于 Word，纸面清空回流绝不能抹掉原配置。
+    if ((current?.text ?? '').length > UMO_WATERMARK_MAX_LENGTH) return
     patchPage({ watermark: null })
     return
   }
   const fontSize = watermark['fontSize']
-  const current = (pendingPage ?? props.page).watermark
   if (
     text === current?.text &&
     fontSize === umoWatermark(props.page)['fontSize']
   )
     return
+  const clampedFontPt =
+    typeof fontSize === 'number' && Number.isFinite(fontSize)
+      ? Math.min(
+          WATERMARK_FONT_RANGE.max,
+          Math.max(
+            WATERMARK_FONT_RANGE.min,
+            Math.round(fontSize * 0.75 * 100) / 100,
+          ),
+        )
+      : undefined
   // ⚠ Umo 不接旋转角；该字段只供服务端 Word 生成，回写时必须保留。
   patchPage({
     watermark: {
       ...(current ?? {}),
       text,
-      ...(typeof fontSize === 'number'
-        ? { font_size_pt: fontSize * 0.75 }
-        : {}),
+      ...(clampedFontPt === undefined ? {} : { font_size_pt: clampedFontPt }),
     },
   })
 }
@@ -344,13 +404,22 @@ function onSaveShortcut(event: KeyboardEvent): void {
   if (!props.disabled && !event.repeat) void props.saveDocument()
 }
 
+function initialPageSizes() {
+  const preferred =
+    props.page.size && props.page.size !== 'custom' ? props.page.size : 'A4'
+  return UMO_PAGE_SIZES.map((item) => ({
+    ...item,
+    default: item.label === preferred,
+  }))
+}
+
 function initialOptions(): UmoEditorOptions {
   return {
     cdnUrl: `${import.meta.env.BASE_URL}${UMO_ASSETS_DIR}`.replace(/\/+$/, ''),
     dicts: {
       fonts: UMO_FONTS,
       lineHeights: UMO_LINE_HEIGHTS,
-      pageSizes: UMO_PAGE_SIZES,
+      pageSizes: initialPageSizes(),
     },
     disableExtensions: UMO_DISABLED_EXTENSIONS,
     document: {
@@ -463,7 +532,13 @@ function snapshot(): ReportDocument {
 watch(
   () => props.modelValue,
   (document) => {
-    if (!editorRef.value || JSON.stringify(document) === emitted) return
+    const serialized = JSON.stringify(document)
+    if (serialized === emitted) {
+      emitted = ''
+      return
+    }
+    emitted = ''
+    if (!editorRef.value) return
     editorRef.value.setContent(editorDocument(document))
     assetHydrator.scan()
   },
@@ -474,44 +549,60 @@ watch(
   (disabled) => editorRef.value?.setReadOnly?.(disabled),
 )
 
-const THEME_ATTRIBUTE = 'theme-mode'
-let previousTheme: string | null = null
-let themeObserver: MutationObserver | null = null
+const workspacePage = useWorkspacePage()
+const themeOwner = Symbol('report-editor-theme')
 let resizeObserver: ResizeObserver | null = null
+let isMounted = false
+let isDeactivated = false
 
-function syncTheme(): void {
-  const isDark = getComputedStyle(
-    document.documentElement,
-  ).colorScheme.includes('dark')
-  document.documentElement.setAttribute(
-    THEME_ATTRIBUTE,
-    isDark ? 'dark' : 'light',
-  )
-}
-
-onMounted(() => {
-  previousTheme = document.documentElement.getAttribute(THEME_ATTRIBUTE)
-  syncTheme()
-  themeObserver = new MutationObserver(syncTheme)
-  themeObserver.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['style'],
-  })
-  if (containerRef.value && typeof ResizeObserver !== 'undefined') {
+function attachObservers(): void {
+  acquireUmoTheme(themeOwner)
+  if (
+    !resizeObserver &&
+    containerRef.value &&
+    typeof ResizeObserver !== 'undefined'
+  ) {
     resizeObserver = new ResizeObserver(() => fitPaperZoom())
     resizeObserver.observe(containerRef.value)
   }
+}
+
+function detachObservers(): void {
+  releaseUmoTheme(themeOwner)
+  resizeObserver?.disconnect()
+  resizeObserver = null
+}
+
+function syncObserverState(): void {
+  const active =
+    isMounted && !isDeactivated && workspacePage?.active.value !== false
+  if (active) attachObservers()
+  else detachObservers()
+}
+
+watch(() => workspacePage?.active.value, syncObserverState)
+
+onMounted(() => {
+  isMounted = true
+  syncObserverState()
   assetHydrator.start()
 })
 
+onActivated(() => {
+  isDeactivated = false
+  syncObserverState()
+})
+
+onDeactivated(() => {
+  isDeactivated = true
+  detachObservers()
+})
+
 onBeforeUnmount(() => {
+  isMounted = false
   tiptap.value?.off('update', onDocumentUpdate)
-  themeObserver?.disconnect()
-  resizeObserver?.disconnect()
+  detachObservers()
   assetHydrator.stop()
-  if (previousTheme === null)
-    document.documentElement.removeAttribute(THEME_ATTRIBUTE)
-  else document.documentElement.setAttribute(THEME_ATTRIBUTE, previousTheme)
 })
 
 let insertedNodeSeq = 0

@@ -7,12 +7,12 @@
 export const FONT_SIZE_RANGE = { min: 6, max: 72 } as const
 /** 页边距的取值范围，厘米。 */
 export const MARGIN_RANGE = { min: 0, max: 10 } as const
-/** 自定义纸张宽度范围，厘米。 */
-export const PAPER_WIDTH_RANGE = { min: 10, max: 60 } as const
-/** 自定义纸张高度范围，厘米。 */
-export const PAPER_HEIGHT_RANGE = { min: 10, max: 80 } as const
-/** 水印字号范围，磅。 */
-export const WATERMARK_FONT_RANGE = { min: 8, max: 144 } as const
+/** 自定义纸张宽度范围，厘米（与后端 `PageSettings.width_cm` 对齐）。 */
+export const PAPER_WIDTH_RANGE = { min: 5, max: 60 } as const
+/** 自定义纸张高度范围，厘米（与后端 `PageSettings.height_cm` 对齐）。 */
+export const PAPER_HEIGHT_RANGE = { min: 5, max: 60 } as const
+/** 水印字号范围，磅（与后端 `Watermark.font_size_pt` 对齐）。 */
+export const WATERMARK_FONT_RANGE = { min: 8, max: 100 } as const
 /** 水印旋转角范围，度。 */
 export const WATERMARK_ROTATION_RANGE = { min: -90, max: 90 } as const
 
