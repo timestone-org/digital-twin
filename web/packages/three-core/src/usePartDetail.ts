@@ -20,11 +20,15 @@ export interface PartDetail {
   part: ShallowRef<TwinPart | null>
   /** 装配栏里正看着谁；空串 = 看打开的那个自己。 */
   currentId: Ref<string>
+  /** 底层模型或部件材质重建版本；递增后弹窗必须重建独立预览。 */
+  revision: Ref<number>
   /** 弹出这个部件的详情。 */
   open: (part: TwinPart) => void
   /** 换成看装配里的另一个部件。 */
   select: (partId: string) => void
   close: () => void
+  /** 通知弹窗主场景材质/几何已失效或重建。 */
+  invalidate: () => void
   /**
    * 配置换了之后对一次账：这两个部件还在不在、弹窗还开不开得起来。
    * ⚠ 换成新那一份而不是留着旧的：主场景重建部件材质之后，旧引用里克隆进弹窗
@@ -37,10 +41,12 @@ export interface PartDetail {
 export function usePartDetail(): PartDetail {
   const part = shallowRef<TwinPart | null>(null)
   const currentId = ref('')
+  const revision = ref(0)
 
   return {
     part,
     currentId,
+    revision,
     open: (next) => {
       part.value = next
       // ⚠ 每次打开都清空：留着上一次的选择，会让点开另一台设备时右边显示的是
@@ -53,6 +59,9 @@ export function usePartDetail(): PartDetail {
     close: () => {
       part.value = null
       currentId.value = ''
+    },
+    invalidate: () => {
+      revision.value += 1
     },
     sync: (parts) => {
       const open = part.value
