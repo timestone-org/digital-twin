@@ -235,9 +235,14 @@ const marksAbove = computed(() =>
   props.marks.filter((mark) => mark.zOrder === 'above'),
 )
 
+const emptyEdgeStates: Record<string, Twin2dEdgeState> = {}
+Object.setPrototypeOf(emptyEdgeStates, null)
+const EMPTY_EDGE_STATES: Readonly<Record<string, Twin2dEdgeState>> =
+  Object.freeze(emptyEdgeStates)
+
 /** 连线运行态：缺席时按缺省（活跃、不反向、无标签）画。 */
 const edgeStates = computed<Readonly<Record<string, Twin2dEdgeState>>>(
-  () => props.live.edges ?? {},
+  () => props.live.edges ?? EMPTY_EDGE_STATES,
 )
 
 /**
@@ -257,8 +262,14 @@ const nodeViews = computed<Twin2dNodeView[]>(() => {
     views.push({
       node,
       style,
-      status: live.status?.[node.id] ?? null,
-      slots: live.slots?.[node.id] ?? EMPTY_SLOTS,
+      status:
+        live.status !== undefined && Object.hasOwn(live.status, node.id)
+          ? (live.status[node.id] ?? null)
+          : null,
+      slots:
+        live.slots !== undefined && Object.hasOwn(live.slots, node.id)
+          ? (live.slots[node.id] ?? EMPTY_SLOTS)
+          : EMPTY_SLOTS,
       readSlot: (key) => live.readSlot?.(node.id, key) ?? null,
     })
   }

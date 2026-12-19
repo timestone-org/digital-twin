@@ -202,6 +202,7 @@ function resolveNodeStatus(raw: unknown): Twin2dStatus | null {
 const statusOverride = computed<Readonly<Record<string, Twin2dStatus | null>>>(
   () => {
     const out: Record<string, Twin2dStatus | null> = {}
+    Object.setPrototypeOf(out, null)
     for (const [nodeId, raw] of Object.entries(stitched.value.status)) {
       out[nodeId] = resolveNodeStatus(raw)
     }
@@ -239,6 +240,7 @@ function hasEdgeRuntime(index: number): boolean {
 
 const edgeStates = computed<Readonly<Record<string, Twin2dEdgeState>>>(() => {
   const out: Record<string, Twin2dEdgeState> = {}
+  Object.setPrototypeOf(out, null)
   for (const [index, edge] of scene.value.edges.entries()) {
     const reading = stitched.value.edges[edge.id]
     if (reading === undefined && !hasEdgeRuntime(index)) continue

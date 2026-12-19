@@ -46,10 +46,16 @@ const PERCENT = 100
 /** 按槽键取口径与读数，与 `Twin2dTextCtx` 上的那一项同型。 */
 type Twin2dSlotReader = Twin2dTextCtx['readSlot']
 
+/** box 的一个子节点及其读槽函数。 */
+interface Twin2dBoxChild {
+  prim: Twin2dPrim
+  readSlot: Twin2dSlotReader
+}
+
 /** box 一档模板要的那一份：自己的画法、子树，以及子树该用的上下文。 */
 interface Twin2dBoxView {
   paint: Twin2dPaintOut
-  children: readonly Twin2dPrim[]
+  children: readonly Twin2dBoxChild[]
   childCtx: Twin2dPaintCtx
 }
 
@@ -117,15 +123,69 @@ function childCtxOf(prim: Twin2dBoxPrim, ctx: Twin2dPaintCtx): Twin2dPaintCtx {
   return { ...ctx, boxW: posDim(w, MIN_BOX), boxH: posDim(h, MIN_BOX) }
 }
 
+function isPrimVisible(prim: Twin2dPrim, variant: Twin2dVariantCtx): boolean {
+  return (
+    !prim.hidden && (prim.when === null || evalCondition(prim.when, variant))
+  )
+}
+
+/**
+ * 紧跟在 `slot` 文本后面的可见字面量文本若就是单位本身（如预置传感器药丸的
+ * `[缩写, 读数, 单位]`），读数侧省去重复拼接的单位。
+ */
+function siblingUnitText(
+  children: readonly Twin2dPrim[],
+  index: number,
+  variant: Twin2dVariantCtx,
+): string | null {
+  const current = children[index]
+  if (current?.kind !== 'txt' || current.src.kind !== 'slot') return null
+  for (let next = index + 1; next < children.length; next += 1) {
+    const sibling = children[next]
+    if (sibling === undefined || !isPrimVisible(sibling, variant)) continue
+    if (sibling.kind === 'txt' && sibling.src.kind === 'lit') {
+      const unit = sibling.src.text.trim()
+      return unit === '' ? null : unit
+    }
+    return null
+  }
+  return null
+}
+
+function childSlotReader(
+  read: Twin2dSlotReader,
+  siblingUnit: string | null,
+): Twin2dSlotReader {
+  if (siblingUnit === null) return read
+  return (key) => {
+    const hit = read(key)
+    if (hit === null || hit.slot.unit.trim() !== siblingUnit) return hit
+    return { ...hit, slot: { ...hit.slot, unit: '' } }
+  }
+}
+
 /**
  * box 画出来是什么，连同子树与子树的上下文。
  * @param prim box 图元
  * @param ctx 本图元的上下文
+ * @param variant `when` 求值上下文
+ * @param read 按槽键取读数
  */
-function boxViewOf(prim: Twin2dBoxPrim, ctx: Twin2dPaintCtx): Twin2dBoxView {
+function boxViewOf(
+  prim: Twin2dBoxPrim,
+  ctx: Twin2dPaintCtx,
+  variant: Twin2dVariantCtx,
+  read: Twin2dSlotReader,
+): Twin2dBoxView {
   return {
     paint: paintBox(prim, ctx),
-    children: prim.children,
+    children: prim.children.map((child, index) => ({
+      prim: child,
+      readSlot: childSlotReader(
+        read,
+        siblingUnitText(prim.children, index, variant),
+      ),
+    })),
     childCtx: childCtxOf(prim, ctx),
   }
 }
@@ -185,16 +245,12 @@ const iconResolver = computed<Twin2dIconResolver>(
  * ⚠ 不满足时**整枝不渲染**，不是渲染一个 `display: none` 的空壳：空壳的子树照样递归
  * 下去，一棵深树照样把浏览器摁死，而那个壳还压在别的图元上吃指针事件。
  */
-const visible = computed(
-  () =>
-    !props.prim.hidden &&
-    (props.prim.when === null || evalCondition(props.prim.when, props.variant)),
-)
+const visible = computed(() => isPrimVisible(props.prim, props.variant))
 
 const box = computed<Twin2dBoxView | null>(() => {
   const prim = props.prim
   return visible.value && prim.kind === 'box'
-    ? boxViewOf(prim, props.ctx)
+    ? boxViewOf(prim, props.ctx, props.variant, slotReader.value)
     : null
 })
 
@@ -225,12 +281,12 @@ const txt = computed<Twin2dTxtView | null>(() => {
     :data-prim-id="prim.id"
   >
     <Twin2dPrimView
-      v-for="child in box.children"
-      :key="child.id"
-      :prim="child"
+      v-for="item in box.children"
+      :key="item.prim.id"
+      :prim="item.prim"
       :ctx="box.childCtx"
       :variant="variant"
-      :read-slot="slotReader"
+      :read-slot="item.readSlot"
       :resolve-icon="iconResolver"
     />
   </div>

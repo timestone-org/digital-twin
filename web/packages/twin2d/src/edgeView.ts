@@ -598,7 +598,9 @@ export function buildEdgeViews(input: Twin2dEdgeLayerInput): Twin2dEdgeView[] {
     const style = edgeStyles.get(edge.styleId)
     const ends = endsOf(edge, nodes, styles)
     if (style === undefined || ends === null) continue
-    const state = input.states[edge.id] ?? DEFAULT_STATE
+    const state = Object.hasOwn(input.states, edge.id)
+      ? (input.states[edge.id] ?? DEFAULT_STATE)
+      : DEFAULT_STATE
     views.push(edgeViewOf(edge, style, ends, state, input.flow))
   }
   return views
