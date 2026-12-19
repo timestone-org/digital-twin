@@ -65,7 +65,7 @@ class ColumnCreateIn(InputModel):
     agg: AggFunc = "avg"
     node_key: NodeKey | None = None
     formula: str | None = Field(default=None, max_length=MAX_FORMULA_LENGTH)
-    order_index: int | None = Field(default=None, ge=0)
+    order_index: int | None = Field(default=None, ge=0, le=2_147_483_647)
     is_required: bool = False
     default_value: Any = None
 
@@ -96,7 +96,7 @@ class ColumnUpdateIn(UpdateModel):
     agg: AggFunc | None = None
     node_key: NodeKey | None = None
     formula: str | None = Field(default=None, max_length=MAX_FORMULA_LENGTH)
-    order_index: int | None = Field(default=None, ge=0)
+    order_index: int | None = Field(default=None, ge=0, le=2_147_483_647)
     is_required: bool | None = None
     default_value: Any = None
 

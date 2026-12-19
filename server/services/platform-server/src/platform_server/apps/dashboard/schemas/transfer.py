@@ -88,7 +88,7 @@ class ExportNodeIn(InputModel):
         ge=1,
         le=MAX_NODE_EXTENT_PX,
     )
-    z_index: int = 0
+    z_index: int = Field(default=0, ge=-2_147_483_648, le=2_147_483_647)
     is_visible: bool = True
     config_json: dict[str, Any] = Field(default_factory=dict[str, Any])
     bindings: list[ExportBindingIn] = Field(
@@ -99,7 +99,7 @@ class ExportNodeIn(InputModel):
 class DashboardExportIn(InputModel):
     """一份可移植的大屏文档，导入面按它收货。"""
 
-    schema_version: int = Field(ge=1)
+    schema_version: int = Field(ge=1, le=2_147_483_647)
     name: Label
     description: str | None = Field(
         default=None, max_length=MAX_DESCRIPTION_LENGTH

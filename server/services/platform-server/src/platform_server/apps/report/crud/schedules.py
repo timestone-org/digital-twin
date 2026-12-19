@@ -48,7 +48,7 @@ async def save_version(
             ReportSchedule.id == schedule_id,
             ReportSchedule.row_version == version,
         )
-        .values(**changes, row_version=version + 1)
+        .values(**changes, row_version=ReportSchedule.row_version + 1)
         .returning(ReportSchedule.id)
     )
     return found.scalar_one_or_none() is not None

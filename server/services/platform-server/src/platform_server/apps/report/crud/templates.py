@@ -66,7 +66,7 @@ async def save_version(
             ReportTemplate.id == template_id,
             ReportTemplate.row_version == version,
         )
-        .values(**changes, row_version=version + 1)
+        .values(**changes, row_version=ReportTemplate.row_version + 1)
         .returning(ReportTemplate.id)
     )
     return result.scalar_one_or_none() is not None

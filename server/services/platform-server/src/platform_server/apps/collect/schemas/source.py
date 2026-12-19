@@ -19,6 +19,7 @@ from platform_server.apps.collect.protocols import (
     ReadMode,
 )
 from platform_server.apps.collect.schemas.common import (
+    MAX_INT4,
     Address,
     Code,
     InputModel,
@@ -124,7 +125,7 @@ class SourceCreateIn(InputModel):
         default_factory=dict[str, str], max_length=MAX_OPTIONS
     )
     read_mode: ReadMode = "subscribe"
-    poll_interval_ms: int = Field(default=1000, ge=MIN_INTERVAL_MS)
+    poll_interval_ms: int = Field(default=1000, ge=MIN_INTERVAL_MS, le=MAX_INT4)
     is_enabled: bool = True
 
 
@@ -156,7 +157,9 @@ class SourceUpdateIn(UpdateModel):
         default=None, max_length=MAX_OPTIONS
     )
     read_mode: ReadMode | None = None
-    poll_interval_ms: int | None = Field(default=None, ge=MIN_INTERVAL_MS)
+    poll_interval_ms: int | None = Field(
+        default=None, ge=MIN_INTERVAL_MS, le=MAX_INT4
+    )
     is_enabled: bool | None = None
 
 

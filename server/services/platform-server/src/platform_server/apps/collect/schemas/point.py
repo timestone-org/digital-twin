@@ -7,6 +7,7 @@ from pydantic import Field
 from collectwire import DataType
 from platform_server.apps.collect.models import MIN_INTERVAL_MS
 from platform_server.apps.collect.schemas.common import (
+    MAX_INT4,
     Address,
     InputModel,
     Label,
@@ -68,13 +69,15 @@ class PointItemIn(InputModel):
         ),
     )
     unit: str | None = Field(default=None, max_length=32)
-    sampling_interval_ms: int = Field(default=1000, ge=MIN_INTERVAL_MS)
-    deadband: float = Field(default=0.0, ge=0.0)
+    sampling_interval_ms: int = Field(
+        default=1000, ge=MIN_INTERVAL_MS, le=MAX_INT4
+    )
+    deadband: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     archive_enabled: bool = True
     archive_max_interval_ms: int = Field(
-        default=DEFAULT_ARCHIVE_MAX_INTERVAL_MS, gt=0
+        default=DEFAULT_ARCHIVE_MAX_INTERVAL_MS, gt=0, le=MAX_INT4
     )
-    archive_retention_days: int | None = Field(default=None, gt=0)
+    archive_retention_days: int | None = Field(default=None, gt=0, le=MAX_INT4)
 
 
 class PointCreateIn(InputModel):
@@ -112,11 +115,13 @@ class PointUpdateIn(UpdateModel):
     address: Address | None = None
     data_type: DataType | None = None
     unit: str | None = Field(default=None, max_length=32)
-    sampling_interval_ms: int | None = Field(default=None, ge=MIN_INTERVAL_MS)
-    deadband: float | None = Field(default=None, ge=0.0)
+    sampling_interval_ms: int | None = Field(
+        default=None, ge=MIN_INTERVAL_MS, le=MAX_INT4
+    )
+    deadband: float | None = Field(default=None, ge=0.0, allow_inf_nan=False)
     archive_enabled: bool | None = None
-    archive_max_interval_ms: int | None = Field(default=None, gt=0)
-    archive_retention_days: int | None = Field(default=None, gt=0)
+    archive_max_interval_ms: int | None = Field(default=None, gt=0, le=MAX_INT4)
+    archive_retention_days: int | None = Field(default=None, gt=0, le=MAX_INT4)
 
 
 class PointDeleteIn(InputModel):
