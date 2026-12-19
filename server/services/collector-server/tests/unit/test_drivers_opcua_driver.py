@@ -554,3 +554,28 @@ async def test_browse_from_a_parent_addresses_that_node() -> None:
     items = await made.browse("ns=2;s=Dev")
     assert items == []
     assert "ns=2;s=Dev" in built[0].built
+
+
+async def test_subscribe_updates_publish_interval_for_faster_points() -> None:
+    """新增更快的采样点位时须调用 ModifySubscription 缩短发布周期。"""
+    made, built = make_driver()
+    await made.connect()
+    await made.subscribe([make_spec("slow", 60_000)], lambda *_: None)
+    assert built[0].subscription.period == 60_000
+    assert built[0].subscription.updated == []
+
+    # 新增更快点位时必须下发 ModifySubscription 缩短发布周期
+    await made.subscribe([make_spec("fast", 200)], lambda *_: None)
+    assert len(built[0].subscription.updated) == 1
+    assert built[0].subscription.updated[0].RequestedPublishingInterval == 200.0
+    assert built[0].subscription.period == 200.0
+
+    # 已有更快点位时再追加慢点位，不重复更新发布周期
+    await made.subscribe([make_spec("other_slow", 10_000)], lambda *_: None)
+    assert len(built[0].subscription.updated) == 1
+
+    # 退订快点位并把慢点位调快到 500ms，发布周期同步收敛到 500ms
+    await made.unsubscribe(["fast", "slow"])
+    await made.subscribe([make_spec("slow", 500)], lambda *_: None)
+    assert len(built[0].subscription.updated) == 2
+    assert built[0].subscription.updated[1].RequestedPublishingInterval == 500.0

@@ -53,6 +53,9 @@ class FakeSubscription:
     """asyncua `Subscription` 的最小替身。"""
 
     def __init__(self) -> None:
+        self.subscription_id = 1
+        self.parameters = ua.CreateSubscriptionParameters()
+        self.updated: list[ua.ModifySubscriptionParameters] = []
         self.handles: list[int] = []
         self.batches: list[tuple[int, float]] = []
         self.dropped: list[int] = []
@@ -105,6 +108,26 @@ class FakeSubscription:
             raise self.error
         self.dropped_batches.append(len(handle))
         self.dropped.extend(handle)
+
+    async def update(
+        self, params: ua.ModifySubscriptionParameters
+    ) -> ua.ModifySubscriptionResult:
+        if self.error is not None:
+            raise self.error
+        self.updated.append(params)
+        self.period = params.RequestedPublishingInterval
+        self.parameters.RequestedPublishingInterval = (
+            params.RequestedPublishingInterval
+        )
+        self.parameters.RequestedLifetimeCount = params.RequestedLifetimeCount
+        self.parameters.RequestedMaxKeepAliveCount = (
+            params.RequestedMaxKeepAliveCount
+        )
+        return ua.ModifySubscriptionResult(
+            RevisedPublishingInterval=params.RequestedPublishingInterval,
+            RevisedLifetimeCount=params.RequestedLifetimeCount,
+            RevisedMaxKeepAliveCount=params.RequestedMaxKeepAliveCount,
+        )
 
 
 class FakeShortcuts:
@@ -259,6 +282,10 @@ class FakeClient:
         self.subscription.period = period
         self.subscription.handler = handler
         return self.subscription
+
+    def get_keepalive_count(self, period: float) -> int:
+        period = period or 1000
+        return int((3_600_000 / period) * 0.75)
 
 
 def make_spec(code: str, interval_ms: int = 1000) -> PointSpec:

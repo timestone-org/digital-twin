@@ -433,3 +433,46 @@ async def test_revocation_while_waiting_for_capacity_blocks_connect() -> None:
     with pytest.raises(DriverNotConnected):
         await pending
     assert client.connected is False
+
+
+async def test_empty_read_many_probe_checks_connection_and_live_plc() -> None:
+    """空点位 read_many([]) 用于 :test，须校验断开、近期传输错误并主动探测。"""
+    client = RecordingClient([Response(registers=[7])])
+    driver = _driver(client)
+    driver.load_points([_spec("count", "holding:0:uint16", "int")])
+
+    with pytest.raises(DriverNotConnected):
+        await driver.read_many([])
+
+    await driver.connect()
+    assert await driver.read_many([]) == []
+    assert len(client.calls) == 1
+
+    # 断开连接后立即报错
+    client.connected = False
+    with pytest.raises(DriverNotConnected):
+        await driver.read_many([])
+
+    # 近期轮询产生传输错误时，:test 立刻暴露且不清空供 healthcheck 使用的错误
+    client.connected = True
+    driver._last_transport_error = TimeoutError("plc timeout")
+    with pytest.raises(TimeoutError):
+        await driver.read_many([])
+    with pytest.raises(TimeoutError):
+        await driver.healthcheck()
+
+    # 主动探测遇传输异常时记录错误并抛出
+    class _FailingClient(RecordingClient):
+        async def _read(
+            self, area: str, address: int, kwargs: dict[str, object]
+        ) -> Response:
+            del area, address, kwargs
+            raise TimeoutError("probe timeout")
+
+    failing_driver = _driver(_FailingClient([]))
+    failing_driver.load_points([_spec("count", "holding:0:uint16", "int")])
+    await failing_driver.connect()
+    with pytest.raises(TimeoutError):
+        await failing_driver.read_many([])
+    with pytest.raises(TimeoutError):
+        await failing_driver.healthcheck()
