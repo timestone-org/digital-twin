@@ -174,9 +174,9 @@ def test_speech_resolves_knowledge_context_before_websocket_accept(
             SPEECH_WS_PATH,
             headers=sign(permissions),
             subprotocols=[AUTH_SUBPROTOCOL, "test-token"],
-        ),
+        ) as ws,
     ):
-        pass
+        ws.receive_text()
     assert refused.value.code == close_code
 
 
