@@ -33,7 +33,20 @@ class HttpServer(uvicorn.Server):
         self._runner = runner
         self._withdraw_s = settings.app_readiness_withdraw_s
         self._withdraw_until: float | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._force = asyncio.Event()
+
+    def _signal_force(self) -> None:
+        loop = self._loop
+        if loop is not None and not loop.is_closed():
+            loop.call_soon_threadsafe(self._force.set)
+            return
+        self._force.set()
+
+    @override
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        self._loop = asyncio.get_running_loop()
+        await super().startup(sockets=sockets)
 
     @override
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
@@ -43,18 +56,20 @@ class HttpServer(uvicorn.Server):
             self._runner.withdraw()
         super().handle_exit(sig, frame)
         if self.force_exit:
-            self._force.set()
+            self._signal_force()
 
     @override
     async def shutdown(
         self, sockets: list[socket.socket] | None = None
     ) -> None:
+        loop = asyncio.get_running_loop()
+        self._loop = loop
         if self._withdraw_until is not None and not self.force_exit:
             remaining = self._withdraw_until - time.monotonic()
             with suppress(TimeoutError):
                 await asyncio.wait_for(self._force.wait(), timeout=remaining)
         self._runner.shutdown_deadline_s = (
-            asyncio.get_running_loop().time() + self._runner.drain_timeout_s
+            loop.time() + self._runner.drain_timeout_s
         )
         await super().shutdown(sockets)
 

@@ -1,8 +1,11 @@
 """正常 HTTP 监听器在停机窗口内公布未就绪并保留在途请求。"""
 
 import asyncio
+import os
 import signal
 import socket
+import threading
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -278,3 +281,59 @@ async def test_resource_hooks_only_receive_what_remains_of_http_drain() -> None:
 
 def test_withdrawal_uses_two_seconds_by_default() -> None:
     assert HttpAppSettings().app_readiness_withdraw_s == 2.0
+
+
+def test_second_sigint_wakes_idle_stdlib_event_loop() -> None:
+    """标准库 asyncio 空闲等待摘流窗口时，第二次 SIGINT 必须立刻唤醒停机。"""
+    withdrawal_s = 3.0
+    max_wakeup_s = 1.0
+
+    async def exercise() -> tuple[float, bool]:
+        app = create_app(title="sig-wake", prefix="/probe", runtime=Runtime())
+        server = HttpServer(
+            app,
+            HttpAppSettings(
+                app_http_host="127.0.0.1",
+                app_http_port=0,
+                app_readiness_withdraw_s=withdrawal_s,
+            ),
+        )
+        server.config.load()
+        server.lifespan = server.config.lifespan_class(server.config)
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            await server.startup(sockets=[listener])
+            previous = signal.signal(signal.SIGINT, server.handle_exit)
+            try:
+                os.kill(os.getpid(), signal.SIGINT)
+                started = time.monotonic()
+                timer = threading.Timer(
+                    0.08, os.kill, args=(os.getpid(), signal.SIGINT)
+                )
+                timer.start()
+                try:
+                    await server.shutdown()
+                finally:
+                    timer.cancel()
+                elapsed = time.monotonic() - started
+                return elapsed, server.force_exit
+            finally:
+                signal.signal(signal.SIGINT, previous)
+                if not server.lifespan.should_exit:
+                    await server.lifespan.shutdown()
+
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+        elapsed, forced = runner.run(exercise())
+
+    assert forced is True
+    assert elapsed < max_wakeup_s
+
+
+def test_force_exit_before_startup_sets_event_directly() -> None:
+    """尚未绑定事件循环时连收两次 SIGINT 仍能直接置位强制退出标志。"""
+    app = create_app(title="pre-start", prefix="/probe", runtime=Runtime())
+    server = HttpServer(app, HttpAppSettings(app_readiness_withdraw_s=1.0))
+    server.handle_exit(signal.SIGINT, None)
+    server.handle_exit(signal.SIGINT, None)
+    assert server.force_exit is True
+    assert server._force.is_set() is True
