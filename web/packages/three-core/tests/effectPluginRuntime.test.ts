@@ -1386,4 +1386,238 @@ describe('ESM 熔断器与资源追踪器基础契约', () => {
     expect(diagnostics).toEqual(['loading', 'error'])
     runner.dispose()
   })
+
+  it('无 applyConfig 的 ESM 插件热改配置时自动重挂载并生效', async () => {
+    const esmSource = `
+      export default () => ({
+        mount(ctx) {
+          ctx.root.userData.mounts = (ctx.root.userData.mounts ?? 0) + 1;
+          ctx.root.userData.lastColor = ctx.config.color;
+        },
+      });
+    `
+    stubEsmImportFromSource(esmSource)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(esmSource, { status: 200 }))),
+    )
+    const runner = new PluginInstanceRunner({
+      spec: makeSpec({
+        runtime: 'esm',
+        entryFile: 'entry.mjs',
+        config: { color: 'cyan' },
+      }),
+      modelRoot: makeSampleModel(),
+      readVar: () => 0,
+      getWorldScale: () => 1,
+    })
+    await runner.mount()
+    expect(runner.group.userData).toMatchObject({
+      mounts: 1,
+      lastColor: 'cyan',
+    })
+    await runner.applyConfig({ color: 'red' })
+    expect(runner.group.userData).toMatchObject({ mounts: 2, lastColor: 'red' })
+    expect(runner.diagnostic().status).toBe('active')
+    runner.dispose()
+  })
+
+  it('ESM 插件 applyConfig 抛错时保持 error 状态并回收追踪资源', async () => {
+    const failApplySrc = `
+      export default () => ({
+        mount(ctx) {
+          const mesh = new ctx.THREE.Mesh(
+            new ctx.THREE.BoxGeometry(1, 1, 1),
+            new ctx.THREE.MeshBasicMaterial(),
+          );
+          ctx.root.add(mesh);
+          ctx.track({ dispose() { ctx.root.userData.gpuDisposed = (ctx.root.userData.gpuDisposed ?? 0) + 1; } });
+        },
+        applyConfig() {
+          throw new Error('boom-in-applyConfig');
+        },
+      });
+    `
+    stubEsmImportFromSource(failApplySrc)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(failApplySrc, { status: 200 }))),
+    )
+    const history: EffectPluginDiagnostic[] = []
+    const runner = new PluginInstanceRunner({
+      spec: makeSpec({ runtime: 'esm', entryFile: 'entry.mjs' }),
+      modelRoot: makeSampleModel(),
+      readVar: () => 0,
+      getWorldScale: () => 1,
+      onStatusChange: (d) => history.push(d),
+    })
+    await runner.mount()
+    expect(runner.group.children).toHaveLength(1)
+    await runner.applyConfig({ next: 1 })
+    expect(runner.diagnostic()).toMatchObject({
+      status: 'error',
+      error: 'boom-in-applyConfig',
+    })
+    expect(runner.group.children).toHaveLength(0)
+    expect(runner.group.userData.gpuDisposed).toBe(1)
+    await runner.applyConfig({ next: 2 })
+    expect(runner.diagnostic()).toMatchObject({
+      status: 'error',
+      error: 'boom-in-applyConfig',
+    })
+    expect(history.at(-1)?.status).toBe('error')
+    runner.dispose()
+  })
+
+  it('ESM 插件 mount 中途抛错与异步 mount 期间被销毁时均回收追踪资源', async () => {
+    const midThrowSrc = `
+      export default () => ({
+        mount(ctx) {
+          ctx.root.add(new ctx.THREE.Mesh(new ctx.THREE.BoxGeometry(), new ctx.THREE.MeshBasicMaterial()));
+          ctx.track({ dispose() { ctx.root.userData.midDisposed = (ctx.root.userData.midDisposed ?? 0) + 1; } });
+          throw new Error('mid-mount-boom');
+        },
+      });
+    `
+    stubEsmImportFromSource(midThrowSrc)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(midThrowSrc, { status: 200 }))),
+    )
+    const runner2 = new PluginInstanceRunner({
+      spec: makeSpec({ runtime: 'esm', entryFile: 'entry.mjs' }),
+      modelRoot: makeSampleModel(),
+      readVar: () => 0,
+      getWorldScale: () => 1,
+    })
+    await runner2.mount()
+    expect(runner2.diagnostic()).toMatchObject({
+      status: 'error',
+      error: 'mid-mount-boom',
+    })
+    expect(runner2.group.children).toHaveLength(0)
+    expect(runner2.group.userData.midDisposed).toBe(1)
+    runner2.dispose()
+
+    const lateAllocSrc = `
+      export default () => ({
+        async mount(ctx) {
+          await new Promise((resolve) => { ctx.root.userData.resume = resolve; });
+          ctx.root.add(new ctx.THREE.Mesh(new ctx.THREE.BoxGeometry(), new ctx.THREE.MeshBasicMaterial()));
+          ctx.track({ dispose() { ctx.root.userData.lateDisposed = (ctx.root.userData.lateDisposed ?? 0) + 1; } });
+        },
+      });
+    `
+    stubEsmImportFromSource(lateAllocSrc)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(lateAllocSrc, { status: 200 }))),
+    )
+    const runner3 = new PluginInstanceRunner({
+      spec: makeSpec({ runtime: 'esm', entryFile: 'entry.mjs' }),
+      modelRoot: makeSampleModel(),
+      readVar: () => 0,
+      getWorldScale: () => 1,
+    })
+    const mount3 = runner3.mount()
+    await vi.waitFor(() =>
+      expect(typeof runner3.group.userData.resume).toBe('function'),
+    )
+    runner3.dispose()
+    const resume = runner3.group.userData.resume as () => void
+    resume()
+    await mount3
+    expect(runner3.group.children).toHaveLength(0)
+    expect(runner3.group.userData.lateDisposed).toBe(1)
+  })
+
+  it('v2 内置插件共享运行时主题控制器，热改 holoFloor 配置不会破坏当前主题与 X-Ray 状态', async () => {
+    const model = makeSampleModel()
+    const shell = model.getObjectByName('TankShell') as THREE.Mesh
+    const stdMat = (
+      shell.material as THREE.Material[]
+    )[0] as THREE.MeshStandardMaterial
+    stdMat.color.set('#ffffff')
+
+    const pkg = parseModelEffectPackage({
+      schemaVersion: 2,
+      name: 'v2-shared-theme',
+      themes: [
+        {
+          key: 'blue',
+          label: '蓝',
+          swatch: '#0055ff',
+          materialOverrides: { TankMetal: { color: '#0055ff' } },
+        },
+        {
+          key: 'red',
+          label: '红',
+          swatch: '#ff2222',
+          materialOverrides: { TankMetal: { color: '#ff2222' } },
+        },
+      ],
+      xray: { shellNodeNames: ['TankShell'], shellOpacity: 0.2 },
+      plugins: [
+        {
+          key: 'floor',
+          label: '底座',
+          pluginSlug: 'builtin.holo-floor',
+          entryFile: 'builtin:holoFloor',
+          defaultEnabled: true,
+          config: { width: 6, depth: 4 },
+        },
+      ],
+    })
+
+    // Case A: 先套 blue + xray=true 再等插件挂载，随后切 red + xray=false 再改 holoFloor 配置
+    const runtimeA = new ModelEffectRuntime(pkg, model)
+    runtimeA.applyState(
+      normalizeModelEffect({
+        enabled: true,
+        effectId: 'e-a',
+        theme: 'blue',
+        xray: true,
+      }),
+      undefined,
+    )
+    await vi.waitFor(() =>
+      expect(runtimeA.pluginDiagnostics()[0]?.status).toBe('active'),
+    )
+    runtimeA.applyState(
+      normalizeModelEffect({
+        enabled: true,
+        effectId: 'e-a',
+        theme: 'red',
+        xray: false,
+      }),
+      undefined,
+    )
+    runtimeA.applyPluginConfig('floor', { width: 10, depth: 5 })
+    await flushMicrotasks()
+    expect(stdMat.color.getHexString()).toBe('ff2222')
+    expect(stdMat.transparent).toBe(false)
+    expect(stdMat.opacity).toBe(1)
+    runtimeA.dispose()
+
+    // Case B: 插件先挂载再套 red + xray=true，改 holoFloor 配置后仍保持 red + xray=true
+    const runtimeB = new ModelEffectRuntime(pkg, model)
+    await vi.waitFor(() =>
+      expect(runtimeB.pluginDiagnostics()[0]?.status).toBe('active'),
+    )
+    runtimeB.applyState(
+      normalizeModelEffect({
+        enabled: true,
+        effectId: 'e-b',
+        theme: 'red',
+        xray: true,
+      }),
+      undefined,
+    )
+    runtimeB.applyPluginConfig('floor', { width: 12, depth: 6 })
+    await flushMicrotasks()
+    expect(stdMat.color.getHexString()).toBe('ff2222')
+    expect(stdMat.transparent).toBe(true)
+    expect(stdMat.opacity).toBeCloseTo(0.2)
+    runtimeB.dispose()
+  })
 })

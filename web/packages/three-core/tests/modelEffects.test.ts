@@ -1,9 +1,12 @@
 /** @fileoverview 模型特效声明式解析、四类图层运行、主题/透视还原与宿主生命周期单测。 */
-import { normalizeModelEffect } from '@dt/twin-config'
+import { normalizeModelEffect, normalizeTwinConfig } from '@dt/twin-config'
 import * as THREE from 'three'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { configureTwinModelHost, resetTwinModelHost } from '../src/host'
+import { ModelThemeController } from '../src/modelEffects/themeController'
+import { buildNodeIndex } from '../src/nodeIndex'
+import { PartsLayer } from '../src/partsLayer'
 import {
   ModelEffectHost,
   ModelEffectRuntime,
@@ -920,5 +923,74 @@ describe('自动工况匹配与扩展三机特效能力', () => {
     runtime.dispose()
     expect(() => parseModelEffectPackage('not-object')).toThrow()
     expect(() => parseModelEffectPackage({ schemaVersion: 99 })).toThrow()
+  })
+
+  it('PartsLayer 重建与 ModelThemeController 协同所有权：主题/X-Ray 跟随新克隆材质，释放后不残留已销毁 bumpMap 或透视不透明度', () => {
+    const root = new THREE.Group()
+    const origMat = new THREE.MeshStandardMaterial({
+      name: 'Cabinet_Outer_Titanium',
+      color: '#cccccc',
+      opacity: 1,
+      transparent: false,
+      depthWrite: true,
+    })
+    const shell = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), origMat)
+    shell.name = 'Cabinet_Housing'
+    root.add(shell)
+
+    const pkg = parseModelEffectPackage(sampleRawPackage())
+    const styledConfig = normalizeTwinConfig({
+      parts: [
+        {
+          id: 'p-shell',
+          name: '外壳',
+          nodes: ['Cabinet_Housing'],
+          look: { opacity: 0.9 },
+        },
+      ],
+    })
+    const index = buildNodeIndex(root)
+    const parts = new PartsLayer(null)
+
+    // Direction 1: PartsLayer 先建 clone1 -> ModelThemeController 索引 -> PartsLayer 重建 clone2
+    parts.build(index, styledConfig.parts)
+    const clone1 = shell.material
+    expect(clone1).not.toBe(origMat)
+    const clone1Dispose = vi.spyOn(clone1, 'dispose')
+
+    const themeCtrl = new ModelThemeController(root, pkg.themes, pkg.xray)
+    parts.build(index, styledConfig.parts)
+    const clone2 = shell.material
+    expect(clone2).not.toBe(clone1)
+    expect(clone1Dispose).toHaveBeenCalledTimes(1)
+
+    themeCtrl.applyTheme('cyber')
+    themeCtrl.setXray(true)
+    expect(themeCtrl.materialsNamed('Cabinet_Outer_Titanium')).toEqual([clone2])
+    expect(clone2.color.getHexString()).toBe('1b3554')
+    expect(clone2.bumpMap).not.toBeNull()
+    expect(clone2.transparent).toBe(true)
+    expect(clone2.opacity).toBeCloseTo(0.16)
+
+    // Direction 2: 激活拉丝主题与 X-Ray 后再重建 PartsLayer，随后释放 ModelThemeController
+    parts.build(index, styledConfig.parts)
+    parts.applyAppearance()
+    const clone3 = shell.material
+    const brushed = clone3.bumpMap
+    expect(brushed).not.toBeNull()
+    expect(clone3.opacity).toBeCloseTo(0.16)
+    const brushedDispose = vi.spyOn(brushed as THREE.Texture, 'dispose')
+
+    themeCtrl.dispose()
+    expect(brushedDispose).toHaveBeenCalledTimes(1)
+    expect(clone3.bumpMap).toBeNull()
+    expect(clone3.opacity).toBeCloseTo(0.9)
+
+    parts.dispose()
+    expect(shell.material).toBe(origMat)
+    expect(origMat.bumpMap).toBeNull()
+    expect(origMat.opacity).toBe(1)
+    expect(origMat.transparent).toBe(false)
+    expect(origMat.depthWrite).toBe(true)
   })
 })

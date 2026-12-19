@@ -82,7 +82,7 @@ export function wrapWithCircuitBreaker(
     safeDispose(inner, ctx)
     onTrip(err instanceof Error ? err.message : String(err))
   }
-  return {
+  const wrapped: EffectPluginRuntimeInstance = {
     mount: async (ctx) => {
       try {
         await inner.mount(ctx)
@@ -91,29 +91,34 @@ export function wrapWithCircuitBreaker(
         throw err
       }
     },
-    applyConfig: async (ctx, nextConfig) => {
-      if (tripped || inner.applyConfig === undefined) return
-      try {
-        await inner.applyConfig(ctx, nextConfig)
-        consecutiveErrors = 0
-      } catch (err) {
-        trip(ctx, err)
-      }
-    },
-    update: (ctx, frame) => {
-      if (tripped || inner.update === undefined) return
-      try {
-        inner.update(ctx, frame)
-        consecutiveErrors = 0
-      } catch (err) {
-        if (++consecutiveErrors >= MAX_CONSECUTIVE_FRAME_ERRORS) trip(ctx, err)
-      }
-    },
     dispose: (ctx) => {
       tripped = true
       safeDispose(inner, ctx)
     },
   }
+  if (inner.applyConfig !== undefined) {
+    wrapped.applyConfig = async (ctx, nextConfig) => {
+      if (tripped) return
+      try {
+        await inner.applyConfig?.(ctx, nextConfig)
+        consecutiveErrors = 0
+      } catch (err) {
+        trip(ctx, err)
+      }
+    }
+  }
+  if (inner.update !== undefined) {
+    wrapped.update = (ctx, frame) => {
+      if (tripped) return
+      try {
+        inner.update?.(ctx, frame)
+        consecutiveErrors = 0
+      } catch (err) {
+        if (++consecutiveErrors >= MAX_CONSECUTIVE_FRAME_ERRORS) trip(ctx, err)
+      }
+    }
+  }
+  return wrapped
 }
 
 /** 动态导入 ESM 插件源码并返回受熔断器保护的实例。 */

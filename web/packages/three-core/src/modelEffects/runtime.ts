@@ -165,6 +165,7 @@ export class ModelEffectRuntime {
       modelRoot,
       readVar: (key) => this.smoothed.get(key) ?? 0,
       getWorldScale: () => this.measureWorldScale(),
+      themeCtrl: this.themeCtrl,
       ...(this.onPluginDiagnostic !== undefined
         ? { onStatusChange: this.onPluginDiagnostic }
         : {}),

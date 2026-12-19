@@ -13,6 +13,14 @@
  */
 import * as THREE from 'three'
 
+import {
+  notifyAfterMaterialReplace,
+  notifyAfterMaterialStyleApply,
+  notifyBeforeMaterialReplace,
+  registerPartHook,
+  unregisterPartHook,
+  type PartMaterialHook,
+} from './materialHooks'
 import { TransparentGeometry } from './transparentGeometry'
 
 /** 低于它就当成需要透明通道；浮点误差下 1 未必等于 1。 */
@@ -202,9 +210,24 @@ export class PartMaterials {
   /** 网格 → 它原来那份材质，释放时装回去。 */
   private readonly owners: Owner[] = []
   private applied: PartLook | null = null
+  private reapplying = false
+  private readonly partHook: PartMaterialHook = {
+    onOverlayRestored: () => {
+      if (this.reapplying || this.applied === null) return
+      const prev = this.applied
+      this.reapplying = true
+      try {
+        this.applied = null
+        this.apply(prev)
+      } finally {
+        this.reapplying = false
+      }
+    },
+  }
 
   constructor(meshes: readonly THREE.Mesh[]) {
     for (const mesh of meshes) {
+      notifyBeforeMaterialReplace(mesh)
       const original = mesh.material
       const clones = materialsOf(mesh).map((material) => material.clone())
       const canSortGeometry = TransparentGeometry.supports(mesh)
@@ -222,6 +245,8 @@ export class PartMaterials {
         clones.length === 1 && single !== undefined ? single : clones
       for (const clone of clones)
         this.baselines.push(baselineOf(clone, canSortGeometry))
+      registerPartHook(mesh, this.partHook)
+      notifyAfterMaterialReplace(mesh)
     }
   }
 
@@ -237,7 +262,13 @@ export class PartMaterials {
       applyColor(base, look)
       applyEffect(base.material, look.effect)
     }
-    for (const owner of this.owners) syncSorting(owner)
+    const hasColorOverride =
+      look.color !== null ||
+      (look.effect !== undefined && look.effect.intensity > 0)
+    for (const owner of this.owners) {
+      syncSorting(owner)
+      notifyAfterMaterialStyleApply(owner.mesh, hasColorOverride)
+    }
   }
 
   /**
@@ -247,8 +278,11 @@ export class PartMaterials {
    */
   dispose(): void {
     for (const owner of this.owners) {
+      unregisterPartHook(owner.mesh, this.partHook)
+      notifyBeforeMaterialReplace(owner.mesh)
       owner.sorting?.dispose()
       owner.mesh.material = owner.original
+      notifyAfterMaterialReplace(owner.mesh)
     }
     this.owners.length = 0
     for (const base of this.baselines) base.material.dispose()
