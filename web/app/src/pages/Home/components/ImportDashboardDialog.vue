@@ -112,7 +112,11 @@ function submit(): void {
     title="导入大屏"
     width="38rem"
     :close-on-backdrop="!loading"
-    @update:model-value="emit('update:open', $event)"
+    @update:model-value="
+      (nextOpen) => {
+        if (!loading) emit('update:open', nextOpen)
+      }
+    "
   >
     <div v-if="payload" class="flex flex-col gap-4">
       <div class="rounded-md border border-border-subtle bg-surface-sunken p-3">
@@ -211,7 +215,11 @@ function submit(): void {
         variant="ghost"
         intent="neutral"
         :disabled="loading"
-        @click="emit('update:open', false)"
+        @click="
+          () => {
+            if (!loading) emit('update:open', false)
+          }
+        "
       >
         取消
       </DtButton>

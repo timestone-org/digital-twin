@@ -53,7 +53,11 @@ function submit(): void {
     description="项目用于集中管理大屏、品牌和主题。"
     width="34rem"
     :close-on-backdrop="!loading"
-    @update:model-value="emit('update:open', $event)"
+    @update:model-value="
+      (nextOpen) => {
+        if (!loading) emit('update:open', nextOpen)
+      }
+    "
   >
     <div class="flex flex-col gap-4">
       <DtInput
@@ -78,7 +82,11 @@ function submit(): void {
         variant="ghost"
         intent="neutral"
         :disabled="loading"
-        @click="emit('update:open', false)"
+        @click="
+          () => {
+            if (!loading) emit('update:open', false)
+          }
+        "
       >
         取消
       </DtButton>
