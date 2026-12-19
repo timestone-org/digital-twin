@@ -3,6 +3,8 @@
 from lib.web.bootstrap import ApiSurface, ReadinessProbe, Runtime, create_app
 from lib.web.middleware import RequestContextMiddleware
 from lib.web.pagination import (
+    MAX_OFFSET,
+    MAX_PAGE,
     CursorPage,
     CursorParams,
     Page,
@@ -22,6 +24,8 @@ from lib.web.server import serve_http
 from lib.web.streaming import ClosingStreamingResponse, closing_iterator
 
 __all__ = [
+    "MAX_OFFSET",
+    "MAX_PAGE",
     "SUCCESS_CODE",
     "ApiResponse",
     "ApiSurface",

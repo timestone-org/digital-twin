@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.objectstore import ObjectStore
-from lib.web import ApiResponse, ok
+from lib.web import MAX_OFFSET, ApiResponse, ok
 from platform_server.apps.assets.catalog import ASSET_MANAGE, ASSET_VIEW
 from platform_server.apps.assets.deps import (
     CompressDispatcher,
@@ -80,7 +80,7 @@ async def list_all(
     kind: str | None = None,
     q: str | None = Query(None, max_length=MAX_KEYWORD_LEN),
     limit: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=MAX_OFFSET),
 ) -> ApiResponse[list[AssetOut]]:
     """按类型与名字关键词列素材，新的在前。
 

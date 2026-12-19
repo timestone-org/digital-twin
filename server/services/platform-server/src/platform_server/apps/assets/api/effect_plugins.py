@@ -9,7 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response, status
 
 from lib.auth import CallerContext
-from lib.web import ApiResponse, ok
+from lib.web import MAX_PAGE, ApiResponse, ok
 from platform_server.apps.assets.api.assets import (
     SessionDep,
     StoreDep,
@@ -86,7 +86,7 @@ def _build_query(
     runtime: PluginRuntime | None = None,
     source: PluginSource | None = None,
     plugin_status: Annotated[PluginStatus | None, Query(alias="status")] = None,
-    page: int = Query(default=1, ge=1),
+    page: int = Query(default=1, ge=1, le=MAX_PAGE),
     size: int = Query(default=20, ge=1, le=200),
 ) -> PluginQuery:
     return PluginQuery(

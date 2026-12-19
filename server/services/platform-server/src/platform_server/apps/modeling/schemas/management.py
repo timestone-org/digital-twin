@@ -7,7 +7,7 @@ from typing import Literal, Self
 
 from pydantic import ConfigDict, Field, model_validator
 
-from lib.web import PageParams
+from lib.web import MAX_PAGE, PageParams
 from platform_server.apps.modeling.protocols import ModelTask, RunStatus
 from platform_server.apps.modeling.schemas.common import (
     InputModel,
@@ -20,7 +20,7 @@ from platform_server.apps.modeling.schemas.deployment import ModelDeploymentCode
 
 class ManagementListQuery(InputModel):
     pagination: Literal["page", "cursor"] = "page"
-    page: int = Field(default=1, ge=1)
+    page: int = Field(default=1, ge=1, le=MAX_PAGE)
     size: int = Field(default=20, ge=1, le=200)
     after: str | None = Field(default=None, max_length=4096)
     limit: int = Field(default=100, ge=1, le=200)
@@ -135,7 +135,7 @@ class CursorListQuery(ManagementListQuery):
 class OptionalPageListQuery(InputModel):
     """声明分页时返回一页，旧调用仍返回完整数组。"""
 
-    page: int | None = Field(default=None, ge=1)
+    page: int | None = Field(default=None, ge=1, le=MAX_PAGE)
     size: int | None = Field(default=None, ge=1, le=200)
     q: SearchText = Field(default=None, max_length=128)
 
