@@ -57,6 +57,18 @@ index 36596d9023930ae7d4eab5764abd091f62698d88..f2a73e5de3d295fb00248e1c42fee1b1
          });
        },
        { immediate: !0 }
+@@ -64332,9 +64362,9 @@ const zre = [
+       }
+     ), ot(() => {
+       const re = Pr("umo-editor:theme", v.value.theme), me = Pr("umo-editor:skin", v.value.skin);
+-      q(re.value), Z(me.value), window.addEventListener("beforeunload", F);
++      q(re.value), Z(me.value);
+     }), Gt(() => {
+-      window.removeEventListener("beforeunload", F), z(), Ve();
++      z(), Ve();
+     }), ve(
+       () => l,
+       () => K(l),
 @@ -64864,7 +64894,7 @@ const zre = [
        });
      }, Ve = () => {

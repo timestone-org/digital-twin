@@ -93,6 +93,13 @@ it('含 Word 水印旋转角时真实 Umo 仍能挂载正文页', async () => {
     await wrapper.setProps({ disabled: true })
     await wrapper.setProps({ disabled: false })
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    // BUG-310: 禁用态切换与正文编辑后，Umo 不得留下常驻 window beforeunload 拦截
+    const beforeUnloadAfterToggle = new Event('beforeunload', {
+      cancelable: true,
+    })
+    window.dispatchEvent(beforeUnloadAfterToggle)
+    expect(beforeUnloadAfterToggle.defaultPrevented).toBe(false)
+
     await wrapper.get('.report-data-node').trigger('click')
     const expression = wrapper
       .findAllComponents(DtInput)
@@ -108,6 +115,11 @@ it('含 Word 水印旋转角时真实 Umo 仍能挂载正文页', async () => {
     expect(JSON.stringify(wrapper.emitted('update:modelValue'))).toContain(
       '{压力}',
     )
+    const beforeUnloadAfterEdit = new Event('beforeunload', {
+      cancelable: true,
+    })
+    window.dispatchEvent(beforeUnloadAfterEdit)
+    expect(beforeUnloadAfterEdit.defaultPrevented).toBe(false)
     expect(errors).toEqual([])
     expect(
       warnings.filter(
