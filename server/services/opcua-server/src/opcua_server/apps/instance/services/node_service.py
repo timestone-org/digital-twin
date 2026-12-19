@@ -16,6 +16,7 @@
 
 import asyncio
 import uuid
+from contextlib import nullcontext
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
@@ -225,7 +226,14 @@ class NodeService:
 
         Args: instance_id, node_id, payload。
         """
-        async with self._operation_lock(instance_id):
+        # ⚠ 仅在涉及 access_level 热改时持有操作锁以串行运行时同步；
+        # 纯冷字段更新不触碰运行时，必须允许在实例重建期间保存并记为待重启
+        lock = (
+            self._operation_lock(instance_id)
+            if payload.access_level is not None
+            else nullcontext()
+        )
+        async with lock:
             async with self._database.session() as session:
                 instance = await self._require_instance(
                     session, instance_id, should_lock=True
