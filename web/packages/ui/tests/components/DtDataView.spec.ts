@@ -242,6 +242,16 @@ describe('DtDataView', () => {
     expect(wrapper.find('.dt-data-view__grid').classes()).toContain('is-cols-3')
   })
 
+  it('卡片列数设为 auto 时输出自适应铺满类名与最小宽度', () => {
+    const wrapper = render({
+      view: 'card',
+      layout: { cardColumns: 'auto', cardMinWidth: '9.5rem' },
+    })
+    const grid = wrapper.find('.dt-data-view__grid')
+    expect(grid.classes()).toContain('is-cols-auto')
+    expect(grid.attributes('style')).toContain('--dt-card-min: 9.5rem')
+  })
+
   // 降列的阈值是 CSS 变量喂进去的；prop 名写错不会报错，只会静默用回默认值
   it('卡片最小宽度落到栅格的 --dt-card-min 上', () => {
     const wrapper = render({ view: 'card', layout: { cardMinWidth: '22rem' } })

@@ -29,6 +29,7 @@ import AssetsPage from '@/pages/Assets/index.vue'
 import AssetDetailDialog from '@/pages/Assets/components/AssetDetailDialog.vue'
 import AssetReplaceUpload from '@/pages/Assets/components/AssetReplaceUpload.vue'
 import AssetUploadDialog from '@/pages/Assets/components/AssetUploadDialog.vue'
+import { ASSET_GALLERY_CONFIG } from '@/pages/Assets/scripts/assetsView'
 import { useAuthStore } from '@/stores/auth'
 import * as clipboard from '@/utils/clipboard'
 import * as download from '@/utils/downloadJson'
@@ -99,8 +100,10 @@ function asset(over: Partial<Asset> = {}): Asset {
   }
 }
 
-/** 造超过一页（DEFAULT_PAGED_SIZE + 1 条），用来验「分页器精确判定存在下一页」。 */
-function pageWithNext(size = 20): Asset[] {
+/** 造超过一页（默认按图片页条数 + 1），用来验「分页器精确判定存在下一页」。 */
+function pageWithNext(
+  size = ASSET_GALLERY_CONFIG.image.defaultPageSize,
+): Asset[] {
   return Array.from({ length: size + 1 }, (_unused, index) =>
     asset({
       id: `0f9f0a2e-4a3b-4c1d-9f2e-8b7a6c5d${String(index).padStart(4, '0')}`,
@@ -225,26 +228,26 @@ describe('素材库页', () => {
     expect(wrapper.text()).toContain('demo-user')
   })
 
-  it('默认进图片类，且带上分页参数——不许无参数地只取默认那一页', async () => {
+  it('默认进图片类，且按图片卡片密度带上分页参数', async () => {
     await render()
     expect(api.listAssets).toHaveBeenCalledWith('image', {
-      limit: 21,
+      limit: 41,
       offset: 0,
       q: '',
     })
   })
 
-  it('打开共享链接时首屏使用地址中的素材类型和搜索词', async () => {
+  it('打开共享链接时首屏使用地址中的素材类型、搜索词与对应分页条数', async () => {
     await render(undefined, { kind: 'model', q: '厂房' })
     expect(api.listAssets).toHaveBeenCalledTimes(1)
     expect(api.listAssets).toHaveBeenCalledWith('model', {
-      limit: 21,
+      limit: 25,
       offset: 0,
       q: '厂房',
     })
   })
 
-  it('从历史链接切入另一个筛选时同步列表和输入框', async () => {
+  it('从历史链接切入另一个筛选时同步列表、输入框与对应分页条数', async () => {
     const wrapper = await render()
     await wrapper.vm.$router.push({
       name: 'assets',
@@ -253,12 +256,84 @@ describe('素材库页', () => {
     await flushPromises()
 
     expect(api.listAssets).toHaveBeenLastCalledWith('model', {
-      limit: 21,
+      limit: 25,
       offset: 0,
       q: '设备区',
     })
     const input = wrapper.get<HTMLInputElement>('[aria-label="按名称搜索素材"]')
     expect(input.element.value).toBe('设备区')
+  })
+
+  it('按图标/图片/模型匹配自适应卡片最小宽度与每页条数，且记住各类型自选条数', async () => {
+    api.listAssets.mockResolvedValue([
+      asset({ kind: 'icon', name: '泵.svg', contentType: 'image/svg+xml' }),
+    ])
+    const wrapper = await render(undefined, { kind: 'icon' })
+
+    expect(api.listAssets).toHaveBeenCalledTimes(1)
+    expect(api.listAssets).toHaveBeenCalledWith('icon', {
+      limit: 61,
+      offset: 0,
+      q: '',
+    })
+    expect(wrapper.get('.dt-data-view__grid').classes()).toContain(
+      'is-cols-auto',
+    )
+    expect(wrapper.get('.dt-data-view__grid').attributes('style')).toContain(
+      '--dt-card-min: 9.5rem',
+    )
+    expect(wrapper.getComponent(DtPagination).props('sizeOptions')).toEqual([
+      30, 60, 120, 180,
+    ])
+
+    // 在图标页签改选 120 条/页
+    wrapper.getComponent(DtPagination).vm.$emit('update:size', 120)
+    await flushPromises()
+    expect(api.listAssets).toHaveBeenLastCalledWith('icon', {
+      limit: 121,
+      offset: 0,
+      q: '',
+    })
+
+    // 切到图片页签使用图片默认 40 条/页和 12rem 卡片宽度
+    api.listAssets.mockResolvedValue([asset({ kind: 'image' })])
+    const imageTab = wrapper
+      .findAll('button')
+      .find((node) => node.text().includes('图片'))
+    await imageTab?.trigger('click')
+    await flushPromises()
+    expect(api.listAssets).toHaveBeenLastCalledWith('image', {
+      limit: 41,
+      offset: 0,
+      q: '',
+    })
+    expect(wrapper.get('.dt-data-view__grid').attributes('style')).toContain(
+      '--dt-card-min: 12rem',
+    )
+    expect(wrapper.getComponent(DtPagination).props('sizeOptions')).toEqual([
+      20, 40, 80, 120,
+    ])
+
+    // 切回图标页签恢复已选的 120 条/页
+    api.listAssets.mockResolvedValue([asset({ kind: 'icon', name: '泵.svg' })])
+    const iconTab = wrapper
+      .findAll('button')
+      .find((node) => node.text().includes('图标'))
+    await iconTab?.trigger('click')
+    await flushPromises()
+    expect(api.listAssets).toHaveBeenLastCalledWith('icon', {
+      limit: 121,
+      offset: 0,
+      q: '',
+    })
+
+    // 所有档位加 1 探页上限不超过后端 MAX_PAGE_SIZE (200)
+    for (const cfg of Object.values(ASSET_GALLERY_CONFIG)) {
+      expect(cfg.pageSizeOptions).toContain(cfg.defaultPageSize)
+      for (const option of cfg.pageSizeOptions) {
+        expect(option + 1).toBeLessThanOrEqual(200)
+      }
+    }
   })
 
   it('类型标签取服务端目录，不在前端另抄一份', async () => {
@@ -296,7 +371,7 @@ describe('素材库页', () => {
     await tab?.trigger('click')
     await flushPromises()
     expect(api.listAssets).toHaveBeenLastCalledWith('model', {
-      limit: 21,
+      limit: 25,
       offset: 0,
       q: '',
     })
@@ -412,12 +487,12 @@ describe('素材库页', () => {
   })
 
   it('存在下一页时点「下一页」与切换每页条数按页偏移取数', async () => {
-    api.listAssets.mockResolvedValueOnce(pageWithNext(20))
+    api.listAssets.mockResolvedValueOnce(pageWithNext(40))
     const wrapper = await render()
-    expect(wrapper.text()).toContain('第 1 页 · 本页 20 项')
-    expect(wrapper.text()).not.toContain('图 20')
+    expect(wrapper.text()).toContain('第 1 页 · 本页 40 项')
+    expect(wrapper.text()).not.toContain('图 40')
 
-    api.listAssets.mockResolvedValueOnce([asset({ name: '第 21 张' })])
+    api.listAssets.mockResolvedValueOnce([asset({ name: '第 41 张' })])
     const nav = wrapper.get('nav[aria-label="素材分页"]')
     const next = nav
       .findAll('button')
@@ -426,19 +501,19 @@ describe('素材库页', () => {
     await flushPromises()
 
     expect(api.listAssets).toHaveBeenLastCalledWith('image', {
-      limit: 21,
-      offset: 20,
+      limit: 41,
+      offset: 40,
       q: '',
     })
-    expect(wrapper.text()).toContain('第 21 张')
+    expect(wrapper.text()).toContain('第 41 张')
     expect(wrapper.text()).toContain('第 2 页 · 本页 1 项')
 
     // 切每页条数回到第 1 页并按新条数 + 1 预取
     api.listAssets.mockResolvedValueOnce([asset({ name: '新每页首条' })])
-    wrapper.getComponent(DtPagination).vm.$emit('update:size', 50)
+    wrapper.getComponent(DtPagination).vm.$emit('update:size', 80)
     await flushPromises()
     expect(api.listAssets).toHaveBeenLastCalledWith('image', {
-      limit: 51,
+      limit: 81,
       offset: 0,
       q: '',
     })
@@ -461,7 +536,7 @@ describe('素材库页', () => {
 
     expect(api.listAssets).toHaveBeenCalledTimes(2)
     expect(api.listAssets).toHaveBeenLastCalledWith('model', {
-      limit: 21,
+      limit: 25,
       offset: 0,
       q,
     })
@@ -470,9 +545,9 @@ describe('素材库页', () => {
   })
 
   it('翻页失败时保留当前页内容，重试按目标页重新取数', async () => {
-    api.listAssets.mockResolvedValueOnce(pageWithNext(20))
+    api.listAssets.mockResolvedValueOnce(pageWithNext(40))
     api.listAssets.mockRejectedValueOnce(new Error('后一页素材取不到'))
-    api.listAssets.mockResolvedValueOnce([asset({ name: '第 21 张' })])
+    api.listAssets.mockResolvedValueOnce([asset({ name: '第 41 张' })])
     const wrapper = await render()
     const next = wrapper
       .get('nav[aria-label="素材分页"]')
@@ -493,11 +568,11 @@ describe('素材库页', () => {
 
     expect(api.listAssets).toHaveBeenCalledTimes(3)
     expect(api.listAssets).toHaveBeenLastCalledWith('image', {
-      limit: 21,
-      offset: 20,
+      limit: 41,
+      offset: 40,
       q: '',
     })
-    expect(wrapper.text()).toContain('第 21 张')
+    expect(wrapper.text()).toContain('第 41 张')
     expect(wrapper.text()).not.toContain('后一页素材取不到')
   })
 })
@@ -516,7 +591,7 @@ describe('搜索', () => {
     await clear.trigger('click')
     await flushPromises()
     expect(api.listAssets).toHaveBeenLastCalledWith('icon', {
-      limit: 21,
+      limit: 61,
       offset: 0,
       q: '',
     })
@@ -535,7 +610,7 @@ describe('搜索', () => {
       await vi.advanceTimersByTimeAsync(400)
 
       expect(api.listAssets).toHaveBeenLastCalledWith('image', {
-        limit: 21,
+        limit: 41,
         offset: 0,
         q: '机组',
       })
@@ -700,7 +775,7 @@ describe('上传与下载', () => {
 
     expect(api.listAssets).toHaveBeenCalledTimes(2)
     expect(api.listAssets).toHaveBeenLastCalledWith('image', {
-      limit: 21,
+      limit: 41,
       offset: 0,
       q: '厂区',
     })

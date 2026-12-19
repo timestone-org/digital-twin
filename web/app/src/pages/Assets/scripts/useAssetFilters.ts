@@ -30,6 +30,15 @@ interface FilterSelection {
   keyword: string
 }
 
+/** 从地址参数解析素材类型；特效页签或缺省时回落到有效素材类型。 @param query 路由参数 */
+export function readAssetKind(query: LocationQuery | undefined): AssetKind {
+  if (query === undefined) return 'image'
+  if (query.kind === EFFECT_PLUGIN_TAB || query.kind === 'effect') {
+    return 'model'
+  }
+  return ASSET_KINDS.find((item) => item === query.kind) ?? 'image'
+}
+
 /** 从共享地址读取有效筛选。 @param query 路由参数 */
 function readSelection(query: LocationQuery): FilterSelection {
   if (query.kind === EFFECT_PLUGIN_TAB || query.kind === 'effect') {
@@ -39,7 +48,7 @@ function readSelection(query: LocationQuery): FilterSelection {
       keyword: typeof query.q === 'string' ? query.q.trim() : '',
     }
   }
-  const kind = ASSET_KINDS.find((item) => item === query.kind) ?? 'image'
+  const kind = readAssetKind(query)
   return {
     tab: kind,
     kind,
@@ -81,17 +90,24 @@ function applySelectionState(
   },
   next: FilterSelection,
   library: Pick<AssetLibrary, 'reload'>,
+  pageSizeForKind?: (kind: AssetKind) => number,
 ): void {
   refs.tab.value = next.tab
   refs.kind.value = next.kind
   refs.draftKeyword.value = next.keyword
-  if (next.tab !== EFFECT_PLUGIN_TAB)
-    void library.reload(next.kind, next.keyword)
+  if (next.tab !== EFFECT_PLUGIN_TAB) {
+    void library.reload(next.kind, next.keyword, pageSizeForKind?.(next.kind))
+  }
 }
 
-/** 同步素材库的类型和搜索词。 @param library 当前素材库 */
+/**
+ * 同步素材库的类型和搜索词。
+ * @param library 当前素材库
+ * @param pageSizeForKind 按素材类型返回目标每页条数
+ */
 export function useAssetFilters(
   library: Pick<AssetLibrary, 'reload' | 'keyword'>,
+  pageSizeForKind?: (kind: AssetKind) => number,
 ): AssetFilters {
   const route = useRoute()
   const router = useRouter()
@@ -112,7 +128,12 @@ export function useAssetFilters(
       kind: nextTab === EFFECT_PLUGIN_TAB ? kind.value : nextTab,
       keyword: draftKeyword.value.trim(),
     }
-    applySelectionState({ tab, kind, draftKeyword }, next, library)
+    applySelectionState(
+      { tab, kind, draftKeyword },
+      next,
+      library,
+      pageSizeForKind,
+    )
     writeSelection(route, router, next)
   }
   const selectKind = (next: string): void => {
@@ -134,11 +155,21 @@ export function useAssetFilters(
     const next = readSelection(route.query)
     if (next.tab === tab.value && next.keyword === library.keyword.value) return
     cancelSearch()
-    applySelectionState({ tab, kind, draftKeyword }, next, library)
+    applySelectionState(
+      { tab, kind, draftKeyword },
+      next,
+      library,
+      pageSizeForKind,
+    )
   })
   onMounted(() => {
-    if (initial.tab !== EFFECT_PLUGIN_TAB)
-      void library.reload(initial.kind, initial.keyword)
+    if (initial.tab !== EFFECT_PLUGIN_TAB) {
+      void library.reload(
+        initial.kind,
+        initial.keyword,
+        pageSizeForKind?.(initial.kind),
+      )
+    }
   })
   onUnmounted(cancelSearch)
   return {

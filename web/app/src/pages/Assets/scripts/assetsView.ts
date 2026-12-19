@@ -25,6 +25,32 @@ const FORMATS = new Map([
 export const EFFECT_PLUGIN_TAB = 'effect-plugin' as const
 export type AssetsTab = AssetKind | typeof EFFECT_PLUGIN_TAB
 
+/** 各素材类型的画廊密度与匹配分页档位。 */
+export interface AssetGalleryConfig {
+  cardMinWidth: string
+  defaultPageSize: number
+  pageSizeOptions: readonly number[]
+}
+
+// ⚠ 服务端 GET /assets 的 limit 上限为 200，分页模式会请求 size + 1 探下一页，每档须 <= 199
+export const ASSET_GALLERY_CONFIG: Record<AssetKind, AssetGalleryConfig> = {
+  image: {
+    cardMinWidth: '12rem',
+    defaultPageSize: 40,
+    pageSizeOptions: [20, 40, 80, 120],
+  },
+  icon: {
+    cardMinWidth: '9.5rem',
+    defaultPageSize: 60,
+    pageSizeOptions: [30, 60, 120, 180],
+  },
+  model: {
+    cardMinWidth: '15rem',
+    defaultPageSize: 24,
+    pageSizeOptions: [12, 24, 48, 96],
+  },
+}
+
 /** 生成类型切换选项（含全局三维特效中心）。 @param kinds 服务端类型目录 */
 export function assetKindOptions(kinds: readonly AssetKindSpec[]) {
   return [

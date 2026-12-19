@@ -1,6 +1,7 @@
 <script setup lang="ts">
-/** @fileoverview 素材画廊卡片，提供缩略图、文件信息和常用操作。 */
+/** @fileoverview 素材画廊卡片，按图标/图片/模型提供紧凑分级排布与常用操作。 */
 import { DtButton, DtIcon, DtTag } from '@dt/ui'
+import { computed } from 'vue'
 
 import type { Asset } from '@/api/assets'
 import { formatDateTime } from '@/utils/datetime'
@@ -9,66 +10,89 @@ import { assetFormat } from '../scripts/assetsView'
 import AssetPreview from './AssetPreview.vue'
 import AssetQuickActions from './AssetQuickActions.vue'
 
-defineProps<{ asset: Asset }>()
+const props = defineProps<{ asset: Asset }>()
 const emit = defineEmits<{ open: []; copy: []; download: [] }>()
+
+const isIcon = computed(() => props.asset.kind === 'icon')
+const hasEffects = computed(
+  () => props.asset.kind === 'model' && (props.asset.effectCount ?? 0) > 0,
+)
+const sizeLabel = computed(() => formatSize(props.asset.sizeBytes))
+const createdLabel = computed(() => formatDateTime(props.asset.createdAt))
+const iconMetaTitle = computed(
+  () => `${sizeLabel.value} · ${createdLabel.value} · ${props.asset.createdBy}`,
+)
 </script>
 
 <template>
-  <article class="dt-asset-card">
-    <DtButton
-      variant="ghost"
-      intent="neutral"
-      class="dt-asset-card__preview"
-      aria-label="预览"
-      :aria-describedby="`asset-name-${asset.id}`"
-      :title="`预览 ${asset.name}`"
-      @click="emit('open')"
-    >
-      <AssetPreview :asset="asset" presentation="gallery" />
-      <span class="dt-asset-card__eye"><DtIcon name="eye" :size="16" /></span>
-    </DtButton>
-    <div class="dt-asset-card__info">
-      <div class="flex min-w-0 items-center justify-between gap-2">
-        <h2
-          :id="`asset-name-${asset.id}`"
-          class="m-0 truncate text-sm font-semibold"
-          :title="asset.name"
+  <article class="dt-asset-card" :class="`is-${asset.kind}`">
+    <div class="dt-asset-card__media">
+      <DtButton
+        variant="ghost"
+        intent="neutral"
+        class="dt-asset-card__preview"
+        aria-label="预览"
+        :aria-describedby="`asset-name-${asset.id}`"
+        :title="`预览 ${asset.name}`"
+        @click="emit('open')"
+      >
+        <AssetPreview :asset="asset" presentation="gallery" />
+        <span class="dt-asset-card__eye" aria-hidden="true">
+          <DtIcon name="eye" :size="14" />
+        </span>
+      </DtButton>
+      <div class="dt-asset-card__badges">
+        <DtTag mono size="sm" class="dt-asset-card__badge">
+          {{ assetFormat(asset) }}
+        </DtTag>
+        <DtTag
+          v-if="hasEffects"
+          size="sm"
+          intent="info"
+          class="dt-asset-card__badge dt-asset-card__badge--info"
         >
-          {{ asset.name }}
-        </h2>
-        <div class="flex shrink-0 items-center gap-1">
-          <DtTag
-            v-if="asset.kind === 'model' && (asset.effectCount ?? 0) > 0"
-            size="sm"
-            intent="info"
-          >
-            含 {{ asset.effectCount }} 套特效
-          </DtTag>
-          <DtTag mono>{{ assetFormat(asset) }}</DtTag>
-        </div>
+          含 {{ asset.effectCount }} 套特效
+        </DtTag>
       </div>
-      <p class="m-0 flex items-center gap-2 text-xs text-text-secondary">
-        <span class="shrink-0 tabular-nums">{{
-          formatSize(asset.sizeBytes)
-        }}</span>
+    </div>
+
+    <div class="dt-asset-card__info">
+      <h2
+        :id="`asset-name-${asset.id}`"
+        class="dt-asset-card__name"
+        :title="asset.name"
+      >
+        {{ asset.name }}
+      </h2>
+      <p v-if="!isIcon" class="dt-asset-card__meta">
+        <span class="shrink-0 tabular-nums">{{ sizeLabel }}</span>
         <span aria-hidden="true">·</span>
         <time
           :datetime="asset.createdAt"
           class="truncate"
-          :title="formatDateTime(asset.createdAt)"
+          :title="createdLabel"
         >
-          {{ formatDateTime(asset.createdAt) }}
+          {{ createdLabel }}
         </time>
       </p>
     </div>
+
     <footer class="dt-asset-card__footer">
       <span
+        v-if="isIcon"
+        class="min-w-0 truncate tabular-nums text-xs text-text-secondary"
+        :title="iconMetaTitle"
+      >
+        {{ sizeLabel }}
+      </span>
+      <span
+        v-else
         class="min-w-0 truncate text-xs text-text-secondary"
         :title="asset.createdBy"
       >
         {{ asset.createdBy }}
       </span>
-      <div class="flex shrink-0 gap-1">
+      <div class="flex shrink-0 gap-0.5">
         <AssetQuickActions @copy="emit('copy')" @download="emit('download')" />
       </div>
     </footer>
@@ -79,22 +103,41 @@ const emit = defineEmits<{ open: []; copy: []; download: [] }>()
 .dt-asset-card {
   display: flex;
   flex-direction: column;
-  padding: 8px;
+  padding: 6px;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--surface-panel);
+  transition:
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease;
+
+  &.is-model {
+    padding: 8px;
+  }
 
   &:focus-within,
   &:hover {
     border-color: var(--border-hover);
+
+    .dt-asset-card__eye {
+      opacity: 1;
+    }
+
+    :deep(.dt-asset-preview img) {
+      transform: scale(1.04);
+    }
+  }
+
+  &__media {
+    position: relative;
   }
 
   &__preview {
     position: relative;
     width: 100%;
-    height: clamp(8.5rem, 11vw, 17rem);
+    height: 6.75rem;
     padding: 0;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-sm);
 
     :deep(.dt-btn__label) {
       width: 100%;
@@ -102,24 +145,88 @@ const emit = defineEmits<{ open: []; copy: []; download: [] }>()
     }
   }
 
+  &.is-icon &__preview {
+    height: 4.5rem;
+  }
+
+  &.is-model &__preview {
+    height: 7.75rem;
+  }
+
+  &__badges {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    left: 5px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 4px;
+    pointer-events: none;
+  }
+
+  // ⚠ 角标盖在任意明暗素材上，用高不透明度的 --surface-overlay 保证深浅主题可读性
+  &__badge {
+    border-color: var(--border-default);
+    background: var(--surface-overlay);
+    color: var(--text-primary);
+    backdrop-filter: blur(4px);
+
+    &--info {
+      border-color: rgba(var(--state-info-rgb), 0.45);
+      color: var(--state-info-on-surface);
+    }
+  }
+
   &__eye {
     position: absolute;
-    right: 10px;
-    bottom: 10px;
+    right: 6px;
+    bottom: 6px;
     display: grid;
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
     place-items: center;
     border: 1px solid var(--border-default);
     border-radius: var(--radius-sm);
-    background: var(--surface-raised);
+    background: var(--surface-overlay);
     color: var(--text-primary);
+    opacity: 0;
+    transition: opacity var(--motion-fast) ease;
+
+    @media (hover: none) {
+      opacity: 0.85;
+    }
   }
 
   &__info {
     display: grid;
-    padding: 9px 4px 8px;
-    gap: 4px;
+    padding: 7px 2px 6px;
+    gap: 2px;
+  }
+
+  &.is-icon &__info {
+    padding: 6px 2px 4px;
+  }
+
+  &__name {
+    margin: 0;
+    overflow: hidden;
+    color: var(--text-primary);
+    font-size: var(--font-size-compact);
+    font-weight: 600;
+    line-height: var(--line-height-heading);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__meta {
+    display: flex;
+    align-items: center;
+    margin: 0;
+    gap: 6px;
+    color: var(--text-secondary);
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-body);
   }
 
   &__footer {
@@ -127,9 +234,10 @@ const emit = defineEmits<{ open: []; copy: []; download: [] }>()
     flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
-    padding: 4px 0 0 4px;
+    margin-top: auto;
+    padding: 4px 0 0 2px;
     border-top: 1px solid var(--border-subtle);
-    gap: 8px;
+    gap: 6px;
   }
 }
 </style>
