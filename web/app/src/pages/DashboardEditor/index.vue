@@ -172,7 +172,7 @@ const extras = useEditorExtras({
     offline.setOpen(false)
     return true
   },
-  modalOpen: () => offline.open.value,
+  modalOpen: () => offline.open.value || pickingFieldKey.value !== null,
   confirm,
   stageEl: () => canvasRef.value?.stageRef ?? null,
   centerOn,

@@ -68,6 +68,7 @@ interface Harness {
   editor: DashboardEditor
   extras: EditorExtras
   consumePicker: ReturnType<typeof vi.fn>
+  removeSelected: ReturnType<typeof vi.fn>
   save: ReturnType<typeof vi.fn>
   wrapper: ReturnType<typeof mount>
 }
@@ -79,6 +80,7 @@ function setup(
   let editor!: DashboardEditor
   let extras!: EditorExtras
   const consumePicker = vi.fn(pickerConsumes)
+  const removeSelected = vi.fn()
   const save = vi.fn(() => Promise.resolve({ isSaved: true, message: null }))
   const host = defineComponent({
     setup() {
@@ -114,7 +116,7 @@ function setup(
         zoom: ref<CanvasZoom>(1),
         fitScale: () => 1,
         openSubEditor: vi.fn(),
-        removeSelected: vi.fn(),
+        removeSelected,
         consumePicker,
         save,
         confirm: { ask: vi.fn(() => Promise.resolve(false)) },
@@ -135,7 +137,7 @@ function setup(
     },
   })
   const wrapper = mount(host)
-  return { editor, extras, consumePicker, save, wrapper }
+  return { editor, extras, consumePicker, removeSelected, save, wrapper }
 }
 
 function pressEscape(): void {
@@ -191,6 +193,32 @@ describe('Esc 优先链的页面段', () => {
 
     expect(ctx.extras.helpOpen.value).toBe(false)
     expect(ctx.extras.previewOpen.value).toBe(true)
+    ctx.wrapper.unmount()
+  })
+
+  it('预览与导出浮层打开时挂起画布快捷键，不误删不挪动也不触发保存', () => {
+    const ctx = setup(() => false)
+    ctx.editor.select('a')
+    ctx.extras.previewOpen.value = true
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 's', ctrlKey: true }),
+    )
+
+    expect(ctx.removeSelected).not.toHaveBeenCalled()
+    expect(ctx.save).not.toHaveBeenCalled()
+    expect(ctx.editor.nodes.value[0]?.x).toBe(0)
+
+    pressEscape()
+    expect(ctx.extras.previewOpen.value).toBe(false)
+
+    ctx.extras.exportOpen.value = true
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }))
+    expect(ctx.removeSelected).not.toHaveBeenCalled()
+    pressEscape()
+    expect(ctx.extras.exportOpen.value).toBe(false)
     ctx.wrapper.unmount()
   })
 })

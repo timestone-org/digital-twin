@@ -88,6 +88,7 @@ const stageStyle = computed<CSSProperties>(() => ({
 
 onMounted(() => {
   if (props.thumbnail) return
+  host.value?.focus()
   observer = new ResizeObserver((entries) => {
     const box = entries[0]?.contentRect
     if (box) viewport.value = { width: box.width, height: box.height }
@@ -116,6 +117,7 @@ onBeforeUnmount(() => {
     :role="thumbnail ? undefined : 'dialog'"
     :aria-modal="thumbnail ? undefined : true"
     :aria-label="thumbnail ? undefined : '预览'"
+    :tabindex="thumbnail ? undefined : -1"
   >
     <div
       ref="stageEl"

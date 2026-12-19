@@ -184,6 +184,13 @@ async function recheckPublication(token: string): Promise<void> {
     closeRealtimeChannel()
 }
 
+function retryLoad(): void {
+  const token = publicToken()
+  if (token === '') return
+  usePublicRealtimeChannel(token)
+  void doc.load(token)
+}
+
 onMounted(() => {
   observer = new ResizeObserver((entries) => {
     const box = entries[0]?.contentRect
@@ -217,7 +224,7 @@ onBeforeUnmount(() => {
         :loading="doc.loading.value"
         :error="doc.error.value"
         :empty="false"
-        @retry="doc.load(publicToken())"
+        @retry="retryLoad"
       />
     </div>
 
