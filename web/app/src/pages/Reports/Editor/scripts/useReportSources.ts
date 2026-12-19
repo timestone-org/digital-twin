@@ -67,14 +67,16 @@ function useColumnCache(
       !source ||
       source.startsWith('api:') ||
       source.startsWith('collect:') ||
-      columns.value[source]
+      Object.hasOwn(columns.value, source)
     )
       return
     const table = tables.value.find((item) => item.code === source)
     if (!table || loading.has(source)) return
     loading.add(source)
+    error.value = ''
     try {
       const items = await listDatasetColumns(table.id)
+      error.value = ''
       columns.value = {
         ...columns.value,
         [source]: items.map((item) => ({
@@ -125,8 +127,10 @@ export function useReportSources(
   function start(): void {
     if (started) return
     started = true
+    error.value = ''
     void catalog.run(loadCatalog, {
       ok: (items) => {
+        error.value = ''
         tables.value = items
       },
       fail: (caught) => {
@@ -142,7 +146,9 @@ export function useReportSources(
     if (source.startsWith('collect:'))
       return collectColumns(collectSources(), source)
     if (source.startsWith('api:')) return apiColumns(apiSources(), source)
-    return cache.columns.value[source] ?? []
+    return Object.hasOwn(cache.columns.value, source)
+      ? (cache.columns.value[source] ?? [])
+      : []
   }
 
   /** @param source 来源取值 */

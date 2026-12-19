@@ -268,9 +268,18 @@ function nameError(): string {
   return ''
 }
 
+const MAX_METRIC_EXPR_LENGTH = 2000
+
+function expressionError(): string {
+  const trimmed = expression.value.trim()
+  if (!trimmed) return '请输入指标表达式'
+  if (trimmed.length > MAX_METRIC_EXPR_LENGTH)
+    return `指标表达式不能超过 ${MAX_METRIC_EXPR_LENGTH} 个字符`
+  return ''
+}
+
 function bindingError(table: DatasetTableSummary | undefined): string {
-  if (mode.value === 'expr')
-    return expression.value.trim() ? '' : '请输入指标表达式'
+  if (mode.value === 'expr') return expressionError()
   if (!table && !hasOwnPeriod.value) return '请选择数据来源及有效字段'
   if (!columns.value.some((column) => column.key === key.value))
     return '请选择数据来源及有效字段'

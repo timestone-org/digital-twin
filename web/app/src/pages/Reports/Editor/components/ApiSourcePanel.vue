@@ -28,6 +28,7 @@ import ApiDateParam from './ApiDateParam.vue'
 import ApiListMapping from './ApiListMapping.vue'
 import {
   MAX_API_COLUMNS,
+  MAX_API_SOURCES,
   TIME_WINDOW_MODES,
   columnsFromProbe,
   jsonObject,
@@ -93,6 +94,9 @@ const SHAPES = [
   { value: 'auto', label: '对象或数组（每条记录一行）' },
   { value: 'single', label: '列表（每项映射为一列）' },
 ]
+// 用 JS 字符串渲染避免 Prettier 把 v-pre 内的花括号当插值格式化出非法空格
+const DATE_VAR_HINT =
+  '可用报告期变量（花括号内无空格）：{{period}}、{{start}}、{{end}}、{{start_date}}、{{end_date}}、{{timezone}}；日期运算支持 {{year}}、{{month-1}}、{{month-1:YYYY-MM}}。'
 
 function emptySource(): ApiSource {
   return {
@@ -131,6 +135,10 @@ function loadConnections(): void {
 
 function open(source?: ApiSource, copy = false): void {
   if (props.disabled) return
+  if ((!source || copy) && props.modelValue.length >= MAX_API_SOURCES) {
+    panelError.value = `最多只能配置 ${MAX_API_SOURCES} 个 API 数据源`
+    return
+  }
   editing.value = source && !copy ? source.code : null
   const next = source
     ? {
@@ -329,6 +337,8 @@ function save(): void {
       offset: trimmedOffset === '' ? 0 : Number(trimmedOffset),
     }
     validateSource(next)
+    if (editing.value === null && props.modelValue.length >= MAX_API_SOURCES)
+      throw new Error(`最多只能配置 ${MAX_API_SOURCES} 个 API 数据源`)
     if (
       props.modelValue.some(
         (item) => item.code === next.code && item.code !== editing.value,
@@ -402,6 +412,7 @@ onBeforeUnmount(() => {
             size="xs"
             variant="ghost"
             icon="copy"
+            :disabled="modelValue.length >= MAX_API_SOURCES"
             @click="open(source, true)"
           >
             复制
@@ -429,7 +440,7 @@ onBeforeUnmount(() => {
           size="sm"
           variant="outline"
           icon="plus"
-          :disabled="modelValue.length >= 10"
+          :disabled="modelValue.length >= MAX_API_SOURCES"
           @click="open()"
         >
           添加 API 数据源
@@ -541,11 +552,8 @@ onBeforeUnmount(() => {
             :rows="4"
             mono
           />
-          <p v-pre class="dt-form-grid__wide text-xs text-text-secondary">
-            可用报告期变量（花括号内无空格）：{{ period }}、{{ start }}、{{
-              end
-            }}、{{ start_date }}、{{ end_date }}、{{ timezone }}；日期运算支持
-            {{ year }}、{{ month - 1 }}、{{month-1:YYYY-MM}}。
+          <p class="dt-form-grid__wide text-xs text-text-secondary">
+            {{ DATE_VAR_HINT }}
           </p>
         </div>
 

@@ -476,3 +476,55 @@ describe('BUG-305 & BUG-312: Report AI Surface 外部 at_bucket 与快照体积�
     expect(mSnap['metrics_truncated']).toBe(true)
   })
 })
+
+describe('BUG-321: MetricFormDialog 拒绝超长名称/单位/表达式及含花括号名称', () => {
+  it('校验名称长度、花括号、单位长度与表达式 2000 字符上限', async () => {
+    const wrapper = mount(MetricFormDialog, {
+      props: {
+        modelValue: true,
+        metric: null,
+        metrics: [],
+        tables: [],
+      },
+      global: { stubs: { teleport: true } },
+    })
+    const inputBy = (label: string) =>
+      wrapper
+        .findAllComponents(DtInput)
+        .find((item) => item.props('label') === label)
+    const selectBy = (label: string) =>
+      wrapper
+        .findAllComponents(DtSelect)
+        .find((item) => item.props('label') === label)
+    const submit = () =>
+      wrapper
+        .findAllComponents(DtButton)
+        .find((btn) => btn.text() === '确认添加')
+        ?.trigger('click')
+
+    selectBy('取数方式')?.vm.$emit('update:modelValue', 'expr')
+    await flushPromises()
+
+    inputBy('指标名称')?.vm.$emit('update:modelValue', '含{花括号}')
+    inputBy('指标表达式')?.vm.$emit('update:modelValue', '1+1')
+    await submit()
+    expect(wrapper.text()).toContain('花括号')
+    expect(wrapper.emitted('save')).toBeUndefined()
+
+    inputBy('指标名称')?.vm.$emit('update:modelValue', 'a'.repeat(65))
+    await submit()
+    expect(wrapper.text()).toContain('64')
+
+    inputBy('指标名称')?.vm.$emit('update:modelValue', '合法指标')
+    inputBy('单位（可选）')?.vm.$emit('update:modelValue', 'u'.repeat(33))
+    await submit()
+    expect(wrapper.text()).toContain('32')
+
+    inputBy('单位（可选）')?.vm.$emit('update:modelValue', 'kWh')
+    inputBy('指标表达式')?.vm.$emit('update:modelValue', '1'.repeat(2001))
+    await submit()
+    expect(wrapper.text()).toContain('2000')
+    expect(wrapper.emitted('save')).toBeUndefined()
+    wrapper.unmount()
+  })
+})

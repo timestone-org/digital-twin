@@ -409,3 +409,48 @@ it('一键测试接口可自动填充路径、时间与推荐字段，并支持�
   expect(api.listReportApiConnections).toHaveBeenCalled()
   wrapper.unmount()
 })
+
+it('报告期变量示例不含非法花括号空格且 10 个来源上限同时限制复制与保存（BUG-320/322）', async () => {
+  const tenSources: ApiSource[] = Array.from({ length: 10 }, (_, index) => ({
+    ...source,
+    code: `src_${index}`,
+    name: `来源 ${index}`,
+  }))
+  const wrapper = setup(tenSources, true)
+
+  const copyButtons = wrapper
+    .findAllComponents(DtButton)
+    .filter((btn) => btn.text() === '复制')
+  expect(copyButtons).toHaveLength(10)
+  for (const btn of copyButtons) {
+    expect(btn.props('disabled')).toBe(true)
+  }
+  expect(button(wrapper, '添加 API 数据源')?.props('disabled')).toBe(true)
+  // 直接触发 open() 路径亦会被上限守卫拦截并展示提示
+  copyButtons[0]?.vm.$emit('click', new MouseEvent('click'))
+  await flushPromises()
+  expect(wrapper.text()).toContain('最多只能配置 10 个 API 数据源')
+
+  // 即使已达上限时点击“配置”仍可编辑现有来源，但打开后的提示文不含非法 {{ month - 1 }}
+  await button(wrapper, '配置')?.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('{{period}}')
+  expect(wrapper.text()).toContain('{{month-1}}')
+  expect(wrapper.text()).not.toContain('{{ month - 1 }}')
+  wrapper.unmount()
+
+  // 竞态/外部增补导致打开新建弹窗后数量到达 10 时，save() 仍兜底拒绝超限新增
+  const nineWrapper = setup(tenSources.slice(0, 9), true)
+  await button(nineWrapper, '添加 API 数据源')?.trigger('click')
+  await flushPromises()
+  fillSourceInputs(sourceInputs(nineWrapper))
+  nineWrapper
+    .findAllComponents(DtSelect)
+    .find((select) => select.props('label') === '已授权连接')
+    ?.vm.$emit('update:modelValue', 'ems')
+  await nineWrapper.setProps({ modelValue: tenSources })
+  await button(nineWrapper, '应用数据源')?.trigger('click')
+  expect(nineWrapper.emitted('update:modelValue')).toBeUndefined()
+  expect(nineWrapper.text()).toContain('最多只能配置 10 个 API 数据源')
+  nineWrapper.unmount()
+})

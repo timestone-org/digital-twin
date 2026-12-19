@@ -147,6 +147,10 @@ it('表格与图表占位骨架渲染汇总行、窄纸面拥挤提示与超多�
     expect(host.textContent).toContain('自定义用电')
     expect(host.textContent).toContain('用水量')
     expect(host.textContent).toContain('+1')
+    // BUG-319: 省略 limit 的 dsTable/dsChart 默认行数为 100（与后端 DataNodeSpec.limit 一致）
+    const blocks = documentFrom(editor.getJSON()).content ?? []
+    expect(blocks[0]?.attrs?.['limit']).toBe(100)
+    expect(blocks[1]?.attrs?.['limit']).toBe(100)
   } finally {
     editor.destroy()
   }
