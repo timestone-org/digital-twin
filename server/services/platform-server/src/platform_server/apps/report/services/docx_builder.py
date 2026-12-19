@@ -46,7 +46,10 @@ from platform_server.apps.report.services.docx_tables import (
     header_row_count,
     table_placements,
 )
-from platform_server.apps.report.services.ooxml import append_property
+from platform_server.apps.report.services.ooxml import (
+    append_property,
+    sanitize_xml_text,
+)
 from platform_server.apps.report.services.table_layout import (
     TableFormatOptions,
     compute_column_weights,
@@ -143,7 +146,7 @@ def build_docx(
     if state.warnings:
         document.add_heading("数据与版式提示", level=2)
         for warning in dict.fromkeys(state.warnings):
-            document.add_paragraph(warning)
+            document.add_paragraph(sanitize_xml_text(warning))
     output = io.BytesIO()
     document.save(output)
     return WordResult(
@@ -253,7 +256,7 @@ def _block(
         return
     state.warnings.append(f"{node_label(path, node)}：不支持，未写入")
     if node.text:
-        parent.add_paragraph(node.text)
+        parent.add_paragraph(sanitize_xml_text(node.text))
 
 
 def _render_page_break(parent: BlockParent) -> None:
@@ -384,7 +387,7 @@ def _inline_child(
     child_path: str,
 ) -> None:
     if child.type == "text":
-        _marks(paragraph.add_run(child.text or ""), child)
+        _marks(paragraph.add_run(sanitize_xml_text(child.text or "")), child)
         return
     if child.type == "hardBreak":
         paragraph.add_run().add_break()
@@ -393,7 +396,9 @@ def _inline_child(
         value = state.preview.nodes.get(child_path)
         _marks(
             paragraph.add_run(
-                value.text if value is not None else "[数据未配置]"
+                sanitize_xml_text(value.text)
+                if value is not None
+                else "[数据未配置]"
             ),
             child,
         )
@@ -407,7 +412,7 @@ def _inline_child(
         return
     special = inline_special_text(child)
     if special is not None:
-        _marks(paragraph.add_run(special), child)
+        _marks(paragraph.add_run(sanitize_xml_text(special)), child)
         return
     state.warnings.append(f"{node_label(child_path, child)}：行内无法保留")
 
@@ -554,10 +559,12 @@ def _business_block(
 ) -> None:
     value = state.preview.nodes.get(path)
     if value is None or value.text:
-        parent.add_paragraph(value.text if value else "[数据未配置]")
+        parent.add_paragraph(
+            sanitize_xml_text(value.text) if value else "[数据未配置]"
+        )
         return
     if value.title:
-        parent.add_paragraph(value.title).style = "Caption"
+        parent.add_paragraph(sanitize_xml_text(value.title)).style = "Caption"
     if node.type == "dsChart":
         if not isinstance(parent, WordDocument):
             state.warnings.append(f"{node_label(path, node)}：表格内图表未生成")
@@ -603,7 +610,7 @@ def _draw_chart(
                 font_family=state.font_family,
             )
             return
-        except ValueError:
+        except (ValueError, SyntaxError):
             state.warnings.append(
                 f"{node_label(path, node)}：原生图表失败，已尝试位图"
             )
@@ -644,12 +651,12 @@ def _data_table(
     table = parent.add_table(rows=1, cols=len(value.columns))
     table.style = "Table Grid"
     for index, name in enumerate(value.columns):
-        table.rows[0].cells[index].text = name
+        table.rows[0].cells[index].text = sanitize_xml_text(name)
     _repeat_header(table.rows[0])
     for row in value.rows:
         cells = table.add_row().cells
         for index, text in enumerate(row[: len(cells)]):
-            cells[index].text = text
+            cells[index].text = sanitize_xml_text(text)
     ratios = compute_column_weights(value.columns, value.rows)
     format_table(
         table,

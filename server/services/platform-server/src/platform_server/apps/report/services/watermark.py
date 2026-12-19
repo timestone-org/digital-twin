@@ -3,6 +3,7 @@
 from xml.sax.saxutils import escape, quoteattr
 
 from platform_server.apps.report.schemas.document import Watermark
+from platform_server.apps.report.services.ooxml import sanitize_xml_text
 from platform_server.apps.report.services.typography import clean_font_family
 
 _SHAPE = (
@@ -44,9 +45,8 @@ def watermark_xml(watermark: Watermark, font_family: str = "SimSun") -> str:
 
     Args: watermark, font_family。
     """
-    visual_units = sum(
-        1.0 if ord(ch) > _ASCII_MAX else 0.6 for ch in watermark.text
-    )
+    text = sanitize_xml_text(watermark.text)
+    visual_units = sum(1.0 if ord(ch) > _ASCII_MAX else 0.6 for ch in text)
     width_pt = min(
         _MAX_WATERMARK_WIDTH_PT,
         max(_MIN_WATERMARK_WIDTH_PT, watermark.font_size_pt * visual_units),
@@ -70,6 +70,6 @@ def watermark_xml(watermark: Watermark, font_family: str = "SimSun") -> str:
         f'style={quoteattr(style)} fillcolor="silver" stroked="f">'
         '<v:fill opacity="0.2"/><v:textpath '
         f'style="font-family:{font};font-size:1pt" '
-        f"string={quoteattr(watermark.text)}/>"
+        f"string={quoteattr(text)}/>"
         "</v:shape></w:pict>"
     )

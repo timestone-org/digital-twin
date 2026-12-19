@@ -82,7 +82,12 @@ def resolve_window(
                 format_period(latest, granularity), granularity, zone
             )
     if options.window:
-        start = report_formula.window_lower_bound(
-            end, report_formula.parse_window(options.window), zone
+        spec = report_formula.parse_window(options.window)
+        # ⚠ 半开上界 end 是下一天零点，today 窗口须锚在区间内最后一微秒
+        anchor = (
+            (end.astimezone(UTC) - _EPSILON).astimezone(zone)
+            if spec.is_today
+            else end
         )
+        start = report_formula.window_lower_bound(anchor, spec, zone)
     return start.astimezone(UTC), end.astimezone(UTC)

@@ -10,7 +10,10 @@ from docx.shared import Cm
 from docx.text.paragraph import Paragraph
 
 from platform_server.apps.report.schemas.document import PageSettings
-from platform_server.apps.report.services.ooxml import append_xml
+from platform_server.apps.report.services.ooxml import (
+    append_xml,
+    sanitize_xml_text,
+)
 from platform_server.apps.report.services.typography import apply_typography
 from platform_server.apps.report.services.watermark import watermark_xml
 
@@ -35,13 +38,13 @@ def _append_field(
     append_xml(
         paragraph.add_run(),
         f'<w:instrText xmlns:w="{_W_NS}" xml:space="preserve">'
-        f" {escape(instruction)} </w:instrText>",
+        f" {escape(sanitize_xml_text(instruction))} </w:instrText>",
     )
     append_xml(
         paragraph.add_run(),
         f'<w:fldChar xmlns:w="{_W_NS}" w:fldCharType="separate"/>',
     )
-    paragraph.add_run(fallback)
+    paragraph.add_run(sanitize_xml_text(fallback))
     append_xml(
         paragraph.add_run(),
         f'<w:fldChar xmlns:w="{_W_NS}" w:fldCharType="end"/>',
@@ -53,22 +56,24 @@ def _write_header_footer(
 ) -> None:
     """写入页眉/页脚文本并展开页码与报告期占位。"""
     paragraph.text = ""
-    if not template:
+    safe_template = sanitize_xml_text(template)
+    safe_period = sanitize_xml_text(period)
+    if not safe_template:
         return
     cursor = 0
-    for match in _HEADER_TOKEN.finditer(template):
+    for match in _HEADER_TOKEN.finditer(safe_template):
         if match.start() > cursor:
-            paragraph.add_run(template[cursor : match.start()])
+            paragraph.add_run(safe_template[cursor : match.start()])
         placeholder = match.group(1)
         if placeholder == "page":
             _append_field(paragraph, "PAGE", "1")
         elif placeholder == "total_pages":
             _append_field(paragraph, "NUMPAGES", "1")
         elif placeholder == "period":
-            paragraph.add_run(period)
+            paragraph.add_run(safe_period)
         cursor = match.end()
-    if cursor < len(template):
-        paragraph.add_run(template[cursor:])
+    if cursor < len(safe_template):
+        paragraph.add_run(safe_template[cursor:])
 
 
 def apply_page(
@@ -115,7 +120,11 @@ def add_toc(
     entries: list[tuple[int, str]] = [
         (item if isinstance(item, tuple) else (1, item)) for item in headings
     ]
-    visible = [(level, text) for level, text in entries if text.strip()]
+    visible = [
+        (level, safe)
+        for level, text in entries
+        if (safe := sanitize_xml_text(text)).strip()
+    ]
     if not visible:
         return
     document.add_paragraph("目录", style="Caption")
