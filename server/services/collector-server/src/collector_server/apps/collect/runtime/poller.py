@@ -75,11 +75,16 @@ class PollLoop:
             now = self._clock()
             due = tuple(code for code in self._codes if deadlines[code] <= now)
             if due:
-                await self._read(due)
+                deferred = await self._read(due)
                 completed = self._clock()
                 for code in due:
+                    period_s = (
+                        self._interval_s
+                        if code in deferred
+                        else self._period_s[code]
+                    )
                     deadlines[code] = next_deadline(
-                        deadlines[code], self._period_s[code], completed
+                        deadlines[code], period_s, completed
                     )
             if not deadlines:
                 wait_s = self._interval_s
@@ -100,9 +105,9 @@ class PollLoop:
         """
         await self._read(self._codes)
 
-    async def _read(self, codes: Sequence[str]) -> None:
+    async def _read(self, codes: Sequence[str]) -> frozenset[str]:
         if not codes:
-            return
+            return frozenset()
         try:
             samples = await self._driver.read_many(codes)
         except Exception as error:
@@ -115,7 +120,7 @@ class PollLoop:
             failed_at = utc_now_ms()
             for code in codes:
                 self._sink(code, None, failed_at, "bad")
-            return
+            return frozenset()
         if len(samples) != len(codes):
             _logger.error(
                 "poll_result_misaligned",
@@ -126,23 +131,26 @@ class PollLoop:
             failed_at = utc_now_ms()
             for code in codes:
                 self._sink(code, None, failed_at, "bad")
-            return
-        self._feed(codes, samples)
+            return frozenset()
+        return self._feed(codes, samples)
 
     def _feed(
         self, codes: Sequence[str], samples: Sequence[Sample | None]
-    ) -> None:
-        """把逐位对齐的读数喂给 sink；因预算顺延的 None 跳过，不伪造 bad。
+    ) -> frozenset[str]:
+        """把逐位对齐的读数喂给 sink；因预算顺延的 None 跳过并返回其编码集合。
 
         ⚠ 靠位置对齐：驱动保证返回值与入参等长，短了就配错点位。
 
         Args: codes, samples。
         """
+        deferred: list[str] = []
         for code, sample in zip(codes, samples, strict=True):
             if sample is None:
+                deferred.append(code)
                 continue
             value, ts_ms, quality = sample
             self._sink(code, value, ts_ms, quality)
+        return frozenset(deferred)
 
 
 def next_deadline(

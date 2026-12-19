@@ -272,6 +272,7 @@ class OpcuaDriver:
         self._client: Client | None = None
         self._browser: BrowsePager | None = None
         self._subscription: Subscription | None = None
+        self._publish_interval_ms: int | None = None
         self._notifier: DataChangeNotifier | None = None
         self._points: dict[str, PointSpec] = {}
         self._handles: dict[str, int] = {}
@@ -324,6 +325,7 @@ class OpcuaDriver:
         browser, self._browser = self._browser, None
         client, self._client = self._client, None
         self._subscription = None
+        self._publish_interval_ms = None
         self._notifier = None
         self._handles.clear()
         try:
@@ -483,21 +485,69 @@ class OpcuaDriver:
     async def _ensure_subscription(
         self, resolved: Sequence[ResolvedPoint], on_value: ValueSink
     ) -> Subscription:
-        """建订阅与回调对象，已有就复用。
+        """建订阅与回调对象；已有订阅且最快采样周期变化时在线调快发布周期。
 
         Args: resolved, on_value。
         """
+        target_ms = self._target_publish_interval_ms(resolved)
         if self._subscription is not None and self._notifier is not None:
+            if self._publish_interval_ms != target_ms:
+                await self._update_publish_interval(
+                    self._subscription, target_ms
+                )
             return self._subscription
         client = self._require_client()
         self._notifier = DataChangeNotifier(sink=on_value, clock=self._clock)
         async with asyncio.timeout(self._connection.timeouts.request_s):
             self._subscription = await client.create_subscription(
-                publish_interval_ms(resolved),
+                target_ms,
                 # ⚠ cast 只兼容其 `val` 参数名；按位置回调由契约测试守住。
                 cast("SubscriptionHandler", self._notifier),
             )
+        self._publish_interval_ms = target_ms
         return self._subscription
+
+    def _target_publish_interval_ms(
+        self, resolved: Sequence[ResolvedPoint]
+    ) -> int:
+        """综合已订阅与待订阅点位计算目标发布周期，避免新增高速点位被节流。
+
+        Args: resolved。
+        """
+        intervals = [item.point.sampling_interval_ms for item in resolved]
+        for code in self._handles:
+            point = self._points.get(code)
+            if point is not None:
+                intervals.append(point.sampling_interval_ms)
+        return max(min(intervals), MIN_PUBLISH_INTERVAL_MS)
+
+    async def _update_publish_interval(
+        self, subscription: Subscription, interval_ms: int
+    ) -> None:
+        """调用 ModifySubscription 更新发布周期，确保不因 QUEUE_SIZE=1 丢样本。
+
+        Args: subscription, interval_ms。
+        """
+        client = self._require_client()
+        current = subscription.parameters
+        keepalive_count = max(int(client.get_keepalive_count(interval_ms)), 1)
+        lifetime_count = max(
+            int(current.RequestedLifetimeCount), keepalive_count * 3, 1
+        )
+        subscription_id = subscription.subscription_id or 0
+        params = ua.ModifySubscriptionParameters(
+            SubscriptionId=ua.UInt32(subscription_id),
+            RequestedPublishingInterval=ua.Double(float(interval_ms)),
+            RequestedLifetimeCount=ua.UInt32(lifetime_count),
+            RequestedMaxKeepAliveCount=ua.UInt32(keepalive_count),
+            MaxNotificationsPerPublish=ua.UInt32(
+                int(current.MaxNotificationsPerPublish)
+            ),
+            Priority=ua.Byte(int(current.Priority)),
+        )
+        async with asyncio.timeout(self._connection.timeouts.request_s):
+            await subscription.update(params)
+        self._publish_interval_ms = interval_ms
 
     async def _subscribe_batch(
         self,

@@ -166,3 +166,45 @@ async def test_deferred_none_samples_are_skipped_without_feeding_bad() -> None:
         ("a", 1.0, TS_MS, "good"),
         ("c", None, TS_MS, "bad"),
     ]
+
+
+async def test_budget_deferred_points_retry_on_next_poll_interval() -> None:
+    """因单轮预算返回 None 的点位只顺延一个轮询周期，不得跳过整段采样周期。"""
+    asked_rounds: list[tuple[str, ...]] = []
+    second_done = asyncio.Event()
+    seen, sink = _collector()
+
+    class _BudgetedDriver:
+        async def read_many(
+            self, point_codes: list[str]
+        ) -> list[Sample | None]:
+            asked_rounds.append(tuple(point_codes))
+            if len(asked_rounds) == 1:
+                return [(1.0, TS_MS, "good"), None]
+            second_done.set()
+            return [(2.0, TS_MS + 1, "good") for _ in point_codes]
+
+    loop = PollLoop(
+        driver=_BudgetedDriver(),
+        sink=sink,
+        options=PollOptions(
+            point_codes=("a", "b"),
+            interval_ms=50,
+            point_period_ms={"a": 60_000, "b": 60_000},
+        ),
+    )
+    task = asyncio.create_task(loop.run())
+    try:
+        async with asyncio.timeout(1):
+            await second_done.wait()
+    finally:
+        loop.stop()
+        async with asyncio.timeout(1):
+            await task
+
+    assert asked_rounds[0] == ("a", "b")
+    assert asked_rounds[1] == ("b",)
+    assert seen == [
+        ("a", 1.0, TS_MS, "good"),
+        ("b", 2.0, TS_MS + 1, "good"),
+    ]

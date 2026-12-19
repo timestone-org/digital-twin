@@ -240,6 +240,10 @@ class ModbusTcpDriver:
     async def read_many(
         self, point_codes: Sequence[str]
     ) -> list[Sample | None]:
+        if not point_codes:
+            # ⚠ 空点位列表用于 :test 探测，须校验连接与故障并主动探测一次
+            await self._probe()
+            return []
         now = utc_now_ms()
         result: dict[str, Sample | None] = {
             code: (None, now, "bad")
@@ -269,6 +273,30 @@ class ModbusTcpDriver:
         for batch in selected_batches:
             await self._read_into(batch, result)
         return [result.get(code) for code in point_codes]
+
+    async def _probe(self) -> None:
+        """校验租约、连接与近期故障，并对已加载点位执行一次单批可达性探测。"""
+        if self._is_revoked:
+            raise DriverNotConnected("采集租约已经失效")
+        if self._last_transport_error is not None:
+            raise self._last_transport_error
+        if self._client is None or not is_client_connected(self._client):
+            raise DriverNotConnected("Modbus TCP 连接已断开")
+        if not self._points:
+            return
+        batches = build_batches(
+            list(self._points.values()),
+            max_registers=self._options.max_registers,
+            max_bits=self._options.max_bits,
+        )
+        if not batches:
+            return
+        try:
+            response = await self._bounded_request(batches[0])
+            _response_values(response, batches[0].area)
+        except (ModbusException, OSError, TimeoutError) as error:
+            self._last_transport_error = error
+            raise
 
     def _select_batches(self, batches: Sequence[ReadBatch]) -> list[ReadBatch]:
         """按最久未轮询优先挑出本轮预算内的批次，避免低频或靠后批次饿死。
