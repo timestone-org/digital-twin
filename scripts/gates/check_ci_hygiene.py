@@ -158,6 +158,33 @@ def check_no_secret_files_tracked() -> list[Violation]:
     ]
 
 
+STAGE_FROM = re.compile(r"^\s*FROM\b", re.IGNORECASE)
+STAGE_USER = re.compile(r"^\s*USER\s+(\S+)", re.IGNORECASE)
+
+
+def _final_stage_user(text: str) -> str | None:
+    """提取 Dockerfile 最终阶段里最后一条 USER 指令的用户部分。Args: text。"""
+    current_user: str | None = None
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if STAGE_FROM.match(line):
+            current_user = None
+            continue
+        matched = STAGE_USER.match(line)
+        if matched is not None:
+            current_user = matched.group(1)
+    return current_user
+
+
+def _is_root_user(spec: str) -> bool:
+    user = spec.split(":", 1)[0].strip().lower()
+    if not user or user == "root":
+        return True
+    return user.isdigit() and int(user) == 0
+
+
 def check_images_run_as_non_root() -> list[Violation]:
     """镜像不以 root 运行，且不把 `.env` 烘进镜像层。
 
@@ -166,9 +193,22 @@ def check_images_run_as_non_root() -> list[Violation]:
     found: list[Violation] = []
     for path in _dockerfiles():
         text = read(path)
-        if not re.search(r"^USER\s+(?!root)", text, re.MULTILINE):
+        final_user = _final_stage_user(text)
+        if final_user is None:
             found.append(
-                Violation("镜像必须以非 root 运行", at(path), "缺 USER 指令")
+                Violation(
+                    "镜像必须以非 root 运行",
+                    at(path),
+                    "最终阶段缺 USER 指令",
+                )
+            )
+        elif _is_root_user(final_user):
+            found.append(
+                Violation(
+                    "镜像必须以非 root 运行",
+                    at(path),
+                    f"最终阶段 USER 为 {final_user}",
+                )
             )
         if re.search(r"^COPY[^\n]*\.env", text, re.MULTILINE):
             found.append(

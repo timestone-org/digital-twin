@@ -238,7 +238,18 @@ def check_v_for_key_is_stable() -> list[Violation]:
     return found
 
 
-COMPOSABLE_BODY = re.compile(r"export function use[A-Z]\w*\([\s\S]*")
+COMPOSABLE_BODY = re.compile(
+    r"export\s+(?:function\s+use[A-Z]\w*(?:<[^>{]*>)?\s*\("
+    r"|const\s+use[A-Z]\w*\s*=)[\s\S]*"
+)
+STATE_DISPOSE_EXPORT = re.compile(
+    r"\bexport\s+(?:function|const)\s+"
+    r"(?:stop|clear|dispose|cleanup|destroy)\w*\b"
+)
+STATE_RELEASE = re.compile(
+    r"\bclearTimeout\s*\(|\bclearInterval\s*\(|removeEventListener\s*\("
+    r"|\.disconnect\s*\(|\.dispose\s*\(|\.close\s*\("
+)
 
 
 def _owned_scope(path: Path) -> str:
@@ -248,10 +259,20 @@ def _owned_scope(path: Path) -> str:
     不是每个组件各持一份，按组件卸载去清反而会把别人的消息一起清掉。
     """
     text = strip_ts_comments(read(path))
-    if path.suffix == ".vue":
+    if path.suffix == ".vue" or _is_composable_state(path):
         return text
     match = COMPOSABLE_BODY.search(text)
     return match.group(0) if match else ""
+
+
+def _has_cleanup(path: Path, text: str) -> bool:
+    if CLEANUP.search(text):
+        return True
+    if _is_composable_state(path):
+        return bool(
+            STATE_DISPOSE_EXPORT.search(text) and STATE_RELEASE.search(text)
+        )
+    return False
 
 
 def check_unmount_cleans_up() -> list[Violation]:
@@ -259,7 +280,7 @@ def check_unmount_cleans_up() -> list[Violation]:
     found: list[Violation] = []
     for path in [*_components(), *_composables()]:
         text = _owned_scope(path)
-        if LONG_LIVED.search(text) and not CLEANUP.search(text):
+        if LONG_LIVED.search(text) and not _has_cleanup(path, text):
             found.append(
                 Violation(
                     "卸载必须清理",

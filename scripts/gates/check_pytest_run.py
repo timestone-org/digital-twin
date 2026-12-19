@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
-from _report import Violation, main, read
+from _report import GateError, Violation, main, read
 
 MODULE_NOT_IMPORTED = re.compile(r"module-not-imported|was never imported")
 # 真实外网请求会让测试从「稳定失败」退化成「偶发超时」
@@ -30,12 +30,20 @@ def _suites(path: Path) -> list[ElementTree.Element]:
 
 def read_junit(path: Path) -> ElementTree.Element:
     """读取本轮生成的 UTF-8 JUnit 报告。Args: path。"""
+    if not path.is_file():
+        raise GateError(f"JUnit 报告不存在：{path}")
     content = path.read_text(encoding="utf-8")
     if "<!DOCTYPE" in content.upper():
         raise ValueError(f"JUnit 报告包含文档类型声明：{path}")
     parser = ElementTree.XMLParser()
     parser.feed(content)
     return parser.close()
+
+
+def _read_log(path: Path) -> str:
+    if not path.is_file():
+        raise GateError(f"测试日志不存在：{path}")
+    return read(path)
 
 
 def _count(path: Path, attribute: str) -> int:
@@ -75,9 +83,7 @@ def check_no_errors() -> list[Violation]:
 def check_coverage_measured_every_module() -> list[Violation]:
     """`--cov=` 必须用点号模块名，否则覆盖率数字虚高。"""
     log = Path(sys.argv[2])
-    if not log.is_file():
-        return []
-    match = MODULE_NOT_IMPORTED.search(read(log))
+    match = MODULE_NOT_IMPORTED.search(_read_log(log))
     if match is None:
         return []
     return [
@@ -92,9 +98,7 @@ def check_coverage_measured_every_module() -> list[Violation]:
 def check_no_real_network() -> list[Violation]:
     """测试进程不许发起真实外网请求。"""
     log = Path(sys.argv[2])
-    if not log.is_file():
-        return []
-    match = NETWORK_LEAK.search(read(log))
+    match = NETWORK_LEAK.search(_read_log(log))
     if match is None:
         return []
     return [
