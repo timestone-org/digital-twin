@@ -186,6 +186,51 @@ describe('flipHoverPopups 旋转与翻转坐标系逆变换', () => {
     flipHoverPopups(rotated270.node)
     expect(rotated270.popup.style.getPropertyValue('translate')).toBe('320px 0')
   })
+
+  it('支持解析 matrix(...) 与单参 scale(-1)，并可从计算样式读取无内联 transform 的矩阵', () => {
+    const matrix90 = buildTransformedStage('matrix(0, 1, -1, 0, 10, 20)')
+    flipHoverPopups(matrix90.node)
+    expect(matrix90.popup.style.getPropertyValue('translate')).toBe('-320px 0')
+
+    const uniformFlip = buildTransformedStage('scale(-1)')
+    flipHoverPopups(uniformFlip.node)
+    expect(uniformFlip.popup.style.getPropertyValue('translate')).toBe(
+      '0 320px',
+    )
+
+    const styleEl = document.createElement('style')
+    styleEl.textContent =
+      '.t2-computed-flip { transform: matrix(1, 0, 0, -1, 0, 0); }'
+    document.head.append(styleEl)
+    try {
+      const fromCss = buildTransformedStage('')
+      fromCss.node.className = 't2-computed-flip'
+      flipHoverPopups(fromCss.node)
+      expect(fromCss.popup.style.getPropertyValue('translate')).toBe('0 320px')
+    } finally {
+      styleEl.remove()
+    }
+  })
+
+  it('退化奇异矩阵与非有限数变换参数安全回退到未旋转的原始位移', () => {
+    const singular = buildTransformedStage('matrix(0, 0, 0, 0, 0, 0)')
+    flipHoverPopups(singular.node)
+    expect(singular.popup.style.getPropertyValue('translate')).toBe('0 -320px')
+
+    const nonFiniteMatrix = buildTransformedStage(
+      'matrix(1e999, 0, 0, 1, 0, 0)',
+    )
+    flipHoverPopups(nonFiniteMatrix.node)
+    expect(nonFiniteMatrix.popup.style.getPropertyValue('translate')).toBe(
+      '0 -320px',
+    )
+
+    const overflowed = buildTransformedStage('rotate(1e999deg) scale(1, 1)')
+    flipHoverPopups(overflowed.node)
+    expect(overflowed.popup.style.getPropertyValue('translate')).toBe(
+      '0 -320px',
+    )
+  })
 })
 
 describe('badgeShape 内置预置变体生效', () => {
