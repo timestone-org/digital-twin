@@ -9,10 +9,12 @@ import {
   arrowRowFieldKey,
   flowRowFieldKey,
   panelRowFieldKey,
+  partEffectRowFieldKey,
   partFieldRowFieldKey,
   partRowFieldKey,
   type TwinRowSlot,
 } from './constants'
+import { isLiveScalarSlot } from './liveSlot'
 import type { FlatPanelField } from './normalizeElements'
 import type { FlatPartField } from './partFields'
 import { tintedParts } from './partTint'
@@ -208,13 +210,15 @@ export function stitchPartValues(
   return Object.keys(out).length === 0 ? EMPTY_PART_VALUES : out
 }
 
-/** 配置效果的部件按独立槽文档序缝合，关闭配置仍保留行。 */
+/** 配置效果的部件按独立槽文档序缝合，关闭配置仍保留行；透传 meta 时过滤失效/过期槽。 */
 export function stitchPartEffectValues(
   parts: readonly TwinPart[] | undefined,
   rows: unknown,
+  meta?: TwinSceneValueMeta,
 ): TwinPartEffectValues {
   const out: Record<string, TwinPartValue> = {}
   effectParts(parts ?? []).forEach((part, index) => {
+    if (!isLiveScalarSlot(meta, partEffectRowFieldKey(index))) return
     const value = readRowSlot(rows, index, 'value')
     if (value !== undefined) out[part.id] = { value }
   })

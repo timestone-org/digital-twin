@@ -1,6 +1,9 @@
 /** @fileoverview 单动画控制配置、点位条件与运行值缝合。 */
+import { animationRowFieldKey } from './constants'
+import { isLiveScalarSlot } from './liveSlot'
 import { clampedOr, oneOf } from './normalizeShared'
 import { isRecord, toArray, toFiniteNumber, trimmedString } from './sanitize'
+import type { TwinSceneValueMeta } from './types'
 
 import {
   ANIMATION_LOOPS,
@@ -84,16 +87,22 @@ export function animationCondition(
 
 /**
  * 把绑定行的读数按剪辑名缝起来，行号与控制清单的次序一一对应。
+ * ⚠ 透传 `meta` 时按逐槽鲜度与状态过滤，过期/报错/未就绪槽回落 null 交由 `missing` 策略处理。
  * @param controls 归一化后的控制清单
  * @param raw 动画绑定槽的整行读数
+ * @param meta 运行态逐槽状态与通道连接态
  */
 export function animationValuesOf(
   controls: readonly TwinAnimationControl[],
   raw: unknown,
+  meta?: TwinSceneValueMeta,
 ): TwinAnimationValues {
   const rows = toArray(raw)
   return Object.fromEntries(
     controls.map((control, index) => {
+      if (!isLiveScalarSlot(meta, animationRowFieldKey(index))) {
+        return [control.clip, null]
+      }
       const row = rows[index]
       return [control.clip, isRecord(row) ? row.value : null]
     }),

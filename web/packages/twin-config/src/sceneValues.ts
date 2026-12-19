@@ -76,6 +76,7 @@ export function twinSceneValues(
           animations: animationValuesOf(
             config.model.animations.controls,
             values[TWIN_ANIMATION_BINDING_KEY],
+            meta,
           ),
         }
       : {}),
@@ -84,6 +85,7 @@ export function twinSceneValues(
           modelEffects: modelEffectValuesOf(
             config.model.effect.variables,
             values[TWIN_MODEL_EFFECT_BINDING_KEY],
+            meta,
           ),
         }
       : {}),
@@ -93,6 +95,7 @@ export function twinSceneValues(
     effectParts: stitchPartEffectValues(
       config.parts,
       values[TWIN_PART_EFFECT_BINDING_KEY],
+      meta,
     ),
     anchors: stitchAnchorValues(
       config.anchors,

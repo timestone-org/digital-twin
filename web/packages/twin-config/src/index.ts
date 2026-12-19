@@ -32,6 +32,7 @@ export {
   TWIN_VALUE_ROW_SLOTS,
   TWIN_VIEW_BINDINGS,
   anchorRowFieldKey,
+  animationRowFieldKey,
   arrayRowFieldKey,
   arrowRowFieldKey,
   flowRowFieldKey,

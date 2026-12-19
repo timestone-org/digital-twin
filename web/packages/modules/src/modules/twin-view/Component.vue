@@ -22,6 +22,7 @@ import {
   TWIN_PART_BINDING_KEY,
   TWIN_PART_EFFECT_BINDING_KEY,
   TWIN_PART_FIELD_BINDING_KEY,
+  animationRowFieldKey,
   modelEffectRowFieldKey,
   partEffectRowFieldKey,
   twinBindingRows,
@@ -147,11 +148,10 @@ function dependsOnConnection(slot: ModuleSlotMeta | undefined): boolean {
  * 少列一个键的表现是「那一路读数永远不来」，两边都不报错。
  */
 const rows = computed(() => ({
-  [TWIN_ANIMATION_BINDING_KEY]:
-    props.meta?.connectionState !== undefined &&
-    props.meta.connectionState !== 'open'
-      ? undefined
-      : props.values[TWIN_ANIMATION_BINDING_KEY],
+  [TWIN_ANIMATION_BINDING_KEY]: liveFilteredRows(
+    props.values[TWIN_ANIMATION_BINDING_KEY],
+    animationRowFieldKey,
+  ),
   [TWIN_MODEL_EFFECT_BINDING_KEY]: liveFilteredRows(
     props.values[TWIN_MODEL_EFFECT_BINDING_KEY],
     modelEffectRowFieldKey,
