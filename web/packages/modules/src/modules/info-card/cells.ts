@@ -484,6 +484,14 @@ function dotOf(hit: ValueHit): CellDot {
  * @param index 文档序下标
  * @param ctx 整块共用的展示口径
  */
+function hasDisplayValue(raw: unknown): boolean {
+  return (
+    isPresent(raw) ||
+    typeof raw === 'boolean' ||
+    (typeof raw === 'string' && raw.trim() !== '')
+  )
+}
+
 function readingOf(
   item: CardItem,
   index: number,
@@ -493,11 +501,12 @@ function readingOf(
   const slot = slotAt(ctx, index, 'value')
   const state = cellState(slot, raw, ctx.hasSlots)
   const ok = state === 'ok'
+  const hasValue = ok && hasDisplayValue(raw)
   const numeric = ok && item.kind === 'number' && isPresent(raw)
   return {
     state,
     text: ok ? valueText(raw, item, ctx) : ctx.emptyText,
-    unit: ok ? item.unit : '',
+    unit: hasValue ? item.unit : '',
     reason: reasonOf(state, slot),
     digit: numeric || !ctx.textPlain,
     percentRail:

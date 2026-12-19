@@ -35,8 +35,9 @@ const capitalLabels = computed(() =>
 const labelPill = computed(() => readBoolean(props.config.markerLabelPill))
 const labelWidth = 220
 
-const markers = computed(() =>
-  readArray(props.config.markers).map((raw, index) => {
+const markers = computed(() => {
+  const seen = new Map<string, number>()
+  return readArray(props.config.markers).map((raw, index) => {
     const item = readRecord(raw)
     const lng = readNumber(item.lng, 115.81)
     const lat = readNumber(item.lat, 32.89)
@@ -46,25 +47,32 @@ const markers = computed(() =>
     ).value
     const slot = props.meta?.slots?.['markerValues[' + index + '].value']
     const state = cellState(slot, rawValue, props.meta?.slots !== undefined)
-    const value = typeof rawValue === 'number' ? rawValue : null
+    const value =
+      typeof rawValue === 'number' && Number.isFinite(rawValue)
+        ? rawValue
+        : null
     const digits = Math.max(
       0,
       Math.min(6, Math.round(readNumber(item.precision, 1))),
     )
     const reading =
       state === 'ok' ? fmtNumber(value, digits) : reasonOf(state, slot)
+    const baseKey = `${label}:${lng}:${lat}`
+    const count = seen.get(baseKey) ?? 0
+    seen.set(baseKey, count + 1)
+    const key = count === 0 ? baseKey : `${baseKey}#${count}`
     return {
       label,
       reading: state === 'unbound' ? '' : reading,
-      unit: state === 'ok' ? readText(item.unit) : '',
+      unit: state === 'ok' && value !== null ? readText(item.unit) : '',
       stale: slot?.isStale === true,
       interactive: readBoolean(item.interactive, true),
       color: readText(item.color) || undefined,
-      key: `${label}:${lng}:${lat}`,
+      key,
       ...scene.value.locate(lng, lat),
     }
-  }),
-)
+  })
+})
 function pick(value: string): void {
   emit('interaction', { event: 'click', value })
 }
@@ -225,7 +233,8 @@ function pick(value: string): void {
             :title="marker.label"
           >
             <strong v-if="marker.reading"
-              >{{ marker.reading }} <small>{{ marker.unit }}</small></strong
+              >{{ marker.reading
+              }}<small v-if="marker.unit"> {{ marker.unit }}</small></strong
             >
             {{ marker.label }}<small v-if="marker.stale"> · 陈旧</small>
           </span>

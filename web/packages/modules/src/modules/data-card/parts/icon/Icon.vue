@@ -18,7 +18,7 @@ const SHAPES = ['none', 'circle', 'square'] as const
 /** 格上配的优先；`cell.icon` 已在归一时解析过，部件上那个要在这里解析。 */
 const src = computed(() =>
   props.cell.icon === ''
-    ? resolveImageValue(readText(props.part.fallback).trim())
+    ? resolveImageValue(readText(props.part.fallback).trim(), 'icon')
     : props.cell.icon,
 )
 
