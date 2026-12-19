@@ -171,9 +171,10 @@ async def compute_row(
         following, following_errors = evaluate_row(
             scope, target.ts, values, cache
         )
-        if following == computed:
-            break
+        is_converged = following == computed and following_errors == errors
         computed, errors = following, following_errors
+        if is_converged:
+            break
     return computed, errors
 
 

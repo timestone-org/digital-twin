@@ -382,19 +382,25 @@ class RecordCrud(CrudBase[DatasetRecord]):
         return await session.scalar(query) is not None
 
     async def has_rows_after(
-        self, session: AsyncSession, *, table_id: uuid.UUID, ts: datetime
+        self,
+        session: AsyncSession,
+        *,
+        table_id: uuid.UUID,
+        ts: datetime,
+        exclude_row_id: uuid.UUID | None = None,
     ) -> bool:
         """这一刻之后还有没有别的行。
 
         ⚠ 判「下游过期」用的就是它：改一行历史会让它之后那些行的 `PREV` /
         时间窗结果失真（§5.10）。
-        Args: session, table_id, ts。
+        Args: session, table_id, ts, exclude_row_id。
         """
-        rows = await session.execute(
-            select(DatasetRecord.row_id)
-            .where(DatasetRecord.table_id == table_id, DatasetRecord.ts > ts)
-            .limit(1)
+        statement = select(DatasetRecord.row_id).where(
+            DatasetRecord.table_id == table_id, DatasetRecord.ts > ts
         )
+        if exclude_row_id is not None:
+            statement = statement.where(DatasetRecord.row_id != exclude_row_id)
+        rows = await session.execute(statement.limit(1))
         return rows.first() is not None
 
     async def has_other_rows(

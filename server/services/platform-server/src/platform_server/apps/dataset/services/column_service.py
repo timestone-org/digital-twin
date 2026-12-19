@@ -214,14 +214,15 @@ async def delete_column(
     Args: session, table_id, column_id, is_forced。
     """
     await formula_crud.lock_definitions(session, is_editing_library=False)
+    table = await require_table(session, table_id, lock="delete")
     column = await require_column(
-        session, table_id=table_id, column_id=column_id
+        session, table_id=table.id, column_id=column_id, should_lock=True
     )
     dependents = await column_crud.dependents_of(
-        session, table_id=table_id, key=column.key
+        session, table_id=table.id, key=column.key
     )
     external = await column_crud.external_dependents_of(
-        session, table=await require_table(session, table_id), key=column.key
+        session, table=table, key=column.key
     )
     details = (
         *(_dependent_detail(item) for item in dependents),

@@ -306,6 +306,7 @@ async def update_record(
     """
     table, columns, scope = await writer.prepare(locator.table_id)
     record = await require_record(session, locator)
+    original_ts = record.ts
     values = sanitize(payload.values, columns, actor=writer.actor)
     _require_override_permission(writer, values)
     merged = merge_values(record.values_json, values)
@@ -331,7 +332,9 @@ async def update_record(
         table_id=str(table.id),
         row_id=str(saved.row_id),
     )
-    return await write_out(session, scope, saved)
+    return await write_out(
+        session, scope, saved, affected_since=min(original_ts, saved.ts)
+    )
 
 
 def _require_override_permission(
@@ -507,34 +510,50 @@ def _new_record(
 
 
 async def write_out(
-    session: AsyncSession, scope: ComputeScope, record: DatasetRecord
+    session: AsyncSession,
+    scope: ComputeScope,
+    record: DatasetRecord,
+    *,
+    affected_since: datetime | None = None,
 ) -> RecordWriteOut:
     """一次写入的回执，带上「有没有让别的行过期」。
 
-    Args: session, scope, record。
+    Args: session, scope, record, affected_since。
     """
     return RecordWriteOut(
         record=to_record_out(record),
-        has_stale_downstream=await _detect_stale(session, scope, record),
+        has_stale_downstream=await _detect_stale(
+            session, scope, record, affected_since=affected_since
+        ),
     )
 
 
 async def _detect_stale(
-    session: AsyncSession, scope: ComputeScope, record: DatasetRecord
+    session: AsyncSession,
+    scope: ComputeScope,
+    record: DatasetRecord,
+    *,
+    affected_since: datetime | None = None,
 ) -> bool:
     """这次写入会不会让别的行的公式结果失真。
 
     ⚠ 整表聚合（`*_ALL`）过期不能只看「之后」：改一行会改掉整列的
     min/max/sum，比它更早的行同样不准了（§5.10）。
-    Args: session, scope, record。
+    ⚠ 改了 `ts` 往后挪时，原时刻之后、新时刻之前的行都依赖过旧位置，按
+    `min(旧 ts, 新 ts)` 探测且排除本行自身。
+    Args: session, scope, record, affected_since。
     """
     if scope.plan.needs_whole:
         return await record_crud.has_other_rows(
             session, table_id=record.table_id, row_id=record.row_id
         )
     if scope.plan.needs_history:
+        since = record.ts if affected_since is None else affected_since
         return await record_crud.has_rows_after(
-            session, table_id=record.table_id, ts=record.ts
+            session,
+            table_id=record.table_id,
+            ts=since,
+            exclude_row_id=record.row_id,
         )
     return False
 
