@@ -80,17 +80,21 @@ class ReadOnlySqlSource:
         factory: EngineFactory = create_engine,
     ) -> None:
         self._profile = profile
+        # ⚠ 驱动只收整秒，向上取整免得亚秒预算被截成「不限时」
+        connect_args: dict[str, object] = {
+            "login_timeout": math.ceil(profile.login_timeout_s),
+            "timeout": math.ceil(profile.query_timeout_s),
+            "charset": profile.charset,
+        }
+        if "pymssql" in dsn.split("://", 1)[0]:
+            # ⚠ pymssql 默认 use_datetime2=False 会截断微秒，破坏精确时间匹配
+            connect_args["use_datetime2"] = True
         self._engine = factory(
             dsn,
             pool_size=profile.pool_size,
             pool_recycle=profile.pool_recycle_s,
             pool_pre_ping=True,
-            # ⚠ 驱动只收整秒，向上取整免得亚秒预算被截成「不限时」
-            connect_args={
-                "login_timeout": math.ceil(profile.login_timeout_s),
-                "timeout": math.ceil(profile.query_timeout_s),
-                "charset": profile.charset,
-            },
+            connect_args=connect_args,
         )
 
     async def fetch_all(
