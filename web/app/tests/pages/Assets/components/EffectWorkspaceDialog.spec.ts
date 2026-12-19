@@ -1,5 +1,5 @@
 /**
- * @fileoverview 回归测试：EffectWorkspaceDialog 依赖 DtModal 自身脏态两次 Esc 守卫，不再重复拦截关闭（BUG-314）。
+ * @fileoverview 回归测试：EffectWorkspaceDialog 统一使用 requestClose 确认守卫，不叠加 DtModal :dirty 双重拦截（BUG-314）。
  */
 import { mount } from '@vue/test-utils'
 import { computed, ref } from 'vue'
@@ -54,7 +54,7 @@ vi.mock('@/pages/Assets/scripts/useEffectWorkspace', () => ({
 import EffectWorkspaceDialog from '@/pages/Assets/components/EffectWorkspaceDialog.vue'
 
 describe('EffectWorkspaceDialog 脏态关闭契约', () => {
-  it('DtModal 发出 update:modelValue(false) 时直接向上关闭，不重复触发 requestClose', async () => {
+  it('不启用 DtModal :dirty 双重守卫，脏态禁用遮罩关闭并统一委托 requestClose', async () => {
     requestCloseMock.mockClear()
     const wrapper = mount(EffectWorkspaceDialog, {
       props: {
@@ -69,7 +69,7 @@ describe('EffectWorkspaceDialog 脏态关闭契约', () => {
         stubs: {
           DtModal: {
             name: 'DtModal',
-            props: ['modelValue', 'dirty', 'title', 'width'],
+            props: ['modelValue', 'dirty', 'closeOnBackdrop', 'title', 'width'],
             emits: ['update:modelValue'],
             template: '<div><slot /><slot name="footer" /></div>',
           },
@@ -83,11 +83,17 @@ describe('EffectWorkspaceDialog 脏态关闭契约', () => {
     })
 
     const modal = wrapper.findComponent(DtModal)
-    expect(modal.props('dirty')).toBe(true)
+    expect(modal.props('dirty')).toBeFalsy()
+    expect(modal.props('closeOnBackdrop')).toBe(false)
+
     modal.vm.$emit('update:modelValue', false)
     await wrapper.vm.$nextTick()
+    expect(requestCloseMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
 
-    expect(requestCloseMock).not.toHaveBeenCalled()
-    expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
+    modal.vm.$emit('update:modelValue', true)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.emitted('update:modelValue')).toEqual([[true]])
+    wrapper.unmount()
   })
 })

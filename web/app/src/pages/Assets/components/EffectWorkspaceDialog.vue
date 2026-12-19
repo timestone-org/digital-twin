@@ -101,9 +101,10 @@ const modalTitle = computed(() => {
   return `配置模型特效 · ${props.effect.name}`
 })
 
-// 由 DtModal 自身的 :dirty 两次 Esc 守卫处理未保存拦截，避免再弹第二套确认框
+// 脏态统一由 ws.requestClose() 弹确认框，不再叠加 DtModal 的 :dirty 两次 Esc 守卫（BUG-314）
 function onModalToggle(nextOpen: boolean): void {
-  emit('update:modelValue', nextOpen)
+  if (nextOpen) emit('update:modelValue', true)
+  else void ws.requestClose()
 }
 </script>
 
@@ -112,7 +113,7 @@ function onModalToggle(nextOpen: boolean): void {
     :model-value="modelValue"
     :title="modalTitle"
     width="min(96vw, 90rem)"
-    :dirty="ws.isDirty.value"
+    :close-on-backdrop="!ws.isDirty.value"
     @update:model-value="onModalToggle"
   >
     <div
