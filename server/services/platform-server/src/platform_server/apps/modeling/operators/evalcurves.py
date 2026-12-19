@@ -338,13 +338,19 @@ def _average_precision(grid: Sequence[ThresholdCount], positives: int) -> float:
 
 
 def _f1_of(count: ThresholdCount) -> float | None:
-    """一个阈值上的 F1；真正类与判成正类的都没有时无定义。
+    """一个阈值上的 F1；精确率、召回率无定义或双零时给 `None`。
 
+    ⚠ 与 `evaluate._harmonic` 同源：全判负类或 `P = R = 0` 时无定义，不给 0。
     Args: count。
     """
-    guessed = count.false_positive + count.false_negative
-    denominator = 2 * count.true_positive + guessed
-    return None if denominator == 0 else 2 * count.true_positive / denominator
+    predicted = count.true_positive + count.false_positive
+    actual = count.true_positive + count.false_negative
+    if predicted == 0 or actual == 0:
+        return None
+    precision = count.true_positive / predicted
+    recall = count.true_positive / actual
+    total = precision + recall
+    return None if total == _ZERO else 2 * precision * recall / total
 
 
 def _calibration_rows(
