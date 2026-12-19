@@ -18,7 +18,7 @@ c. **必须周期性 REINDEX**。压缩 chunk 上的 DML 让 `index_bytes` 涨�
 
 import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, cast
 
 from sqlalchemy import CursorResult, DateTime, bindparam, select, text
@@ -41,6 +41,11 @@ TIMESCALE_SCHEMA = "public"
 # REINDEX 等锁的上限。⚠ 拿不到就跳过这个 chunk：回收索引远没有「别把写入堵死」
 # 要紧
 REINDEX_LOCK_TIMEOUT = "5s"
+
+# ⚠ TimescaleDB show_chunks(older_than, newer_than) 按完整包含关系筛选 chunk；
+# 稳态每日清理跨度 ≤1 天，远窄于 7 天 chunk_time_interval，须向两侧各扩一个
+# chunk 宽度 + 1 秒边界余量，确保与 [since, until) 相交的 chunk 全部命中。
+CHUNK_OVERLAP_MARGIN = timedelta(days=7, seconds=1)
 
 # chunk 名的形状白名单。DDL 的标识符位置无法参数化，只能拼串，故先验形状
 CHUNK_NAME = re.compile(r'^[A-Za-z0-9_."$]+$')
@@ -111,15 +116,28 @@ async def oldest_ts(
     return rows.scalars().first()
 
 
+def _shift_bound(moment: datetime, delta: timedelta) -> datetime:
+    """按给定偏移扩展时间边界，越出 datetime 极值时保持原值。
+
+    Args: moment, delta。
+    """
+    try:
+        return moment + delta
+    except OverflowError:
+        return moment
+
+
 async def chunks_in_span(
     session: AsyncSession, *, since: datetime, until: datetime
 ) -> list[str]:
-    """`[since, until)` 覆盖到的 chunk 名，按 PG 自己给的顺序。
+    """`[since, until)` 相交的 chunk 名，按 PG 自己给的顺序。
 
     Args: session, since, until。
     """
+    padded_since = _shift_bound(since, -CHUNK_OVERLAP_MARGIN)
+    padded_until = _shift_bound(until, CHUNK_OVERLAP_MARGIN)
     rows = await session.execute(
-        CHUNKS_SQL.bindparams(older_than=until, newer_than=since)
+        CHUNKS_SQL.bindparams(older_than=padded_until, newer_than=padded_since)
     )
     return [str(row.chunk_name) for row in rows.all() if row.chunk_name]
 

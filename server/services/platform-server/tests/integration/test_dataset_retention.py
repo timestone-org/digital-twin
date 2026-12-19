@@ -239,7 +239,13 @@ async def test_the_chunk_listing_resolves_and_the_reindex_really_runs(
             since=EXPIRED_TS - timedelta(days=1),
             until=NOW,
         )
+        steady_names = await retention_crud.chunks_in_span(
+            session,
+            since=EXPIRED_TS,
+            until=EXPIRED_TS + timedelta(days=1),
+        )
     assert names
+    assert steady_names
     assert all(retention_crud.CHUNK_NAME.match(name) for name in names)
     done = await reindex_span(
         sessions_of(app_context),
