@@ -31,7 +31,7 @@ overrides:
 
 patchedDependencies:
   '@tiptap/extension-bubble-menu@3.31.3': 876cab8958e866eb915893eb58cf6f61da673aafe6b6be8b7f14bb7732689be9
-  '@umoteam/editor@11.1.1': 425033945d0c3f5a608c372378aaa0c89b02ca8f414524b3f98479620d90dcc2
+  '@umoteam/editor@11.1.1': d78ff4e67ed202181f68c7625ad4378239c9b00b2d32577d3f473ec52262a743
   js-beautify@1.15.4: 7e26dd3c1372ec75d240d5f7748a6d4eb8ed79869923e26d3e4b727dd2e99936
 
 importers:
@@ -136,7 +136,7 @@ importers:
         version: 3.31.3(@tiptap/pm@3.31.3)
       '@umoteam/editor':
         specifier: 11.1.1
-        version: 11.1.1(patch_hash=425033945d0c3f5a608c372378aaa0c89b02ca8f414524b3f98479620d90dcc2)(highlight.js@11.11.2)(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.3)(vue@3.5.42(typescript@5.7.3))
+        version: 11.1.1(patch_hash=d78ff4e67ed202181f68c7625ad4378239c9b00b2d32577d3f473ec52262a743)(highlight.js@11.11.2)(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.3)(vue@3.5.42(typescript@5.7.3))
       '@umoteam/editor-external':
         specifier: 10.1.0
         version: 10.1.0(highlight.js@11.11.2)(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.3)(vue@3.5.42(typescript@5.7.3))
@@ -5936,7 +5936,7 @@ snapshots:
 
   '@umoteam/editor-external@10.1.0(highlight.js@11.11.2)(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.3)(vue@3.5.42(typescript@5.7.3))':
     dependencies:
-      '@umoteam/editor': 11.1.1(patch_hash=425033945d0c3f5a608c372378aaa0c89b02ca8f414524b3f98479620d90dcc2)(highlight.js@11.11.2)(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.3)(vue@3.5.42(typescript@5.7.3))
+      '@umoteam/editor': 11.1.1(patch_hash=d78ff4e67ed202181f68c7625ad4378239c9b00b2d32577d3f473ec52262a743)(highlight.js@11.11.2)(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.3)(vue@3.5.42(typescript@5.7.3))
       '@umoteam/viewer': 1.2.0(highlight.js@11.11.2)(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.3)(vue@3.5.42(typescript@5.7.3))
       echarts: 6.1.0
       katex: 0.18.2
@@ -5949,7 +5949,7 @@ snapshots:
       - prosemirror-view
       - vue
 
-  '@umoteam/editor@11.1.1(patch_hash=425033945d0c3f5a608c372378aaa0c89b02ca8f414524b3f98479620d90dcc2)(highlight.js@11.11.2)(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.3)(vue@3.5.42(typescript@5.7.3))':
+  '@umoteam/editor@11.1.1(patch_hash=d78ff4e67ed202181f68c7625ad4378239c9b00b2d32577d3f473ec52262a743)(highlight.js@11.11.2)(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.3)(vue@3.5.42(typescript@5.7.3))':
     dependencies:
       '@eslint/object-schema': 3.0.2
       '@floating-ui/dom': 1.7.5
@@ -6012,7 +6012,7 @@ snapshots:
 
   '@umoteam/viewer@1.2.0(highlight.js@11.11.2)(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.3)(vue@3.5.42(typescript@5.7.3))':
     dependencies:
-      '@umoteam/editor': 11.1.1(patch_hash=425033945d0c3f5a608c372378aaa0c89b02ca8f414524b3f98479620d90dcc2)(highlight.js@11.11.2)(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.3)(vue@3.5.42(typescript@5.7.3))
+      '@umoteam/editor': 11.1.1(patch_hash=d78ff4e67ed202181f68c7625ad4378239c9b00b2d32577d3f473ec52262a743)(highlight.js@11.11.2)(prosemirror-model@1.25.11)(prosemirror-state@1.4.4)(prosemirror-view@1.42.3)(vue@3.5.42(typescript@5.7.3))
       '@vueuse/core': 13.9.0(vue@3.5.42(typescript@5.7.3))
       default-passive-events: 4.0.0
       zod: 4.6.6
