@@ -9,6 +9,7 @@ from lib.db.hooks import (
     after_commit,
     run_after_commit_hooks,
 )
+from lib.db.like import LIKE_ESCAPE, escape_like
 from lib.db.mixins import TimestampMixin, UuidPrimaryKeyMixin
 from lib.db.readonly_source import (
     ReadOnlySqlSource,
@@ -17,6 +18,7 @@ from lib.db.readonly_source import (
 )
 
 __all__ = [
+    "LIKE_ESCAPE",
     "NAMING_CONVENTION",
     "AfterCommitHook",
     "CrudBase",
@@ -28,6 +30,7 @@ __all__ = [
     "UuidPrimaryKeyMixin",
     "after_commit",
     "commit_before_receipt",
+    "escape_like",
     "make_declarative_base",
     "quote_identifier",
     "run_after_commit_hooks",
