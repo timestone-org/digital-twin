@@ -65,6 +65,8 @@ export function sourceIsUsed(
 }
 
 const CODE = /^[A-Za-z_][A-Za-z0-9_]*$/u
+/** 单份模板允许配置的第三方 API 来源上限，与后端 `TemplateBody.api_sources` 一致。 */
+export const MAX_API_SOURCES = 10
 /** 单个来源可映射的字段数，与后端 `api_source.MAX_COLUMNS` 一致。 */
 export const MAX_API_COLUMNS = 300
 
