@@ -38159,7 +38159,7 @@
     },
     "/api/v1/platform/dashboard-bindings/{binding_id}": {
       "delete": {
-        "description": "删绑定。\n\nArgs: binding_id, session, _write。",
+        "description": "删绑定。\n\nArgs: binding_id, session, write。",
         "operationId": "delete_binding_api_v1_platform_dashboard_bindings__binding_id__delete",
         "parameters": [
           {

@@ -18,6 +18,9 @@ from platform_server.apps.dashboard.schemas import (
     BindingOut,
     BindingUpdateIn,
 )
+from platform_server.apps.dashboard.services.binding_rules import (
+    check_field_keys,
+)
 from platform_server.apps.dashboard.services.changes import given_changes
 from platform_server.apps.dashboard.services.dashboard_service import (
     bump_version,
@@ -84,7 +87,11 @@ async def create_binding(
         transform_json=payload.transform_json,
     )
     await _check(
-        state=state, binding=binding, context=context, should_check_compute=True
+        session=session,
+        state=state,
+        binding=binding,
+        context=context,
+        should_check_compute=True,
     )
     binding_crud.add(session, binding)
     bump_version(dashboard)
@@ -109,8 +116,16 @@ async def update_binding(
     binding, dashboard = await locked_binding(session, binding_id)
     state = await load_state(session, dashboard.id)
     previous = binding_draft_of(binding, field_path="")
-    binding_crud.apply_changes(binding, given_changes(payload))
+    changes = given_changes(payload)
+    binding_crud.apply_changes(binding, changes)
+    if (
+        previous.source_kind == "opcua"
+        and binding.source_kind != "opcua"
+        and "node_key" not in changes
+    ):
+        binding.node_key = None
     await _check(
+        session=session,
         state=state,
         binding=binding,
         context=context,
@@ -130,13 +145,27 @@ async def update_binding(
 
 
 async def delete_binding(
-    session: AsyncSession, *, binding_id: uuid.UUID
+    session: AsyncSession,
+    *,
+    binding_id: uuid.UUID,
+    context: ValidationContext | None = None,
 ) -> None:
-    """删绑定。
+    """删绑定；当提供校验上下文时拒绝在非实体钉死数组槽留下索引断层。
 
-    Args: session, binding_id。
+    Args: session, binding_id, context。
     """
     binding, dashboard = await locked_binding(session, binding_id)
+    if context is not None:
+        state = await load_state(session, dashboard.id)
+        module_types = {node.id: node.module_type for node in state.nodes}
+        remaining = binding_drafts(
+            state.bindings_of(binding.node_id), dropped_id=binding.id
+        )
+        raise_if_invalid(
+            check_field_keys(
+                remaining, module_types=module_types, catalog=context.catalog
+            )
+        )
     bump_version(dashboard)
     _logger.info(
         "dashboard_binding_deleted", "绑定已删除", binding_id=str(binding.id)
@@ -174,6 +203,7 @@ async def require_binding(
 
 async def _check(
     *,
+    session: AsyncSession,
     state: DashboardState,
     binding: DashboardBinding,
     context: ValidationContext,
@@ -181,7 +211,7 @@ async def _check(
 ) -> None:
     """把改动后的这个节点的绑定过一遍校验。
 
-    Args: state, binding, context。
+    Args: session, state, binding, context, should_check_compute。
     """
     draft = binding_draft_of(
         binding,
@@ -198,6 +228,7 @@ async def _check(
             nodes=node_drafts(state.nodes),
             bindings=binding_drafts(siblings, replaced=draft),
             context=context,
+            session=session,
         )
     )
 

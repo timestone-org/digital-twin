@@ -25,6 +25,7 @@ from platform_server.apps.collect.errors import (
     PointCodeTaken,
     PointInvalid,
     PointNotFound,
+    SourceNotFound,
 )
 from platform_server.apps.collect.models import CollectPoint
 from platform_server.apps.collect.schemas import (
@@ -63,6 +64,7 @@ from timeseries import compose_node_key
 
 _logger = get_logger("platform.collect.point")
 POINT_CODE_CONSTRAINT = "uq_collect_points_source_id_code"
+POINT_SOURCE_FK_CONSTRAINT = "fk_collect_points_source_id"
 
 
 async def list_points(
@@ -314,6 +316,8 @@ async def _insert_points(
 
     Args: session, source_id, items。
     """
+    # ⚠ 跨进程校验寻址时已释放读事务，落库前重锁数据源以串行化并发删源
+    await source_service.require_source(session, source_id, should_lock=True)
     raise_if_duplicated_codes([item.code for item in items])
     codes = [item.code for item in items]
     taken = await point_crud.taken_codes(session, source_id, codes)
@@ -335,14 +339,17 @@ async def _insert_points(
 
 
 async def _flush_new_points(session: AsyncSession) -> None:
-    """落这一批。并发撞上同编码按 409 收敛：查重那一步挡不住同时到的请求。
+    """落这一批。并发撞上同编码按 409 收敛，数据源刚被删按 404 收敛。
 
     Args: session。
     """
     try:
         await session.flush()
     except IntegrityError as error:
-        if violated_constraint(error) != POINT_CODE_CONSTRAINT:
+        constraint = violated_constraint(error)
+        if constraint == POINT_SOURCE_FK_CONSTRAINT:
+            raise SourceNotFound("数据源不存在") from error
+        if constraint != POINT_CODE_CONSTRAINT:
             raise
         raise PointCodeTaken(
             "有点位编码刚被其他请求创建，本批未保存，请刷新后重试"

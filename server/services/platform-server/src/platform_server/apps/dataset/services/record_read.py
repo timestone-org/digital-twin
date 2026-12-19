@@ -18,6 +18,7 @@ from lib.utils.timeutils import to_utc
 from lib.web import CursorPage, CursorParams, decode_cursor, encode_cursor
 from platform_server.apps.dataset.crud import (
     RecordWindow,
+    column_crud,
     record_crud,
     table_crud,
 )
@@ -227,6 +228,7 @@ class LatestByCode:
     collect_mode: str
     collect_interval_ms: int
     is_enabled: bool
+    column_keys: frozenset[str] = frozenset()
 
 
 async def read_latest_by_code(
@@ -236,6 +238,7 @@ async def read_latest_by_code(
     table = await table_crud.get_by_code(session, code)
     if table is None:
         return None
+    columns = await column_crud.list_by_table(session, table.id)
     latest = await read_latest(session, table_id=table.id)
     return LatestByCode(
         ts=latest.ts,
@@ -243,6 +246,7 @@ async def read_latest_by_code(
         collect_mode=table.collect_mode,
         collect_interval_ms=table.collect_interval_ms,
         is_enabled=table.is_enabled,
+        column_keys=frozenset(item.key for item in columns),
     )
 
 

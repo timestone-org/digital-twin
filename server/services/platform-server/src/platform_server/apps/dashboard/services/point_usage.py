@@ -39,8 +39,10 @@ async def dashboards_binding(
     """
     if not node_keys:
         return {}
-    # ⚠ `archive` 的点位写在取数说明里、`node_key` 列留空，只看列会漏掉历史绑定
+    # ⚠ 只统计仍处于 opcua / archive 模式的绑定；切换为 static/computed/dataset
+    # 后即便残留历史 node_key 也不应阻止删点
     point_key = case(
+        (DashboardBinding.source_kind == "opcua", DashboardBinding.node_key),
         (
             DashboardBinding.source_kind == "archive",
             func.coalesce(
@@ -48,13 +50,16 @@ async def dashboards_binding(
                 DashboardBinding.node_key,
             ),
         ),
-        else_=DashboardBinding.node_key,
+        else_=None,
     )
     rows = await session.execute(
         select(point_key, Dashboard.id, Dashboard.name)
         .join(DashboardNode, DashboardBinding.node_id == DashboardNode.id)
         .join(Dashboard, DashboardNode.dashboard_id == Dashboard.id)
-        .where(point_key.in_(list(node_keys)))
+        .where(
+            DashboardBinding.source_kind.in_(("opcua", "archive")),
+            point_key.in_(list(node_keys)),
+        )
         .order_by(Dashboard.name.asc(), Dashboard.id.asc())
     )
     counted: dict[str, dict[uuid.UUID, BoundDashboard]] = {}

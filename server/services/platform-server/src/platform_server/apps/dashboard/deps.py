@@ -11,6 +11,9 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
+from platform_server.apps.collect.services.point_reference_lock import (
+    lock_point_references,
+)
 from platform_server.apps.dashboard.catalog import (
     DASHBOARD_EDIT,
     DASHBOARD_MANAGE,
@@ -47,7 +50,9 @@ def get_validation_context(
     Args: container。
     """
     return ValidationContext(
-        catalog=container.module_catalog, points=container.points
+        catalog=container.module_catalog,
+        points=container.points,
+        lock_point_references=lock_point_references,
     )
 
 
