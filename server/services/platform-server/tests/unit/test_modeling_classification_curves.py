@@ -347,20 +347,40 @@ def test_the_empty_calibration_bins_are_left_out() -> None:
 
 
 def test_the_f1_on_an_all_negative_threshold_is_undefined() -> None:
-    """⚠ 一行都没判成正类、也一个真正类都没有时 F1 给 `None` 不给 0——印成 0
-    会被读成「这个阈值上模型全判错了」，而实际是这个数没有定义。"""
+    """⚠ 全判负类、缺正类或 P=R=0 时 F1 给 `None` 不给 0，与分类指标卡对齐。"""
     made = grid_items(
         Curves(
-            grid=(ThresholdCount(0.9, 0, 0, 5, 0),),
-            positives=0,
-            negatives=5,
+            grid=(
+                ThresholdCount(0.9, 0, 0, 5, 0),
+                ThresholdCount(0.8, 0, 0, 3, 2, is_all_negative=True),
+                ThresholdCount(0.7, 0, 2, 3, 0),
+                ThresholdCount(0.6, 0, 2, 1, 2),
+            ),
+            positives=2,
+            negatives=3,
             auc=None,
             average_precision=None,
-            positive_rate=0.0,
+            positive_rate=0.4,
         )
     )
-    assert made[0]["value"] is None
+    assert [row["value"] for row in made] == [None, None, None, None]
     assert made[0]["tn"] == 5
+    assert made[1]["name"] == "全判负类"
+
+
+def test_all_negative_grid_f1_matches_classification_metrics_card() -> None:
+    """全判负类时阈值网格 F1 与同屏分类指标卡均为 None，不再同屏打架。"""
+    blocks = ran(scored(((0.0, 0.0, 0.1), (1.0, 0.0, 0.4)))).report()
+    card = {item["key"]: item["value"] for item in items_of(blocks, "分类指标")}
+    grid = block_of(blocks, "阈值网格").payload
+    marked = next(
+        item for item in grid["items"] if item["threshold"] == grid["baseline"]
+    )
+    assert card["precision"] is None
+    assert card["recall"] == pytest.approx(0.0)
+    assert card["f1"] is None
+    assert marked["name"] == "全判负类"
+    assert marked["value"] is None
 
 
 def test_a_single_class_test_set_refuses_to_draw_the_two_curves() -> None:
