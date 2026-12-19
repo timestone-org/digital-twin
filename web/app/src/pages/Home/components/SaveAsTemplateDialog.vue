@@ -66,7 +66,11 @@ function submit(): void {
     :description="dashboard === null ? undefined : `源屏：${dashboard.name}`"
     width="34rem"
     :close-on-backdrop="!loading"
-    @update:model-value="emit('update:open', $event)"
+    @update:model-value="
+      (nextOpen) => {
+        if (!loading) emit('update:open', nextOpen)
+      }
+    "
   >
     <div class="flex flex-col gap-4">
       <DtNotice icon="layers">
@@ -91,7 +95,11 @@ function submit(): void {
         variant="ghost"
         intent="neutral"
         :disabled="loading"
-        @click="emit('update:open', false)"
+        @click="
+          () => {
+            if (!loading) emit('update:open', false)
+          }
+        "
       >
         取消
       </DtButton>

@@ -20,6 +20,7 @@ const codeError = ref('')
 const isSaving = ref(false)
 
 async function create(): Promise<void> {
+  if (isSaving.value) return
   const trimmedName = name.value.trim()
   const trimmedCode = code.value.trim()
   codeError.value =
@@ -49,11 +50,16 @@ async function create(): Promise<void> {
 
 <template>
   <DtModal
-    v-model="isOpen"
+    :model-value="isOpen"
     width="40rem"
     :dirty="isDirty"
     :close-on-backdrop="!isSaving"
     title="新建报告模板"
+    @update:model-value="
+      (nextOpen) => {
+        if (!isSaving) isOpen = nextOpen
+      }
+    "
   >
     <div class="flex flex-col gap-3">
       <DtInput v-model="name" label="报告名称" size="sm" />
@@ -79,7 +85,11 @@ async function create(): Promise<void> {
         variant="ghost"
         intent="neutral"
         :disabled="isSaving"
-        @click="isOpen = false"
+        @click="
+          () => {
+            if (!isSaving) isOpen = false
+          }
+        "
       >
         取消
       </DtButton>

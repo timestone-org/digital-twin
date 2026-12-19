@@ -208,7 +208,11 @@ async function copyLink(): Promise<void> {
     :description="dashboard?.name"
     width="38rem"
     :close-on-backdrop="!busy"
-    @update:model-value="emit('update:open', $event)"
+    @update:model-value="
+      (nextOpen) => {
+        if (!busy) emit('update:open', nextOpen)
+      }
+    "
   >
     <div class="flex flex-col gap-4">
       <DtNotice v-if="isPublic" intent="success" icon="share">
@@ -289,7 +293,11 @@ async function copyLink(): Promise<void> {
           variant="ghost"
           intent="neutral"
           :disabled="busy"
-          @click="emit('update:open', false)"
+          @click="
+            () => {
+              if (!busy) emit('update:open', false)
+            }
+          "
         >
           取消
         </DtButton>
