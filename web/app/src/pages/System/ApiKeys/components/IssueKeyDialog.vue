@@ -1,12 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 签发一枚 API 密钥。
- *
- * ⚠ 归属账号是这个表单最要紧的一格：密钥的权限**完全等于**该账号的权限。
- * 给一个全权账号发密钥，就是把一把不过期的全权钥匙交出去——所以这里把
- * 「该账号有哪些权限」摆在表单里，而不是让人凭账号名去猜。
- *
- * ⚠ 有效期没有「不填即永久」这一档：`null` 要主动选。
+ * @fileoverview API 密钥签发弹窗，支持选择归属账号、填写用途与有效期并提交签发。
  */
 import { computed, ref, shallowRef, watch } from 'vue'
 import type { DtSelectOption, UserListItem } from '@dt/contracts'
@@ -19,7 +13,7 @@ import { useFormDirty } from '@/composables/useFormDirty'
 import * as apiKeys from '@/api/apiKeys'
 import { describeError } from '@/composables/useAsyncList'
 
-/** 有效期档位。`''` 是「未选」，`0` 编码「永不过期」。 */
+// 有效期档位选项
 const TTL_OPTIONS: readonly DtSelectOption[] = [
   { value: '90', label: '90 天' },
   { value: '365', label: '1 年' },
@@ -27,7 +21,7 @@ const TTL_OPTIONS: readonly DtSelectOption[] = [
   { value: '0', label: '永不过期' },
 ]
 
-const NEVER = '0'
+const NEVER = '0' // 永不过期选项值
 
 const props = defineProps<{
   modelValue: boolean
@@ -44,19 +38,32 @@ const ttl = ref('365')
 const busy = ref(false)
 const error = ref<string | null>(null)
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty([userId, name, ttl], () => props.modelValue)
 
 const picked = shallowRef<UserListItem | null>(null)
 const selectedLabel = computed(() =>
   picked.value ? userLabel(picked.value) : '',
 )
+/**
+ * 格式化归属账号显示文本。
+ * @param user 账号信息
+ */
 function userLabel(user: UserListItem): string {
   return `${user.username}（${user.role.name}）`
 }
+/**
+ * 将账号列表转换为下拉选项。
+ * @param users 账号列表
+ */
 function optionsOf(users: UserListItem[]): DtSelectOption[] {
   return users.map((user) => ({ value: user.id, label: userLabel(user) }))
 }
+/**
+ * 分页查询可选归属账号。
+ * @param q 搜索关键词
+ * @param page 页码
+ * @param signal 请求取消信号
+ */
 function readUsers(q: string, page: number, signal: AbortSignal) {
   return admin.listUsers({ page, size: 200, q: q || undefined }, signal)
 }
@@ -71,10 +78,10 @@ watch(
     ttl.value = '365'
     error.value = null
   },
-  // 组件在「已经是打开态」时挂载，只监听变化的 watch 一次都不会跑
   { immediate: true },
 )
 
+/** 校验表单并提交签发 API 密钥。 */
 async function onSubmit(): Promise<void> {
   if (!userId.value || !name.value.trim()) {
     error.value = '请选择归属账号并填写用途'
@@ -128,7 +135,6 @@ async function onSubmit(): Promise<void> {
         @select="picked = $event"
       />
 
-      <!-- 摆出权限码，而不是让人凭账号名猜这把钥匙能开哪些门 -->
       <DtNotice v-if="picked" intent="warning" icon="shield">
         <p class="m-0">
           密钥将继承该账号所属角色「{{ picked.role.name }}」的全部权限。

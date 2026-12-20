@@ -1,17 +1,4 @@
-"""模块清单的收窄：整份清单一次给不得，按需给。
-
-⚠ 整份清单六万多字符。原样塞进上下文，技能正文与工具结果就都被挤出去了——
-表现是助手忽然「忘了」自己刚查到的点位。所以列表只给认模块要的那几格，
-配置字段得点名要某一个模块才展开（渐进披露）。
-
-⚠ 收窄之后**仍然是唯一真源**：这里不补任何清单里没有的字段。补出来的东西
-写进配置存得下去、也不报错，画面上表现为「配了没反应」。
-
-展开一个模块时给的是「配置字段全表 + 两张图例 + 预设索引」：图例说的是每一档
-`type` 该写什么形状的值（模型没有属性面板可看，只能靠它），预设索引说的是有哪
-几套现成观感。⚠ 预设的**值**不在这一层给——八套预设一万多字符，而模型多半只会
-用其中一套；要哪一套再带 `preset` 调一次（渐进披露，与整表不给说明同一个道理）。
-"""
+"""提供模块清单的分页名片视图、单模块详情展开与预设读取能力。"""
 
 from typing import Any, cast
 
@@ -21,9 +8,9 @@ from ai_assistant.apps.chat.services.tools.pagination import ToolPage
 def brief_of(
     module: dict[str, object], *, has_description: bool = True
 ) -> dict[str, Any]:
-    """一个模块的名片：认出它是谁、摆多大、有几个槽、什么时候用它。
+    """生成单个模块的名片摘要。
 
-    Args: module, has_description（是否带说明）。
+    Args: module, has_description。
     """
     return {
         **_description_of(module, has_description),
@@ -35,8 +22,6 @@ def brief_of(
         "default_size": _size_of(module.get("default_size")),
         "slots": [_slot_of(one) for one in _list_of(module.get("bindings"))],
         "config_field_count": len(_list_of(module.get("config_schema"))),
-        # ⚠ 这两格必须在名片上：装不装得下子节点、是不是钉在页头页脚，决定的是
-        # 「这个模块能不能这么摆」。缺了它们模型只能试一次、被拒、再换一个
         "is_container": bool(module.get("is_container")),
         "region": module.get("region"),
     }
@@ -45,7 +30,7 @@ def brief_of(
 def catalog_of(
     body: object, keyword: str | None, arguments: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """按分类与关键词分页列模块名片；Args: body, keyword, arguments。"""
+    """按分类与关键词分页返回模块名片。Args: body, keyword, arguments。"""
     given = arguments or {}
     page = ToolPage.parse(given)
     modules = [_as_body(one) for one in _list_of(_as_body(body).get("modules"))]
@@ -73,18 +58,9 @@ def catalog_of(
 
 
 def detail_of(body: object, preset_id: str | None) -> dict[str, Any]:
-    """展开一个模块：配置字段全表 + 绑定槽 + 两张图例 + 预设索引。
+    """展开单个模块详情，或返回指定预设配置。
 
-    ⚠ 图例（`field_types` / `binding_data_types`）不是可有可无的装饰：模型没有
-    属性面板可看，`type: "enum"` 那一格该写 `options[].value` 里的哪一个、
-    `type: "image"` 那一格接不接 CSS 渐变，只有图例说得出来。少了它，模型写进去
-    的值形状不对，而值存得下去、也不报错。
-
-    ⚠ 预设只给索引不给值：八套预设一万多字符，模型多半只会用其中一套。
-    要哪一套就带 `preset_id` 再调一次。
-
-    Args: body（服务端的模块详情）, preset_id（展开哪一套预设，不要就给
-        None）。
+    Args: body, preset_id。
     """
     module = _as_body(body)
     if preset_id is not None:
@@ -102,12 +78,9 @@ def detail_of(body: object, preset_id: str | None) -> dict[str, Any]:
         "content_keys": _list_of(module.get("content_keys")),
         "slots": [_slot_of(one) for one in _list_of(module.get("bindings"))],
     }
-    # 出厂就落库的那几个键。⚠ 与字段的 `default` 不是一回事：那个不落库、
-    # 只在渲染时兜底，读一个新节点的配置看不见它
     seeded = module.get("default_config")
     if isinstance(seeded, dict) and seeded:
         out["default_config"] = seeded
-    # 这一段由整页子编辑器接管，形状不在清单里——照猜着写进去不报错也不渲染
     sub_editor = module.get("sub_editor")
     if isinstance(sub_editor, dict):
         out["sub_editor"] = sub_editor
@@ -121,10 +94,7 @@ def detail_of(body: object, preset_id: str | None) -> dict[str, Any]:
 
 
 def _preset_index(module: dict[str, object]) -> list[dict[str, Any]]:
-    """预设的目录页：只有 id、名字与一句话，没有值。
-
-    Args: module。
-    """
+    """提取模块预设的索引列表。Args: module。"""
     index: list[dict[str, Any]] = []
     for one in _list_of(module.get("config_presets")):
         body = _as_body(one)
@@ -140,13 +110,7 @@ def _preset_index(module: dict[str, object]) -> list[dict[str, Any]]:
 
 
 def _preset_of(module: dict[str, object], preset_id: str) -> dict[str, Any]:
-    """一套预设的完整配置。
-
-    ⚠ 找不到时给的是可选清单而不是空表：预设 id 记岔了是常事，回一张空表
-    模型就以为这个模块没有预设，转头去逐个字段凑那套观感。
-
-    Args: module, preset_id。
-    """
+    """读取模块下指定预设的完整配置或返回可选索引。Args: module, preset_id。"""
     wanted = preset_id.strip()
     for one in _list_of(module.get("config_presets")):
         body = _as_body(one)
@@ -176,10 +140,7 @@ def _preset_of(module: dict[str, object], preset_id: str) -> dict[str, Any]:
 
 
 def _detail_note(module: dict[str, object], *, has_presets: bool) -> str:
-    """展开结果末尾那段话：怎么写、哪几件事写了也不生效。
-
-    Args: module, has_presets（这个模块有没有预设）。
-    """
+    """生成模块详情的配置写入提示。Args: module, has_presets。"""
     parts = [
         "改配置用 dashboard.set_config，`path` 就是 config_schema 里的 `key`"
         "（子字段接在后面，如 ['scale','ticks']）；数组字段增删项用 "
@@ -206,13 +167,7 @@ def _detail_note(module: dict[str, object], *, has_presets: bool) -> str:
 def _description_of(
     module: dict[str, object], has_description: bool
 ) -> dict[str, Any]:
-    """名片上的那段说明；不该给或上游没给时整格不出现。
-
-    ⚠ 上游缺这一格时不编一句顶上：编出来的说明会被模型当成事实，
-    照着它去配一个并不存在的槽。
-
-    Args: module, has_description。
-    """
+    """按需提取模块说明字段。Args: module, has_description。"""
     given = module.get("description")
     if not has_description or not isinstance(given, str) or not given.strip():
         return {}
@@ -222,11 +177,13 @@ def _description_of(
 def _matching(
     modules: list[dict[str, object]], keyword: str
 ) -> list[dict[str, object]]:
+    """按关键词筛选匹配的模块列表。Args: modules, keyword。"""
     needle = keyword.strip().lower()
     return [one for one in modules if needle in _searchable(one)]
 
 
 def _searchable(module: dict[str, object]) -> str:
+    """拼装模块用于关键词匹配的小写检索文本。Args: module。"""
     words = module.get("keywords")
     parts = [str(module.get("type")), str(module.get("display_name"))]
     if isinstance(words, list):
@@ -235,15 +192,7 @@ def _searchable(module: dict[str, object]) -> str:
 
 
 def _slot_of(slot: object) -> dict[str, Any]:
-    """一个绑定槽的形状。
-
-    子槽保留自己的类型、名称和时序约束，不能从父槽推断。
-    ⚠ `is_entity_pinned` 必须在：它决定「这个槽有几行」——钉行的槽行数跟着
-    配置里的实体走、绑一部分是常态；列表式的槽行由绑定条数决定且索引必须
-    连续，中间空一格会被服务端拒。两种槽的写法不一样，认错就白写一轮。
-
-    Args: slot。
-    """
+    """标准化单个绑定槽的对外描述。Args: slot。"""
     body = _as_body(slot)
     fields = [_sub_slot_of(one) for one in _list_of(body.get("array_fields"))]
     out: dict[str, Any] = {
@@ -266,11 +215,12 @@ def _slot_of(slot: object) -> dict[str, Any]:
 
 
 def _sub_slot_of(slot: object) -> dict[str, Any]:
-    """保留子槽类型、名称、时序与必填约束。Args: slot。"""
+    """标准化数组子槽的对外描述。Args: slot。"""
     return _slot_of(slot)
 
 
 def _size_of(given: object) -> dict[str, Any]:
+    """提取模块尺寸约束字段。Args: given。"""
     body = _as_body(given)
     return {
         key: body[key]
@@ -280,14 +230,14 @@ def _size_of(given: object) -> dict[str, Any]:
 
 
 def _as_body(given: object) -> dict[str, object]:
+    """将输入收窄为字符串键字典。Args: given。"""
     if not isinstance(given, dict):
         return {}
-    # ⚠ 收窄一次而不是遍历重建：`isinstance` 从 `object` narrow 出来的是
-    # `dict[Unknown, Unknown]`，遍历它的键值同样是未知的
     return cast("dict[str, object]", given)
 
 
 def _list_of(given: object) -> list[object]:
+    """将输入收窄为列表。Args: given。"""
     if not isinstance(given, list):
         return []
     return cast("list[object]", given)

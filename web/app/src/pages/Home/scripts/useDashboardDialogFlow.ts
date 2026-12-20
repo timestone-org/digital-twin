@@ -1,10 +1,4 @@
-/**
- * @fileoverview 大屏那几个弹窗的落库：建屏（三种起手方式）、读导入包、导入、
- * 跑一次自检。事件由聚合组件发，这里只管请求、忙碌态与提示。
- *
- * ⚠ 建屏与导入都可能回一串接不上的绑定，所以结果留在 `created` 里等着被摆出来，
- * 而不是跑完就丢——静默咽掉会让人以为拿到的是一张能用的屏。
- */
+/** @fileoverview 大屏新建、导入包读取、导入与校验弹窗的业务操作与状态。 */
 import { computed, onScopeDispose, ref, type ComputedRef, type Ref } from 'vue'
 import { useToast } from '@dt/ui'
 import type { DashboardExportPayload, UnresolvedBinding } from '@dt/contracts'
@@ -21,13 +15,14 @@ import {
   type ImportChoice,
 } from './workbenchWrites'
 
+/** 大屏弹窗流程的状态与操作集合。 */
 export interface DashboardDialogFlow {
   busy: Ref<boolean>
   validating: Ref<boolean>
   validation: Ref<ValidationReport | null>
-  /** 选好并解析成功的导入包；没选或已用掉时为 null。 */
+  /** 当前已就绪的导入包内容。 */
   payload: Ref<DashboardExportPayload | null>
-  /** 最近一次建屏 / 导入的结果，供未解析绑定弹窗与「去预览」用。 */
+  /** 最近一次创建或导入的大屏结果。 */
   created: Ref<CreatedDashboard | null>
   unresolved: ComputedRef<UnresolvedBinding[]>
   pick: (file: File) => Promise<void>
@@ -39,6 +34,7 @@ export interface DashboardDialogFlow {
   clearValidation: () => void
 }
 
+/** 大屏弹窗流程共享的提示与状态上下文。 */
 interface Context {
   toast: ReturnType<typeof useToast>
   busy: Ref<boolean>
@@ -46,7 +42,11 @@ interface Context {
   payload: Ref<DashboardExportPayload | null>
 }
 
-/** 建成的屏记在 `created` 里：未解析绑定要接着它弹。 */
+/**
+ * 执行大屏创建或导入任务并记录结果。
+ * @param context 共享提示与状态上下文
+ * @param task 创建或导入任务
+ */
 async function build(
   context: Context,
   task: () => Promise<CreatedDashboard>,
@@ -65,6 +65,12 @@ async function build(
   }
 }
 
+/**
+ * 将已选导入包导入指定项目。
+ * @param context 共享提示与状态上下文
+ * @param projectId 目标项目标识
+ * @param choice 导入选项
+ */
 async function runImport(
   context: Context,
   projectId: string,
@@ -77,6 +83,7 @@ async function runImport(
   return done
 }
 
+/** 提供大屏新建、导入与校验弹窗的状态管理与操作。 */
 export function useDashboardDialogFlow(): DashboardDialogFlow {
   const context: Context = {
     toast: useToast(),
@@ -93,7 +100,10 @@ export function useDashboardDialogFlow(): DashboardDialogFlow {
   const validating = ref(false)
   const validation = ref<ValidationReport | null>(null)
 
-  /** 跑一次自检。失败也要收尾，否则弹窗会一直停在转圈上。 */
+  /**
+   * 对指定大屏执行配置校验。
+   * @param dashboardId 待校验的大屏标识
+   */
   async function validate(dashboardId: string): Promise<void> {
     validating.value = true
     validation.value = null
@@ -110,6 +120,7 @@ export function useDashboardDialogFlow(): DashboardDialogFlow {
     })
   }
 
+  /** 清空当前大屏校验状态与结果。 */
   function clearValidation(): void {
     validator.cancel()
     validating.value = false

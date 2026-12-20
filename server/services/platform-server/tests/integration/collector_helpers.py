@@ -1,8 +1,4 @@
-"""聚合采集器用例共用的时间轴与跑一拍的捷径。
-
-时间轴写死：`NOW` 落在 05:00Z 那个**还开着**的桶里，故最后一个已关闭的桶恒为
-`CLOSED`（04:00Z）。断言里的时刻因此全是可手写的常量。
-"""
+"""提供聚合采集器集成用例共用的固定时间轴与执行辅助函数。"""
 
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -23,22 +19,18 @@ from platform_server.apps.dataset.services.collect_run import (
 )
 from platform_server.apps.dataset.services.dirty import DatasetDirtyLog
 
-SHANGHAI = "Asia/Shanghai"
-HOUR = timedelta(hours=1)
-HOUR_MS = 3_600_000
-# 一拍的「此刻」。当前桶是 05:00Z（还开着），最后一个已关闭的桶是 04:00Z
-NOW = datetime(2026, 8, 24, 5, 30, tzinfo=UTC)
-CLOSED = datetime(2026, 8, 24, 4, 0, tzinfo=UTC)
-POINT = "meter_kwh"
+SHANGHAI = "Asia/Shanghai"  # 测试默认时区
+HOUR = timedelta(hours=1)  # 小时时间跨度
+HOUR_MS = 3_600_000  # 小时毫秒数
+NOW = datetime(2026, 8, 24, 5, 30, tzinfo=UTC)  # 固定测试当前时刻
+CLOSED = datetime(2026, 8, 24, 4, 0, tzinfo=UTC)  # 最近已关闭小时桶
+POINT = "meter_kwh"  # 默认测试点位编码
 
 
 async def aggregate_table(
     client: httpx.AsyncClient, **overrides: Any
 ) -> dict[str, Any]:
-    """建一张按小时聚合的台账。
-
-    Args: client, overrides。
-    """
+    """创建按小时聚合的测试台账。Args: client, overrides。"""
     return await create_table(
         client,
         collect_mode="aggregate",
@@ -55,9 +47,9 @@ async def run_pass(
     now: datetime = NOW,
     tail: int = 0,
 ) -> RunOutcome | None:
-    """跑一拍并提交，让提交后的报脏钩子照常发出去。
+    """执行一轮聚合采集并提交结果及提交后钩子。
 
-    Args: context, runner（报脏口与归档写入者）, table_id, now, tail。
+    Args: context, runner, table_id, now, tail。
     """
     dirty_log, writer = runner
     outcome = await collect_table(
@@ -79,10 +71,7 @@ async def run_pass(
 async def rows_of(
     client: httpx.AsyncClient, table_id: str
 ) -> list[dict[str, Any]]:
-    """一张台账当前的全部数据行，按时间升序。
-
-    Args: client, table_id。
-    """
+    """查询台账当前全部数据行并按时间升序返回。Args: client, table_id。"""
     response = await client.get(
         f"/api/v1/platform/dataset-tables/{table_id}/records",
         params={"size": 50},
@@ -93,10 +82,7 @@ async def rows_of(
 
 
 async def watermark_of(context: AppContext, table_id: str) -> datetime | None:
-    """库里那张台账此刻的水位。
-
-    Args: context, table_id。
-    """
+    """查询指定台账当前的采集水位时刻。Args: context, table_id。"""
     table = await table_crud.get(context.session, uuid.UUID(table_id))
     assert table is not None
     await context.session.refresh(table)
@@ -106,10 +92,7 @@ async def watermark_of(context: AppContext, table_id: str) -> datetime | None:
 async def set_watermark(
     context: AppContext, table_id: str, moment: datetime
 ) -> None:
-    """把水位挪到某一刻，好让这一拍能覆盖多个桶。
-
-    Args: context, table_id, moment。
-    """
+    """将指定台账的采集水位设置为目标时刻。Args: context, table_id, moment。"""
     table = await table_crud.get(context.session, uuid.UUID(table_id))
     assert table is not None
     table.last_collected_ts = moment

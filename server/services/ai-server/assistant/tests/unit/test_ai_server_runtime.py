@@ -37,10 +37,11 @@ from llmcore.catalog import ModelCatalog
 from llmcore.embedding_wire import EmbeddingRequest
 from llmcore.endpoints import EmbeddingEndpoint
 
-SECRET_32 = "unit-secret-0123456789abcdefghij"
+SECRET_32 = "unit-secret-0123456789abcdefghij"  # 测试用共享密钥
 
 
 def _caller() -> CallerContext:
+    """构造具备知识库与助手管理权限的测试调用者。"""
     return CallerContext(
         user_id=uuid.uuid4(),
         username="ops",
@@ -50,6 +51,7 @@ def _caller() -> CallerContext:
 
 
 def _knowledge_settings() -> KnowledgeSettings:
+    """构造最小可用的知识服务测试配置。"""
     return KnowledgeSettings(
         postgres_host="localhost",
         postgres_user="dt",
@@ -66,6 +68,7 @@ def _knowledge_settings() -> KnowledgeSettings:
 
 
 def _assistant_settings() -> AssistantSettings:
+    """构造最小可用的助手服务测试配置。"""
     return AssistantSettings(
         postgres_host="localhost",
         postgres_user="dt",
@@ -78,6 +81,10 @@ def _assistant_settings() -> AssistantSettings:
 
 
 def _request_with_state(**attrs: object) -> Request:
+    """构造挂载指定应用状态属性的测试请求。
+
+    Args: attrs。
+    """
     app = FastAPI()
     for key, value in attrs.items():
         setattr(app.state, key, value)
@@ -93,13 +100,23 @@ def _request_with_state(**attrs: object) -> Request:
 
 
 class _FakeParamStore:
+    """提供内存级运行参数覆盖存储假对象。"""
+
     def __init__(self, *, is_width_supported: bool = True) -> None:
+        """初始化参数存储与向量宽度支持标志。
+
+        Args: is_width_supported。
+        """
         self.saved: dict[str, object] = {}
         self.is_width_supported = is_width_supported
 
     async def read_overrides(
         self, _session: AsyncSession, *, should_lock: bool = False
     ) -> dict[str, object]:
+        """读取当前保存的参数覆盖快照。
+
+        Args: _session, should_lock。
+        """
         assert isinstance(should_lock, bool)
         return dict(self.saved)
 
@@ -109,17 +126,32 @@ class _FakeParamStore:
         overrides: dict[str, object],
         _actor_id: str,
     ) -> None:
+        """写入新的参数覆盖快照。
+
+        Args: _session, overrides, _actor_id。
+        """
         self.saved = dict(overrides)
 
     async def supports_width(self, _session: AsyncSession, _width: int) -> bool:
+        """返回模拟的向量维度宽度支持结果。
+
+        Args: _session, _width。
+        """
         return self.is_width_supported
 
 
 class _FakeCatalogCache:
+    """提供返回固定嵌入维度的模型目录缓存假对象。"""
+
     def __init__(self, dimensions: int | None) -> None:
+        """初始化模拟目录缓存的嵌入维度。
+
+        Args: dimensions。
+        """
         self._dimensions = dimensions
 
     async def confirm_current(self) -> ModelCatalog:
+        """返回当前模拟的模型目录。"""
         if self._dimensions is None:
             return ModelCatalog.from_wire({})
         return ModelCatalog.from_wire(
@@ -153,6 +185,7 @@ class _FakeCatalogCache:
 
 
 async def test_catalog_container_requires_owner_and_wires_llm_parts() -> None:
+    """验证目录容器构建要求宿主并正确装配模型组件。"""
     with pytest.raises(ValueError, match="至少启用一个"):
         build_catalog_container(AISettings(), None)
 
@@ -180,6 +213,7 @@ async def test_catalog_container_requires_owner_and_wires_llm_parts() -> None:
 
 
 async def test_runtime_param_defaults_and_assignment_dimension_check() -> None:
+    """验证运行参数默认配置读取与分配模型维度校验。"""
     k_defaults = _knowledge_settings()
     a_defaults = _assistant_settings()
     k_container = cast(
@@ -205,6 +239,10 @@ async def test_runtime_param_defaults_and_assignment_dimension_check() -> None:
 async def test_knowledge_runtime_param_write_and_revert(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证知识服务运行参数写入与恢复默认值。
+
+    Args: monkeypatch。
+    """
     defaults = _knowledge_settings()
     store = _FakeParamStore(is_width_supported=True)
     monkeypatch.setattr(params_services, "knowledge_store", store)
@@ -212,6 +250,7 @@ async def test_knowledge_runtime_param_write_and_revert(
 
     @asynccontextmanager
     async def sessions():
+        """产出模拟异步数据库会话。"""
         yield fake_session
 
     container = cast(
@@ -256,6 +295,10 @@ async def test_knowledge_runtime_param_write_and_revert(
 async def test_knowledge_runtime_param_reset_conflict_and_mismatch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证运行参数重置冲突保护与维度不匹配拦截。
+
+    Args: monkeypatch。
+    """
     defaults = _knowledge_settings()
     store = _FakeParamStore(is_width_supported=True)
     monkeypatch.setattr(params_services, "knowledge_store", store)
@@ -263,6 +306,7 @@ async def test_knowledge_runtime_param_reset_conflict_and_mismatch(
 
     @asynccontextmanager
     async def sessions():
+        """产出模拟异步数据库会话。"""
         yield fake_session
 
     actor = _caller()
@@ -303,6 +347,10 @@ async def test_knowledge_runtime_param_reset_conflict_and_mismatch(
 async def test_runtime_param_validation_rejects_unknown_combo_and_layout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证运行参数拒绝未知键、非法组合与不支持的向量布局。
+
+    Args: monkeypatch。
+    """
     defaults = _knowledge_settings()
     store = _FakeParamStore(is_width_supported=False)
     monkeypatch.setattr(params_services, "knowledge_store", store)
@@ -339,20 +387,31 @@ async def test_runtime_param_validation_rejects_unknown_combo_and_layout(
 def test_configured_loader_reads_overrides_and_disposes_database(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证配置加载器读取覆盖值并在结束后释放数据库连接。
+
+    Args: monkeypatch。
+    """
     defaults = _knowledge_settings()
     store = _FakeParamStore(is_width_supported=True)
     monkeypatch.setattr(params_services, "knowledge_store", store)
     disposed: list[bool] = []
 
     class _FakeDb:
+        """记录释放调用的假数据库封装。"""
+
         def __init__(self, **_kwargs: object) -> None:
-            pass
+            """初始化假数据库实例。
+
+            Args: _kwargs。
+            """
 
         @asynccontextmanager
         async def session(self):
+            """产出模拟异步数据库会话。"""
             yield cast("AsyncSession", object())
 
         async def dispose(self) -> None:
+            """记录数据库连接已释放。"""
             disposed.append(True)
 
     monkeypatch.setattr(params_services, "Database", _FakeDb)
@@ -364,6 +423,10 @@ def test_configured_loader_reads_overrides_and_disposes_database(
 async def test_point_embeddings_embed_endpoint_succeeds_and_wraps_failures(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证点位嵌入接口成功返回向量并封装上游失败。
+
+    Args: monkeypatch。
+    """
     sig = "a" * 64
     profile = PointEmbeddingProfile(
         EmbeddingEndpoint(
@@ -383,11 +446,19 @@ async def test_point_embeddings_embed_endpoint_succeeds_and_wraps_failures(
     async def fake_profile(
         _db: object, _cipher: object
     ) -> PointEmbeddingProfile:
+        """返回预设的点位嵌入配置。
+
+        Args: _db, _cipher。
+        """
         return profile
 
     async def fake_embed(
         _profile: PointEmbeddingProfile, texts: list[str]
     ) -> list[list[float]]:
+        """为每条输入文本返回固定测试向量。
+
+        Args: _profile, texts。
+        """
         return [[1.0, 0.0] for _ in texts]
 
     monkeypatch.setattr(point_api, "load_profile", fake_profile)
@@ -402,6 +473,10 @@ async def test_point_embeddings_embed_endpoint_succeeds_and_wraps_failures(
     async def boom(
         _profile: PointEmbeddingProfile, _texts: list[str]
     ) -> list[list[float]]:
+        """模拟上游嵌入调用异常。
+
+        Args: _profile, _texts。
+        """
         raise RuntimeError("upstream down")
 
     monkeypatch.setattr(point_api, "embed_texts", boom)
@@ -412,6 +487,7 @@ async def test_point_embeddings_embed_endpoint_succeeds_and_wraps_failures(
 
 
 def _funasr_row() -> LlmProvider:
+    """构造含无效模型项与损坏密文的 FunASR 供应商记录。"""
     return LlmProvider(
         id=uuid.uuid4(),
         name="funasr-1",
@@ -435,10 +511,18 @@ def _funasr_row() -> LlmProvider:
 async def test_provider_service_skips_bad_models_and_guards_funasr_decrypt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证供应商解析跳过无效模型项并拦截无法解密的 FunASR 密钥。
+
+    Args: monkeypatch。
+    """
     row = _funasr_row()
     assert [m.name for m in provider_service.models_of(row)] == ["2pass"]
 
     async def return_row(_session: object, _pid: uuid.UUID) -> LlmProvider:
+        """返回预设的供应商记录。
+
+        Args: _session, _pid。
+        """
         return row
 
     monkeypatch.setattr(provider_service.crud.provider, "get", return_row)
@@ -453,7 +537,16 @@ async def test_provider_service_skips_bad_models_and_guards_funasr_decrypt(
 async def test_provider_deps_reject_missing_and_disabled_catalog(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证供应商依赖在记录缺失或目录未启用时抛出对应错误。
+
+    Args: monkeypatch。
+    """
+
     async def missing(_session: object, _pid: uuid.UUID) -> LlmProvider | None:
+        """模拟未找到供应商记录。
+
+        Args: _session, _pid。
+        """
         return None
 
     monkeypatch.setattr(provider_service.crud.provider, "get", missing)

@@ -15,11 +15,14 @@ from ai_assistant.upstream.point_matches import PointMatch, PointMatches
 
 
 class Schema(TypedDict):
+    """JSON Schema 对象结构定义。"""
+
     properties: dict[str, dict[str, object]]
     required: list[str]
 
 
 def read_platform_schemas() -> dict[str, Schema]:
+    """读取平台 OpenAPI 文档中的模式定义。"""
     path = Path(__file__).parents[4] / "platform-server" / "openapi.json"
     return cast(
         "dict[str, Schema]",
@@ -28,6 +31,7 @@ def read_platform_schemas() -> dict[str, Schema]:
 
 
 def assert_matches_schema(actual: Schema, expected: Schema) -> None:
+    """校验实际与预期的 JSON Schema 契约一致。Args: actual, expected。"""
     assert actual["properties"].keys() == expected["properties"].keys()
     assert set(actual["required"]) == set(expected["required"])
     for key, value in actual["properties"].items():
@@ -38,7 +42,6 @@ def assert_matches_schema(actual: Schema, expected: Schema) -> None:
             expected["properties"][key].get("const")
         )
         if key == "source_protocol":
-            # 读取者先行扩展；完整约定见本服务 ADR-0001。
             produced = expected["properties"][key].get("enum")
             assert isinstance(produced, list)
             assert {"modbus_tcp", "opcua"} <= set(produced)
@@ -56,7 +59,7 @@ def assert_matches_schema(actual: Schema, expected: Schema) -> None:
 
 
 def json_value_key(value: object) -> tuple[str, object]:
-    """常量与枚举按 JSON 类型比较，数字保留数学相等语义。"""
+    """生成用于按 JSON 语义比较常量与枚举的规范键。Args: value。"""
     if isinstance(value, bool):
         return ("boolean", value)
     if isinstance(value, (int, float)):
@@ -78,6 +81,7 @@ def json_value_key(value: object) -> tuple[str, object]:
 
 
 def test_point_search_models_match_platform_openapi() -> None:
+    """验证语义检索响应模型与平台 OpenAPI 定义一致。"""
     schemas = read_platform_schemas()
     for model, name in (
         (PointMatch, "PointMatchOut"),
@@ -100,6 +104,7 @@ def test_point_search_models_match_platform_openapi() -> None:
 def test_reader_accepts_legacy_and_http_platform_schemas(
     protocols: list[str],
 ) -> None:
+    """验证读取端兼容旧版与扩展后的协议枚举。Args: protocols。"""
     schema = deepcopy(read_platform_schemas()["PointMatchOut"])
     schema["properties"]["source_protocol"]["enum"] = protocols
     assert_matches_schema(
@@ -113,6 +118,7 @@ def test_reader_accepts_legacy_and_http_platform_schemas(
     ids=["unknown-protocol", "missing-legacy-protocol"],
 )
 def test_producer_protocol_drift_is_rejected(protocols: list[str]) -> None:
+    """验证生产端协议枚举漂移会被契约校验拒绝。Args: protocols。"""
     schema = deepcopy(read_platform_schemas()["PointMatchOut"])
     schema["properties"]["source_protocol"]["enum"] = protocols
     with pytest.raises(AssertionError):
@@ -127,6 +133,7 @@ def test_producer_protocol_drift_is_rejected(protocols: list[str]) -> None:
     ids=["unknown-protocol", "missing-legacy-protocol"],
 )
 def test_reader_protocol_drift_is_rejected(protocols: list[str]) -> None:
+    """验证读取端协议枚举漂移会被契约校验拒绝。Args: protocols。"""
     actual = cast("Schema", deepcopy(PointMatch.model_json_schema()))
     actual["properties"]["source_protocol"]["enum"] = protocols
     with pytest.raises(AssertionError):
@@ -135,6 +142,7 @@ def test_reader_protocol_drift_is_rejected(protocols: list[str]) -> None:
 
 @pytest.mark.parametrize("drift", ["field", "required", "type", "nullable"])
 def test_non_protocol_shape_drift_is_rejected(drift: str) -> None:
+    """验证非协议字段的结构漂移会被契约校验拒绝。Args: drift。"""
     schema = deepcopy(read_platform_schemas()["PointMatchOut"])
     if drift == "field":
         del schema["properties"]["name"]
@@ -151,6 +159,7 @@ def test_non_protocol_shape_drift_is_rejected(drift: str) -> None:
 
 
 def test_tool_describes_semantics_and_upstream_bounds() -> None:
+    """验证点位搜索工具描述包含语义说明与上游参数边界。"""
     spec = next(one for one in SERVER_SPECS if one.name == "points.search")
     assert "语义" in spec.description
     assert "points.detail" in spec.description
@@ -165,6 +174,7 @@ def test_tool_describes_semantics_and_upstream_bounds() -> None:
 def test_candidate_collection_shape_drift_is_rejected(
     side: str, drift: str
 ) -> None:
+    """验证候选集合字段的结构漂移会被契约校验拒绝。Args: side, drift。"""
     expected = deepcopy(read_platform_schemas()["PointMatchesOut"])
     actual = cast("Schema", deepcopy(PointMatches.model_json_schema()))
     changed = expected if side == "producer" else actual
@@ -188,6 +198,7 @@ def test_candidate_collection_shape_drift_is_rejected(
 def test_all_candidate_schema_field_drift_is_rejected(
     side: str, drift: str, name: str
 ) -> None:
+    """验证候选对象所有字段的契约漂移均会被拒绝。Args: side, drift, name。"""
     model = PointMatch if name == "PointMatchOut" else PointMatches
     for field in model.model_fields:
         expected = deepcopy(read_platform_schemas()[name])
@@ -199,6 +210,7 @@ def test_all_candidate_schema_field_drift_is_rejected(
 
 
 def apply_field_drift(schema: Schema, field: str, drift: str) -> None:
+    """向指定模式字段注入单一类型的契约变异。Args: schema, field, drift。"""
     match drift:
         case "field":
             del schema["properties"][field]
@@ -230,6 +242,7 @@ class SingleNamePointMatch(PointMatch):
 
 @pytest.mark.parametrize("side", ["producer", "consumer"])
 def test_single_value_candidate_literals_are_rejected(side: str) -> None:
+    """验证单值字面量契约会被契约校验拒绝。Args: side。"""
     single = cast("Schema", SingleNamePointMatch.model_json_schema())
     assert single["properties"]["name"]["const"] == "ONLY_NAME"
     actual = cast("Schema", PointMatch.model_json_schema())
@@ -243,6 +256,7 @@ def test_single_value_candidate_literals_are_rejected(side: str) -> None:
 
 
 def test_single_value_literal_rejects_an_ordinary_http_candidate() -> None:
+    """验证单值字面量模型会拒绝普通 HTTP 候选点位。"""
     point = {
         "id": "point",
         "node_key": "source:temperature",
@@ -264,6 +278,7 @@ def test_single_value_literal_rejects_an_ordinary_http_candidate() -> None:
 
 @pytest.mark.parametrize("side", ["producer", "consumer"])
 def test_nullable_field_constant_null_is_rejected(side: str) -> None:
+    """验证可空字段被收窄为恒定 null 时会被拒绝。Args: side。"""
     actual = cast("Schema", deepcopy(PointMatch.model_json_schema()))
     expected = deepcopy(read_platform_schemas()["PointMatchOut"])
     changed = expected if side == "producer" else actual
@@ -282,6 +297,10 @@ def test_nullable_field_constant_null_is_rejected(side: str) -> None:
 def test_json_constant_and_enum_type_drift_is_rejected(
     keyword: str, actual_value: object, expected_value: object
 ) -> None:
+    """验证常量与枚举值的 JSON 类型漂移会被拒绝。
+
+    Args: keyword, actual_value, expected_value。
+    """
     actual = cast("Schema", deepcopy(PointMatch.model_json_schema()))
     expected = deepcopy(read_platform_schemas()["PointMatchOut"])
     actual["properties"]["is_enabled"][keyword] = (
@@ -317,6 +336,10 @@ def test_json_constant_and_enum_type_drift_is_rejected(
 def test_json_constant_and_enum_equal_values_are_accepted(
     keyword: str, actual_value: object, expected_value: object
 ) -> None:
+    """验证 JSON 语义等价的常量与枚举值可通过校验。
+
+    Args: keyword, actual_value, expected_value。
+    """
     actual = cast("Schema", deepcopy(PointMatch.model_json_schema()))
     expected = deepcopy(read_platform_schemas()["PointMatchOut"])
     actual["properties"]["is_enabled"][keyword] = (

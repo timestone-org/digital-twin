@@ -1,15 +1,9 @@
 /**
- * @fileoverview info-list 的八套配置预设：参考仓那八个各写一遍的列表类模块，
- * 逐值落成这里的八组配置（MODULE_INFO_CARD_DESIGN §1.3）。
- *
- * ⚠ 每套都把「观感」那 32 个键写全，且簇内子键顺序与该字段 `default` 逐字相同。
- * 应用预设是**浅合并**：少写一个键，上一套留在 configJson 里的那个值就原样残留，
- * 而点亮判定做的是子集比较、照样把按钮点亮——既错了又没有任何提示。
- * ⚠ 场景预设会改变告警、筛选与时刻策略，属性面板会在提示中明确说明
- * 内容覆盖风险。`title` / `items` / `noRowsText` 不由预设修改。
+ * @fileoverview 信息列表模块的配置预设列表，提供多种常用列表布局与告警场景配置。
  */
 import type { ConfigPreset } from '@dt/contracts'
 
+// 信息列表模块配置预设列表
 export const INFO_LIST_PRESETS: ConfigPreset[] = [
   {
     id: 'row-list',
@@ -88,7 +82,6 @@ export const INFO_LIST_PRESETS: ConfigPreset[] = [
       valueColor: 'var(--accent-secondary)',
       valueGlow: 0,
       unitPlace: 'column',
-      // ⚠ 单位列与数值行同字号：列宽由它推算，跟着读数走才不会把单位挤出去
       unitSize: 13,
       subSource: 'aux',
       subLabel: '',
@@ -166,7 +159,6 @@ export const INFO_LIST_PRESETS: ConfigPreset[] = [
       },
       extras: [],
       thousands: true,
-      // 指标的达标线逐块不同，没有一组通用阈值可以出厂预置
       alarmOn: 'value',
       rowFilter: 'all',
       rowSort: 'docOrder',
@@ -225,7 +217,6 @@ export const INFO_LIST_PRESETS: ConfigPreset[] = [
         { label: '流量', unit: 'm³/h', precision: 1 },
       ],
       thousands: true,
-      // 能源类型是静态元数据不是值驱动的：五色走逐行「固定颜色」
       alarmOn: 'value',
       rowFilter: 'all',
       rowSort: 'docOrder',
@@ -338,7 +329,6 @@ export const INFO_LIST_PRESETS: ConfigPreset[] = [
       },
       extras: [],
       thousands: true,
-      // 水温色相梯度：高危在前，求值器按声明序取首个命中
       rules: [
         {
           op: 'gt',
@@ -428,8 +418,6 @@ export const INFO_LIST_PRESETS: ConfigPreset[] = [
       },
       extras: [],
       thousands: true,
-      // ⚠ 三条严重度都填 normal：工单状态不是「正常/预警/危险」，
-      //   填高严重度会让每一条待执行工单都把整行点成告警态
       rules: [
         {
           op: 'eq',
@@ -509,7 +497,6 @@ export const INFO_LIST_PRESETS: ConfigPreset[] = [
       },
       extras: [],
       thousands: true,
-      // 报警线逐个点位不同，没有一组通用阈值可以出厂预置
       alarmOn: 'value',
       rowFilter: 'alarm',
       rowSort: 'severity',

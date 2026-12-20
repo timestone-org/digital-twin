@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview Word 导入、转换进度及丢失清单确认。 */
+/** @fileoverview Word 文档导入、转换进度追踪与结果确认创建模板弹窗。 */
 import { useFormDirty } from '@/composables/useFormDirty'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { DtButton, DtFilePicker, DtInput, DtModal, DtNotice } from '@dt/ui'
@@ -24,7 +24,7 @@ const emit = defineEmits<{
 }>()
 const imported = ref<ReportSchemas['ImportResultOut'] | null>(null)
 const busy = ref(false)
-/** 建模板的请求在飞；只有这一步关窗会丢回执，转换中关窗不受影响。 */
+/** 是否正在提交模板创建请求。 */
 const creating = ref(false)
 const status = ref('选择不超过 10 MB 的 .docx 文件')
 const error = ref('')
@@ -39,6 +39,7 @@ const dirty = useFormDirty([name, code], () => props.modelValue)
 const raced = useRacedFetch()
 let timer: ReturnType<typeof setTimeout> | undefined
 let isRestoring = false
+/** 取消进行中的请求与轮询计时器并复位忙碌状态。 */
 function stop(): void {
   raced.cancel()
   if (timer) clearTimeout(timer)
@@ -59,6 +60,7 @@ watch(
     if (jobId.value && !isTerminal.value) void resume()
   },
 )
+/** 保存当前导入任务的恢复记录。 */
 function persist(): void {
   if (isRestoring) return
   const record = jobId.value
@@ -66,6 +68,7 @@ function persist(): void {
     : null
   canRecover.value = writeImportRecovery(identity.value, record)
 }
+/** 按当前登录账号恢复未完成的导入任务状态。 */
 function restoreForAccount(): void {
   const record = readImportRecovery(identity.value)
   isRestoring = true
@@ -80,14 +83,14 @@ function restoreForAccount(): void {
   if (props.modelValue && record) void resume()
 }
 /**
- * 弹窗的开合请求。⚠ 创建在飞时不许关：关窗会作废这次请求，模板照样建出来，
- * 界面却既不跳转也不清恢复记录。
- * @param open 要开还是要关
+ * 处理弹窗开关状态变更，创建提交中禁止关闭。
+ * @param open 目标开关状态
  */
 function onModelValue(open: boolean): void {
   if (!open && creating.value) return
   emit('update:modelValue', open)
 }
+/** 重置弹窗表单与导入任务状态。 */
 function reset(): void {
   stop()
   jobId.value = null
@@ -99,10 +102,15 @@ function reset(): void {
   status.value = '选择不超过 10 MB 的 .docx 文件'
   canRecover.value = true
 }
+/** 丢弃当前导入任务状态并清除恢复记录。 */
 function discard(): void {
   reset()
   writeImportRecovery(identity.value, null)
 }
+/**
+ * 校验并上传用户选择的 Word 文件以发起导入转换。
+ * @param files 选中的文件列表
+ */
 async function select(files: File[]): Promise<void> {
   const file = files[0]
   if (!file) return
@@ -135,6 +143,10 @@ async function select(files: File[]): Promise<void> {
     settled: () => undefined,
   })
 }
+/**
+ * 查询指定转换任务的最新状态。
+ * @param id 转换任务标识
+ */
 async function poll(id: string): Promise<void> {
   await raced.run((signal) => api.getReportRender(id, signal), {
     ok: receive,
@@ -146,6 +158,10 @@ async function poll(id: string): Promise<void> {
     settled: () => undefined,
   })
 }
+/**
+ * 处理轮询返回的任务详情并决定完成或继续轮询。
+ * @param job 转换任务详情
+ */
 function receive(job: ReportRenderDetail): void {
   if (job.status === 'succeeded') {
     finish(job)
@@ -162,6 +178,10 @@ function receive(job: ReportRenderDetail): void {
     job.status === 'pending' ? '文件已上传，等待后台转换' : '正在转换 Word'
   timer = setTimeout(() => void poll(job.id), 2000)
 }
+/**
+ * 接收转换完成结果并更新界面提示。
+ * @param job 转换任务详情
+ */
 function finish(job: ReportRenderDetail): void {
   imported.value = job.imported ?? null
   isTerminal.value = true
@@ -173,17 +193,20 @@ function finish(job: ReportRenderDetail): void {
   }
   status.value = '转换完成，请检查以下提示后创建模板'
 }
+/** 响应放弃导入按钮点击，创建提交中忽略操作。 */
 function onDiscardClick(): void {
   if (creating.value) return
   discard()
 }
 
+/** 继续查询尚未结束的导入转换任务。 */
 async function resume(): Promise<void> {
   if (!jobId.value || busy.value) return
   error.value = ''
   busy.value = true
   await poll(jobId.value)
 }
+/** 校验导入模板信息并提交创建报告模板。 */
 async function create(): Promise<void> {
   const result = imported.value
   if (!result) return
@@ -211,7 +234,6 @@ async function create(): Promise<void> {
       }),
     {
       ok: (report) => {
-        // 清掉这一份导入：留着的话下次打开还能拿同一份内容再建一次
         discard()
         emit('created', report)
         emit('update:modelValue', false)

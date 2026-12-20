@@ -7,19 +7,19 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from platform_server.apps.dataset.services import report_formula
 from platform_server.apps.report.schemas.common import Granularity
 
-_PERIOD_PATTERNS = {
+_PERIOD_PATTERNS = {  # 各粒度报告期格式匹配模式
     "day": r"^(\d{4})-(\d{2})-(\d{2})$",
     "month": r"^(\d{4})-(\d{2})$",
     "quarter": r"^(\d{4})Q([1-4])$",
     "year": r"^(\d{4})$",
 }
-_MONTHS = {"month": 1, "quarter": 3, "year": 12}
-_EPSILON = timedelta(microseconds=1)
+_MONTHS = {"month": 1, "quarter": 3, "year": 12}  # 报告期粒度对应月数
+_EPSILON = timedelta(microseconds=1)  # 半开区间边界微秒偏移
 
 
 @dataclass(frozen=True)
 class WindowOptions:
-    """相对报告期的取数参数。"""
+    """相对报告期的取数窗口选项。"""
 
     offset: int = 0
     window: str | None = None
@@ -27,7 +27,7 @@ class WindowOptions:
 
 
 def parse_period(period: str, granularity: Granularity) -> datetime:
-    """解析为 UTC 日历占位时刻。Args: period, granularity。"""
+    """将报告期文本解析为占位 UTC 时刻。Args: period, granularity。"""
     match = re.fullmatch(_PERIOD_PATTERNS[granularity], period)
     if match is None:
         raise ValueError("报告期格式与粒度不匹配")
@@ -41,7 +41,7 @@ def parse_period(period: str, granularity: Granularity) -> datetime:
 
 
 def format_period(moment: datetime, granularity: Granularity) -> str:
-    """格式化业务日历上的报告期。Args: moment, granularity。"""
+    """将时刻格式化为指定粒度的报告期文本。Args: moment, granularity。"""
     if granularity == "quarter":
         return f"{moment.year:04d}Q{(moment.month - 1) // 3 + 1}"
     patterns = {"day": "%Y-%m-%d", "month": "%Y-%m", "year": "%Y"}
@@ -49,7 +49,7 @@ def format_period(moment: datetime, granularity: Granularity) -> str:
 
 
 def shift(moment: datetime, granularity: Granularity, offset: int) -> datetime:
-    """移动整数个日历报告期。Args: moment, granularity, offset。"""
+    """按粒度平移整数个报告期。Args: moment, granularity, offset。"""
     if granularity == "day":
         return moment + timedelta(days=offset)
     months = moment.year * 12 + moment.month - 1 + _MONTHS[granularity] * offset
@@ -59,7 +59,7 @@ def shift(moment: datetime, granularity: Granularity, offset: int) -> datetime:
 def bounds(
     period: str, granularity: Granularity, zone: tzinfo
 ) -> tuple[datetime, datetime]:
-    """报告期的左闭右开边界。Args: period, granularity, zone。"""
+    """计算报告期的左闭右开时间边界。Args: period, granularity, zone。"""
     start = parse_period(period, granularity).replace(tzinfo=zone)
     return start, shift(start, granularity, 1)
 
@@ -67,7 +67,7 @@ def bounds(
 def resolve_window(
     period: str, granularity: Granularity, zone: tzinfo, options: WindowOptions
 ) -> tuple[datetime, datetime]:
-    """解析有界窗口。Args: period, granularity, zone, options。"""
+    """计算有界时间窗口。Args: period, granularity, zone, options。"""
     start = shift(
         parse_period(period, granularity).replace(tzinfo=zone),
         granularity,
@@ -83,7 +83,6 @@ def resolve_window(
             )
     if options.window:
         spec = report_formula.parse_window(options.window)
-        # ⚠ 半开上界 end 是下一天零点，today 窗口须锚在区间内最后一微秒
         anchor = (
             (end.astimezone(UTC) - _EPSILON).astimezone(zone)
             if spec.is_today

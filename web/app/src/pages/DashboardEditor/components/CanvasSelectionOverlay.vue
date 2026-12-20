@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 画布顶层分离交互覆盖层：渲染悬停/Alt 透视预览框、选中轮廓、
- * 4 边抓取区、8 向缩放手柄与单选顶部微型操控胶囊。
- * ⚠ 外层与选中框本体 `pointer-events: none`，保证中间面积完全透传：选中底层大模块后
- * 依然可直接点击上方任意小模块，而手柄/边框/顶部把手浮在最顶层随时可抓。
+ * @fileoverview 画布顶层选中交互覆盖层，渲染悬停透视框、选中轮廓、边缘拖拽区、缩放手柄及单选操控栏。
  */
 import type { GetModuleManifest } from '@dt/runtime'
 import { DtIcon } from '@dt/ui'
@@ -20,9 +17,9 @@ const props = defineProps<{
   overlays: readonly SelectedOverlayItem[]
   hoverPreview: HoverPreview | null
   getManifest: GetModuleManifest
-  /** 单选时才给手柄与操控胶囊：多选状态下拖手柄改谁的尺寸没有定义。 */
+  /** 是否显示缩放手柄与单选操控栏。 */
   hasHandles: boolean
-  /** 画布生效倍率；浮标、手柄与边框抓手按倍率补偿，缩放后依然清晰可点。 */
+  /** 画布当前生效倍率。 */
   scale: number
 }>()
 
@@ -33,6 +30,7 @@ const emit = defineEmits<{
   'toggle-lock': [nodeId: string]
 }>()
 
+/** 单个缩放手柄的位置与光标配置。 */
 interface Handle {
   id: string
   dir: ResizeDir
@@ -40,6 +38,7 @@ interface Handle {
   cursor: string
 }
 
+// 八方向缩放手柄配置表
 const HANDLES: readonly Handle[] = [
   {
     id: 'nw',
@@ -91,12 +90,15 @@ const HANDLES: readonly Handle[] = [
   },
 ]
 
-const EDGES = ['top', 'bottom', 'left', 'right'] as const
+const EDGES = ['top', 'bottom', 'left', 'right'] as const // 可用于拖拽移动的四条边框方向
 
 const safeScale = computed(() => (props.scale > 0 ? props.scale : 1))
 const invScale = computed(() => 1 / safeScale.value)
 
-/** 节点外框在设计坐标系中的绝对定位样式。 */
+/**
+ * 计算节点外框在设计坐标系下的定位样式。
+ * @param placement 节点布局位置信息
+ */
 function boxStyleOf(placement: CanvasPlacement): CSSProperties {
   return {
     left: `${placement.frame.left}px`,
@@ -106,7 +108,10 @@ function boxStyleOf(placement: CanvasPlacement): CSSProperties {
   }
 }
 
-/** 钉位时只留对边一个手柄，锁定节点不出手柄。 */
+/**
+ * 获取选中节点当前可用的缩放手柄列表。
+ * @param item 选中覆盖项
+ */
 function handlesOf(item: SelectedOverlayItem): readonly Handle[] {
   if (!props.hasHandles || item.isLocked) return []
   if (item.pinnedEdge === null) return HANDLES
@@ -116,7 +121,10 @@ function handlesOf(item: SelectedOverlayItem): readonly Handle[] {
   )
 }
 
-/** 手柄与边抓手反向补偿倍率，避免画布缩小时手柄细到抓不住。 */
+/**
+ * 计算缩放手柄的光标与视觉尺寸补偿样式。
+ * @param cursor 光标样式名
+ */
 function handleStyleOf(cursor: string): CSSProperties {
   return {
     cursor,
@@ -124,16 +132,26 @@ function handleStyleOf(cursor: string): CSSProperties {
   }
 }
 
-/** 节点是否可从边框/顶部把手自由拖动（非锁定且非钉位）。 */
+/**
+ * 判断选中节点是否允许自由拖动位置。
+ * @param item 选中覆盖项
+ */
 function canMove(item: SelectedOverlayItem): boolean {
   return !item.isLocked && item.pinnedEdge === null
 }
 
-/** 贴近舞台顶边时把胶囊翻进框内，避免被画布上边缘裁切。 */
+/**
+ * 判断节点是否贴近舞台上边界以便翻转浮标方向。
+ * @param placement 节点布局位置信息
+ */
 function isNearTop(placement: CanvasPlacement): boolean {
   return placement.frame.top * safeScale.value < 32
 }
 
+/**
+ * 计算单选顶部操控胶囊的定位变换样式。
+ * @param placement 节点布局位置信息
+ */
 function chromeBarStyle(placement: CanvasPlacement): CSSProperties {
   const inside = isNearTop(placement)
   return {
@@ -143,6 +161,10 @@ function chromeBarStyle(placement: CanvasPlacement): CSSProperties {
   }
 }
 
+/**
+ * 计算悬停预览标签的定位变换样式。
+ * @param placement 节点布局位置信息
+ */
 function hoverTagStyle(placement: CanvasPlacement): CSSProperties {
   const inside = isNearTop(placement)
   return {
@@ -158,6 +180,11 @@ const hoverLabel = computed(() => {
   return nodeLabelOf(preview.placement.node, props.getManifest)
 })
 
+/**
+ * 返回拖拽把手的提示文案。
+ * @param pinnedEdge 节点钉住的边缘方向
+ * @param isLocked 节点是否已锁定
+ */
 function dragGripTitle(pinnedEdge: PinnedEdge, isLocked: boolean): string {
   if (isLocked) return '节点已锁定，点击右侧锁图标解锁'
   if (pinnedEdge !== null) return '钉位模块仅支持拖拽边缘调高'

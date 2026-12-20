@@ -12,7 +12,7 @@ from platform_server.apps.hvac.models.base import Base
 
 
 class AcDispatch(UuidPrimaryKeyMixin, Base):
-    """与任务业务写入在同一事务留存的可投递记录。"""
+    """记录待投递与已消费的 HVAC 任务信封。"""
 
     __tablename__ = "hvac_dispatches"
 

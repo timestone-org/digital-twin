@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 把一个模型版本绑到一条台账公式上。
- *
- * ⚠ 形参按**位置**对应入口契约（签名的 `inputs`，特征工程之前的列），不按名字，
- * 也不是 `feature_keys`：带独热或时间特征的链上两者个数就不同
- * （docs/MODELING_PLATFORM_DESIGN.md D4）。只有早于签名 2.0 的版本才退回特征列。
- */
+/** @fileoverview 模型版本与台账公式的绑定及换版确认弹窗。 */
 import type { ModelingVersion } from '@dt/contracts'
 import {
   DtButton,
@@ -45,7 +39,6 @@ const fxCode = computed(() =>
   manual.value ? manualCode.value.trim() : (selected.value?.code ?? ''),
 )
 
-/** 按位置排好的形参：入口契约优先，旧版本没有契约时退回特征列。 */
 const slots = computed(() => {
   const inputs = props.version?.signature.inputs ?? []
   if (inputs.length > 0)
@@ -96,6 +89,7 @@ const canSubmit = computed(
     (!needsConfirmation.value || confirmed.value),
 )
 
+/** 校验通过后提交公式绑定或换版请求。 */
 function submit(): void {
   if (!canSubmit.value) return
   const saved = current.value

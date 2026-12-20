@@ -10,6 +10,8 @@ from llmcore.embedding_snapshot import EmbeddingBatch, embedding_identity
 
 
 class CertifiedTestEmbedder:
+    """提供绑定嵌入空间身份的确定性测试嵌入器基类。"""
+
     id: str
     model: str | None
     dimensions: int
@@ -17,6 +19,7 @@ class CertifiedTestEmbedder:
 
     @property
     def space(self) -> EmbeddingSpace | None:
+        """返回当前测试嵌入器对应的嵌入空间标识。"""
         if not self.can_embed or self.model is None:
             return None
         return EmbeddingSpace(
@@ -28,9 +31,11 @@ class CertifiedTestEmbedder:
         )
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """生成输入文本对应的向量列表。Args: texts。"""
         raise NotImplementedError
 
     async def embed_batch(self, texts: Sequence[str]) -> EmbeddingBatch:
+        """生成附带空间身份的向量批次结果。Args: texts。"""
         space = self.space
         if space is None:
             raise EmbeddingUnavailable("fixture unavailable")

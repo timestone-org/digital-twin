@@ -1,4 +1,4 @@
-"""订阅模型的 Responses 流：正文逐段显示，工具只取终态完整参数。"""
+"""提供订阅账号模型的流式响应解码与终态工具调用结算能力。"""
 
 import json
 from collections.abc import AsyncIterator
@@ -30,7 +30,7 @@ _logger = get_logger("llmcore.codex.streaming")
 class CodexChatModel(
     codex._ChatOpenAICodex  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]  # 订阅协议接缝，契约测试守护
 ):
-    """沿用订阅认证与请求约束，在响应终态结算工具调用。"""
+    """提供按终态结算工具调用的订阅账号对话模型。"""
 
     async def _astream(
         self,
@@ -39,7 +39,10 @@ class CodexChatModel(
         run_manager: AsyncCallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> AsyncIterator[ChatGenerationChunk]:
-        """读取订阅响应。Args: messages, stop, run_manager, kwargs。"""
+        """异步流式读取订阅模型响应并输出正文与终态工具调用。
+
+        Args: messages, stop, run_manager, kwargs。
+        """
         token = await self.token_provider.aget_token()
         kwargs["_codex_headers"] = self._build_headers(token.account_id)
         payload = cast(
@@ -80,7 +83,7 @@ class CodexChatModel(
 
 @dataclass
 class ResponseDecoder:
-    """一次响应的文本索引与终态工具结算。"""
+    """管理单次流式响应的内容索引并完成终态工具调用结算。"""
 
     output_version: str | None
     headers: dict[str, object]
@@ -93,7 +96,10 @@ class ResponseDecoder:
     items: OutputItems = field(default_factory=OutputItems)
 
     def decode(self, event: ResponseStreamEvent) -> ChatGenerationChunk | None:
-        """沿用正文转换，仅在响应完成后输出工具。Args: event。"""
+        """解码单条流式事件，仅在响应终态输出完整工具调用。
+
+        Args: event。
+        """
         if self.is_finished:
             return None
         if isinstance(event, ResponseOutputItemAddedEvent):
@@ -120,6 +126,10 @@ class ResponseDecoder:
     def _terminal_content(
         self, terminal: Response
     ) -> tuple[AIMessageChunk, AIMessageChunk]:
+        """结算终态缺失正文与完整工具调用。
+
+        Args: terminal。
+        """
         response = self.items.merge(terminal)
         _log_terminal(response, self.content, len(terminal.output))
         missing, self.current_index = self.content.finish(
@@ -130,6 +140,10 @@ class ResponseDecoder:
     def _convert(
         self, event: ResponseStreamEvent
     ) -> ChatGenerationChunk | None:
+        """将流式事件转换为生成块并记录已输出内容。
+
+        Args: event。
+        """
         self.current_index, self.output_index, self.sub_index, chunk = (
             base._convert_responses_chunk_to_generation_chunk(  # noqa: SLF001  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]  # 上游裸 dict，输出由 HTTP 契约测试守护
                 event,
@@ -153,7 +167,10 @@ class ResponseDecoder:
 def _log_terminal(
     response: Response, content: ContentTracker, terminal_count: int
 ) -> None:
-    """记录有界结构元数据，正文与参数不入日志。Args: response, content。"""
+    """记录响应终态的结构摘要信息。
+
+    Args: response, content, terminal_count。
+    """
     _logger.info(
         "codex_response_terminal",
         "订阅模型响应终态",
@@ -187,7 +204,10 @@ def _log_terminal(
 
 
 def _is_function_event(event: ResponseStreamEvent) -> bool:
-    """识别尚未结算的函数调用事件。Args: event。"""
+    """判断事件是否属于函数调用过程事件。
+
+    Args: event。
+    """
     if event.type in (
         "response.function_call_arguments.delta",
         "response.function_call_arguments.done",
@@ -202,7 +222,10 @@ def _is_function_event(event: ResponseStreamEvent) -> bool:
 
 
 def _final_tools(response: Response, start_index: int) -> AIMessageChunk:
-    """从终态提取完整函数调用。Args: response, start_index。"""
+    """从终态响应中提取并校验完整函数调用块。
+
+    Args: response, start_index。
+    """
     calls: list[ToolCallChunk] = []
     content: list[str | dict[str, Any]] = []
     identities: set[str] = set()
@@ -231,7 +254,10 @@ def _final_tools(response: Response, start_index: int) -> AIMessageChunk:
 
 
 def _check_arguments(arguments: str) -> None:
-    """拒绝截断 JSON 与非对象参数。Args: arguments。"""
+    """校验工具调用参数为完整 JSON 对象。
+
+    Args: arguments。
+    """
     try:
         loaded = cast("object", json.loads(arguments))
     except ValueError as error:

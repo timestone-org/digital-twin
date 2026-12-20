@@ -88,6 +88,11 @@ afterEach(async () => {
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
   vi.restoreAllMocks()
 })
+/**
+ * 从已挂载的编辑器包装组件中提取编辑器实例。
+ * @param wrapper 组件测试包装器。
+ * @param component 编辑器子组件定义。
+ */
 function editorOf(wrapper: VueWrapper, component: Component): Editor {
   const payload: unknown = wrapper
     .findComponent(component)
@@ -101,6 +106,7 @@ function editorOf(wrapper: VueWrapper, component: Component): Editor {
     throw new Error('真实 Umo 编辑器未就绪')
   return payload.editor
 }
+/** 挂载包含预设排版样式文档的报告编辑器并返回包装器与编辑器实例。 */
 async function mountEditor() {
   const ReportEditor = (
     await import('@/pages/Reports/Editor/components/ReportEditor.vue')
@@ -115,11 +121,16 @@ async function mountEditor() {
   )
   return { wrapper, editor: editorOf(wrapper, UmoEditor) }
 }
+/**
+ * 读取编辑器当前文档中的首个段落节点。
+ * @param editor 编辑器实例。
+ */
 function paragraphOf(editor: Editor): ReportDocument | undefined {
   return documentFrom(editor.getJSON()).content?.find(
     (node) => node.type === 'paragraph',
   )
 }
+/** 验证带字体样式的段落与合并单元格表格在 JSON 和 HTML 往返后保留排版属性。 */
 it('字体段落和合并表格在真实 Umo JSON与HTML往返后保留', async () => {
   const { wrapper, editor } = await mountEditor()
   try {
@@ -160,6 +171,10 @@ it('字体段落和合并表格在真实 Umo JSON与HTML往返后保留', async 
     await flushPromises()
   }
 })
+/**
+ * 断言文档中的合并单元格表格保留跨行列与视觉属性。
+ * @param editor 编辑器实例。
+ */
 function expectMergedTable(editor: Editor): void {
   const table = documentFrom(editor.getJSON()).content?.find(
     (node) => node.type === 'table',
@@ -172,6 +187,7 @@ function expectMergedTable(editor: Editor): void {
     background: '#ddeeff',
   })
 }
+/** 验证执行原生缩进命令时会清理导入的精确首行缩进值。 */
 it('用户用原生缩进命令时清理导入的精确首行值', async () => {
   const { wrapper, editor } = await mountEditor()
   try {
@@ -186,10 +202,15 @@ it('用户用原生缩进命令时清理导入的精确首行值', async () => {
     await flushPromises()
   }
 })
+/**
+ * 判断未知值是否为可执行的无参编辑器命令。
+ * @param value 待检查的命令值。
+ */
 function isCommand(value: unknown): value is () => boolean {
   return typeof value === 'function'
 }
 
+/** 验证精确首行缩进经 HTML 回填后执行减少缩进不会发生取整漂移。 */
 it('精确首行经HTML回填后减少缩进不会发生取整漂移', async () => {
   const { wrapper, editor } = await mountEditor()
   try {
@@ -209,6 +230,7 @@ it('精确首行经HTML回填后减少缩进不会发生取整漂移', async () 
   }
 })
 
+/** 验证多种 CSS 单位与负悬挂值在回填后保留，且普通文本编辑不会清除精确缩进。 */
 it('CSS单位和负悬挂值经回填保留，普通编辑不会清掉精确缩进', async () => {
   const { wrapper, editor } = await mountEditor()
   try {

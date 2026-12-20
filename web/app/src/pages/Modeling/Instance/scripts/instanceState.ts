@@ -1,4 +1,4 @@
-/** @fileoverview 模型配置草稿、竞态保护和训练状态轮询。 */
+/** @fileoverview 模型实例编辑器的状态容器、派生状态与上下文重置。 */
 import type {
   ModelingConfigurationDetail,
   ModelingInstance,
@@ -8,6 +8,7 @@ import type {
 import { computed, ref } from 'vue'
 import { isTraining } from '../../scripts/instancePresentation'
 import { parseConfiguration } from './parameters'
+/** 创建模型实例编辑器的响应式状态集合。 */
 export function createState() {
   const instance = ref<ModelingInstance | null>(null)
   const detail = ref<ModelingConfigurationDetail | null>(null)
@@ -58,12 +59,18 @@ export function createState() {
     fieldError,
   }
 }
+/** 模型实例编辑器状态类型。 */
 export type EditorState = ReturnType<typeof createState>
 
+/**
+ * 提取字段错误映射中的第一条错误文案。
+ * @param errors 字段错误消息映射
+ */
 function getFieldError(errors: Record<string, string>): string {
   return Object.values(errors).find(Boolean) ?? ''
 }
 
+/** 创建训练记录、模型版本及其总数的响应式状态。 */
 function createHistory() {
   return {
     runs: ref<ModelingRunSummary[]>([]),
@@ -72,6 +79,10 @@ function createHistory() {
   }
 }
 
+/**
+ * 重置编辑器会话中的实例、配置草稿与历史列表状态。
+ * @param state 待重置的编辑器状态
+ */
 export function resetEditorContext(state: EditorState): void {
   state.sessionRevision.value += 1
   state.busy.value = false

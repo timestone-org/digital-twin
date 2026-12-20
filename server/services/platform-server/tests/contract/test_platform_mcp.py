@@ -1,4 +1,4 @@
-"""远程 MCP 的发现、协议、权限转发与草稿截图契约。"""
+"""验证远程 MCP 的发现、协议校验、权限转发与预览契约。"""
 
 import asyncio
 import json
@@ -27,17 +27,20 @@ from platform_server.apps.mcp.manual import (
 from platform_server.apps.mcp.tools import ToolContext, invoke
 from platform_server.settings import API_PREFIX, Settings
 
-URL = f"{API_PREFIX}/mcp"
-DOC_ID = "891d0394-e0b2-41f1-b4a1-a65ba88bcfe4"
+URL = f"{API_PREFIX}/mcp"  # MCP 服务入口路径
+DOC_ID = "891d0394-e0b2-41f1-b4a1-a65ba88bcfe4"  # 测试用大屏标识
+# 平台接口契约文件
 SCHEMA = Path(__file__).resolve().parents[2] / "openapi.json"
 
 
 @pytest.fixture(scope="module")
 def catalog() -> Catalog:
+    """加载平台接口契约目录测试夹具。"""
     return Catalog(json.loads(SCHEMA.read_text()))
 
 
 def test_discovery_loads_raw_contracts_only_on_demand(catalog: Catalog) -> None:
+    """验证发现接口仅按需返回详细契约并隐藏内部路由。Args: catalog。"""
     groups = catalog.discover("", "")
     assert {
         "design",
@@ -87,6 +90,7 @@ def test_discovery_loads_raw_contracts_only_on_demand(catalog: Catalog) -> None:
 def test_handshake_and_transport_guards(
     settings: Settings, sign: SignHeaders
 ) -> None:
+    """验证 MCP 握手协议与鉴权来源等传输层守卫。Args: settings, sign。"""
     app = build_app(settings)
     client = TestClient(app)
     headers = {"Authorization": "Bearer test", **sign()}
@@ -131,6 +135,7 @@ def test_handshake_and_transport_guards(
 def test_tool_annotations_and_unknown_methods(
     settings: Settings, sign: SignHeaders
 ) -> None:
+    """验证工具元数据标注与未知方法错误响应。Args: settings, sign。"""
     client = TestClient(build_app(settings))
     headers = {"Authorization": "Bearer test", **sign()}
     rpc = {"jsonrpc": "2.0", "id": 1}
@@ -176,6 +181,10 @@ def test_tool_annotations_and_unknown_methods(
 async def test_invalid_inputs_never_leave_the_adapter(
     catalog: Catalog, arguments: dict, message: str
 ) -> None:
+    """验证非法输入在适配器边界被拦截而不向外转发。
+
+    Args: catalog, arguments, message。
+    """
     op = catalog.lookup("projects.read_project")
     arguments.setdefault("path", {"project_id": DOC_ID})
     async with httpx.AsyncClient() as client:
@@ -188,7 +197,10 @@ async def test_invalid_inputs_never_leave_the_adapter(
 async def test_write_uses_registered_route_and_returns_denial(
     catalog: Catalog,
 ) -> None:
+    """验证写工具仅调用已登记路由并透传拒绝结果。Args: catalog。"""
+
     def target(request: httpx.Request) -> httpx.Response:
+        """模拟下游平台接口并返回拒绝响应。Args: request。"""
         assert request.method == "POST"
         assert request.url == "http://edge/api/v1/platform/dashboard-projects"
         assert request.headers["Idempotency-Key"] == "stable"
@@ -226,9 +238,14 @@ async def test_write_uses_registered_route_and_returns_denial(
 async def test_preview_requires_current_authorized_document(
     catalog: Catalog, monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
+    """验证预览操作仅在文档鉴权通过时触发渲染。
+
+    Args: catalog, monkeypatch, status。
+    """
     document = {"id": DOC_ID, "row_version": 8, "nodes": []}
 
     def read(request: httpx.Request) -> httpx.Response:
+        """模拟读取目标大屏文档的响应。Args: request。"""
         assert request.method == "GET"
         assert request.url.path == f"{API_PREFIX}/dashboards/{DOC_ID}"
         return httpx.Response(
@@ -256,6 +273,7 @@ async def test_preview_requires_current_authorized_document(
 def test_invalid_wire_messages_and_discovery_calls(
     settings: Settings, sign: SignHeaders
 ) -> None:
+    """验证非法协议报文错误码与发现工具参数校验。Args: settings, sign。"""
     headers = {"Authorization": "Bearer test", **sign()}
     client = TestClient(build_app(settings), headers=headers)
     response = client.post(
@@ -291,7 +309,10 @@ def test_invalid_wire_messages_and_discovery_calls(
 
 
 async def test_small_module_index_and_gateway_errors(catalog: Catalog) -> None:
+    """验证模块索引精简返回、错误脱敏与预览并发限流。Args: catalog。"""
+
     def target(request: httpx.Request) -> httpx.Response:
+        """模拟模块列表响应与下游异常。Args: request。"""
         if request.url.path.endswith("module-types"):
             return httpx.Response(
                 200,
@@ -334,6 +355,7 @@ async def test_small_module_index_and_gateway_errors(catalog: Catalog) -> None:
 async def test_render_returns_browser_bytes_and_saved_version(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证预览渲染返回图像字节、版本信息且隔离敏感环境。Args: monkeypatch。"""
     png = b"\x89PNG\r\n\x1a\nfixture"
     process = AsyncMock()
     process.communicate.return_value = (png, None)
@@ -355,6 +377,7 @@ async def test_render_returns_browser_bytes_and_saved_version(
 async def test_render_forwards_sample_values_and_labels_simulated_preview(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证预览渲染透传模拟样本并标注模拟状态。Args: monkeypatch。"""
     packet = json.dumps(
         {
             "png": "iVBORw0KGgo=",
@@ -381,6 +404,7 @@ async def test_render_forwards_sample_values_and_labels_simulated_preview(
 
 
 def test_all_operations_describe_their_mcp_call(catalog: Catalog) -> None:
+    """验证所有登记操作均完整描述对应的 MCP 调用契约。Args: catalog。"""
     guide_keys = {
         "usageGuide",
         "moduleContract",
@@ -456,6 +480,7 @@ def test_all_operations_describe_their_mcp_call(catalog: Catalog) -> None:
 
 
 def test_design_preview_preserves_reference_aspect_ratio() -> None:
+    """验证设计预览尺寸保持原始画布宽高比并限制上限。"""
     assert preview._dimensions(
         {"design_width": 1994, "design_height": 994}, "design"
     ) == (1994, 994)
@@ -465,6 +490,7 @@ def test_design_preview_preserves_reference_aspect_ratio() -> None:
 
 
 def test_node_update_header_does_not_promise_a_replay(catalog: Catalog) -> None:
+    """验证节点更新与布局替换操作声明正确的恢复语义。Args: catalog。"""
     update = catalog.describe("design.update_node")
     assert update["recovery"]["mode"] == "verify_before_retry"
     replace = catalog.describe("design.replace_layout")
@@ -474,6 +500,7 @@ def test_node_update_header_does_not_promise_a_replay(catalog: Catalog) -> None:
 def test_guide_matches_all_registered_modules_and_nested_documents(
     catalog: Catalog,
 ) -> None:
+    """验证模块手册覆盖全部已注册模块及嵌套字段。Args: catalog。"""
     modules = load_module_catalog()
     assert set(catalog.authoring["modules"]) == modules.known_types()
     for spec in modules.modules:
@@ -504,6 +531,7 @@ def test_guide_matches_all_registered_modules_and_nested_documents(
 def test_field_current_and_candidate_leave_other_config_untouched(
     catalog: Catalog,
 ) -> None:
+    """验证字段读取与候选变更不影响无关配置并校验版本。Args: catalog。"""
     modules = load_module_catalog()
     node = {
         "id": DOC_ID,
@@ -535,6 +563,7 @@ def test_field_current_and_candidate_leave_other_config_untouched(
 
 
 def test_discovery_and_reference_only_asset_return(catalog: Catalog) -> None:
+    """验证语义检索命中范围与资源引用编码返回。Args: catalog。"""
     modules = load_module_catalog()
     catalog.modules = [m.model_dump() for m in modules.modules]
     assert catalog.discover("", "绑点")["operations"]

@@ -1,13 +1,11 @@
-/**
- * @fileoverview DtToolbar 组件契约：前后常驻槽、宽度收敛到分组浮层、
- * 自定义项/浮层插槽、告警角标透传、禁用保护与卸载清理。
- */
+/** @fileoverview 验证工具栏组件的常驻项布局、溢出收纳、自定义插槽与自适应测宽契约。 */
 import type { DtToolbarItem } from '@dt/contracts'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import DtToolbar from '../../../src/components/DtToolbar/DtToolbar.vue'
 
+// 示例工具栏动态项配置
 const SAMPLE_ITEMS: readonly DtToolbarItem[] = [
   {
     id: 'preview',
@@ -40,7 +38,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 校验工具栏可见项展示、溢出收纳浮层与常驻项保护。 */
 describe('DtToolbar · 可见项与溢出收纳', () => {
+  /** 验证空间充足时全部动态项直接展示且无溢出入口。 */
   it('空间充足时平铺全部动态项且不出现溢出触发器', () => {
     const wrapper = mount(DtToolbar, {
       props: { items: SAMPLE_ITEMS, maxWidth: 400, label: '编辑器工具条' },
@@ -57,6 +57,7 @@ describe('DtToolbar · 可见项与溢出收纳', () => {
     ).toBe(false)
   })
 
+  /** 验证空间收窄时低优先级项收纳进浮层并支持触发后关闭。 */
   it('空间收窄时按优先级收纳低优项，点击后在分组浮层里触发 select 并自动关闭', async () => {
     const wrapper = mount(DtToolbar, {
       attachTo: document.body,
@@ -93,6 +94,7 @@ describe('DtToolbar · 可见项与溢出收纳', () => {
     wrapper.unmount()
   })
 
+  /** 验证前后常驻插槽与固定项在极窄宽度下保持可见。 */
   it('前后常驻插槽与 pinned 项在极窄宽度下始终留在工具栏', () => {
     const items: DtToolbarItem[] = [
       { id: 'conflict', label: '重新加载', icon: 'refresh-cw', pinned: true },
@@ -115,7 +117,9 @@ describe('DtToolbar · 可见项与溢出收纳', () => {
   })
 })
 
+/** 校验工具栏自定义插槽、告警角标、禁用项及容器尺寸变化响应。 */
 describe('DtToolbar · 自定义插槽、告警与禁用态', () => {
+  /** 验证溢出项告警级别透传至触发器角标样式。 */
   it('溢出项存在告警态时在触发器角标上透出对应语义样式', () => {
     const wrapper = mount(DtToolbar, {
       props: {
@@ -137,6 +141,7 @@ describe('DtToolbar · 自定义插槽、告警与禁用态', () => {
     ).toContain('dt-toolbar-bar__badge--warning')
   })
 
+  /** 验证浮层自定义插槽、禁用项拦截及保持展开项行为。 */
   it('支持自定义项插槽与溢出浮层自定义控件插槽，keepOpen 项点击后不自动关闭', async () => {
     const wrapper = mount(DtToolbar, {
       attachTo: document.body,
@@ -205,6 +210,7 @@ describe('DtToolbar · 自定义插槽、告警与禁用态', () => {
     wrapper.unmount()
   })
 
+  /** 验证仅溢出项始终位于溢出菜单且不计入动态溢出角标。 */
   it('支持 overflowOnly 常驻菜单项，空间充足时不显示动态溢出角标', async () => {
     const wrapper = mount(DtToolbar, {
       attachTo: document.body,
@@ -239,16 +245,25 @@ describe('DtToolbar · 自定义插槽、告警与禁用态', () => {
     wrapper.unmount()
   })
 
+  /** 验证容器尺寸变化与项配置更新时正确重算溢出布局。 */
   it('响应容器真实测量宽度与 ResizeObserver 变化，项删除或改文案时刷新宽度缓存', async () => {
     const callbacks: ResizeObserverCallback[] = []
+    /** 模拟的尺寸观察器测试替身。 */
     class SpyResizeObserver {
       callback: ResizeObserverCallback
+      /**
+       * 创建观察器并记录回调。
+       * @param cb 尺寸变化回调函数。
+       */
       constructor(cb: ResizeObserverCallback) {
         this.callback = cb
         callbacks.push(cb)
       }
+      /** 开始观察目标元素。 */
       observe(): void {}
+      /** 停止观察目标元素。 */
       unobserve(): void {}
+      /** 断开全部观察连接。 */
       disconnect(): void {}
     }
     vi.stubGlobal('ResizeObserver', SpyResizeObserver)
@@ -286,14 +301,12 @@ describe('DtToolbar · 自定义插槽、告警与禁用态', () => {
     })
     await flushPromises()
 
-    // 默认无 icon 且无自定义槽时渲染为 DtButton
     expect(wrapper.get('[data-toolbar-item="plain"]').text()).toContain(
       '纯文本按钮',
     )
     await wrapper.get('[data-toolbar-item="plain"] button').trigger('click')
     expect(wrapper.emitted('select')?.[0]?.[0]).toMatchObject({ id: 'plain' })
 
-    // 缩窄容器并触发 ResizeObserver，次要动作进入溢出区
     rootWidth = 300
     for (const cb of callbacks) cb([], {} as ResizeObserver)
     await flushPromises()
@@ -303,7 +316,6 @@ describe('DtToolbar · 自定义插槽、告警与禁用态', () => {
       wrapper.find('[data-test="toolbar-overflow-trigger"]').exists(),
     ).toBe(true)
 
-    // 更新文案并删除一项，触发缓存清理与重测
     await wrapper.setProps({
       items: [{ id: 'plain', label: '新文案', priority: 1 }],
     })

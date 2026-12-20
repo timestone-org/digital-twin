@@ -1,8 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 连线样式工作台的交互式预览舞台：使用 `@dt/twin2d` 真实的
- * `Twin2dEdgeLayer` 渲染走线、多遍描边、端点箭头、流动动画与标签底板；两端演示节点
- * 可直接在画布上拖动，以实时验证拐角半径、贝塞尔曲率与反向流动效果。
+ * @fileoverview 连线样式工作台的交互式预览舞台，支持拖动演示节点并实时调节走线、流动动画与缩放状态。
  */
 import { Twin2dEdgeLayer } from '@dt/twin2d'
 import type { Pt, Twin2dEdgeStyle } from '@dt/twin2d'
@@ -23,8 +21,9 @@ import { twin2dClaimPointer } from '../scripts/gestureFrame'
 import { clampStudioZoom } from '../scripts/styleStudioMeasure'
 import { useCanvasPointer } from '../scripts/useCanvasPointer'
 
-const DEFAULT_ZOOM = 1.25
-const ZOOM_STEP = 0.25
+const DEFAULT_ZOOM = 1.25 // 默认预览缩放倍率
+const ZOOM_STEP = 0.25 // 单次缩放步长
+// 模拟流速下拉选项
 const SPEED_OPTIONS = [
   { value: '0.5', label: '0.5× 慢速' },
   { value: '1', label: '1× 标准' },
@@ -86,6 +85,10 @@ const stageTransform = computed<CSSProperties>(() => ({
   transform: `scale(${zoom.value})`,
 }))
 
+/**
+ * 计算演示节点在预览舞台中的定位与尺寸样式。
+ * @param pt 演示节点中心坐标
+ */
 function nodeBoxStyle(pt: Pt): CSSProperties {
   return {
     left: `${pt.x - EDGE_PREVIEW_NODE_SIZE.w / 2}px`,
@@ -109,6 +112,11 @@ const pointer = useCanvasPointer({
   },
 })
 
+/**
+ * 启动起终点演示节点的拖拽手势。
+ * @param which 被拖动的演示节点标识
+ * @param event 起手指针事件
+ */
 function startDragEndpoint(which: 'from' | 'to', event: PointerEvent): void {
   if (!twin2dClaimPointer(event)) return
   const origin = which === 'from' ? { ...fromPos.value } : { ...toPos.value }
@@ -131,6 +139,10 @@ function startDragEndpoint(which: 'from' | 'to', event: PointerEvent): void {
   })
 }
 
+/**
+ * 切换拓扑预设并重置演示节点位置。
+ * @param next 目标拓扑预设标识
+ */
 function applyLayout(next: Twin2dEdgePreviewLayout): void {
   layout.value = next
   const found = TWIN_2D_EDGE_PREVIEW_LAYOUTS.find((item) => item.key === next)
@@ -139,23 +151,34 @@ function applyLayout(next: Twin2dEdgePreviewLayout): void {
   toPos.value = { ...found.to }
 }
 
+/**
+ * 将预览画布缩放倍率调整到有效范围内。
+ * @param next 目标缩放倍率
+ */
 function adjustZoom(next: number): void {
   zoom.value = clampStudioZoom(next)
 }
 
+/** 放大预览画布。 */
 function zoomIn(): void {
   adjustZoom(zoom.value + ZOOM_STEP)
 }
 
+/** 缩小预览画布。 */
 function zoomOut(): void {
   adjustZoom(zoom.value - ZOOM_STEP)
 }
 
+/** 重置预览缩放倍率与当前拓扑的演示节点位置。 */
 function resetView(): void {
   zoom.value = DEFAULT_ZOOM
   applyLayout(layout.value)
 }
 
+/**
+ * 响应鼠标滚轮缩放预览画布。
+ * @param event 滚轮事件
+ */
 function onWheel(event: WheelEvent): void {
   adjustZoom(zoom.value + (event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP))
 }

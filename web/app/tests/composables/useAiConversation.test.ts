@@ -1,10 +1,4 @@
-/**
- * @fileoverview 契约：对话运行态里回放那一扇门。
- *
- * 两条：restore 是**整份替换**（时间线与计划一起换，不是往后拼）；
- * 回合正跑着时 restore 必须纹丝不动——正跑着的流比库里的旧账新，
- * 灌历史会把直播中的步骤整屏抹掉。
- */
+/** @fileoverview 验证对话运行态的历史回放、流式错误恢复、上下文用量与挂起提问收口行为。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, type EffectScope } from 'vue'
 import type { AssistantSessionDetail } from '@dt/contracts'
@@ -16,6 +10,10 @@ import {
 import { __resetAskHandler, askUser } from '@/features/ai/askBridge'
 import { __resetAiPorts, setAiPorts } from '@/features/ai/ports'
 
+/**
+ * 构造仅含单条用户消息与计划的会话详情。
+ * @param text 用户消息文本
+ */
 function detailOf(text: string): AssistantSessionDetail {
   return {
     id: 's1',
@@ -52,6 +50,7 @@ function detailOf(text: string): AssistantSessionDetail {
 
 let scope: EffectScope | null = null
 
+/** 在独立响应式作用域中创建测试对话实例。 */
 function conversation(): AiConversation {
   scope = effectScope()
   const chat = scope.run(() =>
@@ -71,6 +70,7 @@ afterEach(() => {
   __resetAskHandler()
 })
 
+// 挂起提问示例载荷
 const ASK = {
   question: '这一格的值从哪来？',
   options: [{ value: 'opcua', label: '实时点位' }],
@@ -79,7 +79,9 @@ const ASK = {
   free_text_label: null,
 }
 
+/** 验证历史回放行为。 */
 describe('restore', () => {
+  /** 验证回放会整份替换时间线并恢复计划。 */
   it('整份替换时间线并恢复计划', () => {
     const chat = conversation()
     chat.note('先前的一句')
@@ -90,9 +92,9 @@ describe('restore', () => {
     expect(chat.plan.value?.title).toBe('计划')
   })
 
+  /** 验证回合运行期间回放不会覆盖当前状态。 */
   it('回合正跑着时纹丝不动', async () => {
     setAiPorts({
-      // 一条只有掐掉才结束的流：让回合一直停在「正在跑」上
       advance: async function* (_id, _body, signal) {
         yield ''
         await new Promise<void>((resolve) => {
@@ -108,7 +110,6 @@ describe('restore', () => {
     const running = chat.send('绑一下')
     await vi.waitFor(() => expect(chat.isRunning.value).toBe(true))
     chat.restore(detailOf('旧账'))
-    // 灌历史会把直播中的步骤整屏抹掉
     expect(chat.entries.value.map((one) => one.text)).toEqual(['绑一下'])
     expect(chat.plan.value).toBeNull()
     chat.stop()
@@ -116,10 +117,10 @@ describe('restore', () => {
   })
 })
 
+/** 验证流开启失败时的状态收口。 */
 describe('流开不起来', () => {
+  /** 验证流开启失败时展示错误并退出运行态。 */
   it('如实说一句并且从「正在跑」上下来', async () => {
-    // ⚠ 服务不在、边缘 502、令牌换不动，都从这一条口子出来。不收住的话
-    // 界面停在「正在思考」上，而且再也发不出下一句——看着就是卡死
     setAiPorts({
       // eslint-disable-next-line require-yield
       advance: async function* () {
@@ -139,9 +140,10 @@ describe('流开不起来', () => {
   })
 })
 
+/** 验证流开启失败后的后续发送能力。 */
 describe('流开不起来之后', () => {
+  /** 验证失败后仍可正常发送下一条消息。 */
   it('下一句照样发得出去', async () => {
-    // ⚠ 用户报的就是这一条：看到红字之后再也发不出下一句
     let attempt = 0
     setAiPorts({
       advance: async function* () {
@@ -166,7 +168,9 @@ describe('流开不起来之后', () => {
   })
 })
 
+/** 验证提示消息追加行为。 */
 describe('note', () => {
+  /** 验证提示消息会以 note 角色追加到时间线末尾。 */
   it('添在时间线末尾，角色是 note', () => {
     const chat = conversation()
     chat.note('没能读回历史')
@@ -176,7 +180,9 @@ describe('note', () => {
   })
 })
 
+/** 验证上下文用量与压缩状态事件处理。 */
 describe('上下文事件', () => {
+  /** 验证压缩期间失败后重置用量并保留错误提示。 */
   it('压缩期间上游失败后恢复待更新状态，保留明确的错误提示', async () => {
     setAiPorts({
       advance: async function* () {
@@ -199,6 +205,7 @@ describe('上下文事件', () => {
     expect(chat.entries.value.at(-1)?.text).toBe('连接中断')
   })
 
+  /** 验证运行中实时更新用量且停止后清空压缩态。 */
   it('回合尚未结束时已经显示用量与压缩状态，停止后不滞留压缩中', async () => {
     setAiPorts({
       advance: async function* (_id, _body, signal) {
@@ -228,6 +235,7 @@ describe('上下文事件', () => {
     await pending
   })
 
+  /** 验证清空与恢复其它历史时会重置旧用量。 */
   it('流中实时更新，清空与恢复其它历史时不保留旧预算', async () => {
     const usage = {
       used_tokens: 8192,
@@ -254,6 +262,7 @@ describe('上下文事件', () => {
     expect(chat.contextUsage.value).toBeNull()
   })
 
+  /** 验证畸形用量事件不会中断回合流程。 */
   it('忽略畸形用量帧，后续合法帧及回合仍继续', async () => {
     setAiPorts({
       advance: async function* () {
@@ -269,8 +278,9 @@ describe('上下文事件', () => {
   })
 })
 
+/** 验证挂起提问的自动取消收口。 */
 describe('挂着的提问一定收得了口', () => {
-  // 不收口的话回合永远停在那次 await 上：界面既不动也不报错，输入框一直禁着
+  /** 验证清空会话时挂起提问会被取消。 */
   it('清空这一屏时结成取消', async () => {
     const chat = conversation()
     const pending = askUser(ASK)
@@ -284,6 +294,7 @@ describe('挂着的提问一定收得了口', () => {
     expect(chat.isAsking.value).toBe(false)
   })
 
+  /** 验证发送新消息时挂起提问会被取消。 */
   it('用户改口另发一句时，上一条挂着的提问也结掉', async () => {
     setAiPorts({
       advance: async function* () {

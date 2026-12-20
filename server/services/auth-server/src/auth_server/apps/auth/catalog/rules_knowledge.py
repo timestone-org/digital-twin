@@ -1,12 +1,4 @@
-"""闸 1 对 `/api/v1/knowledge` 的规则。
-
-⚠ 三个码按「读 / 写内容 / 管库」分档，而闸 1 的规则按 **路径 + 方法**匹配。
-所以写与管各有自己的路径段，且**端点先落地、码再登记**——反过来的话，那个码
-没有任何规则要它，在角色配置界面上就是一个点了没效果的勾。
-
-⚠ 建库删库走 `POST/DELETE /knowledge-bases*` 要 manage，而 `GET` 只要 use：
-同一段路径按方法分档，这正是闸 1 表达得了的形状。
-"""
+"""定义知识库接口的内置路由权限规则。"""
 
 from auth_server.apps.auth.catalog.permissions import (
     KNOWLEDGE_MANAGE,
@@ -15,9 +7,9 @@ from auth_server.apps.auth.catalog.permissions import (
 )
 from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 
-_K = "/api/v1/knowledge"
+_K = "/api/v1/knowledge"  # 知识库接口前缀
 
-KNOWLEDGE_RULES: tuple[RouteRuleSpec, ...] = (
+KNOWLEDGE_RULES: tuple[RouteRuleSpec, ...] = (  # 知识库路由规则
     RouteRuleSpec(
         f"{_K}/runtime-params*",
         "*",

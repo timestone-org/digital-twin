@@ -1,46 +1,32 @@
-/**
- * @fileoverview 浏览器直传的公共件：进度、取消、把一份表单 POST 出去。
- *
- * 两个消费方：素材库与知识库——两边都是「签一张表单，浏览器把字节直接送进
- * 对象存储」，而那段 XHR 的取消与进度处理是同一份。
- *
- * ⚠ 字节从不经过本站 API：让一个几百 MB 的文件穿过 API 进程，会把一个 worker
- * 占住几十秒（ADR-0015）。
- */
+/** @fileoverview 浏览器表单直传对象存储公共封装，支持上传进度回调与取消控制。 */
 import { TransportError } from './client'
 
-// XHR 没有 `response.ok`，2xx 的区间只能自己写出来
-const HTTP_OK = 200
-const HTTP_REDIRECT = 300
+const HTTP_OK = 200 // HTTP 2xx 成功状态码起始值
+const HTTP_REDIRECT = 300 // HTTP 重定向状态码起始值
 
-/** 一次上传的进度。总字节为 0 表示浏览器给不出长度。 */
+/** 单次上传的进度信息，总字节数为 0 表示未知总长度。 */
 export interface UploadProgress {
   loaded: number
   total: number
 }
 
-/** 一次上传的可选项。收成一包是因为逐个铺开会顶破「参数 ≤5」。 */
+/** 表单上传的可选控制参数。 */
 export interface UploadOptions {
-  /** 显示名；留空用文件名。 */
-  name?: string | undefined
-  /** 取消信号；用户切走时要能中止一个几百 MB 的上传。 */
-  signal?: AbortSignal | undefined
+  name?: string | undefined // 可选显示名称
+  signal?: AbortSignal | undefined // 上传取消信号
   onProgress?: ((progress: UploadProgress) => void) | undefined
 }
 
+/** 构造表示上传已取消的异常对象。 */
 function abortError(): DOMException {
   return new DOMException('上传已取消', 'AbortError')
 }
 
 /**
- * 把一份表单 POST 出去，并把上传进度回传。
- *
- * ⚠ 用 `XMLHttpRequest` 而不是 `fetch`：fetch 至今拿不到**上传**方向的进度，
- * 而这里传的是最大 256MB 的模型——没有进度条时用户只能看着一个不动的按钮，
- * 分不清是在传还是已经卡死。
- * ⚠ XHR 关不掉同源请求的 cookie（`credentials: 'omit'` 只有 fetch 有）。本站
- * 的令牌一律存在 localStorage、全站不种任何 cookie，故这一条没有东西可捎带；
- * 哪天真要用上 cookie，这里必须换回 fetch 或把 `/oss/` 挪到另一个源。
+ * 提交上传表单并监听进度与取消事件。
+ * @param url 上传目标地址
+ * @param form 待提交的表单数据
+ * @param options 取消信号与进度回调选项
  */
 function postForm(
   url: string,
@@ -54,9 +40,12 @@ function postForm(
       return
     }
     const xhr = new XMLHttpRequest()
+    /** 响应外部取消信号以中止当前上传请求。 */
     const onAbort = (): void => xhr.abort()
-    // ⚠ 无论走哪条出口都要摘掉监听：signal 的寿命由调用方决定，不摘的话
-    // 同一个 controller 上会一次次叠加，而叠加起来的只有内存
+    /**
+     * 清理取消监听并完成上传结算回调。
+     * @param finish 结束 Promise 状态的回调
+     */
     const settle = (finish: () => void): void => {
       signal?.removeEventListener('abort', onAbort)
       finish()
@@ -87,15 +76,11 @@ function postForm(
 }
 
 /**
- * 浏览器直传：把签好的表单原样 POST 出去。
- *
- * ⚠ **文件字段必须排在最后**：S3 的 POST 语义是「文件之后的字段一律忽略」，
- * 把签名或 key 排到文件后面，存储端读到的就是一份缺字段的表单，回的是一个
- * 含糊的 403，而表单本身看起来完全正确。
- * @param url 存储端地址
- * @param fields 签好的表单字段，原样按序写进去
- * @param file 用户选的文件
- * @param options 取消信号与进度回调
+ * 将预签名表单字段与待上传文件直接提交至对象存储，文件字段始终置于表单末尾。
+ * @param url 存储端上传地址
+ * @param fields 预签名表单字段集合
+ * @param file 待上传文件
+ * @param options 取消信号与进度回调选项
  */
 export function postUploadForm(
   url: string,

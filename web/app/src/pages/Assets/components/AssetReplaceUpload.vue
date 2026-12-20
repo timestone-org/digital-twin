@@ -13,6 +13,7 @@ const progress = ref(0)
 const error = ref('')
 let pending: AbortController | null = null
 
+/** 取消当前重新上传并清空已选文件与错误状态。 */
 function cancel(): void {
   pending?.abort()
   pending = null
@@ -21,11 +22,16 @@ function cancel(): void {
   error.value = ''
 }
 
+/**
+ * 选中待替换的模型文件。
+ * @param files 选中的文件列表
+ */
 function select(files: File[]): void {
   file.value = files[0] ?? null
   error.value = ''
 }
 
+/** 上传并替换当前模型文件。 */
 async function replace(): Promise<void> {
   const selected = file.value
   if (selected === null || busy.value) return

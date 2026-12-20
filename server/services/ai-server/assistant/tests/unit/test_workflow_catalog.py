@@ -6,6 +6,10 @@ from ai_assistant.apps.workflow.catalog import OperatorSpec, prompt_catalog
 
 
 def _operator(number: int) -> OperatorSpec:
+    """构造含嵌套参数 Schema 的测试算子定义。
+
+    Args: number。
+    """
     return OperatorSpec(
         code=f"operator_{number}",
         name=f"测试算子 {number}",
@@ -22,6 +26,7 @@ def _operator(number: int) -> OperatorSpec:
 
 
 def test_catalog_keeps_operator_names_and_prioritizes_full_schema() -> None:
+    """验证算子目录在预算内保留全部算子并优先展开相关算子 Schema。"""
     operators = [_operator(one) for one in range(5)]
     budget = 900
     result = prompt_catalog(
@@ -40,4 +45,5 @@ def test_catalog_keeps_operator_names_and_prioritizes_full_schema() -> None:
 
 
 def test_catalog_exposes_a_budget_failure_instead_of_hiding_operators() -> None:
+    """验证预算不足时返回空结果而不静默隐藏算子。"""
     assert prompt_catalog([_operator(1)], (), "", 20) is None

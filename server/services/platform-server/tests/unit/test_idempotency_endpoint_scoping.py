@@ -1,4 +1,4 @@
-"""验证 8 个资源级 POST 端点的幂等作用域均绑定路径资源 UUID（BUG-077）。"""
+"""验证资源级 POST 端点的幂等作用域均绑定路径资源标识。"""
 
 from __future__ import annotations
 
@@ -24,9 +24,10 @@ from platform_server.apps.dashboard.api import (
 
 
 class _RecordingWrite:
-    """捕获 endpoint 名称并返回一个占位模型实例，不触发真实 DB/总线 IO。"""
+    """记录写入端点名称并返回预设占位结果的测试桩。"""
 
     def __init__(self, result: object) -> None:
+        """初始化记录器并保存预设返回值。Args: result。"""
         self.endpoints: list[str] = []
         self._result = result
         self.bus = object()
@@ -40,13 +41,14 @@ class _RecordingWrite:
         model: type[BaseModel],
         action: Callable[[], Awaitable[Any]],
     ) -> Any:
+        """记录端点标识并返回预设结果。Args: endpoint, model, action。"""
         del model, action
         self.endpoints.append(endpoint)
         return self._result
 
 
 async def test_collect_point_write_scopes_idempotency_by_point_id() -> None:
-    """BUG-077: 点位写值幂等键必须按 point_id 隔离，避免跨点位吞写。"""
+    """验证点位写值幂等作用域按点位标识隔离。"""
     session = cast(AsyncSession, object())
     first_id, second_id = uuid4(), uuid4()
     write_point = _RecordingWrite(SimpleNamespace(id=uuid4()))
@@ -65,7 +67,7 @@ async def test_collect_point_write_scopes_idempotency_by_point_id() -> None:
 async def test_dashboard_post_endpoints_scope_idempotency_by_resource_id() -> (
     None
 ):
-    """BUG-077: 大屏 7 个资源级 POST 端点均把路径资源 UUID 纳入幂等作用域。"""
+    """验证大屏资源级 POST 端点均将路径资源标识纳入幂等作用域。"""
     session = cast(AsyncSession, object())
     first_id, second_id = uuid4(), uuid4()
     stub_result = SimpleNamespace(id=uuid4())

@@ -1,4 +1,4 @@
-"""口令散列与校验（argon2id）。"""
+"""提供口令散列、校验与参数升级检测能力。"""
 
 from argon2 import PasswordHasher as Argon2Hasher
 from argon2.exceptions import (
@@ -9,7 +9,7 @@ from argon2.exceptions import (
 
 
 class PasswordHasher:
-    """散列器。参数由构造时固定，升参后旧散列由 `needs_rehash` 识别。"""
+    """提供固定参数的口令散列与校验器。"""
 
     def __init__(
         self,
@@ -18,6 +18,10 @@ class PasswordHasher:
         memory_cost_kib: int = 65536,
         parallelism: int = 4,
     ) -> None:
+        """初始化口令散列器的计算参数。
+
+        Args: time_cost, memory_cost_kib, parallelism。
+        """
         self._hasher = Argon2Hasher(
             time_cost=time_cost,
             memory_cost=memory_cost_kib,
@@ -25,14 +29,14 @@ class PasswordHasher:
         )
 
     def hash(self, raw: str) -> str:
-        """算一个 argon2id 散列。
+        """计算明文口令的散列值。
 
         Args: raw。
         """
         return self._hasher.hash(raw)
 
     def verify(self, raw: str, hashed: str) -> bool:
-        """校验口令；任何不匹配或散列损坏一律返回 False。
+        """校验明文口令与散列值是否匹配。
 
         Args: raw, hashed。
         """
@@ -46,7 +50,7 @@ class PasswordHasher:
             return False
 
     def needs_rehash(self, hashed: str) -> bool:
-        """散列是否用的是旧参数，需要在下次登录成功后重算。
+        """判断已有散列值是否需要按当前参数重新计算。
 
         Args: hashed。
         """

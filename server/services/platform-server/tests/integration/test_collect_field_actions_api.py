@@ -1,8 +1,4 @@
-"""要往现场跑一趟的三件事：连通性测试、地址空间浏览、下发写值。
-
-守的是「平台侧不建连接、全部经命令总线」，以及「写值必须带幂等键且超时不许
-自动重试」。
-"""
+"""验证采集数据源测试、地址空间浏览、证书发现与点位写值契约。"""
 
 import logging
 from collections.abc import Mapping
@@ -32,12 +28,16 @@ from lib.errors import DependencyUnavailable
 
 pytestmark = pytest.mark.requires_postgres
 
-WRITE_KEY = {"Idempotency-Key": "write-1"}
+WRITE_KEY = {"Idempotency-Key": "write-1"}  # 默认写值幂等请求头
 
 
 async def test_a_reachable_source_answers_200_with_a_verdict(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证可达数据源的连通测试返回可达结果。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     collect_fakes.bus.replies[ACTION_READ] = {
         "status": "ok",
@@ -53,6 +53,10 @@ async def test_a_reachable_source_answers_200_with_a_verdict(
 async def test_an_offline_source_is_a_verdict_not_an_error(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证离线数据源在连通测试中返回不可达判定而非错误状态码。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     collect_fakes.bus.replies[ACTION_READ] = {
         "status": "error",
@@ -68,6 +72,10 @@ async def test_an_offline_source_is_a_verdict_not_an_error(
 async def test_a_silent_collector_is_reported_as_unreachable(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证采集侧无响应时连通测试返回不可达说明。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     response = await app_client.post(f"{SOURCES}/{source['id']}:test")
     result = payload(response)
@@ -78,6 +86,10 @@ async def test_a_silent_collector_is_reported_as_unreachable(
 async def test_browsing_asks_the_collector_and_maps_the_items(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证浏览请求转发至采集侧并正确映射节点信息。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     collect_fakes.bus.replies[ACTION_BROWSE] = {
         "status": "ok",
@@ -99,7 +111,6 @@ async def test_browsing_asks_the_collector_and_maps_the_items(
     assert response.status_code == 200
     item = payload(response)["items"][0]
     assert item["address"] == "ns=2;s=Temp1"
-    # 建点位时按它预选类型；采集侧没读到时这里是 null，不是缺省的 float
     assert item["data_type"] == "float"
     envelope_sent = collect_fakes.bus.envelopes_of(ACTION_BROWSE)[0]
     assert envelope_sent["parent"] == "ns=2;s=Root"
@@ -109,6 +120,10 @@ async def test_browsing_asks_the_collector_and_maps_the_items(
 async def test_browsing_preserves_a_bounded_page_and_continuation(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证浏览请求透传分页上限与续页令牌并返回下一页标记。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     collect_fakes.bus.replies[ACTION_BROWSE] = {
         "status": "ok",
@@ -134,6 +149,10 @@ async def test_browsing_preserves_a_bounded_page_and_continuation(
 async def test_a_legacy_browser_never_silently_truncates_a_large_folder(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证未分页浏览遇到超大目录时明确报错而不静默截断。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     collect_fakes.bus.replies[ACTION_BROWSE] = {
         "status": "ok",
@@ -153,6 +172,10 @@ async def test_a_legacy_browser_never_silently_truncates_a_large_folder(
 async def test_browsing_rejects_unbounded_pages_before_enqueue(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes, limit: int
 ) -> None:
+    """验证非法分页上限在下发命令前即被拒绝。
+
+    Args: app_client, collect_fakes, limit。
+    """
     source = await create_source(app_client)
     response = await app_client.post(
         f"{SOURCES}/{source['id']}:browse", json={"limit": limit}
@@ -164,6 +187,10 @@ async def test_browsing_rejects_unbounded_pages_before_enqueue(
 async def test_browsing_an_unsupported_protocol_is_not_an_empty_tree(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证不支持浏览的协议返回明确错误码而非空节点列表。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     collect_fakes.bus.replies[ACTION_BROWSE] = {
         "status": "error",
@@ -179,6 +206,10 @@ async def test_browsing_an_unsupported_protocol_is_not_an_empty_tree(
 async def test_modbus_browse_is_rejected_before_command_enqueue(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证 Modbus 数据源浏览请求在下发前即被拒绝。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(
         app_client,
         protocol="modbus_tcp",
@@ -196,6 +227,10 @@ async def test_modbus_browse_is_rejected_before_command_enqueue(
 async def test_browsing_a_silent_collector_answers_503(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证采集侧无响应时浏览接口返回 503。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     response = await app_client.post(
         f"{SOURCES}/{source['id']}:browse", json={}
@@ -207,7 +242,10 @@ async def test_browsing_a_silent_collector_answers_503(
 async def test_a_subtree_comes_back_in_one_call_with_its_layers(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
-    # ⚠ 一次请求换掉逐层浏览的几百次：`parent` 是界面拼回层级的唯一依据
+    """验证子树浏览单次返回多层节点并保留父级关系。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     collect_fakes.bus.replies[ACTION_BROWSE_SUBTREE] = {
         "status": "ok",
@@ -251,7 +289,10 @@ async def test_a_subtree_comes_back_in_one_call_with_its_layers(
 async def test_a_truncated_subtree_says_so_instead_of_looking_complete(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
-    # 采集侧踩了刹车却不说，界面会把「只收到一半」显示成「就这么多点位」
+    """验证子树结果被截断时如实返回截断标志。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     collect_fakes.bus.replies[ACTION_BROWSE_SUBTREE] = {
         "status": "ok",
@@ -271,7 +312,10 @@ async def test_a_subtree_refuses_paging_fields_it_would_ignore(
     collect_fakes: CollectFakes,
     extra: dict[str, object],
 ) -> None:
-    # ⚠ 收下又不用，客户端拿着续页令牌翻页会一直拿到同一批
+    """验证子树浏览接口拒绝不受支持的分页字段。
+
+    Args: app_client, collect_fakes, extra。
+    """
     source = await create_source(app_client)
     response = await app_client.post(
         f"{SOURCES}/{source['id']}:browse-subtree",
@@ -284,6 +328,10 @@ async def test_a_subtree_refuses_paging_fields_it_would_ignore(
 async def test_modbus_write_is_rejected_before_command_enqueue(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证 Modbus 点位写值请求在下发前即被拒绝。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(
         app_client,
         protocol="modbus_tcp",
@@ -309,6 +357,10 @@ async def test_modbus_write_is_rejected_before_command_enqueue(
 async def test_a_subtree_on_a_silent_collector_answers_503(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证采集侧无响应时子树浏览接口返回 503。
+
+    Args: app_client。
+    """
     source = await create_source(app_client)
     response = await app_client.post(
         f"{SOURCES}/{source['id']}:browse-subtree", json={}
@@ -319,6 +371,10 @@ async def test_a_subtree_on_a_silent_collector_answers_503(
 async def test_browsing_an_unknown_source_reads_back_404(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证浏览不存在的数据源返回 404。
+
+    Args: app_client。
+    """
     missing = "0192f0c0-0000-7000-8000-00000000dead"
     response = await app_client.post(f"{SOURCES}/{missing}:browse", json={})
     assert response.status_code == 404
@@ -327,6 +383,10 @@ async def test_browsing_an_unknown_source_reads_back_404(
 async def test_a_write_without_an_idempotency_key_is_refused(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证缺少幂等键的点位写值请求被拒绝。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     collect_fakes.bus.replies[ACTION_WRITE] = {"status": "ok", "data": {}}
@@ -341,6 +401,10 @@ async def test_a_write_without_an_idempotency_key_is_refused(
 async def test_a_write_reaches_the_field_with_the_point_code(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证点位写值命令携带点位编码与目标值并正确返回结果。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     collect_fakes.bus.replies[ACTION_WRITE] = {"status": "ok", "data": {}}
@@ -374,7 +438,10 @@ async def test_a_write_log_names_who_wrote_it(
     collect_fakes: CollectFakes,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    # ⚠ 下发写值是唯一有物理后果的操作，日志里认不出人就无从追责
+    """验证点位写值日志记录操作用户标识。
+
+    Args: app_client, collect_fakes, caplog。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     collect_fakes.bus.replies[ACTION_WRITE] = {"status": "ok", "data": {}}
@@ -392,6 +459,10 @@ async def test_a_write_log_names_who_wrote_it(
 async def test_a_config_change_log_names_who_made_it(
     app_client: httpx.AsyncClient, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """验证点位配置变更日志记录操作用户标识。
+
+    Args: app_client, caplog。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     with caplog.at_level(logging.INFO, logger="platform.collect.point"):
@@ -406,6 +477,10 @@ async def test_a_config_change_log_names_who_made_it(
 async def test_the_same_write_key_reaches_the_field_only_once(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证相同幂等键的重复写值请求仅下发一次。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     collect_fakes.bus.replies[ACTION_WRITE] = {"status": "ok", "data": {}}
@@ -419,6 +494,10 @@ async def test_the_same_write_key_reaches_the_field_only_once(
 async def test_a_write_timeout_is_reported_as_not_retryable(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证写值超时返回 503 且不触发自动重试。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     collect_fakes.bus.sent.clear()
@@ -429,13 +508,16 @@ async def test_a_write_timeout_is_reported_as_not_retryable(
     )
     assert response.status_code == 503
     assert envelope(response)["code"] == 51101
-    # ⚠ 只发一次：这条链路上没有任何一层重试，超时不代表现场没写成功
     assert len(collect_fakes.bus.envelopes_of(ACTION_WRITE)) == 1
 
 
 async def test_a_refused_write_maps_to_its_own_code(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证采集侧明确拒绝的写值请求映射为对应业务错误码。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     collect_fakes.bus.replies[ACTION_WRITE] = {
@@ -470,6 +552,10 @@ async def test_an_unconfirmed_write_is_never_sent_again_with_the_same_key(
     monkeypatch: pytest.MonkeyPatch,
     reply: str,
 ) -> None:
+    """验证结果未确认的写值请求使用同一幂等键时拒绝再次下发。
+
+    Args: app_client, collect_fakes, monkeypatch, reply。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     url = f"{POINTS}/{batch['items'][0]['id']}:write"
@@ -478,6 +564,10 @@ async def test_an_unconfirmed_write_is_never_sent_again_with_the_same_key(
     async def send(
         command: Mapping[str, Any], *, request_id: str, timeout_s: float
     ) -> dict[str, Any] | None:
+        """模拟写值命令的不同未确认返回场景。
+
+        Args: command, request_id, timeout_s。
+        """
         del request_id, timeout_s
         assert command["action"] == ACTION_WRITE
         device.append(command["value"])
@@ -529,6 +619,10 @@ async def test_a_confirmed_write_refusal_releases_the_key(
     reason: str,
     status: int,
 ) -> None:
+    """验证已确认拒绝的写值请求释放幂等键以便后续重试。
+
+    Args: app_client, collect_fakes, reason, status。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     url = f"{POINTS}/{batch['items'][0]['id']}:write"
@@ -547,6 +641,10 @@ async def test_a_confirmed_write_refusal_releases_the_key(
 async def test_opcua_discovery_before_source_exists_calls_the_collector(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证创建数据源前发现服务端证书会向采集侧发起请求。
+
+    Args: app_client, collect_fakes。
+    """
     endpoint = "opc.tcp://aveva:48031/"
     certificate = {
         "sha256": "a" * 64,
@@ -570,6 +668,10 @@ async def test_opcua_discovery_before_source_exists_calls_the_collector(
 async def test_opcua_discovery_rejects_credentials_before_contacting_collector(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证证书发现端点包含凭据时在下发前即被拒绝。
+
+    Args: app_client, collect_fakes。
+    """
     response = await app_client.post(
         f"{SOURCES}:discover-certificate",
         json={"endpoint": "opc.tcp://operator:password@aveva:48031/"},
@@ -592,6 +694,10 @@ async def test_opcua_discovery_reports_collector_failures(
     reply: dict[str, Any],
     expected_status: int,
 ) -> None:
+    """验证证书发现失败响应按约定映射为错误状态码。
+
+    Args: app_client, collect_fakes, reply, expected_status。
+    """
     collect_fakes.bus.replies[ACTION_DISCOVER_CERTIFICATE] = reply
     response = await app_client.post(
         f"{SOURCES}:discover-certificate",

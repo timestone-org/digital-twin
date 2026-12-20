@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 原件预览的画布：按画法把字节交给对应的那一个渲染件。
- *
- * ⚠ 重的那三种（PDF / Word / 工作簿）都是**异步组件**：它们各自静态依赖一个
- * 几百 KB 的解析库，同步引进来会让知识库页每次打开都先下一遍，
- * 而多数时候用户根本不点预览。轻的那三种直接引，拆出去反而多一次往返。
- *
- * ⚠ 这一层刻意只做分派，不碰取数：每一种画法的失败都长得不一样（PDF 是结构
- * 坏了、工作簿是没有工作表），由各自的件自己说。
- */
+/** @fileoverview 知识库原件预览画布，按文件预览类型分发至对应渲染组件。 */
 import { DtEmpty, DtSpinner } from '@dt/ui'
 import { defineAsyncComponent } from 'vue'
 
@@ -31,12 +22,12 @@ const DocumentPreviewSheet = defineAsyncComponent({
 })
 
 const props = defineProps<{
-  /** 原件的字节。 */
+  /** 原件二进制内容。 */
   blob: Blob
-  /** 文本族的画法用它；其余画法是空串。 */
+  /** 文本类原件内容，非文本类为空串。 */
   text: string
   kind: PreviewKind
-  /** 原件的文件名，给图片的 alt 与 iframe 的标题用。 */
+  /** 原件文件名。 */
   name: string
 }>()
 </script>

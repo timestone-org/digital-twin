@@ -60,6 +60,7 @@ def _fake_container(
     write_many: AsyncMock | None = None,
     write_value: AsyncMock | None = None,
 ) -> Container:
+    """构造带内存幂等存储与写值替身的容器。Args: write_many, write_value。"""
     cache = InMemoryCache()
     return cast(
         Container,
@@ -78,6 +79,7 @@ def _fake_container(
 
 
 def _operator() -> CallerContext:
+    """构造测试用操作员调用上下文。"""
     return CallerContext(
         user_id=uuid4(),
         username="op",
@@ -89,7 +91,7 @@ def _operator() -> CallerContext:
 def test_build_container_uses_database_write_idempotency_window(
     settings: Settings,
 ) -> None:
-    """容器装配的幂等存储使用 24 小时查重窗口。"""
+    """验证容器装配的幂等存储采用库写查重窗口。Args: settings。"""
     container = build_container(settings)
     assert container.idempotency.namespace == IDEMPOTENCY_NAMESPACE
     assert container.idempotency.claim_ttl_s == RESULT_TTL_S
@@ -104,6 +106,7 @@ async def test_batch_write_isolates_idempotency_key_per_instance() -> None:
     async def _write_many(
         instance_id: UUID, items: list[NodeWriteItemIn]
     ) -> NodeBatchWriteOut:
+        """记录调用实例并返回成功写值结果。Args: instance_id, items。"""
         executed.append(instance_id)
         return NodeBatchWriteOut(
             instance_id=instance_id,
@@ -164,7 +167,7 @@ async def test_batch_write_retains_claim_after_unexpected_failure() -> None:
 async def test_batch_write_releases_claim_on_pre_write_rejection(
     error: Exception,
 ) -> None:
-    """实例不存在或未运行在写值前明确拒绝，允许同键重试。"""
+    """验证写值前明确拒绝的异常允许同键重试。Args: error。"""
     instance_id, node_id = uuid4(), uuid4()
     ok_result = NodeBatchWriteOut(
         instance_id=instance_id,
@@ -219,7 +222,7 @@ async def test_node_write_retains_claim_on_unexpected_error() -> None:
 async def test_node_write_releases_claim_on_confirmed_pre_write_rejection(
     error: Exception,
 ) -> None:
-    """写值前明确被拒的领域异常释放占位，允许修正后同键重试。"""
+    """验证写值前明确被拒的领域异常会释放占位并允许重试。Args: error。"""
     operator = _operator()
     target = (uuid4(), uuid4())
     ok_result = NodeWriteOut(
@@ -238,13 +241,16 @@ async def test_node_write_releases_claim_on_confirmed_pre_write_rejection(
 async def test_commit_outcome_unknown_retains_database_write_claim(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """数据库提交应答丢失时抛出 CommitOutcomeUnknown 并保留 24h 占位。"""
+    """验证提交应答丢失时抛出未知结果异常并保留占位。Args: monkeypatch。"""
     session = AsyncMock(spec=AsyncSession)
     session.commit.side_effect = TimeoutError("commit ack lost")
 
     class _FakeDb:
+        """提供异常回滚的模拟数据库上下文。"""
+
         @asynccontextmanager
         async def session(self) -> AsyncIterator[AsyncSession]:
+            """产出模拟会话并在异常时回滚。"""
             try:
                 yield session
             except Exception:
@@ -299,11 +305,12 @@ async def test_commit_outcome_unknown_retains_database_write_claim(
 async def test_create_node_commit_outcome_unknown_retains_claim(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """建节点提交应答丢失时保留 24h 占位且不激活运行时地址空间。"""
+    """验证建节点提交应答丢失时保留占位且不激活节点。Args: monkeypatch。"""
     session = AsyncMock(spec=AsyncSession)
     session.commit.side_effect = TimeoutError("node commit ack lost")
 
     async def _refresh(row: Node) -> None:
+        """填充模拟刷新后的节点标识与时间戳。Args: row。"""
         now = utcnow()
         row.id = uuid4()
         row.created_at = now
@@ -312,8 +319,11 @@ async def test_create_node_commit_outcome_unknown_retains_claim(
     session.refresh.side_effect = _refresh
 
     class _FakeDb:
+        """提供异常回滚的模拟数据库上下文。"""
+
         @asynccontextmanager
         async def session(self) -> AsyncIterator[AsyncSession]:
+            """产出模拟会话并在异常时回滚。"""
             try:
                 yield session
             except Exception:

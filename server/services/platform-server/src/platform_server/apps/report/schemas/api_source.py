@@ -33,13 +33,13 @@ from platform_server.apps.report.schemas.common import (
     Utc,
 )
 
-MAX_COLUMNS = 300
-MAX_HEADERS = 50
-MAX_CONFIG_BYTES = 65_536
-MIN_HEADER_CHARACTER = 32
-MAX_HEADER_CHARACTER = 126
-_HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9a-zA-Z-]+$")
-_FORBIDDEN_HEADERS = frozenset(
+MAX_COLUMNS = 300  # 单个来源最大映射列数
+MAX_HEADERS = 50  # 单个请求最大请求头数
+MAX_CONFIG_BYTES = 65_536  # 请求配置最大字节数
+MIN_HEADER_CHARACTER = 32  # 请求头值最小可见字符码
+MAX_HEADER_CHARACTER = 126  # 请求头值最大可见字符码
+_HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9a-zA-Z-]+$")  # 请求头名称正则
+_FORBIDDEN_HEADERS = frozenset(  # 禁止覆盖的 HTTP 路由请求头
     {
         "host",
         "content-length",
@@ -50,7 +50,7 @@ _FORBIDDEN_HEADERS = frozenset(
         "connection",
     }
 )
-_REPORT_SENSITIVE_NAMES = frozenset(
+_REPORT_SENSITIVE_NAMES = frozenset(  # 禁止明文写入的敏感参数名
     {
         "authorization",
         "proxyauthorization",
@@ -76,6 +76,7 @@ type TimeWindowMode = Literal["strict", "filter", "ignore"]
 
 
 def _is_sensitive_param(name: str) -> bool:
+    """判断参数名是否属于认证敏感字段。Args: name。"""
     normalized = re.sub(r"[^a-z0-9]", "", name.casefold())
     return normalized in _REPORT_SENSITIVE_NAMES or normalized.endswith(
         ("token", "password", "secret", "apikey")
@@ -83,6 +84,7 @@ def _is_sensitive_param(name: str) -> bool:
 
 
 def _check_json_secrets(value: JsonValue, depth: int = 0) -> None:
+    """校验 JSON 数据中不含敏感字段且未超深度上限。Args: value, depth。"""
     if depth > MAX_JSON_DEPTH:
         raise ValueError("API 请求体嵌套层数超过上限")
     if isinstance(value, dict):
@@ -96,6 +98,7 @@ def _check_json_secrets(value: JsonValue, depth: int = 0) -> None:
 
 
 def _pointer(value: str) -> str:
+    """校验 JSON Pointer 取值格式。Args: value。"""
     validate_http_pointer(value or "$")
     if value == "$":
         raise ValueError("JSON Pointer 根值请使用空字符串")
@@ -103,6 +106,7 @@ def _pointer(value: str) -> str:
 
 
 def _validate_variables(value: JsonValue) -> None:
+    """校验参数中的报告期占位变量是否合法。Args: value。"""
     if isinstance(value, str):
         plain = VARIABLE.sub(
             lambda found: (
@@ -121,6 +125,7 @@ def _validate_variables(value: JsonValue) -> None:
 
 
 def _validate_base_url(value: str) -> str:
+    """校验并规范化外部接口基础地址。Args: value。"""
     validate_http_endpoint(value)
     parsed = urlsplit(value)
     if parsed.query or "\\" in value:
@@ -131,6 +136,11 @@ def _validate_base_url(value: str) -> str:
 def _validate_header_map(
     headers: dict[str, str], *, should_reject_secrets: bool = False
 ) -> dict[str, str]:
+    """校验请求头集合的合法性与数量限制。
+
+    Args:
+        headers, should_reject_secrets。
+    """
     if len(headers) > MAX_HEADERS:
         raise ValueError("API 请求头超过数量上限")
     if len({name.casefold() for name in headers}) != len(headers):
@@ -154,6 +164,7 @@ def _validate_header_map(
 
 
 def _validate_path(path: str) -> str:
+    """校验相对接口路径不含非法跳转或查询参数。Args: path。"""
     decoded = unquote(path)
     if (
         not decoded.startswith("/")
@@ -173,6 +184,7 @@ def _validate_query_and_body(
     query: dict[str, str],
     body: dict[str, JsonValue] | None,
 ) -> None:
+    """校验查询参数与请求体的安全及大小限制。Args: method, query, body。"""
     if len(query) > MAX_REQUEST_FIELDS:
         raise ValueError("API 查询参数超过数量上限")
     if method == "GET" and body is not None:
@@ -205,6 +217,7 @@ class ReportApiColumn(InputModel):
     @field_validator("pointer")
     @classmethod
     def validate_pointer(cls, value: str) -> str:
+        """校验列映射指针。Args: value。"""
         return _pointer(value)
 
 
@@ -219,6 +232,7 @@ class ReportApiConnection(InputModel):
     @field_validator("base_url")
     @classmethod
     def validate_base_url(cls, value: str) -> str:
+        """校验连接基础地址。Args: value。"""
         return _validate_base_url(value)
 
     @field_validator("headers")
@@ -226,6 +240,7 @@ class ReportApiConnection(InputModel):
     def validate_headers(
         cls, headers: dict[str, SecretStr]
     ) -> dict[str, SecretStr]:
+        """校验连接请求头集合。Args: headers。"""
         _validate_header_map(
             {name: item.get_secret_value() for name, item in headers.items()},
             should_reject_secrets=False,
@@ -250,15 +265,18 @@ class ReportApiConnectionCreateIn(InputModel):
     @field_validator("base_url")
     @classmethod
     def validate_base_url(cls, value: str) -> str:
+        """校验连接基础地址。Args: value。"""
         return _validate_base_url(value)
 
     @field_validator("headers")
     @classmethod
     def validate_headers(cls, headers: dict[str, str]) -> dict[str, str]:
+        """校验非秘密请求头集合。Args: headers。"""
         return _validate_header_map(headers, should_reject_secrets=True)
 
     @model_validator(mode="after")
     def validate_auth(self) -> Self:
+        """校验新建连接的认证参数组合。"""
         _check_connection_auth(
             auth_type=self.auth_type,
             auth_header_name=self.auth_header_name,
@@ -270,7 +288,7 @@ class ReportApiConnectionCreateIn(InputModel):
 
 
 class ReportApiConnectionUpdateIn(InputModel):
-    """在线更新第三方 HTTP/HTTPS 连接，未传凭据时保留原密文。"""
+    """在线更新第三方 HTTP/HTTPS 连接，未传凭据时保留原凭据。"""
 
     expected_version: int = Field(ge=1)
     name: Label | None = None
@@ -287,6 +305,7 @@ class ReportApiConnectionUpdateIn(InputModel):
     @field_validator("base_url")
     @classmethod
     def validate_base_url(cls, value: str | None) -> str | None:
+        """校验更新的基础地址。Args: value。"""
         return _validate_base_url(value) if value is not None else None
 
     @field_validator("headers")
@@ -294,6 +313,7 @@ class ReportApiConnectionUpdateIn(InputModel):
     def validate_headers(
         cls, headers: dict[str, str] | None
     ) -> dict[str, str] | None:
+        """校验更新的非秘密请求头集合。Args: headers。"""
         if headers is None:
             return None
         return _validate_header_map(headers, should_reject_secrets=True)
@@ -307,6 +327,11 @@ def _check_connection_auth(
     credential: SecretStr | None,
     is_update: bool,
 ) -> None:
+    """校验连接认证配置完整性。
+
+    Args:
+        auth_type, auth_header_name, username, credential, is_update。
+    """
     secret = credential.get_secret_value() if credential is not None else ""
     if auth_type == "api_key":
         header_name = (auth_header_name or "X-API-Key").strip()
@@ -324,6 +349,7 @@ def _check_connection_auth(
 
 
 def _parse_secret_headers(raw: str) -> dict[str, str]:
+    """解析并校验自定义认证请求头文本。Args: raw。"""
     try:
         parsed: object = json.loads(raw)
     except ValueError as error:
@@ -379,15 +405,18 @@ class ReportApiSource(InputModel):
     @field_validator("path")
     @classmethod
     def validate_path(cls, path: str) -> str:
+        """校验接口相对路径。Args: path。"""
         return _validate_path(path)
 
     @field_validator("rows_pointer", "time_pointer")
     @classmethod
     def validate_mapping(cls, value: str | None) -> str | None:
+        """校验行或时间字段映射指针。Args: value。"""
         return _pointer(value) if value is not None else None
 
     @model_validator(mode="after")
     def validate_request(self) -> Self:
+        """校验映射列唯一性与请求参数约束。"""
         if len({column.key for column in self.columns}) != len(self.columns):
             raise ValueError("API 映射列编码不能重复")
         _validate_query_and_body(self.method, self.query, self.body)
@@ -411,15 +440,18 @@ class ReportApiProbeIn(InputModel):
     @field_validator("path")
     @classmethod
     def validate_path(cls, path: str) -> str:
+        """校验探测接口相对路径。Args: path。"""
         return _validate_path(path)
 
     @field_validator("rows_pointer")
     @classmethod
     def validate_rows_pointer(cls, value: str) -> str:
+        """校验探测数据行指针。Args: value。"""
         return _pointer(value)
 
     @model_validator(mode="after")
     def validate_request(self) -> Self:
+        """校验探测请求参数约束。"""
         _validate_query_and_body(self.method, self.query, self.body)
         return self
 

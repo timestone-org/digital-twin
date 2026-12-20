@@ -1,12 +1,4 @@
-/**
- * @fileoverview 孪生编辑视口的命令式内核：装配场景、装载模型、维护拾取与选中高亮，
- * 并把「选中了什么 / 点中了哪个节点 / 相机停在哪」回调给宿主组件。纯 TS，不依赖 Vue。
- *
- * ⚠ 与运行态渲染器（`TwinScene`）刻意不同的三处，理由都写在各自落点上：
- * 只认 `visibility.visible`、自动旋转恒关、
- * 漫游只在用户点「预览」时才飞（绝不自动开播）。
- * 实时值由宿主 `setValues` 喂进来，没喂就是一片占位符——绝不拿旧值冒充。
- */
+/** @fileoverview 孪生编辑视口控制器，负责场景装配、模型加载、交互拾取与预览管理。 */
 import { PreviewIsolation } from './previewIsolation'
 import {
   modelAnimationCatalog,
@@ -91,9 +83,9 @@ import {
 import { ACCENT_COLOR_TOKEN, resolveColorSpec } from './themeColor'
 
 /**
- * 一串带 id 与坐标的实体里，指定那一个的坐标；没有这一个给 null。
- * @param list 锚点或箭头
- * @param id 实体 id
+ * 按实体标识符查找对应坐标。
+ * @param list 含标识符与坐标的实体列表
+ * @param id 目标实体标识符
  */
 function positionById(
   list: readonly { id: string; position: Vec3 }[],
@@ -102,16 +94,16 @@ function positionById(
   return list.find((item) => item.id === id)?.position ?? null
 }
 
-/** 视口自己的状态机；宿主据此画空态 / 加载 / 出错的覆盖层。 */
+/** 编辑视口的加载与运行状态。 */
 export type EditorSceneStatus = 'empty' | 'loading' | 'ready' | 'error'
 
-/** 拾取模式。null = 普通浏览，点选实体。 */
+/** 编辑视口的交互拾取模式。 */
 export type TwinPickMode = 'node' | 'position' | null
 
-/** 一个机位快照；与漫游插值用的位姿是同一样东西，两份声明必然漂。 */
+/** 视口相机位姿快照类型。 */
 export type TwinCameraPose = TwinPose
 
-/** 视口向宿主回传的七件事，与组件的 emits 一一对应。 */
+/** 编辑视口向宿主派发的事件回调集合。 */
 export interface EditorSceneCallbacks {
   select: (selection: TwinSceneSelection | null) => void
   pickNode: (nodeName: string) => void
@@ -120,63 +112,50 @@ export interface EditorSceneCallbacks {
   modelNodes: (names: readonly string[]) => void
   cameraChange: (pose: TwinCameraPose) => void
   status: (status: EditorSceneStatus, message: string) => void
-  /**
-   * 当前坐标基准的原点（世界坐标）变了。
-   * ⚠ 宿主必须拿它换算右栏那几个坐标框：不换算的话，选了「模型中心」之后
-   * 视口里的参考轴已经挪到中心、输入框里却还是世界坐标，两处对不上且都不报错。
-   */
+  /** 坐标基准原点变化回调。 */
   frameOrigin: (origin: Vec3) => void
-  /** 漫游预览的开停；用户一碰镜头它会自己停，面板上的按钮要跟着回落。 */
+  /** 漫游预览播放状态变化回调。 */
   roamPreview: (playing: boolean) => void
-  /**
-   * 用户拖坐标轴手柄改了某个实体的位置 / 朝向。
-   * ⚠ 拖动期间持续回传，宿主要按「一次拖动一条撤销」去合并，
-   * 逐帧各记一条的话撤销一次只退回一帧。
-   */
+  /** 实体拖拽变换过程回调。 */
   entityTransform: (change: GizmoChange) => void
-  /** 手柄松手了；宿主据此把这一次拖动合成一条撤销。 */
+  /** 实体拖拽变换结束回调。 */
   entityTransformEnd: () => void
-  /** 选中部件后按住 Shift 点选或框选拿到的模型节点名；一个都没命中时不来。 */
+  /** 追加或框选命中的模型节点名称回调。 */
   marqueeNodes: (names: readonly string[]) => void
-  /** 模型特效加载或解析失败时的错误文案（恢复正常时传 null）。 */
+  /** 模型特效加载或解析错误文案回调。 */
   modelEffectError?: (message: string | null) => void
-  /** 模型特效各插件图层的运行状态与熔断诊断。 */
+  /** 模型特效插件运行诊断回调。 */
   modelEffectDiagnostics?: (
     diagnostics: readonly EffectPluginDiagnostic[],
   ) => void
 }
 
+/** 编辑视口初始化配置选项。 */
 export interface EditorSceneOptions {
-  /** canvas、标签层与覆盖层共用的宿主元素。 */
+  /** 视口宿主容器元素。 */
   container: HTMLElement
-  /** ⚠ 必须是 `normalizeTwinConfig` 的输出：`setConfig` 按引用比对，就地改字段不会重绘。 */
+  /** 归一化后的孪生配置对象。 */
   config: TwinConfig
   on: EditorSceneCallbacks
-  /** 渲染器工厂；缺省是真 WebGL 渲染器，测试传 headless 替身。 */
+  /** 渲染器工厂函数。 */
   createRenderer?: SceneRendererFactory
-  /** 模型装载器；缺省是真 `GLTFLoader`。 */
+  /** 模型加载器数据源。 */
   gltfSource?: GltfSource
 }
 
-/** 位移超过它就算拖拽而不是点击，像素 */
-const CLICK_DRAG_THRESHOLD_PX = 5
-/** 帧钟给的是秒，漫游时间线收的是毫秒 */
-const MS_PER_S = 1000
-const GRID_SIZE = 10
-const GRID_DIVISIONS = 10
-const MIN_HELPER_SCALE = 0.05
-const MAX_HELPER_SCALE = 200
-/** 选中框压在模型之上、拾取标记之下 */
-const SELECTION_RENDER_ORDER = 970
-/** token 取不出时的选中框兜底色 */
-const SELECT_BOX_FALLBACK = '#7ef9ff'
-/** 单个实体取景时取景框的边长，相对模型体量 */
-const ENTITY_FOCUS_RATIO = 0.12
-const MIN_ENTITY_SPAN = 1
-/** 地面的法向；位置拾取用它按基准原点的高度现搭一张平面 */
-const GROUND_NORMAL = new THREE.Vector3(0, 1, 0)
+const CLICK_DRAG_THRESHOLD_PX = 5 // 点击与拖拽判定的像素阈值
+const MS_PER_S = 1000 // 秒转毫秒换算系数
+const GRID_SIZE = 10 // 编辑参考网格基准尺寸
+const GRID_DIVISIONS = 10 // 编辑参考网格分格数
+const MIN_HELPER_SCALE = 0.05 // 参考辅助物最小缩放倍数
+const MAX_HELPER_SCALE = 200 // 参考辅助物最大缩放倍数
+const SELECTION_RENDER_ORDER = 970 // 选中描边框渲染排序值
+const SELECT_BOX_FALLBACK = '#7ef9ff' // 选中框兜底颜色
+const ENTITY_FOCUS_RATIO = 0.12 // 单实体对焦包围盒相对模型跨度比例
+const MIN_ENTITY_SPAN = 1 // 单实体对焦最小包围盒边长
+const GROUND_NORMAL = new THREE.Vector3(0, 1, 0) // 地面拾取平面法向量
 
-// 宿主没喂实时值时的那一份：读数位置显示占位符，而不是拿旧值冒充
+// 未提供实时数据时的默认空值集合
 const EMPTY_LAYER_VALUES: SceneLayerValues = {
   parts: EMPTY_PART_VALUES,
   effectParts: EMPTY_PART_EFFECT_VALUES,
@@ -186,10 +165,7 @@ const EMPTY_LAYER_VALUES: SceneLayerValues = {
   flows: EMPTY_FLOW_VALUES,
 }
 
-/**
- * 地面网格与坐标轴；显隐认 `model.showGroundGrid`，与大屏是同一个开关。
- * ⚠ 关掉之后编辑时就没有参考系了，摆坐标只能照着模型自己找位置。
- */
+/** 创建编辑参考网格与坐标轴辅助组。 */
 function createHelpers(): THREE.Group {
   const group = new THREE.Group()
   group.name = 'twin-editor-helpers'
@@ -201,7 +177,7 @@ function createHelpers(): THREE.Group {
 }
 
 /**
- * 网格随模型体量缩放；模型缺席或体量取不到时按 1 倍。
+ * 按模型体量计算参考辅助组的缩放倍数。
  * @param span 模型包围盒对角线长度
  */
 function helperScaleFor(span: number): number {
@@ -213,9 +189,9 @@ function helperScaleFor(span: number): number {
 }
 
 /**
- * 选中部件的描边框。⚠ 必须关掉深度测试，否则框被模型自己挡住，选中了却看不见。
- * @param box 描边框跟随的包围盒，`Box3Helper` 按引用持有它
- * @param host 读 CSS 变量级联的宿主元素
+ * 创建选中部件的包围盒描边辅助对象。
+ * @param box 描边框绑定的包围盒
+ * @param host 宿主容器元素
  */
 function createSelectionBox(
   box: THREE.Box3,
@@ -234,20 +210,20 @@ function createSelectionBox(
   return helper
 }
 
-/** 一个编辑态视口。宿主挂载时建一份，卸载时 `dispose`。 */
+/** 编辑态三维视口控制器，负责管理场景生命周期、交互与覆盖层同步。 */
 export class EditorScene {
   private readonly container: HTMLElement
   private readonly on: EditorSceneCallbacks
   private readonly gltfSource: GltfSource
   private readonly raycaster = new THREE.Raycaster()
   private readonly clock = createFrameClock()
-  /** 选中框跟随的包围盒；`Box3Helper` 按引用持有，只能往里 `copy` 不能换对象。 */
+  /** 选中框绑定的包围盒目标。 */
   private readonly selectionBoxTarget = new THREE.Box3()
 
   private config: TwinConfig
   private readonly isolation = new PreviewIsolation()
   private isolatedPartId: string | null = null
-  /** 宿主最近一次喂进来的实时值；重建覆盖层时按它重放。 */
+  /** 最近一次传入的实时值快照。 */
   private liveValues: SceneLayerValues = EMPTY_LAYER_VALUES
   private liveModelEffectValues: TwinModelEffectValues | undefined = undefined
   private effectSimulation: Readonly<Record<string, number>> = {}
@@ -273,18 +249,22 @@ export class EditorScene {
   private loadSeq = 0
   private loadAbort: AbortController | null = null
   private modelSpan = 0
-  /** 当前基准原点（世界坐标）；变了才回调，免得每帧白发一次。 */
+  /** 当前坐标基准的世界坐标原点。 */
   private coordOrigin: Vec3 = [0, 0, 0]
   private downX = 0
   private downY = 0
   private downValid = false
-  /** 这次按下是否由“当前部件追加节点”接管；用于区分小框与 Shift 单击。 */
+  /** 当前按压是否处于部件节点追加选择状态。 */
   private shiftSelectingPartNodes = false
-  /** 漫游预览的时间线；没在预览时是 null，编辑态绝不自己造一条开播。 */
+  /** 当前运行中的漫游预览时间线。 */
   private roam: RoamTimeline | null = null
-  /** 聚焦与切视点共用的一段相机飞行；用户一碰视口就取消。 */
+  /** 聚焦与视点切换共用的相机飞行控制器。 */
   private readonly flight = createCameraFlight()
 
+  /**
+   * 初始化编辑视口并挂载渲染场景。
+   * @param options 视口配置选项
+   */
   constructor(options: EditorSceneOptions) {
     this.container = options.container
     this.on = options.on
@@ -298,7 +278,10 @@ export class EditorScene {
     this.mount(options.createRenderer ?? createWebGLRenderer)
   }
 
-  /** 页签隐藏时暂停渲染与游戏操作，返回时沿用模型和相机。 */
+  /**
+   * 切换视口激活状态，非激活时暂停渲染与交互控制。
+   * @param active 是否激活
+   */
   setActive(active: boolean): void {
     if (this.isActive === active || this.core === null) return
     this.isActive = active
@@ -311,7 +294,7 @@ export class EditorScene {
   }
 
   /**
-   * 换一份配置；只有模型引用或压缩档变了才重新装载。
+   * 更新孪生配置并按需重新加载模型。
    * @param config 归一化后的孪生配置
    */
   setConfig(config: TwinConfig): void {
@@ -320,21 +303,23 @@ export class EditorScene {
       config.model.asset !== this.config.model.asset ||
       config.model.variant !== this.config.model.variant
     this.config = config
-    // ⚠ 无论换不换模型都先刷一遍：换模型那条路上装载可能失败，只等 `mountModel`
-    // 去刷的话，覆盖层与拾取标记会一直停在上一份配置上
     this.refresh()
     if (changedModel) void this.load()
   }
 
   /**
-   * 配置预览：只显示这一个部件。
-   * @param id 部件 id；null = 恢复全部
+   * 设置隔离预览的单个部件，传空恢复完整显示。
+   * @param id 部件标识符
    */
   isolatePart(id: string | null): void {
     if (this.isolatedPartId === id) return
     this.isolatedPartId = id
     this.refresh()
   }
+  /**
+   * 将相机平滑恢复至指定位姿。
+   * @param pose 目标相机位姿
+   */
   restoreView(pose: TwinCameraPose): void {
     if (this.core === null) return
     this.stopRoamPreview()
@@ -342,10 +327,9 @@ export class EditorScene {
   }
 
   /**
-   * 换一份实时值，只换值不重建覆盖层。
-   * ⚠ 必须记在实例上：`refresh()` 会把覆盖层整片重建，重建时不重放这一份的话，
-   * 改一下配置就会把读数全刷回占位符，而下一帧数据到来之前它一直是那样。
-   * @param values 缝合好的五路实时值
+   * 更新场景各层与模型特效的实时数据。
+   * @param values 各图层实时值集合
+   * @param modelEffects 模型特效实时值集合
    */
   setValues(
     values: SceneLayerValues,
@@ -354,15 +338,16 @@ export class EditorScene {
     this.liveValues = values
     this.liveModelEffectValues = modelEffects
     this.layers?.setValues(values)
-    // ⚠ 状态染色只有在这里重套一次才会跟着读数变：编辑视口不逐帧套距离规则，
-    //   没有别的地方会再调它，表现就是「点位的值在变、部件的颜色不动」
     this.layers?.parts.applyAppearance()
     this.modelEffects.setValues(modelEffects, {
       varOverrides: this.effectSimulation,
     })
   }
 
-  /** 编辑视口本地变量模拟覆盖；不写入配置也不下发设备。 */
+  /**
+   * 应用本地模型特效变量模拟覆盖值。
+   * @param overrides 模拟变量键值映射
+   */
   setEffectSimulation(overrides: Readonly<Record<string, number>>): void {
     this.effectSimulation = overrides
     this.modelEffects.setValues(this.liveModelEffectValues, {
@@ -370,15 +355,15 @@ export class EditorScene {
     })
   }
 
-  /** 手动重试加载当前模型特效包（清除缓存后重新拉取并装配）。 */
+  /** 重试加载当前配置的模型特效包。 */
   retryModelEffect(): void {
     this.modelEffects.clear()
     this.syncModelEffects()
   }
 
   /**
-   * 换选中态。
-   * @param selection 当前选中，null = 没有
+   * 更新当前选中的场景目标并刷新高亮反馈。
+   * @param selection 当前选中对象
    */
   setSelection(selection: TwinSceneSelection | null): void {
     if (isSameSceneSelection(selection, this.selection)) return
@@ -387,8 +372,8 @@ export class EditorScene {
   }
 
   /**
-   * 切拾取模式，顺带换光标，让人看得出「现在这一下点的是位置不是实体」。
-   * @param mode 'node' 点部件节点 / 'position' 点世界坐标 / null 普通浏览
+   * 切换视口的拾取模式与鼠标光标提示。
+   * @param mode 拾取模式
    */
   setPickMode(mode: TwinPickMode): void {
     this.pickMode = mode
@@ -396,15 +381,18 @@ export class EditorScene {
     this.syncGizmo()
   }
 
-  /** 切编辑视口的手动操作方式；只改本地视口，不写入孪生配置。 */
+  /**
+   * 切换编辑视口的导航操控模式。
+   * @param mode 导航操控模式
+   */
   setNavigationMode(mode: TwinNavigationMode): void {
     this.navigationMode = mode
     this.gameNavigation?.setMode(mode)
   }
 
   /**
-   * 切手柄的模式；只有箭头用得上 `rotate`。
-   * @param mode 平移还是旋转
+   * 切换变换手柄的操作模式。
+   * @param mode 平移或旋转模式
    */
   setGizmoMode(mode: GizmoMode): void {
     if (mode === this.gizmoMode) return
@@ -413,8 +401,8 @@ export class EditorScene {
   }
 
   /**
-   * 把镜头飞到某个实体或部件上；视点直接套用它存下的机位。
-   * @param selection 要对焦的目标
+   * 将镜头聚焦至指定实体、部件或视点。
+   * @param selection 待聚焦目标
    */
   focus(selection: TwinSceneSelection): void {
     if (selection.kind === 'cameras') {
@@ -429,7 +417,7 @@ export class EditorScene {
       )
   }
 
-  /** 当前机位快照；场景没装配起来时给一份中性缺省值。 */
+  /** 获取当前相机位姿快照。 */
   snapshot(): TwinCameraPose {
     const core = this.core
     if (core === null) {
@@ -445,13 +433,7 @@ export class EditorScene {
   }
 
   /**
-   * 按参考系量一下当前相机离选中实体多远；量不出给 null。
-   *
-   * ⚠ 与运行态逐帧判显隐走的是同一个 `distanceResolver` 和同一组基准点：
-   * 这里另算一套的话，量出来的数填回阈值就是个不生效的门槛，而它不报错。
-   * ⚠ 基准点从配置算、不问渲染层要：左栏眼睛关掉的实体在渲染层根本没有条目，
-   * 问它会把「临时藏起来了」误报成「量不出」。
-   *
+   * 按指定参考系测量相机到当前选中实体的距离。
    * @param ref 距离参考系
    */
   measureDistance(ref: TwinDistanceRef): number | null {
@@ -468,10 +450,8 @@ export class EditorScene {
   }
 
   /**
-   * 选中实体的两个基准点：它自己在哪、它所属部件的中心在哪。
-   * ⚠ 覆盖层元素不属于任何部件，`partCenter` 恒为 null——`part-center`
-   * 那一档对它们本来就不成立（配了等于不限制），这里如实给 null。
-   * @param selection 当前选中；null = 没选中
+   * 获取选中实体在距离计算中使用的自身与部件中心坐标。
+   * @param selection 当前选中对象
    */
   private distanceBasisOf(selection: TwinSceneSelection | null): {
     self: Vec3 | THREE.Vector3 | null
@@ -480,7 +460,6 @@ export class EditorScene {
     const none = { self: null, partCenter: null }
     if (selection === null || !('id' in selection)) return none
     if (selection.kind === 'parts') {
-      // 部件的 `self` 与 `part-center` 是同一个点，运行态那边也是这么给的
       const center = this.layers?.parts.centerOf(selection.id) ?? null
       return { self: center, partCenter: center }
     }
@@ -488,8 +467,8 @@ export class EditorScene {
   }
 
   /**
-   * 覆盖层元素套 `self` 参考系时用的那个点；定不出来给 null。
-   * @param selection 当前选中的覆盖层元素
+   * 获取覆盖层实体用于距离判定的基准坐标。
+   * @param selection 当前选中的实体
    */
   private entityPositionOf(
     selection: Extract<TwinSceneSelection, { id: string }>,
@@ -505,23 +484,16 @@ export class EditorScene {
       const flow = flows.find((item) => item.id === selection.id)
       return flow === undefined ? null : flowMidpointOf(flow, anchors)
     }
-    // 视点没有几何，离它多远无从说起
     return null
   }
 
-  /**
-   * 按当前配置飞一遍漫游轨迹，看完即停。可用视点不足两个时返回 false，
-   * 宿主据此告诉用户「先去多存几个机位」。
-   * ⚠ 编辑态只有这一个入口会自动移镜头：绝不跟着 `autoplay` 自己开播——
-   * 配置的时候镜头一直在飘，就没法把锚点摆到位。
-   */
+  /** 启动当前漫游轨迹预览，返回是否成功开始。 */
   playRoamPreview(): boolean {
     const segments = buildRoamSegments(
       this.config.cameras,
       this.config.roamTour,
     )
     if (segments.length === 0) return false
-    // 预览接管镜头：半路的飞行就地取消，免得两边同帧抢方向盘
     this.flight.cancel()
     this.roam = new RoamTimeline(segments, this.config.roamTour.loop)
     this.roam.play()
@@ -529,17 +501,16 @@ export class EditorScene {
     return true
   }
 
-  /** 停下预览，镜头停在当前这一帧上（幂等）。 */
+  /** 停止当前漫游预览。 */
   stopRoamPreview(): void {
     if (this.roam === null) return
     this.roam = null
     this.on.roamPreview(false)
   }
 
-  /** 卸载收口：在途装载、rAF、Observer、监听与全部 three 资源逐个释放。 */
+  /** 销毁编辑视口并释放所有监听、控制器及场景资源。 */
   dispose(): void {
     this.isolation.restore()
-    // ⚠ 先让在途装载作废再释放：晚一步回来的那次会往已 dispose 的场景里挂模型
     this.loadSeq += 1
     this.roam = null
     this.flight.cancel()
@@ -569,6 +540,10 @@ export class EditorScene {
     this.nodeIndex = EMPTY_NODE_INDEX
   }
 
+  /**
+   * 创建并挂载渲染器、场景内核、辅助物与交互控件。
+   * @param factory 渲染器工厂函数
+   */
   private mount(factory: SceneRendererFactory): void {
     const renderer = factory()
     if (renderer === null) {
@@ -576,7 +551,6 @@ export class EditorScene {
       return
     }
     const core = createSceneCore({ container: this.container, renderer })
-    // ⚠ 编辑视口恒关自动旋转：一边转一边填坐标是没法用的
     core.controls.autoRotate = false
     this.core = core
     const layers = new SceneLayers(this.container)
@@ -613,6 +587,10 @@ export class EditorScene {
     void this.load()
   }
 
+  /**
+   * 绑定画布交互事件与尺寸监听。
+   * @param core 场景内核
+   */
   private attach(core: SceneCore): void {
     const surface = core.renderer.domElement
     this.surface = surface
@@ -626,6 +604,7 @@ export class EditorScene {
     this.observer.observe(this.container)
   }
 
+  /** 解绑画布交互事件与控制器监听。 */
   private detach(): void {
     const surface = this.surface
     if (surface !== null) {
@@ -639,6 +618,7 @@ export class EditorScene {
     this.surface = null
   }
 
+  /** 根据隔离目标部件切换模型与覆盖层的隔离显示状态。 */
   private applyIsolation(): void {
     const part = this.config.parts.find(
       (part) => part.id === this.isolatedPartId,
@@ -648,22 +628,16 @@ export class EditorScene {
       this.isolation.apply(this.modelObject, this.nodeIndex, part.nodes)
   }
 
-  /** 配置变了要重走的五件事：摆放、参考网格、部件显隐、覆盖层与拾取标记、选中高亮。 */
+  /** 按当前配置刷新场景摆放、辅助物、图层、拾取标记与选中状态。 */
   private refresh(): void {
     if (this.core === null) return
     this.isolation.restore()
     this.placeModel()
-    // 网格与坐标轴跟着「地面网格」开关走：只在大屏上生效的话，用户关掉之后
-    // 编辑视口里它还在，两边画面对不上
     if (this.helpers !== null) {
       this.helpers.visible = this.config.model.showGroundGrid
     }
-    // ⚠ 只认调用方传入的 `visible`，不套任何距离派生的显隐：页面会在这一层
-    // 叠加左栏眼睛的编辑态覆盖，不读持久化的运行时距离规则
     applyPartVisibility(this.nodeIndex, this.config.parts)
     this.layers?.build(this.config, this.liveValues, this.nodeIndex)
-    // ⚠ 只套外观、不套距离：编辑时镜头到处飞，套上距离规则会让刚配好的东西
-    // 一转镜头就不见。但透明度与染色必须当场看得见，否则等于没法配
     this.layers?.parts.applyAppearance()
     this.picks?.build(this.config)
     this.applyIsolation()
@@ -675,7 +649,7 @@ export class EditorScene {
     this.applySelectionHighlight()
   }
 
-  /** 同步整机模型特效；单部件隔离预览时自动暂停整机特效以免遮挡孤立部件。 */
+  /** 同步整机模型特效状态。 */
   private syncModelEffects(): void {
     const isolated =
       this.isolatedPartId !== null &&
@@ -693,7 +667,7 @@ export class EditorScene {
     )
   }
 
-  /** 把配置里的摆放落到模型上，并按新体量重算覆盖层与网格的尺寸。 */
+  /** 应用模型摆放变换并更新关联比例与坐标基准。 */
   private placeModel(): void {
     if (this.modelObject !== null) {
       applyModelPlacement(this.modelObject, this.config.model)
@@ -701,16 +675,10 @@ export class EditorScene {
       this.layers?.setWorldScale(this.modelSpan)
       this.helpers?.scale.setScalar(helperScaleFor(this.modelSpan))
     }
-    // ⚠ 基准那一支不跟着「有没有模型」早退：没挑模型时参考轴也要立在基准原点上，
-    // 且右栏在那一刻就得拿到原点，否则第一个锚点是照着世界坐标摆的
     this.syncFrame()
   }
 
-  /**
-   * 把网格与坐标轴挪到当前基准的原点上，并把原点告诉宿主。
-   * ⚠ 全场只有这一处在算基准原点：右栏输入框的读数与视口里这三条轴必须同源，
-   * 各算一份的话「输入框里的 0」与「轴的交点」会是两个地方。
-   */
+  /** 同步坐标基准原点到参考辅助物与覆盖层并通知宿主。 */
   private syncFrame(): void {
     const origin = modelFrameOrigin(this.config.model, this.modelObject)
     this.helpers?.position.set(...origin)
@@ -720,7 +688,7 @@ export class EditorScene {
     this.on.frameOrigin(origin)
   }
 
-  /** 选中反馈：部件画描边框，其余四类把自己的拾取标记放大加亮。 */
+  /** 刷新当前选中对象的标记高亮、描边框与变换手柄。 */
   private applySelectionHighlight(): void {
     this.picks?.setSelected(this.selection)
     this.syncGizmo()
@@ -737,11 +705,7 @@ export class EditorScene {
     helper.updateMatrixWorld(true)
   }
 
-  /**
-   * 把手柄挂到当前选中的实体上；不该有手柄的一律收起。
-   * ⚠ 拾取模式下收起：那时用户点的是「一个位置」或「一个节点」，
-   * 摆着手柄会挡住要点的东西，且两套交互抢同一个指针。
-   */
+  /** 根据当前选中对象与拾取模式同步变换手柄挂载状态。 */
   private syncGizmo(): void {
     const gizmo = this.gizmo
     if (gizmo === null) return
@@ -750,15 +714,21 @@ export class EditorScene {
     gizmo.attach(target, this.gizmoMode)
   }
 
-  /** 选中框只画在有几何的那一类上：部件。 */
+  /**
+   * 获取需要绘制描边框高亮的目标包围盒。
+   * @param selection 当前选中对象
+   */
   private boxOfHighlight(selection: TwinSceneSelection): THREE.Box3 | null {
     if (selection.kind === 'parts') return this.boxOfPart(selection.id)
     return null
   }
 
+  /**
+   * 计算指定选中对象用于聚焦的包围盒。
+   * @param selection 目标选中对象
+   */
   private boxOfSelection(selection: TwinSceneSelection): THREE.Box3 | null {
     if (selection.kind === 'parts') return this.boxOfPart(selection.id)
-    // 三个单例段没有自己的几何，取景一律退回整个模型
     if (
       selection.kind === 'model' ||
       selection.kind === 'viewpoints' ||
@@ -779,13 +749,20 @@ export class EditorScene {
     )
   }
 
+  /**
+   * 计算指定部件对应的包围盒。
+   * @param id 部件标识符
+   */
   private boxOfPart(id: string): THREE.Box3 | null {
     const part = this.config.parts.find((item) => item.id === id)
     if (part === undefined) return null
     return this.boxOfNames(part.nodes)
   }
 
-  /** 一组模型节点名的包围盒；一个都没命中给 null。 */
+  /**
+   * 计算一组模型节点合并后的包围盒。
+   * @param names 节点名称列表
+   */
   private boxOfNames(names: readonly string[]): THREE.Box3 | null {
     const box = new THREE.Box3()
     for (const object of objectsOfNames(this.nodeIndex, names)) {
@@ -794,6 +771,11 @@ export class EditorScene {
     return box.isEmpty() ? null : box
   }
 
+  /**
+   * 将相机飞行至可完整容纳指定包围盒的机位并通知宿主。
+   * @param box 目标包围盒
+   * @param overview 是否为全景视角
+   */
   private frameBox(box: THREE.Box3, overview: boolean): void {
     const core = this.core
     if (core === null) return
@@ -804,17 +786,19 @@ export class EditorScene {
     if (framed === null) return
     this.stopRoamPreview()
     this.flight.flyTo(core, framed.pose, framed.span)
-    // 飞行是异步落位，这里直接把终点位姿报给宿主，不等镜头到站
     this.on.cameraChange(framed.pose)
   }
 
+  /**
+   * 将相机飞行至指定预设视点并通知宿主。
+   * @param id 视点标识符
+   */
   private applyCamera(id: string): void {
     const core = this.core
     const camera = this.config.cameras.find((item) => item.id === id)
     if (core === null || camera === undefined) return
     this.stopRoamPreview()
     this.flight.flyTo(core, camera, this.modelSpan)
-    // 飞行是异步落位，这里直接把终点位姿报给宿主，不等镜头到站
     this.on.cameraChange({
       position: camera.position,
       target: camera.target,
@@ -822,7 +806,11 @@ export class EditorScene {
     })
   }
 
-  /** 预览这一帧：把时间线算出的位姿落到相机上；走完了就自己收尾。 */
+  /**
+   * 推进漫游预览时间线并应用当前位姿。
+   * @param deltaMs 本帧增量毫秒数
+   * @param core 场景内核
+   */
   private advanceRoam(deltaMs: number, core: SceneCore): void {
     const timeline = this.roam
     if (timeline === null) return
@@ -831,10 +819,12 @@ export class EditorScene {
     if (!timeline.isPlaying) this.stopRoamPreview()
   }
 
+  /** 向宿主派发当前相机位姿快照。 */
   private emitCamera(): void {
     this.on.cameraChange(this.snapshot())
   }
 
+  /** 异步加载当前配置指定的模型资源。 */
   private async load(): Promise<void> {
     const mine = ++this.loadSeq
     this.loadAbort?.abort()
@@ -854,14 +844,11 @@ export class EditorScene {
     }
     this.on.status('loading', '')
     try {
-      // 编辑视口不播模型内置动画：镜头与配置一直在动，再叠一层自走的动画
-      // 只会让「我刚改的东西生效了吗」变得看不出来
       const { root, clips } = await loadTwinModel(
         url,
         { signal: controller.signal },
         this.gltfSource,
       )
-      // ⚠ 慢的那次后返回时要连同它的 GPU 资源一起丢掉：只 return 是一次纯泄漏
       if (mine !== this.loadSeq) {
         disposeSceneGraph(root)
         return
@@ -875,10 +862,8 @@ export class EditorScene {
   }
 
   /**
-   * 装载后的初始取景，与运行态走同一条路：有视点就用标了默认的那个，
-   * 一个都没配才把整个模型框进画面。
-   * ⚠ 两边必须一致：编辑器恒自动取景、运行态用默认视点的话，镜头距离不同，
-   * 同一张信息牌在两边看起来一大一小——用户会以为是牌的尺寸配错了。
+   * 应用模型装载后的初始相机位姿。
+   * @param root 模型根节点
    */
   private applyInitialPose(root: THREE.Object3D): void {
     const core = this.core
@@ -892,6 +877,10 @@ export class EditorScene {
     core.controls.update()
   }
 
+  /**
+   * 将加载完成的模型挂载到场景并完成初始化同步。
+   * @param root 模型根节点
+   */
   private mountModel(root: THREE.Object3D): void {
     const core = this.core
     if (core === null) {
@@ -909,12 +898,11 @@ export class EditorScene {
     this.emitCamera()
   }
 
-  /** 卸掉当前模型并释放它的 GPU 资源；索引、体量与选中框一并归零。 */
+  /** 卸载当前模型并清理关联索引与资源。 */
   private clearModel(): void {
     this.isolation.restore()
     this.modelEffects.clear()
     this.on.modelAnimations?.([])
-    // ⚠ 先还原部件层：克隆材质与排序几何还挂在网格上时释放，原件就漏了
     this.layers?.parts.dispose()
     if (this.core !== null) {
       this.core.releaseAutoFrame()
@@ -928,33 +916,36 @@ export class EditorScene {
     this.applySelectionHighlight()
   }
 
+  /**
+   * 清理模型并向宿主报告错误状态。
+   * @param message 错误提示文案
+   */
   private fail(message: string): void {
     this.clearModel()
-    // 模型没了，节点清单也要跟着空掉，否则部件检查器还在拿上一个模型的节点名挑选
     this.on.modelNodes([])
     this.on.status('error', message)
   }
 
+  /**
+   * 驱动渲染循环单帧更新。
+   * @param now 动画帧时间戳
+   */
   private readonly tick = (now: number): void => {
     const core = this.core
     if (core === null) return
     const delta = this.clock.tick(now)
-    // ⚠ 时长为 0 也要走：信息牌的朝向在这一支里摆，只在 delta > 0 时调的话
-    // 刚建完那一帧的牌是歪的
     this.layers?.update(delta, core.camera)
     if (delta > 0) this.modelEffects.update(delta)
-    // ⚠ 喂帧钟夹过的时长：标签页切走再回来那一帧有几十秒，直接算下去预览会一帧飞完
     this.advanceRoam(delta * MS_PER_S, core)
     this.flight.advance(delta * MS_PER_S)
     this.gameNavigation?.advance(delta)
-    // ⚠ 宿主被折叠（clientHeight 为 0）时不换算标记尺寸：拿 0 当视口高度算出来的
-    // 世界尺寸会把相机整个包进标记球里，之后连点都点不中，而画面上什么异常都看不出
     const height = this.container.clientHeight
     if (height > 0) this.picks?.updateForCamera(core.camera, height)
     renderScene(core, this.layers?.root ?? null)
     this.frameHandle = requestAnimationFrame(this.tick)
   }
 
+  /** 按宿主容器尺寸调整渲染视口大小。 */
   private readonly measure = (): void => {
     if (this.core === null) return
     resizeScene(
@@ -964,17 +955,22 @@ export class EditorScene {
     )
   }
 
+  /** 轨道控制结束时同步最新相机位姿给宿主。 */
   private readonly onControlsEnd = (): void => {
     this.emitCamera()
   }
 
+  /** 轨道控制开始时停止自动漫游与飞行过渡。 */
   private readonly onControlsStart = (): void => {
     this.stopRoamPreview()
     this.flight.cancel()
   }
 
+  /**
+   * 处理画布指针按下事件并初始化点击或框选状态。
+   * @param event 指针事件
+   */
   private readonly onPointerDown = (event: PointerEvent): void => {
-    // ⚠ 用户一碰视口就停预览、停飞行：镜头还自己往前飞会变成两个人抢方向盘
     this.stopRoamPreview()
     this.flight.cancel()
     this.shiftSelectingPartNodes = false
@@ -982,12 +978,9 @@ export class EditorScene {
       this.downValid = false
       return
     }
-    // 只有左侧已经选中部件时 Shift 才接管。否则 Shift 仍留给普通视口操作，
-    // 不能平白画出一个最终也不知道该写回哪个部件的框。
     if (this.canShiftSelectPartNodes() && this.marquee?.down(event) === true) {
       this.shiftSelectingPartNodes = true
       this.setOrbitEnabled(false)
-      // 小于框选阈值时要回落成 Shift 单击，所以仍需保留这一组按下坐标。
       this.downValid = true
       this.downX = event.clientX
       this.downY = event.clientY
@@ -998,24 +991,31 @@ export class EditorScene {
     this.downY = event.clientY
   }
 
+  /**
+   * 处理画布指针移动事件以更新框选区域。
+   * @param event 指针事件
+   */
   private readonly onPointerMove = (event: PointerEvent): void => {
     this.marquee?.move(event)
   }
 
-  /** 框选期间关掉轨道控制；两套操作抢同一个指针时框会画不出来。 */
+  /**
+   * 设置轨道控制器启用状态。
+   * @param enabled 是否启用
+   */
   private setOrbitEnabled(enabled: boolean): void {
     if (this.core !== null) this.core.controls.enabled = enabled
   }
 
-  /**
-   * 当前操作方式下轨道控制该不该开着。
-   * ⚠ 松手时回到它而不是无条件开：游戏档开回轨道控制，滚轮与拖拽就又能动镜头。
-   */
+  /** 判断当前导航模式是否允许启用轨道控制。 */
   private orbitAllowed(): boolean {
     return this.navigationMode === 'orbit'
   }
 
-  /** 框完了：算出框中哪些节点，交给宿主。 */
+  /**
+   * 结算框选区域命中的模型节点并回调宿主。
+   * @param rect 屏幕框选矩形
+   */
   private finishMarquee(rect: ScreenRect): void {
     const core = this.core
     const root = this.modelObject
@@ -1027,8 +1027,10 @@ export class EditorScene {
     if (names.length > 0) this.on.marqueeNodes(names)
   }
 
-  // ⚠ 拖过视口不算点击：轨道相机的拖拽同样以 pointerup 收尾，不设位移阈值的话
-  // 每次转镜头松手都会顺手把选中改掉
+  /**
+   * 处理画布指针抬起事件并区分框选与点击。
+   * @param event 指针事件
+   */
   private readonly onPointerUp = (event: PointerEvent): void => {
     const shiftSelectingPartNodes = this.shiftSelectingPartNodes
     this.shiftSelectingPartNodes = false
@@ -1048,6 +1050,7 @@ export class EditorScene {
     this.handleClick(event.clientX, event.clientY, shiftSelectingPartNodes)
   }
 
+  /** 处理指针取消事件并复位交互状态。 */
   private readonly onPointerCancel = (): void => {
     this.downValid = false
     this.shiftSelectingPartNodes = false
@@ -1055,10 +1058,17 @@ export class EditorScene {
     this.setOrbitEnabled(this.orbitAllowed())
   }
 
+  /** 判断当前是否允许按住 Shift 追加选择部件节点。 */
   private canShiftSelectPartNodes(): boolean {
     return this.pickMode === null && this.selection?.kind === 'parts'
   }
 
+  /**
+   * 执行视口点击拾取并分派给对应模式处理。
+   * @param clientX 点击屏幕横坐标
+   * @param clientY 点击屏幕纵坐标
+   * @param shiftSelectingPartNodes 是否追加选择部件节点
+   */
   private handleClick(
     clientX: number,
     clientY: number,
@@ -1069,8 +1079,6 @@ export class EditorScene {
     const rect = core.renderer.domElement.getBoundingClientRect()
     const ndc = ndcFromClient(rect, clientX, clientY)
     if (ndc === null) return
-    // ⚠ 射线读的是 matrixWorld，而它只在渲染那一刻才刷新：程序化移完镜头立刻点一下，
-    // 用的就是上一帧的位姿，命中结果整片偏掉且看不出原因
     core.camera.updateMatrixWorld()
     this.modelObject?.updateMatrixWorld(true)
     this.raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), core.camera)
@@ -1080,7 +1088,7 @@ export class EditorScene {
     this.pickEntity()
   }
 
-  /** 部件检查器的「从模型里点一个节点」。 */
+  /** 拾取点击命中的模型节点名并回调宿主。 */
   private pickNode(): void {
     const hit = this.firstModelHit()
     if (hit === null) return
@@ -1088,7 +1096,7 @@ export class EditorScene {
     if (name !== '') this.on.pickNode(name)
   }
 
-  /** 左侧已选中部件时，Shift 单击把命中的节点追加到那一个部件。 */
+  /** 拾取点击命中的模型节点并作为追加节点回调宿主。 */
   private pickPartNode(): void {
     const hit = this.firstModelHit()
     if (hit === null) return
@@ -1096,12 +1104,7 @@ export class EditorScene {
     if (name !== '') this.on.marqueeNodes([name])
   }
 
-  /**
-   * 位置拾取：优先取模型表面的命中点。
-   * ⚠ 没命中模型时落到地面上而不是什么都不给——模型还没挑好时也要能摆锚点。
-   * ⚠ 那张地面是**看得见的那圈网格**（跟着基准原点的高度走），不是恒定的 y=0：
-   * 两者不在一处时，用户点的是网格、拿回来的却是另一个高度上的点。
-   */
+  /** 拾取点击对应的世界坐标，未命中模型时投影到参考地面。 */
   private pickPosition(): void {
     const hit = this.firstModelHit()
     if (hit !== null) {
@@ -1109,13 +1112,12 @@ export class EditorScene {
       return
     }
     const point = new THREE.Vector3()
-    // three 的约定：normal·p + constant = 0，故过 y=h 的平面 constant 取 -h
     const ground = new THREE.Plane(GROUND_NORMAL, -this.coordOrigin[1])
     if (this.raycaster.ray.intersectPlane(ground, point) === null) return
     this.on.pickPosition([point.x, point.y, point.z])
   }
 
-  /** 普通浏览态的点选：拾取标记优先，其次落到部件，都没命中就是点了空白。 */
+  /** 点选场景中的标记或模型部件并通知宿主。 */
   private pickEntity(): void {
     const marker = this.picks?.raycast(this.raycaster) ?? null
     if (marker !== null) {
@@ -1128,7 +1130,7 @@ export class EditorScene {
     this.on.select(partId === '' ? null : { kind: 'parts', id: partId })
   }
 
-  // ⚠ three 的射线根本不看可见性，隐藏部件照样会命中，只能自己上溯祖先链判
+  /** 获取当前射线命中的首个可见模型交点。 */
   private firstModelHit(): THREE.Intersection | null {
     const model = this.modelObject
     if (model === null) return null

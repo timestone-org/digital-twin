@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 分析建模的工作流列表：建、改、删，以及进画布。
- * 一条工作流 = 一张算子图 + 它历次的运行（docs/MODELING_DESIGN.md §3）。
- */
+/** @fileoverview 分析建模的工作流列表页面，提供文件夹管理、查询、批量操作与进入画布入口。 */
 import type { ModelingPipelineSummary } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton } from '@dt/ui'
@@ -38,6 +35,7 @@ import type { PipelineBatchScheduleDraft } from './scripts/pipelineBatchSchedule
 import { folderPath, indexFolders } from './scripts/pipelineFolderTree'
 import { usePipelineFolders } from './scripts/usePipelineFolders'
 
+// 无工作流时的默认空态文案
 const BLANK_EMPTY = {
   title: '暂无工作流',
   hint: '从模板创建或导入工作流，配置后即可训练并发布。',
@@ -104,6 +102,7 @@ const list = useAsyncList<ModelingPipelineSummary>((query, signal) =>
     signal,
   ),
 )
+/** 写操作完成后刷新工作流列表与文件夹树。 */
 function refreshAfterWrite(): Promise<void[]> {
   return Promise.all([reloadModelingPage(list), folders.load()])
 }
@@ -114,22 +113,33 @@ const transfer = usePipelineTransfer((id) => {
   void router.push(`/modeling/pipelines/${id}`)
 })
 
+/**
+ * 保存工作流草稿并在新建成功后跳转至画布页。
+ * @param draft 工作流表单草稿
+ * @param template 所选模板标识
+ */
 async function save(draft: PipelineDraft, template: string): Promise<void> {
   if (writeLocked.value || !bulk.canManage.value) return
   const createdId = await ops.save(draft, template)
   if (createdId !== null) await router.push(`/modeling/pipelines/${createdId}`)
 }
 
+/** 应用当前关键词并从第一页重新加载列表。 */
 async function search(): Promise<void> {
   appliedKeyword.value = keyword.value.trim()
   await list.reloadFromFirstPage()
 }
 
+/** 清空搜索关键词并刷新工作流列表。 */
 function clearSearch(): void {
   keyword.value = ''
   void search()
 }
 
+/**
+ * 切换当前浏览的工作流文件夹视图。
+ * @param next 目标文件夹标识
+ */
 async function selectFolder(next: string): Promise<void> {
   if (writeLocked.value || next === folderView.value) return
   await router.replace({
@@ -185,14 +195,20 @@ const writeLocked = computed(
     bulk.batch.isBusy.value ||
     bulk.batch.isBlocked.value,
 )
+/** 在当前选中文件夹下打开新建工作流弹窗。 */
 function openCreation(): void {
   if (!writeLocked.value && bulk.canManage.value)
     ops.openCreate(selectedFolderId.value ?? undefined)
 }
+/** 在当前选中文件夹下打开导入工作流弹窗。 */
 function openImport(): void {
   if (!writeLocked.value && bulk.canManage.value)
     transfer.open(selectedFolderId.value)
 }
+/**
+ * 打开移动工作流到文件夹的弹窗。
+ * @param rows 待移动的工作流列表
+ */
 function openMove(rows: readonly ModelingPipelineSummary[]): void {
   if (writeLocked.value || !bulk.canManage.value || rows.length === 0) return
   const sourceFolderId = rows[0]?.folder_id ?? null
@@ -207,10 +223,15 @@ function openMove(rows: readonly ModelingPipelineSummary[]): void {
     rows.map(({ id }) => id),
   )
 }
+/** 打开批量移动当前已选工作流的弹窗。 */
 function openBatchMove(): void {
   const ids = new Set(bulk.batch.selectedIds.value)
   openMove(list.items.value.filter(({ id }) => ids.has(id)))
 }
+/**
+ * 提交当前文件夹操作并按结果刷新列表与目录。
+ * @param value 新建/重命名名称或移动目标文件夹标识
+ */
 async function saveFolder(value?: string | null): Promise<void> {
   if (!bulk.canManage.value) return
   const effect = await folders.dialog.save(value)
@@ -228,6 +249,11 @@ async function saveFolder(value?: string | null): Promise<void> {
     await refreshAfterWrite()
   }
 }
+/**
+ * 执行单条工作流的列表行操作。
+ * @param action 操作类型
+ * @param row 目标工作流摘要
+ */
 async function rowAction(
   action: 'schedule' | 'template' | 'copy' | 'edit' | 'remove',
   row: ModelingPipelineSummary,
@@ -243,11 +269,16 @@ async function rowAction(
   if (action === 'edit') ops.openEdit(row)
   if (action === 'remove') await ops.remove(row)
 }
+/** 打开批量开启定时训练弹窗。 */
 function openBatchSchedule(): void {
   if (!bulk.canAct.value || !bulk.canTrain.value) return
   batchScheduleCount.value = bulk.batch.selectedCount.value
   isBatchScheduling.value = true
 }
+/**
+ * 提交批量开启定时训练配置。
+ * @param draft 批量定时训练草稿
+ */
 async function saveBatchSchedule(
   draft: PipelineBatchScheduleDraft,
 ): Promise<void> {

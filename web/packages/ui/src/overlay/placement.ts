@@ -1,48 +1,52 @@
-/**
- * @fileoverview 浮层的定位与层级计算，全包共用。纯函数，不碰 DOM 以外的状态。
- * 宽度跟随触发器的下拉走 computeMenuPosition，内容自适应宽度的走 computeAnchoredPosition。
- */
+/** @fileoverview 浮层的定位坐标、方向翻转、箭头偏移与层级计算工具。 */
 
-/** 与 @dt/tokens 的 --z-dropdown 对齐。JS 侧读不到构建期的 var，改标尺时两边一起改。 */
-const DROPDOWN_Z = 300
-/** 浮层与视口边缘的最小留白 */
-const VIEWPORT_MARGIN = 8
-/** 箭头离浮层两端的安全距离，再近就顶到圆角上了 */
-const ARROW_INSET = 10
+const DROPDOWN_Z = 300 // 浮层基础层级
+const VIEWPORT_MARGIN = 8 // 浮层与视口边缘的最小留白
+const ARROW_INSET = 10 // 箭头离浮层两端的安全距离
 
-/** @dt/ui Select 浮层宽度档：跟随触发器、按内容自适应、或显式像素宽。 */
+/** 下拉浮层宽度模式：跟随触发器、按内容自适应或显式像素宽。 */
 export type DtSelectMenuWidth = 'trigger' | 'auto' | number
 
+/** 下拉浮层定位计算输入。 */
 export interface MenuPositionInput {
-  /** trigger 的视口矩形（`getBoundingClientRect()` 的子集）。 */
+  /** 触发器的视口矩形信息。 */
   trigger: { top: number; bottom: number; left: number; width: number }
-  /** 浮层实测高度。未渲染完成时传 0，按「总能放下」处理，不翻转。 */
+  /** 浮层实测高度；未测得时传 0，保持首选方向。 */
   menuHeight: number
   viewportWidth: number
   viewportHeight: number
   placement: 'bottom' | 'top'
-  /** trigger 与浮层的间距。 */
+  /** 触发器与浮层的间距。 */
   gutter?: number
-  /** 浮层宽度模式；缺省跟随 trigger。 */
+  /** 浮层宽度模式，缺省跟随触发器。 */
   menuWidth?: DtSelectMenuWidth
-  /** 浮层实测宽度，用于在 `'auto'` 模式下贴近右边缘时防越界。 */
+  /** 浮层实测宽度，用于在自适应宽度模式下避免超出右边缘。 */
   menuMeasuredWidth?: number
-  /** trigger 祖先的视觉缩放比（例如大屏舞台 transform: scale）；缺省为 1。 */
+  /** 触发器相对于视口的视觉缩放比，缺省为 1。 */
   scale?: number
 }
 
+/** 下拉浮层定位计算结果。 */
 export interface MenuPositionResult {
-  /** 实际方向，可能因空间不足而与传入的相反。 */
+  /** 实际展开方向，空间不足时可能与首选方向相反。 */
   placement: 'bottom' | 'top'
   style: Record<string, string>
 }
 
+/**
+ * 计算视口内浮层允许的最大可视宽度。
+ * @param viewportWidth 视口宽度
+ */
 function viewportMaxWidth(viewportWidth: number): number {
   return viewportWidth > VIEWPORT_MARGIN * 2
     ? viewportWidth - VIEWPORT_MARGIN * 2
     : viewportWidth
 }
 
+/**
+ * 判断宽度配置是否为有效的正数像素值。
+ * @param menuWidth 浮层宽度配置
+ */
 function isPositiveWidth(
   menuWidth: DtSelectMenuWidth | undefined,
 ): menuWidth is number {
@@ -51,13 +55,21 @@ function isPositiveWidth(
   )
 }
 
+/**
+ * 归一化缩放比例，无效值回退为 1。
+ * @param scale 原始缩放比例
+ */
 function resolveScale(scale: number | undefined): number {
   return typeof scale === 'number' && Number.isFinite(scale) && scale > 0
     ? scale
     : 1
 }
 
-/** 触发器落在缩放容器内时，换算出其相对视口的视觉缩放比。 */
+/**
+ * 计算触发器相对视口的视觉缩放比。
+ * @param root 触发器根元素
+ * @param rectWidth 触发器视口矩形宽度
+ */
 function resolveVisualScale(
   root: HTMLElement | null,
   rectWidth: number,
@@ -68,6 +80,12 @@ function resolveVisualScale(
   return Number.isFinite(ratio) && Math.abs(ratio - 1) > 0.01 ? ratio : 1
 }
 
+/**
+ * 按缩放比例与展开方向补充浮层的缩放定位样式。
+ * @param style 待写入的定位样式对象
+ * @param placement 实际展开方向
+ * @param scale 视觉缩放比
+ */
 function applyMenuScale(
   style: Record<string, string>,
   placement: 'bottom' | 'top',
@@ -78,7 +96,11 @@ function applyMenuScale(
   style.transformOrigin = placement === 'bottom' ? 'top left' : 'bottom left'
 }
 
-/** 算出菜单水平坐标与宽度：默认严格跟 trigger，`'auto'` 或固定像素时独立算宽并防越界。 */
+/**
+ * 计算下拉菜单的水平坐标与宽度样式。
+ * @param input 菜单定位输入
+ * @param scale 视觉缩放比
+ */
 function resolveMenuHorizontal(
   input: MenuPositionInput,
   scale: number,
@@ -137,7 +159,6 @@ export function computeMenuPosition(
   const spaceAbove = trigger.top
 
   let placement = input.placement
-  // 高度为 0 表示还没量到，按契约视为放得下——首帧先落首选方向，量到后再校正
   if (menuHeight > 0) {
     const needed = menuHeight * scale + gutter
     if (
@@ -169,12 +190,8 @@ export function computeMenuPosition(
 }
 
 /**
- * teleport 到 body 的浮层该占的 z-index。
- *
- * ⚠ 浮层脱离了宿主的堆叠上下文，静态的 `--z-dropdown` (300) 会被 DtModal (500)
- * 这类更高的宿主压在下面——在弹窗里展开下拉，列表会藏到遮罩后面。
- * 沿 trigger 的祖先链取最大的 z-index 再 +1：弹窗里浮在弹窗之上，普通页面里仍是 300。
- * @param from trigger 元素
+ * 计算浮层的层级值，确保浮于触发器所在堆叠上下文之上。
+ * @param from 触发器元素
  */
 export function resolveOverlayZIndex(from: HTMLElement | null): number {
   if (from === null || typeof getComputedStyle !== 'function') {
@@ -192,6 +209,7 @@ export function resolveOverlayZIndex(from: HTMLElement | null): number {
   return Math.max(DROPDOWN_Z, hostZ + 1)
 }
 
+/** 下拉浮层测量输入。 */
 export interface MenuMeasureInput {
   root: HTMLElement | null
   menuHeight: number
@@ -201,8 +219,8 @@ export interface MenuMeasureInput {
 }
 
 /**
- * 量一次触发器并算出浮层的行内样式；root 还没挂上时给空样式。
- * @param input 触发器所在元素、浮层实测高度、首选方向
+ * 测量触发器并计算下拉浮层的定位与层级样式；触发器未挂载时返回空样式。
+ * @param input 测量输入参数
  */
 export function measureMenu(input: MenuMeasureInput): Record<string, string> {
   const rect = input.root?.getBoundingClientRect()
@@ -226,10 +244,13 @@ export function measureMenu(input: MenuMeasureInput): Record<string, string> {
   }
 }
 
-export const DT_OVERLAY_SIDES = ['top', 'bottom', 'left', 'right'] as const
+export const DT_OVERLAY_SIDES = ['top', 'bottom', 'left', 'right'] as const // 浮层支持的展开方向
+/** 浮层展开方向。 */
 export type DtOverlaySide = (typeof DT_OVERLAY_SIDES)[number]
+/** 浮层沿自由轴的对齐方式。 */
 export type DtOverlayAlign = 'start' | 'center' | 'end'
 
+/** 锚定触发器的四边视口坐标。 */
 export interface AnchoredRect {
   top: number
   bottom: number
@@ -237,27 +258,30 @@ export interface AnchoredRect {
   right: number
 }
 
+/** 内容自适应浮层的定位计算输入。 */
 export interface AnchoredPositionInput {
   trigger: AnchoredRect
-  /** 浮层实测尺寸。首帧量不到时传 0，按「总能放下」处理，不翻转。 */
+  /** 浮层实测尺寸；未测得时传 0，保持首选方向。 */
   overlay: { width: number; height: number }
   viewportWidth: number
   viewportHeight: number
   side: DtOverlaySide
-  /** 沿自由轴的对齐，缺省居中。 */
+  /** 沿自由轴的对齐方式，缺省居中。 */
   align?: DtOverlayAlign
   /** 触发器与浮层的间距。 */
   gutter?: number
 }
 
+/** 内容自适应浮层的定位计算结果。 */
 export interface AnchoredPositionResult {
-  /** 实际方向，可能因空间不足翻到对面。 */
+  /** 实际方向，空间不足时可能翻转到对侧。 */
   side: DtOverlaySide
   style: Record<string, string>
-  /** 箭头相对浮层起边的偏移。浮层被夹到视口边之后，箭头仍要指着触发器中心。 */
+  /** 箭头相对浮层起边的偏移。 */
   arrowOffset: number
 }
 
+// 各展开方向对应的对侧方向
 const OPPOSITE: Record<DtOverlaySide, DtOverlaySide> = {
   top: 'bottom',
   bottom: 'top',
@@ -265,15 +289,29 @@ const OPPOSITE: Record<DtOverlaySide, DtOverlaySide> = {
   right: 'left',
 }
 
-/** hi < lo（视口比浮层还窄）时取 lo，保证左上角始终可见。 */
+/**
+ * 将数值夹取到指定区间内；上界小于下界时取下界。
+ * @param value 待夹取的数值
+ * @param lo 区间下界
+ * @param hi 区间上界
+ */
 function clamp(value: number, lo: number, hi: number): number {
   return hi < lo ? lo : Math.min(Math.max(value, lo), hi)
 }
 
+/**
+ * 判断展开方向是否为上下方向。
+ * @param side 展开方向
+ */
 function isVertical(side: DtOverlaySide): boolean {
   return side === 'top' || side === 'bottom'
 }
 
+/**
+ * 计算触发器指定一侧到视口边界的可用空间。
+ * @param input 定位输入参数
+ * @param side 展开方向
+ */
 function spaceOn(input: AnchoredPositionInput, side: DtOverlaySide): number {
   const { trigger } = input
   if (side === 'top') return trigger.top
@@ -282,7 +320,10 @@ function spaceOn(input: AnchoredPositionInput, side: DtOverlaySide): number {
   return input.viewportWidth - trigger.right
 }
 
-/** 空间不够**且对面更宽裕**才翻，否则翻过去只是换个地方被裁。 */
+/**
+ * 根据主轴可用空间决定实际展开方向。
+ * @param input 定位输入参数
+ */
 function resolveSide(input: AnchoredPositionInput): DtOverlaySide {
   const extent = isVertical(input.side)
     ? input.overlay.height
@@ -294,7 +335,11 @@ function resolveSide(input: AnchoredPositionInput): DtOverlaySide {
   return here < needed && there > here ? OPPOSITE[input.side] : input.side
 }
 
-/** 主轴：贴着触发器的那一边，留出 gutter。 */
+/**
+ * 计算浮层沿主轴方向的坐标。
+ * @param input 定位输入参数
+ * @param side 实际展开方向
+ */
 function mainAxis(input: AnchoredPositionInput, side: DtOverlaySide): number {
   const gutter = input.gutter ?? VIEWPORT_MARGIN
   const { trigger, overlay } = input
@@ -304,7 +349,11 @@ function mainAxis(input: AnchoredPositionInput, side: DtOverlaySide): number {
   return trigger.left - gutter - overlay.width
 }
 
-/** 自由轴：按 align 贴边或居中，再夹进视口。 */
+/**
+ * 计算浮层沿自由轴方向的坐标，并限制在视口留白范围内。
+ * @param input 定位输入参数
+ * @param side 实际展开方向
+ */
 function crossAxis(input: AnchoredPositionInput, side: DtOverlaySide): number {
   const vertical = isVertical(side)
   const { trigger, overlay } = input
@@ -354,6 +403,7 @@ export function computeAnchoredPosition(
   }
 }
 
+/** 内容自适应浮层测量输入。 */
 export interface AnchoredMeasureInput {
   trigger: HTMLElement | null
   overlay: HTMLElement | null
@@ -363,8 +413,8 @@ export interface AnchoredMeasureInput {
 }
 
 /**
- * 量一次触发器与浮层，算出行内样式与箭头偏移；触发器还没挂上时返回 null。
- * @param input 触发器与浮层元素、首选方向与对齐
+ * 测量触发器与浮层并计算定位、箭头偏移与层级结果；触发器未挂载时返回 null。
+ * @param input 测量输入参数
  */
 export function measureAnchored(
   input: AnchoredMeasureInput,
@@ -380,7 +430,6 @@ export function measureAnchored(
     viewportWidth: window.innerWidth,
     viewportHeight: window.innerHeight,
     side: input.side,
-    // ⚠ exactOptionalPropertyTypes 下不能直接传 undefined，那与「不传」不是一回事
     ...(input.align === undefined ? {} : { align: input.align }),
     ...(input.gutter === undefined ? {} : { gutter: input.gutter }),
   })

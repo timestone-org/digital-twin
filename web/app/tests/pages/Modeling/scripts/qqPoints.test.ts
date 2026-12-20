@@ -1,20 +1,17 @@
 /**
- * @fileoverview 正态 QQ 那一档折成散点的算料：认不认得出、两根轴哪个数画在哪、
- * 以及图下那句结论会不会把「尾巴厚」说成「尾巴薄」。
- *
- * ⚠ 夹具照抄后端实测（`residual_analysis` 在五种残差分布上的「正态 QQ」块）：
- * 五个分位点那几份留首、四分位、中位、四分位、末——形状判据只看这几处；整条
- * 阶梯那几份 51 个分位点一个不少，因为「敢不敢把话说死」看的是阶梯抖不抖，而
- * 抖动只在整条阶梯上量得出来。编一份形状出来的夹具与真实块漂了之后，这里全绿
- * 而界面全错。
+ * @fileoverview 验证正态 QQ 分位块识别、散点坐标构建及残差分布形态结论生成行为。
  */
 import { describe, expect, it } from 'vitest'
 
 import { buildQq, isQq } from '@/pages/Modeling/Canvas/scripts/qqPoints'
 
+/** QQ 分位点记录对象类型。 */
 type Item = Record<string, unknown>
 
-/** 一份 QQ 块的 payload。Args: items。 */
+/**
+ * 构造 QQ 分位报告块载荷。
+ * @param items 分位点列表
+ */
 function payloadOf(items: readonly Item[]): Record<string, unknown> {
   return {
     label: '实测分位对同均值同方差的正态分位',
@@ -26,7 +23,7 @@ function payloadOf(items: readonly Item[]): Record<string, unknown> {
   }
 }
 
-/** 后端实测：四百行干净正态残差，点落在对角线上。 */
+// 正态残差五分位样本
 const NORMAL: Item[] = [
   { name: '0.010', value: -2.567171, expected: -2.37618, ratio: 0.009804 },
   { name: '0.245', value: -0.662531, expected: -0.689902, ratio: 0.245098 },
@@ -35,7 +32,7 @@ const NORMAL: Item[] = [
   { name: '0.990', value: 2.147225, expected: 2.412056, ratio: 0.990196 },
 ]
 
-/** 后端实测：少数几行错得特别离谱，中段反而比正态挤。 */
+// 重尾残差五分位样本
 const HEAVY: Item[] = [
   { name: '0.010', value: -7.487423, expected: -5.246815, ratio: 0.009804 },
   { name: '0.245', value: -0.834923, expected: -1.470578, ratio: 0.245098 },
@@ -44,7 +41,7 @@ const HEAVY: Item[] = [
   { name: '0.990', value: 6.671171, expected: 5.475919, ratio: 0.990196 },
 ]
 
-/** 后端实测：误差被卡在一个固定幅度里（均匀分布的残差）。 */
+// 薄尾均匀残差五分位样本
 const LIGHT: Item[] = [
   { name: '0.010', value: -0.986856, expected: -1.287743, ratio: 0.009804 },
   { name: '0.245', value: -0.474688, expected: -0.375307, ratio: 0.245098 },
@@ -53,7 +50,7 @@ const LIGHT: Item[] = [
   { name: '0.990', value: 0.956246, expected: 1.303145, ratio: 0.990196 },
 ]
 
-/** 后端实测：残差右偏，上半段拖得比下半段长。 */
+// 右偏残差五分位样本
 const SKEW_HIGH: Item[] = [
   { name: '0.010', value: 0.010878, expected: -1.364867, ratio: 0.009804 },
   { name: '0.245', value: 0.225839, expected: 0.318788, ratio: 0.245098 },
@@ -62,7 +59,7 @@ const SKEW_HIGH: Item[] = [
   { name: '0.990', value: 4.652333, expected: 3.415919, ratio: 0.990196 },
 ]
 
-/** 后端实测：残差左偏，下半段拖得比上半段长。 */
+// 左偏残差五分位样本
 const SKEW_LOW: Item[] = [
   { name: '0.010', value: -4.669572, expected: -3.157863, ratio: 0.009804 },
   { name: '0.245', value: -1.270448, expected: -1.597557, ratio: 0.245098 },
@@ -71,7 +68,7 @@ const SKEW_LOW: Item[] = [
   { name: '0.990', value: -0.011843, expected: 1.272672, ratio: 0.990196 },
 ]
 
-/** 后端实测：前半段恒 +2、后半段恒 −2 的那份残差，两个取值撑起整条分布。 */
+// 双值离散残差五分位样本
 const TWO_LEVELS: Item[] = [
   { name: '0.010', value: -2, expected: -4.667537, ratio: 0.009804 },
   { name: '0.245', value: -2, expected: -1.379994, ratio: 0.245098 },
@@ -80,18 +77,16 @@ const TWO_LEVELS: Item[] = [
   { name: '0.990', value: 2, expected: 4.667537, ratio: 0.990196 },
 ]
 
-/** 图下那句结论。Args: items。 */
+/**
+ * 生成分位点列表对应的 QQ 结论文案。
+ * @param items 分位点列表
+ */
 function noteOf(items: readonly Item[]): string {
   return buildQq(payloadOf(items))?.note ?? ''
 }
 
-const SEATS = 51
-/**
- * 51 个分位对应的标准正态分位。
- *
- * ⚠ 阶梯里不另抄一列 `expected`：后端那一列就是 `mean + sd × 这一列`，抄两份
- * 只会多出一份会漂的副本。
- */
+const SEATS = 51 // 标准分位阶梯点数
+// 51 个分位对应的标准正态分位值
 const Z = [
   -2.333769, -1.88951, -1.654435, -1.486092, -1.351702, -1.23808, -1.138523,
   -1.049131, -0.967422, -0.891709, -0.820792, -0.753782, -0.689997, -0.628904,
@@ -102,14 +97,17 @@ const Z = [
   1.049131, 1.138523, 1.23808, 1.351702, 1.486092, 1.654435, 1.88951, 2.333769,
 ]
 
-/** 一条实测阶梯：51 个分位上的实测残差值，加这份残差自己的偏均值与离散度。 */
+/** 51 分位残差阶梯样本。 */
 interface Ladder {
   mean: number
   sd: number
   values: readonly number[]
 }
 
-/** 把一条阶梯折回后端给的那种逐项。Args: ladder。 */
+/**
+ * 将残差阶梯样本展开为 QQ 分位点列表。
+ * @param ladder 残差阶梯样本
+ */
 function itemsOf(ladder: Ladder): Item[] {
   return Z.map((z, seat) => {
     const value = ladder.values[seat]
@@ -123,12 +121,15 @@ function itemsOf(ladder: Ladder): Item[] {
   })
 }
 
-/** 一条阶梯下的那句结论。Args: ladder。 */
+/**
+ * 生成残差阶梯样本对应的 QQ 结论文案。
+ * @param ladder 残差阶梯样本
+ */
 function ladderNote(ladder: Ladder): string {
   return noteOf(itemsOf(ladder))
 }
 
-/** 后端实测：60 行 t(3) 重尾残差（种子 3）。 */
+// 60 行重尾残差阶梯样本 A
 const HEAVY_60_A: Ladder = {
   mean: 0.095646,
   sd: 1.427337,
@@ -142,7 +143,7 @@ const HEAVY_60_A: Ladder = {
   ],
 }
 
-/** 后端实测：60 行 t(3) 重尾残差（种子 6）。 */
+// 60 行重尾残差阶梯样本 B
 const HEAVY_60_B: Ladder = {
   mean: -0.063955,
   sd: 1.231753,
@@ -156,7 +157,7 @@ const HEAVY_60_B: Ladder = {
   ],
 }
 
-/** 后端实测：60 行 t(3) 重尾残差（种子 8）。 */
+// 60 行重尾残差阶梯样本 C
 const HEAVY_60_C: Ladder = {
   mean: 0.386619,
   sd: 1.2091,
@@ -170,7 +171,7 @@ const HEAVY_60_C: Ladder = {
   ],
 }
 
-/** 后端实测：60 行 t(3) 重尾残差，厚尾在这一份上量得出来（种子 1）。 */
+// 60 行可检出厚尾的重尾残差阶梯样本
 const HEAVY_60_SEEN: Ladder = {
   mean: 0.13753,
   sd: 1.369588,
@@ -184,7 +185,7 @@ const HEAVY_60_SEEN: Ladder = {
   ],
 }
 
-/** 后端实测：60 行干净正态残差。 */
+// 60 行正态残差阶梯样本
 const NORMAL_60: Ladder = {
   mean: -0.096373,
   sd: 1.155173,
@@ -198,7 +199,7 @@ const NORMAL_60: Ladder = {
   ],
 }
 
-/** 后端实测：3000 行、残差只有 −2 / 0 / 2 三档，阶梯上全是平段。 */
+// 3000 行三档离散残差阶梯样本
 const LEVELS_3000: Ladder = {
   mean: 0.024667,
   sd: 1.637292,
@@ -209,7 +210,7 @@ const LEVELS_3000: Ladder = {
   ],
 }
 
-/** 后端实测：3000 行干净正态残差（种子 0）。 */
+// 3000 行正态残差阶梯样本 A
 const NORMAL_3000_A: Ladder = {
   mean: -0.002731,
   sd: 1.001033,
@@ -223,7 +224,7 @@ const NORMAL_3000_A: Ladder = {
   ],
 }
 
-/** 后端实测：3000 行干净正态残差（种子 1）。 */
+// 3000 行正态残差阶梯样本 B
 const NORMAL_3000_B: Ladder = {
   mean: 0.004195,
   sd: 1.006016,
@@ -237,7 +238,7 @@ const NORMAL_3000_B: Ladder = {
   ],
 }
 
-/** 后端实测：3000 行 t(3) 重尾残差（种子 0）。 */
+// 3000 行重尾残差阶梯样本 A
 const HEAVY_3000_A: Ladder = {
   mean: -0.006875,
   sd: 2.026301,
@@ -251,7 +252,7 @@ const HEAVY_3000_A: Ladder = {
   ],
 }
 
-/** 后端实测：3000 行 t(3) 重尾残差（种子 1）。 */
+// 3000 行重尾残差阶梯样本 B
 const HEAVY_3000_B: Ladder = {
   mean: -0.015181,
   sd: 1.583162,
@@ -265,7 +266,7 @@ const HEAVY_3000_B: Ladder = {
   ],
 }
 
-/** 后端实测：3000 行均匀分布的薄尾残差（种子 0）。 */
+// 3000 行薄尾残差阶梯样本 A
 const LIGHT_3000_A: Ladder = {
   mean: 0.012139,
   sd: 0.582012,
@@ -279,7 +280,7 @@ const LIGHT_3000_A: Ladder = {
   ],
 }
 
-/** 后端实测：3000 行均匀分布的薄尾残差（种子 1）。 */
+// 3000 行薄尾残差阶梯样本 B
 const LIGHT_3000_B: Ladder = {
   mean: 0.000246,
   sd: 0.58329,
@@ -293,7 +294,7 @@ const LIGHT_3000_B: Ladder = {
   ],
 }
 
-/** 后端实测：3000 行右偏残差（种子 0）。 */
+// 3000 行右偏残差阶梯样本 A
 const RIGHT_3000_A: Ladder = {
   mean: 0.335397,
   sd: 1.182212,
@@ -307,7 +308,7 @@ const RIGHT_3000_A: Ladder = {
   ],
 }
 
-/** 后端实测：3000 行右偏残差（种子 1）。 */
+// 3000 行右偏残差阶梯样本 B
 const RIGHT_3000_B: Ladder = {
   mean: 0.340078,
   sd: 1.176279,
@@ -321,7 +322,7 @@ const RIGHT_3000_B: Ladder = {
   ],
 }
 
-/** 后端实测：3000 行左偏残差（种子 0）。 */
+// 3000 行左偏残差阶梯样本 A
 const LEFT_3000_A: Ladder = {
   mean: -0.318835,
   sd: 1.064592,
@@ -335,7 +336,7 @@ const LEFT_3000_A: Ladder = {
   ],
 }
 
-/** 后端实测：3000 行左偏残差（种子 1）。 */
+// 3000 行左偏残差阶梯样本 B
 const LEFT_3000_B: Ladder = {
   mean: -0.316265,
   sd: 1.138488,
@@ -349,16 +350,20 @@ const LEFT_3000_B: Ladder = {
   ],
 }
 
+/** QQ 分位块识别测试组。 */
 describe('认不认得出', () => {
+  /** 验证同时包含正态分位与实测分位的块可识别为 QQ 块。 */
   it('逐项带得出正态分位与实测分位就是这一档', () => {
     expect(isQq(payloadOf(NORMAL))).toBe(true)
   })
 
+  /** 验证空数据项或空对象不被识别为 QQ 块。 */
   it('一项都没有的块不是这一档', () => {
     expect(isQq({ items: [] })).toBe(false)
     expect(isQq({})).toBe(false)
   })
 
+  /** 验证缺少正态分位的分位块不被识别为 QQ 块。 */
   it('只有分位与实测值、没有正态分位的那种块不是这一档', () => {
     const residualQuantiles = {
       items: [
@@ -372,6 +377,7 @@ describe('认不认得出', () => {
     expect(buildQq(residualQuantiles)).toBeNull()
   })
 
+  /** 验证仅含名称和数值的分项块不被识别为 QQ 块。 */
   it('逐折分数那种只有名字与值的块不是这一档', () => {
     const folds = { items: [{ name: '第 1 折', value: 0.9 }] }
 
@@ -380,7 +386,9 @@ describe('认不认得出', () => {
   })
 })
 
+/** QQ 坐标轴映射与排序测试组。 */
 describe('两根轴各画哪个数', () => {
+  /** 验证横纵轴分别为正态分位和实测分位。 */
   it('横轴是正态分位、纵轴是实测分位，不是反过来', () => {
     const view = buildQq(payloadOf(NORMAL))
 
@@ -389,10 +397,12 @@ describe('两根轴各画哪个数', () => {
     expect(view?.yLabel).toContain('实测')
   })
 
+  /** 验证 QQ 曲线采用散点绘制模式。 */
   it('画的是点不是折线：分位点之间没有可连的次序含义', () => {
     expect(buildQq(payloadOf(NORMAL))?.series[0]?.draw).toBe('dots')
   })
 
+  /** 验证散点按分位值升序排列。 */
   it('点按分位从小到大排，块里的次序乱了也照排', () => {
     const shuffled = [NORMAL[3], NORMAL[0], NORMAL[4]].map((one) => one ?? {})
     const view = buildQq(payloadOf(shuffled))
@@ -402,12 +412,15 @@ describe('两根轴各画哪个数', () => {
     ])
   })
 
+  /** 验证说明文案以分位点总数开头。 */
   it('一共几个分位点写在图下那句的开头', () => {
     expect(noteOf(NORMAL)).toMatch(/^5 个分位点；/)
   })
 })
 
+/** QQ 分布形态结论测试组。 */
 describe('图下那句说的是点偏离对角线偏成了什么样', () => {
+  /** 验证正态样本结论描述为接近正态分布。 */
   it('点贴着对角线时说接近正态，不说任何一头有大错', () => {
     for (const ladder of [NORMAL_3000_A, NORMAL_3000_B]) {
       expect(ladderNote(ladder)).toContain('分位点接近对角线')
@@ -415,6 +428,7 @@ describe('图下那句说的是点偏离对角线偏成了什么样', () => {
     }
   })
 
+  /** 验证重尾样本结论识别厚尾特征。 */
   it('两端翘起时点名尾巴厚，并说清那意味着少数几行错得离谱', () => {
     const note = noteOf(HEAVY)
 
@@ -422,6 +436,7 @@ describe('图下那句说的是点偏离对角线偏成了什么样', () => {
     expect(note).toContain('少数误差较大的样本')
   })
 
+  /** 验证薄尾样本结论识别薄尾特征且不混为厚尾。 */
   it('两端收进来时点名尾巴薄，不许跟厚尾说同一句话', () => {
     const note = noteOf(LIGHT)
 
@@ -429,6 +444,7 @@ describe('图下那句说的是点偏离对角线偏成了什么样', () => {
     expect(note).not.toContain('厚尾特征')
   })
 
+  /** 验证右偏样本结论指出右偏与预测偏低特征。 */
   it('右偏时说预测偏小的那几行错得更狠', () => {
     const note = noteOf(SKEW_HIGH)
 
@@ -436,6 +452,7 @@ describe('图下那句说的是点偏离对角线偏成了什么样', () => {
     expect(note).toContain('预测偏低')
   })
 
+  /** 验证左偏样本结论指出左偏与预测偏高特征。 */
   it('左偏时说预测偏大的那几行错得更狠', () => {
     const note = noteOf(SKEW_LOW)
 
@@ -443,10 +460,12 @@ describe('图下那句说的是点偏离对角线偏成了什么样', () => {
     expect(note).toContain('预测偏高')
   })
 
+  /** 验证双值离散残差识别为薄尾特征。 */
   it('只有两个取值的残差算薄尾：它压根没有尾巴可比', () => {
     expect(noteOf(TWO_LEVELS)).toContain('薄尾特征')
   })
 
+  /** 验证结论文本不重复包含图表名称。 */
   it('结论不是复述图名：一个「正态 QQ」的字样都不许出现', () => {
     for (const items of [NORMAL, HEAVY, LIGHT, SKEW_HIGH, SKEW_LOW]) {
       expect(noteOf(items)).not.toContain('正态 QQ')
@@ -454,7 +473,9 @@ describe('图下那句说的是点偏离对角线偏成了什么样', () => {
   })
 })
 
+/** QQ 退化输入测试组。 */
 describe('退化输入', () => {
+  /** 验证缺少任意必要数值的项会被跳过而不补零。 */
   it('三个数缺一个的那一项不画，也不折成 0', () => {
     const view = buildQq(
       payloadOf([
@@ -471,6 +492,7 @@ describe('退化输入', () => {
     ])
   })
 
+  /** 验证有效点少于两个时返回 null。 */
   it('点不够两个时给 null：那时该退回原来的横条画法', () => {
     expect(buildQq(payloadOf([NORMAL[0] ?? {}]))).toBeNull()
     expect(buildQq({ items: [{ value: 'x', expected: 1, ratio: 0.5 }] })).toBe(
@@ -478,6 +500,7 @@ describe('退化输入', () => {
     )
   })
 
+  /** 验证实测分位全部相同时不判定为接近正态。 */
   it('实测分位全都一样时说量不出形状，不许退成「接近正态」', () => {
     const note = noteOf([
       { name: 'a', value: 3, expected: -1, ratio: 0.1 },
@@ -491,19 +514,23 @@ describe('退化输入', () => {
   })
 })
 
+/** 小样本与低离散度结论置信度测试组。 */
 describe('行数撑不住时那句话不许说死', () => {
+  /** 验证小样本重尾残差不会被误判为接近正态。 */
   it('六十行的重尾残差不许被说成接近正态', () => {
     for (const ladder of [HEAVY_60_A, HEAVY_60_B, HEAVY_60_C]) {
       expect(ladderNote(ladder)).not.toContain('与正态分布较为接近')
     }
   })
 
+  /** 验证样本不足时统一输出无法判断形态的保守提示。 */
   it('六十行退到量不出形状那一档，重尾与正态一视同仁', () => {
     for (const ladder of [HEAVY_60_A, HEAVY_60_B, HEAVY_60_C, NORMAL_60]) {
       expect(ladderNote(ladder)).toContain('判断残差分布形态')
     }
   })
 
+  /** 验证小样本可检出厚尾时附带初步判断与参考提示。 */
   it('六十行上量得出厚尾时也只当苗头说，不下定论', () => {
     const note = ladderNote(HEAVY_60_SEEN)
 
@@ -512,6 +539,7 @@ describe('行数撑不住时那句话不许说死', () => {
     expect(note).toContain('此结论仅供参考')
   })
 
+  /** 验证离散平段阶梯样本输出带保留语气的判断。 */
   it('阶梯平得没有台阶时也不说死：不抖是残差只有几档取值，不是行数够', () => {
     const note = ladderNote(LEVELS_3000)
 
@@ -519,6 +547,7 @@ describe('行数撑不住时那句话不许说死', () => {
     expect(note).toContain('初步判断')
   })
 
+  /** 验证分位点较少时的形态判断均带保留语气。 */
   it('分位点少到量不出阶梯抖动时，形状那几句一律带保留', () => {
     for (const items of [HEAVY, LIGHT, SKEW_HIGH, SKEW_LOW, TWO_LEVELS]) {
       expect(noteOf(items)).toContain('初步判断')
@@ -526,7 +555,9 @@ describe('行数撑不住时那句话不许说死', () => {
   })
 })
 
+/** 大样本五种分布区分度测试组。 */
 describe('行数够时五种残差仍各说各的', () => {
+  /** 分布形态预期短语与对应样本组。 */
   interface Spread {
     phrase: string
     ladders: readonly Ladder[]
@@ -540,6 +571,7 @@ describe('行数够时五种残差仍各说各的', () => {
     { phrase: '左偏特征', ladders: [LEFT_3000_A, LEFT_3000_B] },
   ]
 
+  /** 验证大样本五种分布各自命中对应的形态短语。 */
   it('三千行的五种分布各点名自己那一种，两组种子都一样', () => {
     for (const one of SPREAD) {
       for (const ladder of one.ladders) {
@@ -548,6 +580,7 @@ describe('行数够时五种残差仍各说各的', () => {
     }
   })
 
+  /** 验证大样本形态结论不含保留语气或无法判断提示。 */
   it('行数够时把话说死：不带保留语气，也不退成量不出形状', () => {
     for (const one of SPREAD) {
       for (const ladder of one.ladders) {
@@ -557,6 +590,7 @@ describe('行数够时五种残差仍各说各的', () => {
     }
   })
 
+  /** 验证五种分布生成互不相同的结论文本。 */
   it('五种分布说的是五句话，没有两种共用一句', () => {
     const notes = SPREAD.flatMap((one) => one.ladders.map(ladderNote))
 

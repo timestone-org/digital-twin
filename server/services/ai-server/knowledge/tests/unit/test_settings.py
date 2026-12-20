@@ -1,4 +1,4 @@
-"""配置校验：开了档就必须配全，缺一格即拒绝启动。"""
+"""验证服务配置校验与端点开关行为。"""
 
 import pytest
 from pydantic import SecretStr
@@ -9,10 +9,11 @@ from knowledge_server.settings import (
     Settings,
 )
 
-PLACEHOLDER = "knowledge-test"
+PLACEHOLDER = "knowledge-test"  # 配置测试占位值
 
 
 def _base() -> dict[str, object]:
+    """构造最小必填配置字典。"""
     return {
         "_env_file": None,
         "postgres_host": PLACEHOLDER,
@@ -32,6 +33,7 @@ def _base() -> dict[str, object]:
 def test_defaults_leave_both_model_paths_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证默认配置下嵌入与对话模型均处于关闭状态。Args: monkeypatch。"""
     monkeypatch.delenv("KNOWLEDGE_EMBEDDING_DIMENSIONS", raising=False)
     settings = Settings(**_base())  # pyright: ignore[reportArgumentType]
     assert settings.embedding_dimensions == 1024
@@ -43,6 +45,7 @@ def test_defaults_leave_both_model_paths_off(
 
 
 def test_embedding_enabled_without_key_is_rejected() -> None:
+    """验证开启嵌入模型但缺少密钥时拒绝构建配置。"""
     with pytest.raises(ValueError, match="KNOWLEDGE_EMBEDDING_API_KEY"):
         Settings(  # pyright: ignore[reportArgumentType]
             **_base(),
@@ -53,6 +56,7 @@ def test_embedding_enabled_without_key_is_rejected() -> None:
 
 
 def test_embedding_enabled_without_model_is_rejected() -> None:
+    """验证开启嵌入模型但缺少模型名时拒绝构建配置。"""
     with pytest.raises(ValueError, match="KNOWLEDGE_EMBEDDING_MODEL"):
         Settings(  # pyright: ignore[reportArgumentType]
             **_base(),
@@ -63,6 +67,7 @@ def test_embedding_enabled_without_model_is_rejected() -> None:
 
 
 def test_embedding_enabled_with_everything_is_accepted() -> None:
+    """验证嵌入模型必填项齐全时可成功构建配置。"""
     settings = Settings(  # pyright: ignore[reportArgumentType]
         **_base(),
         embedding_enabled=True,
@@ -74,6 +79,7 @@ def test_embedding_enabled_with_everything_is_accepted() -> None:
 
 
 def test_model_enabled_without_key_is_rejected() -> None:
+    """验证开启对话模型但缺少密钥时拒绝构建配置。"""
     with pytest.raises(ValueError, match="KNOWLEDGE_MODEL_API_KEY"):
         Settings(  # pyright: ignore[reportArgumentType]
             **_base(),
@@ -84,7 +90,7 @@ def test_model_enabled_without_key_is_rejected() -> None:
 
 
 def test_model_and_embedding_are_judged_apart() -> None:
-    """只做混合检索不做 agentic 时，对话档整个用不上——不该被嵌入档拖下水。"""
+    """验证开启嵌入模型不会强制要求开启对话模型。"""
     settings = Settings(  # pyright: ignore[reportArgumentType]
         **_base(),
         embedding_enabled=True,
@@ -96,6 +102,7 @@ def test_model_and_embedding_are_judged_apart() -> None:
 
 
 def test_worker_role_is_recognised() -> None:
+    """验证工作进程角色会被正确识别。"""
     settings = Settings(  # pyright: ignore[reportArgumentType]
         **_base(), app_role=ROLE_WORKER
     )
@@ -105,8 +112,7 @@ def test_worker_role_is_recognised() -> None:
 def test_migration_settings_need_only_the_database(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """⚠ 迁移不该依赖整份配置：只配了库的场合（CI 的迁移作业、部署时先建表）
-    会以「Field required」失败，而报出来的字段与建表这件事完全对不上号。"""
+    """验证迁移配置仅需数据库连接参数。Args: monkeypatch。"""
     monkeypatch.delenv("KNOWLEDGE_EMBEDDING_DIMENSIONS", raising=False)
     settings = MigrationSettings(
         _env_file=None,
@@ -120,16 +126,14 @@ def test_migration_settings_need_only_the_database(
 
 
 def test_no_embedding_endpoint_when_the_switch_is_off() -> None:
-    """⚠ 没接时给 `None` 而不是一个「将来大概会用」的端点：给了的话，库上会
-    写着一路根本没算过的模型名，而检索会以为它已经建过索引。"""
+    """验证开关关闭时不返回嵌入与对话端点配置。"""
     settings = Settings(**_base())  # pyright: ignore[reportArgumentType]
     assert settings.embedding_endpoint() is None
     assert settings.chat_endpoint() is None
 
 
 def test_the_embedding_endpoint_carries_its_dimensions() -> None:
-    """⚠ 维数跟着端点走：`vector(N)` 的 N 是建表时定死的，对不上时 pgvector
-    回的是「expected N dimensions」，而那条错不会提到「你改过配置」。"""
+    """验证嵌入端点配置携带维度与模型名。"""
     settings = Settings(  # pyright: ignore[reportArgumentType]
         **_base(),
         embedding_enabled=True,
@@ -145,8 +149,7 @@ def test_the_embedding_endpoint_carries_its_dimensions() -> None:
 
 
 def test_the_chat_endpoint_only_appears_when_wired() -> None:
-    """⚠ 它只决定 agentic 策略可不可用；没接时那个策略**如实不可用**，
-    不悄悄退化成 naive。"""
+    """验证对话端点仅在启用对话模型时返回。"""
     settings = Settings(  # pyright: ignore[reportArgumentType]
         **_base(),
         model_enabled=True,
@@ -160,7 +163,7 @@ def test_the_chat_endpoint_only_appears_when_wired() -> None:
 
 
 def test_the_two_lanes_are_independent() -> None:
-    """只做混合检索不做 agentic 时，对话档整个用不上——不该被嵌入档拖下水。"""
+    """验证嵌入端点与对话端点开关相互独立。"""
     settings = Settings(  # pyright: ignore[reportArgumentType]
         **_base(),
         embedding_enabled=True,
@@ -173,8 +176,7 @@ def test_the_two_lanes_are_independent() -> None:
 
 
 def test_mineru_on_without_an_address_refuses_to_start() -> None:
-    """⚠ 不打 WARN 继续：留到第一份 PDF 才发现的话，用户看到的是这份文档
-    解析失败，而 `/capabilities` 说的是「接了 mineru」。"""
+    """验证启用解析服务但未配置地址时拒绝构建配置。"""
     with pytest.raises(ValueError, match="KNOWLEDGE_MINERU_BASE_URL"):
         Settings(  # pyright: ignore[reportArgumentType]
             **_base(), mineru_enabled=True
@@ -182,8 +184,7 @@ def test_mineru_on_without_an_address_refuses_to_start() -> None:
 
 
 def test_mineru_address_must_carry_a_scheme() -> None:
-    """⚠ 少了 `http://` 的地址在 httpx 那边是一句 `Request URL is missing
-    an 'http://'`，而它发生在**第一次解析**时，不在启动时。"""
+    """验证解析服务地址必须包含协议头。"""
     with pytest.raises(ValueError, match="http://"):
         Settings(  # pyright: ignore[reportArgumentType]
             **_base(), mineru_enabled=True, mineru_base_url="mineru:8000"
@@ -191,6 +192,7 @@ def test_mineru_address_must_carry_a_scheme() -> None:
 
 
 def test_mineru_off_by_default_and_configurable() -> None:
+    """验证解析服务默认关闭且支持按需配置启用。"""
     settings = Settings(  # pyright: ignore[reportArgumentType]
         **_base(),
         mineru_enabled=True,
@@ -206,6 +208,7 @@ def test_mineru_off_by_default_and_configurable() -> None:
 def test_office_preview_is_optional_but_requires_a_command_when_enabled() -> (
     None
 ):
+    """验证文档预览默认关闭且启用时必须提供非空命令。"""
     defaults = Settings(**_base())  # pyright: ignore[reportArgumentType]
     assert defaults.office_preview_enabled is False
     with pytest.raises(ValueError, match="KNOWLEDGE_OFFICE_PREVIEW_COMMAND"):
@@ -215,6 +218,7 @@ def test_office_preview_is_optional_but_requires_a_command_when_enabled() -> (
 
 
 def test_office_preview_and_parse_must_fit_the_total_ingest_budget() -> None:
+    """验证预览与解析超时预算不得超出摄取总超时。"""
     with pytest.raises(ValueError, match="KNOWLEDGE_INGEST_TIMEOUT_S"):
         Settings(  # pyright: ignore[reportArgumentType]
             **_base(),
@@ -224,6 +228,7 @@ def test_office_preview_and_parse_must_fit_the_total_ingest_budget() -> None:
 
 
 def test_generation_writes_use_a_reader_first_rollout_switch() -> None:
+    """验证世代写入开关默认关闭且可显式开启。"""
     defaults = Settings(**_base())  # pyright: ignore[reportArgumentType]
     enabled = Settings(  # pyright: ignore[reportArgumentType]
         **_base(), ingest_generation_write_enabled=True

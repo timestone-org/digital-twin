@@ -1,4 +1,4 @@
-"""HVAC 投递的 PostgreSQL 租约与消费栅栏。"""
+"""提供 HVAC 异步投递任务的认领、租约核验与清理能力。"""
 
 import uuid
 from collections.abc import Collection
@@ -14,7 +14,7 @@ from platform_server.apps.hvac.models import AcDispatch
 
 @dataclass(frozen=True)
 class PendingDispatch:
-    """在短事务中认领的投递内容。"""
+    """表示已认领待发布的投递任务内容。"""
 
     id: uuid.UUID
     token: uuid.UUID
@@ -23,7 +23,7 @@ class PendingDispatch:
 
 
 async def database_now(session: AsyncSession) -> datetime:
-    """读 PostgreSQL 的墙钟。Args: session。"""
+    """获取数据库当前时间。Args: session。"""
     result = await session.scalar(
         func.clock_timestamp(type_=DateTime(timezone=True))
     )
@@ -38,7 +38,7 @@ async def claim_dispatch(
     requested: tuple[uuid.UUID, ...] | None,
     lease_s: float,
 ) -> PendingDispatch | None:
-    """认领一条到期且尚未投递的消息。
+    """认领一条到期且尚未投递的任务。
 
     Args: session, kinds, requested, lease_s。
     """
@@ -65,7 +65,7 @@ async def claim_dispatch(
 
 
 async def is_current(session: AsyncSession, attempt: PendingDispatch) -> bool:
-    """确认投递租约仍然有效。Args: session, attempt。"""
+    """核验投递任务的当前租约是否仍然有效。Args: session, attempt。"""
     result = await session.scalar(
         select(AcDispatch.id).where(
             AcDispatch.id == attempt.id,
@@ -81,7 +81,7 @@ async def is_current(session: AsyncSession, attempt: PendingDispatch) -> bool:
 async def mark_published(
     session: AsyncSession, attempt: PendingDispatch
 ) -> None:
-    """只由本次持有者登记发布完成。Args: session, attempt。"""
+    """记录当前持有者已完成任务发布。Args: session, attempt。"""
     await session.execute(
         update(AcDispatch)
         .where(
@@ -96,7 +96,7 @@ async def mark_published(
 async def lock_dispatch(
     session: AsyncSession, dispatch_id: uuid.UUID
 ) -> AcDispatch | None:
-    """读取用于消费认领的最新信封。Args: session, dispatch_id。"""
+    """获取并锁定待消费认领的投递记录。Args: session, dispatch_id。"""
     return await session.get(
         AcDispatch,
         dispatch_id,
@@ -108,7 +108,7 @@ async def lock_dispatch(
 async def complete(
     session: AsyncSession, dispatch_id: uuid.UUID, token: uuid.UUID
 ) -> bool:
-    """仅当前消费者登记成功后才有权确认消息。
+    """确认当前消费者已完成投递任务处理。
 
     Args: session, dispatch_id, token。
     """
@@ -131,7 +131,7 @@ async def complete(
 
 
 async def prune_completed(session: AsyncSession) -> None:
-    """按批删除一天前已处理完的信封。Args: session。"""
+    """清理一天前已处理完毕的投递记录。Args: session。"""
     cutoff = await database_now(session) - timedelta(days=1)
     expired = (
         select(AcDispatch.id)

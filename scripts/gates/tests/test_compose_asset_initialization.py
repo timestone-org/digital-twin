@@ -6,6 +6,7 @@ from typing import TypedDict
 
 import yaml
 
+# 主编排配置文件路径
 COMPOSE = Path(__file__).resolve().parents[3] / "docker/compose.yml"
 
 
@@ -22,7 +23,10 @@ class Compose(TypedDict):
 
 
 class ComposeAssetInitializationTests(unittest.TestCase):
+    """验证编排中迁移作业等待对象存储建桶完成的依赖契约。"""
+
     def test_migration_waits_for_the_asset_bucket(self) -> None:
+        """验证数据库迁移作业等待 MinIO 建桶作业成功完成后启动。"""
         configuration: Compose = yaml.safe_load(
             COMPOSE.read_text(encoding="utf-8")
         )

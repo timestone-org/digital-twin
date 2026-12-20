@@ -1,8 +1,4 @@
-"""时间重采样算子：按指定时间间隔汇总原始记录。
-
-单独成一个模块，是因为它是清洗那几个里**唯一看时间轴**的：桶宽、业务时区对齐、
-以及那张必须与台账同集合的八档聚合表，都只服务它一个。
-"""
+"""提供按指定时间间隔对齐与汇总原始记录的重采样算子。"""
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -54,9 +50,7 @@ from platform_server.apps.modeling.operators.steps import (
     spread_of,
 )
 
-# 时间桶的宽度，毫秒。⚠ 只给闭合的几档，不收「随便一个毫秒数」：那会让用户配出
-# 与台账对不上的桶宽，而两边各自看着都对
-_BUCKET_MS: dict[str, int] = {
+_BUCKET_MS: dict[str, int] = {  # 支持的时间桶宽度（毫秒）
     "1m": 60_000,
     "5m": 300_000,
     "15m": 900_000,
@@ -67,12 +61,11 @@ _BUCKET_MS: dict[str, int] = {
 }
 type BucketWidth = Literal["1m", "5m", "15m", "30m", "1h", "6h", "1d"]
 
-# 聚合口径。⚠ **与台账那八档同集合**，由契约用例钉住：两边漂了的表现是
-# 「台账里按小时看是一个数、建模里按小时取是另一个数」
+# 支持的聚合函数标识
 type AggFunc = Literal[
     "avg", "count", "delta", "first", "last", "max", "min", "sum"
 ]
-AGG_FUNCS: tuple[str, ...] = (
+AGG_FUNCS: tuple[str, ...] = (  # 支持的聚合函数元组
     "avg",
     "count",
     "delta",
@@ -83,18 +76,14 @@ AGG_FUNCS: tuple[str, ...] = (
     "sum",
 )
 
-# 这个算子只有一路输出，讲解全挂在它上面
-PORT = "frame"
-# 每桶行数那张图上，警示线画在「一桶只有一行」这个位置
-_SINGLE_ROW = 1.0
-# 每桶行数那条分布不属于任何一列，用这个名字当它的列名
-BUCKET_SIZE_KEY = "每桶行数"
-# 一行都没进来时，桶的账算不出来
-NOTE_NO_ROWS = "一行都没进来，切不出桶"
+PORT = "frame"  # 输出端口名
+_SINGLE_ROW = 1.0  # 单行桶参考线阈值
+BUCKET_SIZE_KEY = "每桶行数"  # 每桶行数分布图列名
+NOTE_NO_ROWS = "一行都没进来，切不出桶"  # 无输入行提示文本
 
 
 class ResampleConfig(OperatorConfig):
-    """时间重采样的参数。"""
+    """时间重采样算子配置。"""
 
     bucket: BucketWidth = Field(
         default="1h",
@@ -139,43 +128,35 @@ class ResampleConfig(OperatorConfig):
 
 @register_operator
 class Resample(OperatorBase):
-    """把行按时间桶合并。
+    """按时间桶对齐并聚合原始记录。"""
 
-    ⚠ 桶按**业务时区**对齐，不按 UTC：按 UTC 切「一天」在东八区会整体偏 8 小时，
-    而算出来的数看着完全正常。
-    ⚠ 空桶不补行：一段没有数据的时间就是没有数据，凭空造一行会把「没测到」变成
-    一个真实取值。
-    ⚠ 非数值列一律取桶内**最后一个**取值——平均 / 求和这些对文本没有意义。
-    """
-
-    CODE = "resample"
-    NAME = "时间重采样"
-    DESCRIPTION = "按指定时间间隔汇总原始记录"
-    CATEGORY = "preprocess"
-    ICON = "calendar"
-    CONFIG_MODEL = ResampleConfig
+    CODE = "resample"  # 算子编码
+    NAME = "时间重采样"  # 算子显示名称
+    DESCRIPTION = "按指定时间间隔汇总原始记录"  # 算子说明
+    CATEGORY = "preprocess"  # 算子分类
+    ICON = "calendar"  # 算子图标名
+    CONFIG_MODEL = ResampleConfig  # 算子配置模型
+    # 输入端口定义
     INPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输入"),)
+    # 输出端口定义
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
-    CHANGES_ROW_COUNT = True
-    # 推理时只有一行，没有可合并的桶
-    ENABLED_IN_SERVING = False
+    CHANGES_ROW_COUNT = True  # 声明可能改变行数
+    ENABLED_IN_SERVING = False  # 不参与在线推理阶段
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化时间重采样算子状态。Args: config。"""
         super().__init__(config)
         self._folding: _Folding | None = None
 
     @property
     def _config(self) -> ResampleConfig:
-        # pragma 理由 —— 参数由注册表按算子造，型别不会错
-        if not isinstance(self.config, ResampleConfig):  # pragma: no cover
+        """返回类型收窄后的重采样配置。"""
+        if not isinstance(self.config, ResampleConfig):  # pragma: no cover  # 注册表保证配置类型匹配  # noqa: E501  # fmt: skip
             raise OperatorError("时间重采样拿到了不匹配的参数")
         return self.config
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """按桶合并。没有时间索引就说清楚，不按行号硬分。
-
-        Args: inputs。
-        """
+        """按时间桶对齐并汇总输入数据帧。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         if frame.index is None:
             raise OperatorError(
@@ -205,7 +186,7 @@ class Resample(OperatorBase):
         return {"frame": folded}
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """重采样的三块：压缩比、桶占用与断档、每桶行数。"""
+        """生成时间重采样压缩比、占用率与每桶行数报告块。"""
         folding = self._folding
         if folding is None:
             return ()
@@ -219,28 +200,25 @@ class Resample(OperatorBase):
 
 @dataclass(frozen=True)
 class _Folding:
-    """这一步把多少行折进了哪些桶，`report()` 照它讲。"""
+    """重采样桶折叠过程统计摘要。"""
 
-    #: 进来多少行
+    #: 输入总行数
     row_count: int
-    #: 每个桶的起点，升序
+    #: 各非空桶起始时刻
     starts: tuple[int, ...]
-    #: 与 `starts` 同序的每桶行数
+    #: 各桶包含的行数
     sizes: tuple[int, ...]
     business_timezone: str | None
     span_count: int | None
 
     @property
     def excluded_rows(self) -> int:
+        """返回被排除的不完整桶行数。"""
         return self.row_count - sum(self.sizes)
 
 
 def _rows_block(folding: _Folding) -> ReportBlock:
-    """压缩比：多少行折成多少行。
-
-    ⚠ 只把完整桶筛选排除的行记为丢弃，合并进桶的行不算丢弃。
-    Args: folding。
-    """
+    """生成重采样行数压缩比报告块。Args: folding。"""
     after = len(folding.starts)
     return rows_block(
         BlockAt(zone="step", title="压缩比", port=PORT, tier=TIER_SCALAR),
@@ -255,10 +233,7 @@ def _rows_block(folding: _Folding) -> ReportBlock:
 
 
 def _bucket_stages(folding: _Folding) -> tuple[Stage, ...]:
-    """进来多少行 → 这一段横跨几个桶 → 其中几个有数据 → 几个是空的。
-
-    Args: folding。
-    """
+    """构建重采样漏斗阶段序列。Args: folding。"""
     occupied = len(folding.starts)
     span = folding.span_count
     note = "" if occupied else NOTE_NO_ROWS
@@ -280,7 +255,7 @@ def _bucket_stages(folding: _Folding) -> tuple[Stage, ...]:
 def _bucket_count(
     buckets: list[Bucket], width: int, zone: ZoneInfo | None
 ) -> int | None:
-    """按同一网格计桶。Args: buckets, width, zone。"""
+    """计算首尾时间桶之间覆盖的总桶数。Args: buckets, width, zone。"""
     if not buckets:
         return None
     first, last = buckets[0].bounds, buckets[-1].bounds
@@ -302,10 +277,8 @@ def _bucket_count(
 def _axis_block(
     folding: _Folding, width: int, tz_offset_minutes: int
 ) -> ReportBlock:
-    """桶占用与断档，桶宽与时区一并说清。
+    """生成桶占用与断档时间轴报告块。
 
-    ⚠ 时区必须跟着桶宽一起讲：按 UTC 与按东八区切出来的两条轴长得一模一样，
-    而每一格里的数差了 8 小时。
     Args: folding, width, tz_offset_minutes。
     """
     starts = folding.starts
@@ -336,12 +309,7 @@ def _axis_block(
 
 
 def _sizes_block(folding: _Folding) -> ReportBlock:
-    """每桶行数的分布，有单行桶时在那一柱上画一条警示线。
-
-    ⚠ 没有单行桶就不画那条线：无条件画的话，「1 那一柱是空的」与「这段数据里
-    压根没有单行桶」在图上长得一模一样。
-    Args: folding。
-    """
+    """生成每桶行数分布报告块。Args: folding。"""
     singles = sum(1 for size in folding.sizes if size == 1)
     marks: tuple[Item, ...] = (
         ()
@@ -373,10 +341,7 @@ def _merged(
     config: ResampleConfig,
     zone: ZoneInfo | None,
 ) -> Frame:
-    """把每个桶折成一行。
-
-    Args: frame, buckets, config, zone。
-    """
+    """按桶聚合生成重采样后的数据帧。Args: frame, buckets, config, zone。"""
     methods: list[AggFunc] = [
         _column_method(column, config) for column in frame.columns
     ]
@@ -415,7 +380,7 @@ def _merged(
 def _bucket_period(
     bucket: BucketWidth, zone: ZoneInfo | None, buckets: list[Bucket]
 ) -> DataPeriod | None:
-    """记录实际数据周期。Args: bucket, zone, buckets。"""
+    """计算重采样后数据帧的周期元数据。Args: bucket, zone, buckets。"""
     if zone is not None and bucket == "1d":
         return DataPeriod(
             kind="calendar", calendar_unit="day", timezone=zone.key
@@ -427,7 +392,7 @@ def _bucket_period(
 
 
 def _check_aggregations(frame: Frame, config: ResampleConfig) -> None:
-    """显式配置的列必须存在且支持该聚合。Args: frame, config。"""
+    """校验显式配置的列聚合方法有效。Args: frame, config。"""
     for key, method in config.column_aggregations.items():
         column = frame.column_of(key)
         if column.dtype != DTYPE_NUMBER and method not in (
@@ -441,6 +406,7 @@ def _check_aggregations(frame: Frame, config: ResampleConfig) -> None:
 
 
 def _column_method(column: FrameColumn, config: ResampleConfig) -> AggFunc:
+    """解析指定列使用的聚合函数标识。Args: column, config。"""
     return config.column_aggregations.get(
         column.key, config.agg if column.dtype == DTYPE_NUMBER else "last"
     )
@@ -452,7 +418,7 @@ def _column_value(
     method: AggFunc,
     missing_policy: str,
 ) -> CellValue:
-    """按一列的汇总及缺失口径折算。
+    """按聚合方式与缺失策略计算单列单桶结果值。
 
     Args: column, values, method, missing_policy。
     """
@@ -468,7 +434,7 @@ def _column_value(
 def _complete_buckets(
     frame: Frame, buckets: list[Bucket], config: ResampleConfig
 ) -> list[Bucket]:
-    """仅保留查询范围完整覆盖的桶。Args: frame, buckets, config。"""
+    """按查询窗口过滤仅保留完整的时间桶。Args: frame, buckets, config。"""
     if not config.should_keep_complete_buckets:
         return buckets
     source = frame.provenance
@@ -493,12 +459,7 @@ def _complete_buckets(
 def _aggregated(
     column: FrameColumn, values: list[CellValue], agg: AggFunc
 ) -> CellValue:
-    """一个桶里的一列折成一个值。
-
-    ⚠ 取值由调用方按列下标取好：列下标在这里查的话，每桶每列都要把列定义扫
-    一遍，宽表上是几千万次线性查找。
-    Args: column, values, agg。
-    """
+    """将单桶单列的值序列聚合为单个结果。Args: column, values, agg。"""
     if column.dtype != DTYPE_NUMBER:
         return _last_present(values)
     numbers = [
@@ -513,9 +474,7 @@ def _aggregated(
     return _folded(numbers, agg)
 
 
-# 八档聚合各自怎么折。⚠ 写成一张表而不是一串 if：加一档时只多一行，
-# 而漏掉哪一档在登记那一刻就由「表的键 = 取值集合」那条用例逮到
-_FOLDERS: dict[str, Callable[[list[float]], float]] = {
+_FOLDERS: dict[str, Callable[[list[float]], float]] = {  # 数值聚合函数映射
     "avg": lambda values: sum(values) / len(values),
     "sum": sum,
     "min": min,
@@ -527,18 +486,12 @@ _FOLDERS: dict[str, Callable[[list[float]], float]] = {
 
 
 def _folded(numbers: list[float], agg: AggFunc) -> float:
-    """一桶数值按口径折成一个数。
-
-    Args: numbers, agg。
-    """
+    """对单桶数值列表执行指定聚合函数。Args: numbers, agg。"""
     return _FOLDERS[agg](numbers)
 
 
 def _last_present(values: list[CellValue]) -> CellValue:
-    """桶内最后一个非空取值；全空就是空。
-
-    Args: values。
-    """
+    """返回序列中最后一个非空值。Args: values。"""
     for value in reversed(values):
         if value is not None:
             return value

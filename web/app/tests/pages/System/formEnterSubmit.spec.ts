@@ -15,7 +15,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 用户表单弹窗回车提交行为。 */
 describe('UserFormDialog 的回车提交', () => {
+  /** 验证表单内含提交按钮且提交仅发起一次请求。 */
   it('表单内有提交键，提交只发一次请求', async () => {
     const create = vi
       .spyOn(admin, 'createUser')
@@ -34,11 +36,19 @@ describe('UserFormDialog 的回车提交', () => {
   })
 })
 
+/** 用户表单弹窗新建时的默认角色选择。 */
 describe('UserFormDialog 的默认角色', () => {
+  /** 验证未切换角色直接提交时默认选中权限最少的角色。 */
   it('新建时不动角色就存，落在权限最少的那个上而不是列表第一个', async () => {
     const create = vi
       .spyOn(admin, 'createUser')
       .mockResolvedValue({ id: 'u1' } as never)
+    /**
+     * 构造角色测试数据。
+     * @param id 角色 ID。
+     * @param name 角色名称。
+     * @param permissions 角色包含的权限码列表。
+     */
     const role = (id: string, name: string, permissions: string[]) => ({
       id,
       name,

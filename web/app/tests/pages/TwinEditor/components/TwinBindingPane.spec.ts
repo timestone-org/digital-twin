@@ -1,11 +1,4 @@
-/**
- * @fileoverview 契约：孪生的绑定页把行钉在实体上，并把实体的 id 与名字一起摆出来。
- *
- * ⚠ id 与信息牌字段列表上显示的那一份逐字相同（`<牌 id>::<字段 key>`）：
- * 两边显示不同的标识时，用户没有任何办法确认第 7 行绑的到底是哪个字段。
- * ⚠ 行不许手工增删：行号就是文档序，手工删一行会让它后面的每一条绑定改喂
- * 前一个实体，而界面上看不出来。
- */
+/** @fileoverview 验证孪生绑定页的实体行对齐、标识展示、动作转发、未保存提醒与选中收窄行为。 */
 import type { BindingPayload } from '@dt/contracts'
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { DtHelpTip } from '@dt/ui'
@@ -18,6 +11,7 @@ import {
   type TwinSelection,
 } from '@/pages/TwinEditor/scripts/types'
 
+// 默认测试孪生配置
 const CONFIG = normalizeTwinConfig({
   anchors: [{ id: 'a1', name: '进口' }],
   panels: [
@@ -32,6 +26,10 @@ const CONFIG = normalizeTwinConfig({
   ],
 })
 
+/**
+ * 构造指定槽键的测试绑定记录。
+ * @param fieldKey 目标绑定槽键
+ */
 function binding(fieldKey: string): BindingPayload {
   return {
     id: fieldKey,
@@ -48,6 +46,12 @@ function binding(fieldKey: string): BindingPayload {
   }
 }
 
+/**
+ * 挂载绑定面板组件。
+ * @param bindings 当前绑定列表
+ * @param isDirty 是否存在未保存修改
+ * @param selection 当前选中对象
+ */
 function mountPane(
   bindings: BindingPayload[] = [],
   isDirty = false,
@@ -58,7 +62,9 @@ function mountPane(
   })
 }
 
+/** 验证绑定行与实体配置保持一致且不支持手工增删。 */
 describe('行跟着实体走', () => {
+  /** 验证无绑定记录时仍为每个实体展示对应行。 */
   it('一条绑定都没有也把每个实体摆成一行', () => {
     const wrapper = mountPane()
 
@@ -67,6 +73,7 @@ describe('行跟着实体走', () => {
     expect(wrapper.text()).toContain('泵组 · 流量')
   })
 
+  /** 验证每行展示与信息牌字段列表一致的实体标识。 */
   it('每一行标着与信息牌字段列表一致的 id', () => {
     const wrapper = mountPane()
     const details = wrapper
@@ -77,6 +84,7 @@ describe('行跟着实体走', () => {
     expect(details).toContain('实体标识：p1::flow')
   })
 
+  /** 验证界面不提供手工新增或删除绑定行入口。 */
   it('不摆「新增一行」，也不摆正常行的删除键', () => {
     const wrapper = mountPane([binding('panelValues[0].value')])
     const buttons = wrapper.findAll('button')
@@ -88,7 +96,9 @@ describe('行跟着实体走', () => {
   })
 })
 
+/** 验证绑定行操作按钮正确向上转发对应槽键。 */
 describe('转发', () => {
+  /** 验证点击绑定按钮时抛出对应行槽键。 */
   it('点「绑定」抛出这一行的槽键', async () => {
     const wrapper = mountPane()
     const bind = wrapper
@@ -100,6 +110,7 @@ describe('转发', () => {
     expect(wrapper.emitted('bind')?.[0]).toEqual(['anchorValues[0].value'])
   })
 
+  /** 验证点击选择点位按钮时抛出对应行槽键。 */
   it('点「挑点位」抛出这一行的槽键', async () => {
     const wrapper = mountPane([binding('anchorValues[0].value')])
     const pick = wrapper
@@ -112,14 +123,16 @@ describe('转发', () => {
   })
 })
 
+/** 验证存在未保存修改时的实时数据生效提示。 */
 describe('没保存的提醒', () => {
-  // ⚠ 推送方读的是已落库的绑定；不提醒的话表现成「绑完了但一直是占位符」
+  /** 验证有未保存修改时提示需保存后生效。 */
   it('有未保存改动时说明推送要等保存', () => {
     expect(mountPane([], true).text()).toContain(
       '保存场景后，新配置的点位绑定开始接收实时数据',
     )
   })
 
+  /** 验证无未保存修改时不展示保存提示。 */
   it('干净时不摆这条提醒', () => {
     expect(mountPane([], false).text()).not.toContain(
       '保存场景后，新配置的点位绑定开始接收实时数据',
@@ -127,11 +140,9 @@ describe('没保存的提醒', () => {
   })
 })
 
-/**
- * ⚠ 这一组守的是「点谁就是谁」。一段孪生上百行绑定是常态（信息牌按字段摊平），
- * 全摆出来时「这一行是谁的」只能靠行名一行行认。
- */
+/** 验证绑定列表按当前选中对象收窄展示及空态回退行为。 */
 describe('只看选中的那一个', () => {
+  /** 验证选中信息牌时仅展示该牌字段。 */
   it('⚠ 选中一张信息牌，只摆这张牌的字段，别的实体一个都不摆', () => {
     const wrapper = mountPane([], false, { kind: 'panels', id: 'p1' })
 
@@ -140,12 +151,14 @@ describe('只看选中的那一个', () => {
     expect(wrapper.text()).not.toContain('进口')
   })
 
+  /** 验证收窄展示时明确提示当前筛选范围。 */
   it('⚠ 收窄了要说出来，否则一个短短的绑定页看着像别的绑定丢了', () => {
     const wrapper = mountPane([], false, { kind: 'panels', id: 'p1' })
 
     expect(wrapper.text()).toContain('仅显示选中的信息牌')
   })
 
+  /** 验证点击显示全部后恢复展示所有绑定行。 */
   it('点「显示全部」切回整段孪生', async () => {
     const wrapper = mountPane([], false, { kind: 'panels', id: 'p1' })
     const all = wrapper
@@ -157,6 +170,7 @@ describe('只看选中的那一个', () => {
     expect(wrapper.text()).toContain('进口')
   })
 
+  /** 验证切换选中对象后重新复位为收窄视图。 */
   it('⚠ 换选中要复位回收窄：收窄才是默认，不是一次性的', async () => {
     const wrapper = mountPane([], false, { kind: 'panels', id: 'p1' })
     await wrapper
@@ -170,8 +184,8 @@ describe('只看选中的那一个', () => {
     expect(wrapper.text()).not.toContain('泵组 · 温度')
   })
 
+  /** 验证选中不可绑定对象时回退展示全部绑定行。 */
   it('⚠ 选中不取数的东西时退回全部，不是空白一片', () => {
-    // 视点没有绑定行；收窄成空会让人以为绑定丢了
     const wrapper = mountPane([], false, { kind: 'cameras', id: 'whatever' })
 
     expect(wrapper.text()).toContain('进口')
@@ -179,8 +193,7 @@ describe('只看选中的那一个', () => {
     expect(wrapper.text()).not.toContain('只看选中的')
   })
 
-  // 部件取不取数由「配没配状态染色」定：没配的老实说它没有可绑的数据，
-  // 而不是退回全部——退回全部会让人以为染色已经能绑点位了
+  /** 验证选中未配置染色的部件时提示暂无可绑定字段。 */
   it('选中没配染色的部件时说它没有可绑的数据', () => {
     const wrapper = mount(TwinBindingPane, {
       props: {
@@ -194,6 +207,7 @@ describe('只看选中的那一个', () => {
     expect(wrapper.text()).toContain('暂无可绑定字段')
   })
 
+  /** 验证选中无字段信息牌时提示暂无可绑定字段。 */
   it('选中的信息牌一个字段都没有时，老实说它没有可绑的数据', () => {
     const wrapper = mount(TwinBindingPane, {
       props: {

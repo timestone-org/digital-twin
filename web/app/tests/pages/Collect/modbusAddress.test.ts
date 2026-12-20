@@ -4,12 +4,14 @@ import cases from '../../../../../server/domain/collectwire/tests/fixtures/modbu
 import { checkModbusAddress } from '@/pages/Collect/scripts/modbusAddress'
 import { parsePointCsv, templateCsv } from '@/pages/Collect/scripts/pointCsv'
 
+/** 验证地址夹具的解码数据类型及合法性判断。 */
 it.each(Object.entries(cases))('%s 的解码类型为 %s', (address, expected) => {
   const result = checkModbusAddress(address)
   expect(result.dataType).toBe(expected)
   expect(result.error === null).toBe(expected !== null)
 })
 
+/** 验证 Modbus CSV 模板示例的地址与数据类型一致。 */
 it('Modbus CSV 模板的示例可通过地址与数据类型核对', () => {
   const { rows } = parsePointCsv(templateCsv('modbus_tcp'))
   expect(rows).toHaveLength(2)

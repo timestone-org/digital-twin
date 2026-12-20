@@ -1,4 +1,4 @@
-"""OPC UA 会话、点位表与读写装配；协议边界见 CONTEXT.md §3。"""
+"""提供 OPC UA 会话管理、点位登记与读写浏览能力。"""
 
 import asyncio
 from collections.abc import Callable, Sequence
@@ -54,19 +54,15 @@ from lib.logging import get_logger
 
 _logger = get_logger("collect.driver.opcua")
 
-CAPABILITIES = DriverCapabilities(
+CAPABILITIES = DriverCapabilities(  # 驱动能力声明
     is_subscribe_supported=True,
     is_browse_supported=True,
     is_write_supported=True,
 )
 
-# 发布周期下限：比它更小只会让 PLC 多发包，值本身不会来得更快
-MIN_PUBLISH_INTERVAL_MS = 100
-# 单个监视项的服务端队列长度。1 = 只留最新值——快照是采样，不是事件流
-QUEUE_SIZE = 1
-# 一次 Read 最多问多少个节点。⚠ 服务端普遍有 MaxNodesPerRead 上限，超了是
-# 整批回 BadTooManyOperations 而不是截断——切批是唯一的解
-MAX_NODES_PER_READ = 100
+MIN_PUBLISH_INTERVAL_MS = 100  # 订阅发布周期下限
+QUEUE_SIZE = 1  # 监视项服务端队列长度
+MAX_NODES_PER_READ = 100  # 单次批量请求节点上限
 
 ClientFactory = Callable[[DriverConnection], Client]
 
@@ -82,9 +78,7 @@ class ResolvedPoint:
 def resolve_points(
     points: Sequence[PointSpec],
 ) -> tuple[list[ResolvedPoint], list[RejectedPoint]]:
-    """把点位的寻址串解析成 NodeId；解析不了的进 rejected。
-
-    ⚠ 一个错字不许停掉整台设备：解析失败只拒它自己，其余照订。
+    """解析点位寻址串并拆分有效与被拒点位。
 
     Args: points。
     """
@@ -103,7 +97,7 @@ def resolve_points(
 def group_by_interval(
     resolved: Sequence[ResolvedPoint],
 ) -> list[tuple[int, list[ResolvedPoint]]]:
-    """按采样周期分组——一次 `subscribe_data_change` 只能带一个周期。
+    """按采样周期对已解析点位分组。
 
     Args: resolved。
     """
@@ -114,7 +108,7 @@ def group_by_interval(
 
 
 def publish_interval_ms(resolved: Sequence[ResolvedPoint]) -> int:
-    """订阅的发布周期：取最快的那个采样周期，且不低于下限。
+    """计算受下限约束的目标发布周期。
 
     Args: resolved。
     """
@@ -125,10 +119,7 @@ def publish_interval_ms(resolved: Sequence[ResolvedPoint]) -> int:
 def merge_handles(
     batch: Sequence[ResolvedPoint], handles: Sequence[object]
 ) -> tuple[dict[str, int], list[RejectedPoint]]:
-    """把 asyncua 的回包摊成「点位 → 句柄」与被拒清单。
-
-    ⚠ 回包里混着 int 与 StatusCode：现场不认识的 NodeId 回的是状态码而不是
-    异常，当成句柄存下来就会在退订时报一个与原因无关的错。
+    """将订阅响应归类为有效句柄与被拒点位。
 
     Args: batch, handles。
     """
@@ -145,7 +136,7 @@ def merge_handles(
 
 
 def _reason_of(handle: object) -> str:
-    """把一个非句柄的回包元素说成一句话。
+    """将非句柄响应项转换为拒绝原因文本。
 
     Args: handle。
     """
@@ -161,16 +152,13 @@ def align_samples(
     *,
     now_ms: int,
 ) -> list[Sample]:
-    """把回包按**请求顺序**摊平；没读到的给 `(None, now, "bad")`。
+    """按请求顺序对齐读取结果并为缺失点位填充坏质量。
 
-    ⚠ 绝不缩短列表：调用方按位置对点位，缩短会把值配到别的点位上而不报错。
-
-    Args: point_codes（请求顺序）, queried（真正问了的）, values, now_ms。
+    Args: point_codes, queried, values, now_ms。
     """
     got: dict[str, Sample] = {}
     for code, value in zip(queried, values, strict=False):
         got[code] = (
-            # 外层 DataValue.Value 是 Variant，里面那层才是 Python 值
             value.Value.Value if value.Value is not None else None,
             mapping.timestamp_ms_of(value, fallback_ms=now_ms),
             mapping.quality_of(value.StatusCode),
@@ -181,7 +169,7 @@ def align_samples(
 def browse_items(
     descriptions: Sequence[ua.ReferenceDescription],
 ) -> list[BrowseItem]:
-    """把引用描述翻成协议无关条目，变量的工程属性不作为子点位。
+    """将节点引用描述转换为浏览条目。
 
     Args: descriptions。
     """
@@ -203,7 +191,7 @@ def browse_items(
 async def typed_items(
     client: Client, items: list[BrowseItem], *, timeout_s: float
 ) -> list[BrowseItem]:
-    """批量补上当前页变量的值类型，读不到时留空。
+    """为浏览条目批量补充变量值类型。
 
     Args: client, items, timeout_s。
     """
@@ -224,7 +212,7 @@ async def typed_items(
 async def data_types_of(
     client: Client, addresses: Sequence[str], *, timeout_s: float
 ) -> dict[str, DataType]:
-    """问一批变量的值类型；问不到的不进结果。
+    """批量查询变量节点的值类型映射。
 
     Args: client, addresses, timeout_s。
     """
@@ -251,7 +239,7 @@ async def data_types_of(
 
 
 class OpcuaDriver:
-    """一个数据源的 OPC UA 会话。组合根按数据源各造一份。"""
+    """管理单个数据源的 OPC UA 采集会话。"""
 
     def __init__(
         self,
@@ -261,7 +249,7 @@ class OpcuaDriver:
         clock: Clock = utc_now_ms,
         pki_dir: Path | None = None,
     ) -> None:
-        """按连接参数初始化，此时还没有任何 IO。
+        """初始化驱动配置与会话状态。
 
         Args: connection, client_factory, clock, pki_dir。
         """
@@ -280,11 +268,11 @@ class OpcuaDriver:
 
     @property
     def capabilities(self) -> DriverCapabilities:
-        """OPC UA 三样都支持。"""
+        """返回驱动支持的能力声明。"""
         return CAPABILITIES
 
     def load_points(self, points: Sequence[PointSpec]) -> int:
-        """登记 point_code → 寻址串，**整表替换**。
+        """整体替换已登记的点位配置表。
 
         Args: points。
         """
@@ -292,18 +280,18 @@ class OpcuaDriver:
         return len(self._points)
 
     def _remember(self, points: Sequence[PointSpec]) -> None:
-        """登记增量点位，保留尚未变更的既有点位。Args: points。"""
+        """增量更新已登记的点位配置。Args: points。"""
         self._points.update({point.point_code: point for point in points})
 
     def classify_error(self, error: BaseException) -> ErrorCategory:
-        """判成 transient / config / auth 三档。
+        """将采集异常分类为错误类别。
 
         Args: error。
         """
         return mapping.category_of(error)
 
     async def connect(self) -> None:
-        """建会话。"""
+        """建立数据源采集会话。"""
         fingerprint = fingerprint_of(self._connection)
         client = self._factory(self._connection)
         if fingerprint is None:
@@ -321,7 +309,7 @@ class OpcuaDriver:
         )
 
     async def disconnect(self) -> None:
-        """拆会话。拆不掉也要把本地状态清干净，否则重连会认为自己还连着。"""
+        """断开会话并清理本地连接状态。"""
         browser, self._browser = self._browser, None
         client, self._client = self._client, None
         self._subscription = None
@@ -336,7 +324,7 @@ class OpcuaDriver:
                 await close_session(client, self._connection.timeouts)
 
     async def healthcheck(self) -> None:
-        """心跳探针：探不到就抛，由会话循环判断线。"""
+        """检查会话与订阅健康状态。"""
         client = self._require_client()
         async with asyncio.timeout(self._connection.timeouts.request_s):
             await client.check_connection()
@@ -353,7 +341,7 @@ class OpcuaDriver:
     async def subscribe(
         self, points: Sequence[PointSpec], on_value: ValueSink
     ) -> SubscribeResult:
-        """订阅并补齐初值。Args: points, on_value（必须纯同步）。"""
+        """订阅指定点位并补齐初值。Args: points, on_value。"""
         self._remember(points)
         resolved, rejected = resolve_points(points)
         if not resolved:
@@ -373,7 +361,7 @@ class OpcuaDriver:
         )
 
     async def unsubscribe(self, point_codes: Sequence[str]) -> int:
-        """退订，返回真正退掉的条数。
+        """退订指定点位并返回实际退订数量。
 
         Args: point_codes。
         """
@@ -392,15 +380,13 @@ class OpcuaDriver:
                 async with asyncio.timeout(self._connection.timeouts.request_s):
                     await subscription.unsubscribe(chunk)
         finally:
-            # ⚠ 不论服务端怎么答都先断本地路由：句柄已经摘掉，重试只会退 0
-            # 条，而删掉的点位会一直往快照与归档里写
             if self._notifier is not None:
                 for code, _ in taken:
                     self._notifier.forget(code)
         return len(taken)
 
     async def read_many(self, point_codes: Sequence[str]) -> list[Sample]:
-        """分批读取并按请求顺序逐位对齐。Args: point_codes。"""
+        """批量读取点位并按请求顺序对齐结果。Args: point_codes。"""
         client = self._require_client()
         now_ms = self._clock()
         queried, nodes = self._nodes_for(point_codes)
@@ -426,11 +412,7 @@ class OpcuaDriver:
         return align_samples(point_codes, read_codes, values, now_ms=now_ms)
 
     async def write(self, point_code: str, value: object) -> None:
-        """下发写值。
-
-        ⚠ 值的类型由现场节点决定：asyncua 按 Python 类型推断 Variant，类型
-        不符会被服务端拒（BadTypeMismatch）。这是**期望行为**——静默截断
-        成另一个数比报错难查一个量级。
+        """向指定点位下发写值请求。
 
         Args: point_code, value。
         """
@@ -443,7 +425,7 @@ class OpcuaDriver:
             raise WriteRejected("设备明确拒绝此写值请求") from error
 
     async def browse(self, parent: str | None) -> list[BrowseItem]:
-        """兼容旧浏览调用，大目录明确要求使用分页。Args: parent。"""
+        """浏览指定父节点下的全部直接条目。Args: parent。"""
         page = await self.browse_page(parent)
         if page.continuation_token is not None:
             await self.release_browse(page.continuation_token)
@@ -457,7 +439,10 @@ class OpcuaDriver:
         limit: int = DEFAULT_BROWSE_LIMIT,
         continuation_token: str | None = None,
     ) -> BrowsePage:
-        """浏览一个有界页，只为本页变量读取类型。"""
+        """分页浏览节点并补充本页变量类型。
+
+        Args: parent, limit, continuation_token。
+        """
         client = self._require_client()
         browser = self._browser
         if browser is None:
@@ -478,14 +463,17 @@ class OpcuaDriver:
         return BrowsePage(tuple(items), page.continuation_token)
 
     async def release_browse(self, continuation_token: str) -> None:
-        """释放未消费完的浏览游标。"""
+        """释放未消费完的浏览游标。
+
+        Args: continuation_token。
+        """
         if self._browser is not None:
             await self._browser.release(continuation_token)
 
     async def _ensure_subscription(
         self, resolved: Sequence[ResolvedPoint], on_value: ValueSink
     ) -> Subscription:
-        """建订阅与回调对象；已有订阅且最快采样周期变化时在线调快发布周期。
+        """确保订阅存在并按需调整发布周期。
 
         Args: resolved, on_value。
         """
@@ -501,7 +489,6 @@ class OpcuaDriver:
         async with asyncio.timeout(self._connection.timeouts.request_s):
             self._subscription = await client.create_subscription(
                 target_ms,
-                # ⚠ cast 只兼容其 `val` 参数名；按位置回调由契约测试守住。
                 cast("SubscriptionHandler", self._notifier),
             )
         self._publish_interval_ms = target_ms
@@ -510,7 +497,7 @@ class OpcuaDriver:
     def _target_publish_interval_ms(
         self, resolved: Sequence[ResolvedPoint]
     ) -> int:
-        """综合已订阅与待订阅点位计算目标发布周期，避免新增高速点位被节流。
+        """计算覆盖当前全部订阅点位的目标发布周期。
 
         Args: resolved。
         """
@@ -524,7 +511,7 @@ class OpcuaDriver:
     async def _update_publish_interval(
         self, subscription: Subscription, interval_ms: int
     ) -> None:
-        """调用 ModifySubscription 更新发布周期，确保不因 QUEUE_SIZE=1 丢样本。
+        """更新现有订阅的发布周期参数。
 
         Args: subscription, interval_ms。
         """
@@ -555,11 +542,13 @@ class OpcuaDriver:
         batch: Sequence[ResolvedPoint],
         interval_ms: int,
     ) -> tuple[list[str], list[RejectedPoint]]:
-        """订阅同周期的一批点位，并主动读取每个点位的初值。"""
+        """订阅同周期点位批次并触发初值读取。
+
+        Args: subscription, batch, interval_ms。
+        """
         client = self._require_client()
         nodes = [client.get_node(item.node_id) for item in batch]
         notifier = self._notifier
-        # ⚠ 首次通知可能早于订阅请求返回，必须先登记映射。
         if notifier is not None:
             for item in batch:
                 notifier.stage(item.node_id.to_string(), item.point.point_code)
@@ -592,7 +581,7 @@ class OpcuaDriver:
     def _nodes_for(
         self, point_codes: Sequence[str]
     ) -> tuple[list[str], list[Node]]:
-        """把点位编码翻成节点；翻不了的直接不问现场。
+        """将点位编码解析为可查询节点列表。
 
         Args: point_codes。
         """
@@ -612,7 +601,7 @@ class OpcuaDriver:
         return queried, nodes
 
     def _point_of(self, point_code: str) -> PointSpec:
-        """取已登记的点位，没登记就抛。
+        """获取已登记的点位定义。
 
         Args: point_code。
         """
@@ -622,21 +611,17 @@ class OpcuaDriver:
         return point
 
     def _require_client(self) -> Client:
-        """取当前会话，没连上就抛。"""
+        """获取已建立连接的客户端实例。"""
         if self._client is None:
             raise DriverNotConnected("OPC UA 会话尚未建立")
         return self._client
 
 
 def _as_sequence(raw: object) -> Sequence[object]:
-    """单个句柄与句柄表统一成表。
-
-    ⚠ asyncua 按入参形状回值：给一个节点回一个句柄，给一批回一张表。不统一
-    形状，批量订阅一个点位时就会把整数当成表去遍历。
+    """将单个或批量句柄响应统一为序列。
 
     Args: raw。
     """
     if isinstance(raw, list):
-        # 未知元素类型止步于此：调用方只按 int / StatusCode 判
         return cast("list[object]", raw)
     return [raw]

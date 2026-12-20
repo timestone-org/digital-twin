@@ -16,7 +16,9 @@ import {
   resolvePaperWidthCm,
 } from '@/pages/Reports/Editor/scripts/umoConfig'
 
+/** Umo 页面预设与资源辅助测试集。 */
 describe('Umo 页面与资源辅助', () => {
+  /** 验证标准纸张预设识别与不同方向的纸宽计算。 */
   it('识别标准纸张预设并按方向计算纸宽', () => {
     expect(matchPresetPageSize(21, 29.7)).toBe('A4')
     expect(matchPresetPageSize(29.7, 42)).toBe('A3')
@@ -31,6 +33,7 @@ describe('Umo 页面与资源辅助', () => {
     )
   })
 
+  /** 验证页眉页脚占位符格式化与内嵌图片资源键提取。 */
   it('格式化页眉页脚占位符与提取内嵌图片 asset_key', () => {
     expect(
       formatHeaderFooterCss(
@@ -46,7 +49,9 @@ describe('Umo 页面与资源辅助', () => {
   })
 })
 
+/** 稳定节点标识、列顺序、探针映射与边距容量测试集。 */
 describe('稳定 node_id、列顺序、探针映射与边距容量', () => {
+  /** 验证路径偏移后按节点标识匹配试算结果且配置变更即失效。 */
   it('上方增删段落导致路径偏移时，带 node_id 的节点依然命中试算结果', () => {
     const doc = {
       type: 'doc',
@@ -76,11 +81,9 @@ describe('稳定 node_id、列顺序、探针映射与边距容量', () => {
       table: 'energy',
       keys: ['kwh'],
     })
-    // 即使路径已后移到 content.3，按 node_id 仍能保留预览
     expect(previewValue(preview, 'content.3', sig, 'tbl-1')).toEqual(
       nodes['content.0'],
     )
-    // 一旦修改字段配置，指纹不匹配立刻失效
     const changedSig = nodeSignature('dsTable', {
       node_id: 'tbl-1',
       table: 'energy',
@@ -89,6 +92,7 @@ describe('稳定 node_id、列顺序、探针映射与边距容量', () => {
     expect(previewValue(preview, 'content.3', changedSig, 'tbl-1')).toBeNull()
   })
 
+  /** 验证探针映射保留已有列名以及列重排与边距容量校验。 */
   it('一键探针映射保留同 Pointer 已有列名，列重排与边距校验生效', () => {
     const mapped = columnsFromProbe(
       {

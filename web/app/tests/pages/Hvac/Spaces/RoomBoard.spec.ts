@@ -1,4 +1,6 @@
-/** @fileoverview 房间按行分配到独立列，分栏变化后重新紧排。 */
+/**
+ * @fileoverview 房间看板分栏布局与重排行为测试。
+ */
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import RoomBoard from '@/pages/Hvac/Spaces/components/RoomBoard.vue'
@@ -7,22 +9,31 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** 验证分栏变化和重新加载后各列保持独立排列且房间不丢失。 */
 it('每列从上往下独立排列，分栏改变和重新加载后不丢房间', async () => {
-  // happy-dom 不做网格布局，模拟分栏改变后的实际列宽。
   const targets = new Set<Element>()
   let resize: (() => void) | undefined
   vi.stubGlobal(
     'ResizeObserver',
     class extends ResizeObserver {
+      /**
+       * 创建尺寸监听桩并记录触发回调。
+       * @param callback 尺寸变化回调
+       */
       constructor(callback: ResizeObserverCallback) {
         super(callback)
         resize = () => callback([], this)
       }
 
+      /**
+       * 记录被监听的目标元素。
+       * @param element 目标元素
+       */
       override observe(element: Element) {
         targets.add(element)
       }
 
+      /** 清空已记录的监听目标。 */
       override disconnect() {
         targets.clear()
       }
@@ -55,6 +66,10 @@ it('每列从上往下独立排列，分栏改变和重新加载后不丢房间'
     attachTo: document.body,
   })
 
+  /**
+   * 应用网格列定义并返回各列渲染的房间文本。
+   * @param tracks 网格列宽配置
+   */
   async function columns(tracks: string) {
     const grid = wrapper.get<HTMLElement>('.grid')
     grid.element.style.gridTemplateColumns = tracks

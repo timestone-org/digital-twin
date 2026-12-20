@@ -1,7 +1,6 @@
-"""公式面：函数目录、校验、试算。
+"""提供公式函数目录查询、语法校验与样例试算服务。
 
-⚠ 校验与试算都用 **200 + `is_ok=false`** 报公式错误，不是 HTTP 错误：编辑器里
-「公式还没写完」是正常状态，不是异常（docs/DATASET_DESIGN.md §6.1）。
+设计参考：docs/DATASET_DESIGN.md §6.1。
 """
 
 import ast
@@ -62,14 +61,12 @@ from platform_server.apps.dataset.services.table_service import require_table
 async def get_functions(
     session: AsyncSession, *, table_id: uuid.UUID
 ) -> FormulaFunctionsOut:
-    """函数目录 + 这张台账可引用的列与表 + 库公式。
+    """获取函数目录以及指定台账可引用的列、表和库公式。
 
     Args: session, table_id。
     """
     table = await require_table(session, table_id)
     columns = await column_crud.list_by_table(session, table.id)
-    # ⚠ 这里读整份库而不是走 `library_for` 那道 `@` 闸：面板要列出**可插入**
-    # 的库公式，而「这张表现在还没用过任何库公式」正是最需要列出来的那一刻
     catalog = build_catalog(await load_library(session))
     tables = await table_crud.list_all(session)
     return FormulaFunctionsOut(
@@ -103,7 +100,7 @@ async def get_functions(
 async def validate_formula(
     session: AsyncSession, *, table_id: uuid.UUID, payload: FormulaValidateIn
 ) -> FormulaValidateOut:
-    """校验一条公式：语法、未知列、未知台账、整表成环。
+    """校验公式的语法、引用合法性与循环依赖。
 
     Args: session, table_id, payload。
     """
@@ -126,11 +123,9 @@ async def validate_formula(
 async def preview_formula(
     session: AsyncSession, *, table_id: uuid.UUID, payload: FormulaPreviewIn
 ) -> FormulaPreviewOut:
-    """用一组样例值试算一条公式。
+    """使用样例值试算公式并返回缺失项与历史引用清单。
 
-    ⚠ 本期**不取历史**：`PREV` / 时间窗 / 整列 / 跨表一律按空处理，并在
-    `history_refs` 里如实列出来。空着不说等于让人以为那些引用真的算了
-    （docs/DATASET_DESIGN.md §7.13）。
+    设计参考：docs/DATASET_DESIGN.md §7.13。
     Args: session, table_id, payload。
     """
     table = await require_table(session, table_id)
@@ -170,13 +165,12 @@ async def _parse_against(
     columns: Sequence[DatasetColumn],
     payload: FormulaValidateIn | FormulaPreviewIn,
 ) -> ParsedFormula:
-    """按这张台账的已知列与已知台账解析一条公式草稿。
+    """按台账的已知列与已知表解析公式草稿。
 
     Args: session, columns, payload。
     """
     known_keys = {column.key for column in columns}
     if payload.column_key is not None:
-        # 新建那一列时它还不在库里，但它的 key 已经定下来了
         known_keys.add(payload.column_key)
     parsed = parse_formula(
         payload.formula,
@@ -193,11 +187,8 @@ async def _parse_against(
 def _render(
     parsed: ParsedFormula, columns: Sequence[DatasetColumn]
 ) -> tuple[dict[str, object] | None, str | None]:
-    """渲染记号树与一行读法。
+    """渲染公式的记号树与可读文本（docs/DATASET_DESIGN.md §5.9）。
 
-    ⚠ 这里**吞掉全部异常**是刻意的：渲染器上的一个 `RecursionError` 不该把
-    校验端点打成 500，而校验端点只要读权限就能调
-    （docs/DATASET_DESIGN.md §5.9）。
     Args: parsed, columns。
     """
     labels = {
@@ -212,7 +203,7 @@ def _render(
 
 
 def _choice(item: tuple[str, str]) -> CatalogChoiceOut:
-    """目录里的一个可选项。
+    """构造目录选项输出对象。
 
     Args: item。
     """
@@ -220,7 +211,7 @@ def _choice(item: tuple[str, str]) -> CatalogChoiceOut:
 
 
 def _column_out(column: DatasetColumn) -> FormulaColumnOut:
-    """公式里可引用的一列。
+    """构造公式可引用列的输出对象。
 
     Args: column。
     """
@@ -234,7 +225,7 @@ def _column_out(column: DatasetColumn) -> FormulaColumnOut:
 
 
 def _describe(key: ExternalKey) -> str:
-    """把一个预取键还原成用户写得出来的样子。
+    """将历史引用键格式化为公式文本表示。
 
     Args: key。
     """
@@ -250,10 +241,8 @@ def _describe(key: ExternalKey) -> str:
 
 
 def _is_pure_addition(parsed: ParsedFormula) -> bool:
-    """这条公式是不是纯加法。
+    """判断公式是否为纯加法表达式。
 
-    只有纯加法才建议改用 `SUM(...)` 跳过缺失——减 / 乘 / 除那里，空才是正确
-    答案，劝人换写法就是劝人把一个正确的空换成一个错的数。
     Args: parsed。
     """
     for node in ast.walk(parsed.tree):

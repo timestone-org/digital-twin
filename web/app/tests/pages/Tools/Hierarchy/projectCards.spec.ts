@@ -17,6 +17,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 挂载项目列表组件并准备默认项目数据。 */
 function setup() {
   const parent = harness(() => {
     const editor = useHierarchyDocument()
@@ -38,6 +39,7 @@ function setup() {
   return { parent, wrapper }
 }
 
+/** 验证项目卡片整卡可点击且不含嵌套按钮。 */
 it('项目卡片自身可点击，名称和版本不再包含独立按钮', async () => {
   const { parent, wrapper } = setup()
   const card = wrapper.get('.dt-data-view__grid > button')
@@ -56,6 +58,7 @@ it('项目卡片自身可点击，名称和版本不再包含独立按钮', asyn
   parent.wrapper.unmount()
 })
 
+/** 验证加载期间整卡禁用且表格视图保留核心信息。 */
 it('加载期间整卡禁用，表格视图保留项目和版本信息', async () => {
   const { parent, wrapper } = setup()
   const loading = deferred<Awaited<ReturnType<typeof api.getProject>>>()
@@ -78,6 +81,7 @@ it('加载期间整卡禁用，表格视图保留项目和版本信息', async (
   parent.wrapper.unmount()
 })
 
+/** 验证单页隐藏分页条且多页支持翻页。 */
 it('单页为项目让出分页空间，多页仍可翻页', async () => {
   const { parent, wrapper } = setup()
   expect(wrapper.find('nav[aria-label="分页"]').exists()).toBe(false)
@@ -111,6 +115,7 @@ it('单页为项目让出分页空间，多页仍可翻页', async () => {
   parent.wrapper.unmount()
 })
 
+/** 验证点击查询按钮和回车均按项目名称检索。 */
 it('查询按钮和回车都按当前项目名称查询', async () => {
   const { parent, wrapper } = setup()
   const list = vi.spyOn(api, 'listProjects').mockResolvedValue({
@@ -136,6 +141,7 @@ it('查询按钮和回车都按当前项目名称查询', async () => {
   parent.wrapper.unmount()
 })
 
+/** 验证查询在途时展示加载态且不禁用卡片。 */
 it('查询项目在途时列表显示加载态，卡片不被禁用', async () => {
   const { parent, wrapper } = setup()
   vi.spyOn(api, 'listProjects').mockReturnValue(new Promise(() => undefined))

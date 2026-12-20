@@ -1,12 +1,9 @@
-/**
- * @fileoverview 知识库对话的步骤折叠与自然语言化：把连续多张原始工具调用卡
- * 合并成一条可展开的过程摘要，隐藏内部函数名与 `ok: true` / `note: ""` 等调试噪声。
- */
+/** @fileoverview 知识库对话工具步骤的归并分组与展示文案转换。 */
 import type { ChatEntry } from '@/features/ai/conversationLog'
 import { toolOutputSummary } from '@/features/ai/stepPreview'
 import type { RunnerStep } from '@/features/ai/turnRunner'
 
-/** 内部工具前缀或全名 → 面向业务用户的自然语言动作名。 */
+// 内部工具标识到展示动作名的映射
 const TOOL_TITLE_MAP: readonly (readonly [RegExp, string])[] = [
   [/\bskills\.load\b/i, '加载操作指引'],
   [/\bkb\.list_bases\b/i, '查看知识库列表'],
@@ -18,11 +15,14 @@ const TOOL_TITLE_MAP: readonly (readonly [RegExp, string])[] = [
   [/\bcollect\.list_sources\b/i, '查看数据源列表'],
 ]
 
-/** 过滤纯调试性质的摘要文本，避免 `ok: true` / `note: ""` 暴露在界面上。 */
+// 需过滤的纯调试摘要匹配规则
 const NOISE_SUMMARY_RE =
   /^(?:ok\s*:\s*true|note\s*:\s*""?|success\s*:\s*true)$/i
 
-/** 把单步的标题和摘要转成自然语言，不改动原始 RunnerStep 对象。 */
+/**
+ * 转换单个步骤的标题与摘要为面向用户的展示文案。
+ * @param step 待处理的步骤记录
+ */
 export function humanizeStep(step: RunnerStep): RunnerStep {
   let title = step.title
   for (const [pattern, label] of TOOL_TITLE_MAP) {
@@ -45,7 +45,10 @@ export function humanizeStep(step: RunnerStep): RunnerStep {
   return next
 }
 
-/** 为一组折叠步骤生成一行自然语言过程摘要。 */
+/**
+ * 为一组归并步骤生成单行进度或结果摘要。
+ * @param steps 归并后的步骤列表
+ */
 export function summarizeStepGroup(steps: readonly RunnerStep[]): string {
   const count = steps.length
   const running = steps.some(
@@ -72,17 +75,18 @@ export function summarizeStepGroup(steps: readonly RunnerStep[]): string {
     : `已完成分析与检索 · 共 ${count} 步`
 }
 
+/** 步骤归并后的时间线条目与分组映射。 */
 export interface StepGroupResult {
-  /** 喂给 AiTimeline 的条目列表：连续非实时卡片步骤只保留首条作锚点。 */
+  /** 供时间线展示的条目列表。 */
   entries: ChatEntry[]
-  /** 锚点 entryId → 该段连续步骤的完整列表。 */
+  /** 条目标识到对应步骤列表的映射。 */
   groups: Map<string, RunnerStep[]>
 }
 
 /**
- * 把时间线里连续的非实时卡片工具步骤归并成可折叠分组，保留实时点位卡片直出。
- * @param entries 经 `liveCardRows` 处理后的条目列表
- * @param liveCardEntryIds 属于实时点位卡片行的条目 id 集合
+ * 将连续的可折叠工具步骤归并成展开分组，保留实时点位卡片独立展示。
+ * @param entries 经实时卡片归组后的条目列表
+ * @param liveCardEntryIds 实时点位卡片对应的条目标识集合
  */
 export function groupChatSteps(
   entries: readonly ChatEntry[],

@@ -1,8 +1,14 @@
 /** @fileoverview 按报告粒度和业务时区生成与步进报告期。 */
 import type { ReportTemplate } from '@dt/contracts'
 
+/** 日历时间分量类型。 */
 type CalendarPart = 'year' | 'month' | 'day'
 
+/**
+ * 提取指定的日历时间分量值。
+ * @param parts 格式化后的时间分量列表
+ * @param type 目标分量类型
+ */
 function part(parts: Intl.DateTimeFormatPart[], type: CalendarPart): string {
   const value = parts.find((item) => item.type === type)?.value
   if (value === undefined) throw new RangeError(`报告期缺少 ${type}`)
@@ -35,6 +41,10 @@ export function currentReportPeriod(
   return `${year}-${month}-${part(parts, 'day')}`
 }
 
+/**
+ * 将数字补齐为至少两位的字符串。
+ * @param value 待格式化的数字
+ */
 function pad2(value: number): string {
   return String(value).padStart(2, '0')
 }

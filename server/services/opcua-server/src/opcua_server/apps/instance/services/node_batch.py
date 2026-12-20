@@ -1,14 +1,4 @@
-"""内部批量面：一次解析、一次写入一批节点。
-
-⚠ 与公开面的差别只在**失败口径**：这里逐项回执，一项失败不牵连其余项。
-调用方（platform-server 的发布循环）一拍要写「区域推荐 + 每个组合各一个」共
-1+N 个点位，其中某一个被人删了，不该让另外 N 个也写不进去。
-
-⚠ 但**实例级的失败仍然整条失败**：实例不存在或没在跑时，没有任何一项能成，
-逐项报同一个原因只是把同一件事说 N 遍，还会让调用方把它数成「部分成功」。
-
-口径见 docs/AC_PUBLISH_DESIGN.md §2。
-"""
+"""提供 OPC UA 节点的批量解析与批量写值服务。"""
 
 import uuid
 from collections.abc import Sequence
@@ -39,16 +29,12 @@ from opcua_server.apps.instance.services.presenter import (
 
 _logger = get_logger("opcua.node_batch")
 
-_MISSING = "节点不存在于该实例"
+_MISSING = "节点不存在于该实例"  # 节点缺失时的单项错误文案
 
 
 @dataclass(frozen=True)
 class _NodeFacts:
-    """一个节点身上批量面要用的那几件事。
-
-    ⚠ 不把 ORM 行带出会话：出了 `async with` 实体已脱离会话，再碰一个没加载过
-    的属性就是一次隐式 IO，而那时连接已经还回池里。
-    """
+    """描述批量操作所需的节点摘要信息。"""
 
     identifier: str
     node_id: str
@@ -57,27 +43,19 @@ class _NodeFacts:
 
 
 class NodeBatchService:
-    """内部端点的批量解析与批量写值。"""
+    """提供面向内部调用方的节点批量解析与批量写值能力。"""
 
     def __init__(
         self, *, database: Database, supervisor: InstanceSupervisor
     ) -> None:
-        """按数据库与实例管理器装配。
-
-        Args: database, supervisor。
-        """
+        """初始化节点批量服务。Args: database, supervisor。"""
         self._database = database
         self._supervisor = supervisor
 
     async def resolve(
         self, instance_id: uuid.UUID, ids: Sequence[uuid.UUID]
     ) -> NodeResolveOut:
-        """批量取一组节点的定义，顺序与入参一致。
-
-        ⚠ 节点不存在**不是错误**：调用方问的正是「它还在不在」。
-
-        Args: instance_id, ids。
-        """
+        """按入参顺序批量解析节点定义信息。Args: instance_id, ids。"""
         found = await self._load(instance_id, ids)
         return NodeResolveOut(
             instance_id=instance_id,
@@ -88,10 +66,7 @@ class NodeBatchService:
     async def write_many(
         self, instance_id: uuid.UUID, items: Sequence[NodeWriteItemIn]
     ) -> NodeBatchWriteOut:
-        """批量写值。只改运行时内存，不落库。
-
-        Args: instance_id, items。
-        """
+        """向运行中的实例批量写入节点实时值。Args: instance_id, items。"""
         found = await self._load(instance_id, [item.id for item in items])
         running = self._supervisor.find(instance_id)
         if running is None:
@@ -116,10 +91,7 @@ class NodeBatchService:
     async def _load(
         self, instance_id: uuid.UUID, ids: Sequence[uuid.UUID]
     ) -> dict[uuid.UUID, _NodeFacts]:
-        """实例必须存在；取回问到的那些节点，按行 id 索引。
-
-        Args: instance_id, ids。
-        """
+        """校验实例存在并加载目标节点摘要。Args: instance_id, ids。"""
         async with self._database.session() as session:
             if await instance_crud.get(session, instance_id) is None:
                 raise InstanceNotFound("实例不存在")
@@ -138,10 +110,7 @@ class NodeBatchService:
 
 
 def _resolved(node_id: uuid.UUID, facts: _NodeFacts | None) -> NodeResolvedOut:
-    """一个节点的解析结果；取不到就只回 id 与 `is_found=false`。
-
-    Args: node_id, facts。
-    """
+    """构造单个节点的解析结果对象。Args: node_id, facts。"""
     if facts is None:
         return NodeResolvedOut(id=node_id, is_found=False)
     return NodeResolvedOut(
@@ -159,11 +128,7 @@ async def _write_one(
     item: NodeWriteItemIn,
     facts: _NodeFacts | None,
 ) -> NodeWriteResultOut:
-    """写一项。领域异常收成这一项的 `error`，不往外抛。
-
-    ⚠ 只吞 `AppError`：那是我们自己定义的、面向调用方的失败。别的异常
-    （连接池、编程错）必须继续往外冒——把它们也吞掉，等于让一次真正的故障
-    伪装成「这个点位写不进去」，每分钟重演一次而没人会去看。
+    """向运行实例写入单个节点值并返回单项结果。
 
     Args: running, item, facts。
     """

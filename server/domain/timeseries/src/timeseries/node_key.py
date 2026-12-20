@@ -5,7 +5,7 @@
 
 from uuid import UUID
 
-SEPARATOR = ":"  # 数据源与点位编码之间的分隔符
+SEPARATOR = ":"  # 点位键分隔符
 
 
 class InvalidNodeKey(ValueError):
@@ -23,11 +23,10 @@ def compose_node_key(source_id: UUID, point_code: str) -> str:
 
 
 def split_node_key(node_key: str) -> tuple[UUID, str]:
-    """把 node_key 拆回数据源与点位编码，不合法即抛 InvalidNodeKey。
+    """把 node_key 拆回数据源与点位编码（point_code 可含分隔符）。
 
     Args: node_key。
     """
-    # ⚠ 只切第一个冒号：source_id 是 UUID 不含冒号，而 point_code 可以含
     source_text, separator, point_code = node_key.partition(SEPARATOR)
     if not separator:
         raise InvalidNodeKey(f"node_key 缺分隔符 {SEPARATOR!r}：{node_key!r}")

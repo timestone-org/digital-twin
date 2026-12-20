@@ -3,12 +3,14 @@
 from ai_assistant.apps.chat.services.intent.select import specs_for
 from ai_assistant.apps.chat.skills import find_skill
 
+# 二维孪生配置工具集合
 TOOLS = {"twin2d.read_config", "twin2d.patch_config", "twin2d.diagnose"}
 
 
 def test_twin2d_tools_require_the_current_page_report_and_edit_permission() -> (
     None
 ):
+    """验证二维孪生工具要求当前页面上报能力且具备编辑权限。"""
     offered = specs_for(
         "twin2d-editor", sorted(TOOLS), codes=frozenset({"dashboard:edit"})
     )
@@ -25,6 +27,7 @@ def test_twin2d_tools_require_the_current_page_report_and_edit_permission() -> (
 
 
 def test_twin2d_skill_preserves_the_draft_and_real_execution_contract() -> None:
+    """验证二维孪生技能声明保持草稿与真实诊断契约。"""
     skill = find_skill("twin2d-configure")
     assert skill is not None
     assert skill.required_codes == ("dashboard:edit",)

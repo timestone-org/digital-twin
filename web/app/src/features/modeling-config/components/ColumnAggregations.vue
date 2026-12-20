@@ -55,12 +55,21 @@ const available = computed(() =>
     })),
 )
 
+/**
+ * 为指定列新增默认聚合方式配置。
+ * @param key 列标识
+ */
 function add(key: string): void {
   const method = props.options[0]?.value
   if (!method || !available.value.some((column) => column.value === key)) return
   change(key, method)
 }
 
+/**
+ * 更新或清除指定列的聚合方式。
+ * @param key 列标识
+ * @param value 聚合方式，为空时移除单独配置
+ */
 function change(key: string, value: string): void {
   if (props.isReadonly) return
   const next = { ...configured.value }

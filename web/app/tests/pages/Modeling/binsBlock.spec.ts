@@ -1,9 +1,6 @@
 /**
- * @fileoverview `bins` 块的画法：分布档一列一张直方图、比率档改走横条，
- * 以及全部退化分支（空 payload / 空箱 / 缺两端 / 触上限 / 极长列名）。
- *
- * ⚠ 夹具照抄后端单测的真实产出（`tests/unit/test_modeling_source_report.py`、
- * `test_modeling_cleaning_report.py`）：手编一份形状会让用例全绿而界面全错。
+ * @fileoverview 分箱报告块的展示契约测试，覆盖分布直方图、丢弃段与正态参考曲线、
+ * 多列折叠截断、比率横条以及各类退化分支。
  */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -11,6 +8,11 @@ import { describe, expect, it } from 'vitest'
 import BinsBlock from '@/pages/Modeling/Canvas/components/BinsBlock.vue'
 import type { ReportBlock } from '@/pages/Modeling/Canvas/scripts/reportBlocks'
 
+/**
+ * 构造分箱类型报告块。
+ * @param payload 报告块载荷
+ * @param title 报告块标题
+ */
 function blockOf(
   payload: Record<string, unknown>,
   title = '空的格最多的几列',
@@ -26,7 +28,7 @@ function blockOf(
   }
 }
 
-/** `ledger_join` 的真实产出：时刻差铺 30 箱，右行复用次数只有一箱且带离轴柱。 */
+// 关联时刻差与右行复用次数样例
 const JOIN = blockOf(
   {
     by_column: [
@@ -54,10 +56,7 @@ const JOIN = blockOf(
   '时刻差与右行复用次数',
 )
 
-/**
- * `ledger_source` 的真实产出：每列两段铺在 0–1 上的比率，各带一个名字。
- * ⚠ 两段互不相交、相加正好是这一列的空值率，且一条参考线都没有。
- */
+// 数据质量两段比率样例
 const QUALITY = blockOf({
   by_column: [
     {
@@ -81,7 +80,7 @@ const QUALITY = blockOf({
   ],
 })
 
-/** `filter_rows` 的真实产出：40 个箱（触到上限）、阈值线、空值离轴柱。 */
+// 触及分箱上限的频数分布样例
 const FILTER_BINS = [
   1,
   ...Array.from({ length: 19 }, () => 0),
@@ -90,6 +89,7 @@ const FILTER_BINS = [
   1,
 ]
 
+// 筛行步骤判据列分布样例
 const FILTER = blockOf(
   {
     by_column: [
@@ -106,9 +106,10 @@ const FILTER = blockOf(
   '判据列的分布',
 )
 
-/** `drop_missing` 的真实产出：每列一个铺在 0–1 上的空值率，共用一条阈值线。 */
+// 空值率阈值参考线定义
 const RATIO_MARK = { at: 0.5, label: '阈值', intent: 'danger' }
 
+// 单列空值率比率样例
 const RATIO = blockOf(
   {
     by_column: [
@@ -133,7 +134,7 @@ const RATIO = blockOf(
   '各列空值率',
 )
 
-/** `cast_type` 的真实产出：同一个分母上的转前转后两个空值率。 */
+// 类型转换前后空值率对比样例
 const PAIRED = blockOf(
   {
     by_column: [
@@ -150,24 +151,27 @@ const PAIRED = blockOf(
   '空值率前后',
 )
 
+/** 分箱报告块直方图分布模式测试组。 */
 describe('分布档', () => {
+  /** 验证每列独立绘制直方图且零频次分箱不绘制柱体。 */
   it('一列一张直方图，柱按两端等宽铺开', () => {
     const wrapper = mount(BinsBlock, { props: { block: JOIN } })
 
     expect(wrapper.findAll('.dt-ml-bins__cell')).toHaveLength(2)
-    // 三行全落在最左那一箱，其余 29 箱是 0 故不画柱；第二列只有一箱
     expect(wrapper.findAll('.dt-ml-hist__bar-kept')).toHaveLength(2)
     expect(wrapper.find('.dt-ml-hist__bar-kept title').text()).toBe(
       '0 ~ 100：3 行',
     )
   })
 
+  /** 验证报告块标题按传入值展示。 */
   it('块的标题照实印出来', () => {
     const wrapper = mount(BinsBlock, { props: { block: QUALITY } })
 
     expect(wrapper.find('.dt-ml-bins__title').text()).toBe('空的格最多的几列')
   })
 
+  /** 验证图下说明包含横轴范围、箱数与参考线信息。 */
   it('图下那行结论说清轴铺在哪、几个箱、参考线在哪', () => {
     const wrapper = mount(BinsBlock, { props: { block: JOIN } })
 
@@ -176,6 +180,7 @@ describe('分布档', () => {
     )
   })
 
+  /** 验证空值等离轴样本渲染为独立离轴柱并在摘要中说明。 */
   it('离轴柱照画：因空值落不到轴上的行不许混进桶里', () => {
     const wrapper = mount(BinsBlock, { props: { block: FILTER } })
 
@@ -185,6 +190,7 @@ describe('分布档', () => {
     )
   })
 
+  /** 验证分箱数量达到上限时给出提示文案。 */
   it('箱数触到上限时说清更细的分不出来', () => {
     const wrapper = mount(BinsBlock, { props: { block: FILTER } })
 
@@ -193,6 +199,7 @@ describe('分布档', () => {
     )
   })
 
+  /** 验证参考线按语义级别着色，未知级别回退为提示档。 */
   it('参考线的语义色跟着 intent 走，认不出的落到最轻那一档', () => {
     const unknown = blockOf({
       by_column: [
@@ -216,8 +223,8 @@ describe('分布档', () => {
   })
 })
 
+/** 分箱图丢弃段斜纹与正态参考曲线测试组。 */
 describe('丢弃段与正态参考曲线', () => {
-  /** `filter_rows` 的真实产出：三行落在轴上，`>=5` 只砍掉最左那一行。 */
   const CUT = blockOf(
     {
       by_column: [
@@ -235,7 +242,6 @@ describe('丢弃段与正态参考曲线', () => {
     '判据列的分布',
   )
 
-  /** `residual_analysis` 的真实产出：残差直方 + 同均值同方差的正态曲线。 */
   const RESIDUAL = blockOf(
     {
       by_column: [
@@ -254,6 +260,7 @@ describe('丢弃段与正态参考曲线', () => {
     '残差分布',
   )
 
+  /** 验证被筛除分箱渲染为丢弃段并保留未被筛除分箱。 */
   it('被筛掉的那一段画成斜纹，留下的那几桶一根斜纹都没有', () => {
     const wrapper = mount(BinsBlock, { props: { block: CUT } })
     const dropped = wrapper.findAll('.dt-ml-hist__bar-dropped')
@@ -265,6 +272,7 @@ describe('丢弃段与正态参考曲线', () => {
     expect(wrapper.findAll('.dt-ml-hist__bar-kept')).toHaveLength(2)
   })
 
+  /** 验证摘要同时显示被筛除行数与占比。 */
   it('图下那行结论把丢弃的行数与占比一起说出来', () => {
     const wrapper = mount(BinsBlock, { props: { block: CUT } })
 
@@ -273,6 +281,7 @@ describe('丢弃段与正态参考曲线', () => {
     )
   })
 
+  /** 验证无丢弃数据时不渲染丢弃段和对应图例。 */
   it('一行都没丢的那一块不画斜纹也不摆图例', () => {
     const wrapper = mount(BinsBlock, { props: { block: JOIN } })
 
@@ -280,6 +289,7 @@ describe('丢弃段与正态参考曲线', () => {
     expect(wrapper.find('.dt-ml-hist__legend').exists()).toBe(false)
   })
 
+  /** 验证提供分布参数时绘制正态参考曲线。 */
   it('带了参数的那一列画出正态参考曲线', () => {
     const wrapper = mount(BinsBlock, { props: { block: RESIDUAL } })
     const curve = wrapper.find('.dt-ml-hist__curve')
@@ -288,6 +298,7 @@ describe('丢弃段与正态参考曲线', () => {
     expect(curve.attributes('points')?.split(' ').length).toBe(49)
   })
 
+  /** 验证未提供分布参数时不绘制参考曲线。 */
   it('没带参数的那一列一条曲线都不画', () => {
     const wrapper = mount(BinsBlock, { props: { block: JOIN } })
 
@@ -295,7 +306,9 @@ describe('丢弃段与正态参考曲线', () => {
   })
 })
 
+/** 分布档缺失或异常数据退化分支测试组。 */
 describe('分布档的退化分支', () => {
+  /** 验证空载荷时显示空态说明且不渲染图表。 */
   it('payload 整个是空的：照实说没有分布，不画一张空框', () => {
     const wrapper = mount(BinsBlock, { props: { block: blockOf({}) } })
 
@@ -305,6 +318,7 @@ describe('分布档的退化分支', () => {
     expect(wrapper.find('svg').exists()).toBe(false)
   })
 
+  /** 验证空列集合不渲染任何分箱单元。 */
   it('一列都没有时也不画格子', () => {
     const wrapper = mount(BinsBlock, {
       props: { block: blockOf({ by_column: [] }) },
@@ -313,6 +327,7 @@ describe('分布档的退化分支', () => {
     expect(wrapper.findAll('.dt-ml-bins__cell')).toHaveLength(0)
   })
 
+  /** 验证缺少数值范围时展示缺范围说明并占位。 */
   it('两端读不出来时照实说画不出，不拿下标当刻度', () => {
     const noRange = blockOf({
       by_column: [
@@ -327,6 +342,7 @@ describe('分布档的退化分支', () => {
     expect(wrapper.find('.dt-ml-hist__blank').exists()).toBe(true)
   })
 
+  /** 验证范围和频数均缺失时展示无分布数据提示。 */
   it('两端与桶高全缺时说的是「没有分布」，不是「不知道横跨哪一段」', () => {
     const nothing = blockOf({
       by_column: [{ key: '湿度', bins: [], low: null, high: null, marks: [] }],
@@ -336,6 +352,7 @@ describe('分布档的退化分支', () => {
     expect(wrapper.find('.dt-ml-bins__note').text()).toBe('当前列暂无分布数据')
   })
 
+  /** 验证存在数值范围但无频数时给出明确提示。 */
   it('有轴没柱时说清一根柱都没有', () => {
     const empty = blockOf({
       by_column: [{ key: '湿度', bins: [], low: 0, high: 9, marks: [] }],
@@ -347,6 +364,7 @@ describe('分布档的退化分支', () => {
     )
   })
 
+  /** 验证全部频数为零时仍保留坐标轴与箱数说明。 */
   it('全零的柱照旧有轴与结论', () => {
     const zeros = blockOf({
       by_column: [{ key: '湿度', bins: [0, 0, 0], low: 0, high: 3, marks: [] }],
@@ -359,8 +377,8 @@ describe('分布档的退化分支', () => {
     )
   })
 
+  /** 验证范围非 0–1 的少箱数据仍按分布直方图绘制。 */
   it('两端不是 0–1 的两根柱仍是分布，不许当成空值率', () => {
-    // 残差分布铺在 -1 ~ 1 上：柱数少不等于它是一列比率
     const residual = blockOf({
       by_column: [
         {
@@ -382,6 +400,7 @@ describe('分布档的退化分支', () => {
     )
   })
 
+  /** 验证仅有一列时不渲染展开按钮并显示总数摘要。 */
   it('只有一列时不摆展开键', () => {
     const wrapper = mount(BinsBlock, { props: { block: FILTER } })
 
@@ -392,6 +411,7 @@ describe('分布档的退化分支', () => {
   })
 })
 
+/** 多列折叠展开、上限提示与长列名展示测试组。 */
 describe('多列与截断', () => {
   const many = blockOf({
     by_column: Array.from({ length: 8 }, (_, seat) => ({
@@ -404,6 +424,7 @@ describe('多列与截断', () => {
     })),
   })
 
+  /** 验证多列场景默认折叠显示前两列并提供展开按钮。 */
   it('首屏只画前两列，其余收在展开键后面', () => {
     const wrapper = mount(BinsBlock, { props: { block: many } })
 
@@ -413,6 +434,7 @@ describe('多列与截断', () => {
     )
   })
 
+  /** 验证点击展开后显示全部列并切换为收起文案。 */
   it('展开之后八列都画出来', async () => {
     const wrapper = mount(BinsBlock, { props: { block: many } })
     await wrapper.find('.dt-ml-bins__toggle').trigger('click')
@@ -421,6 +443,7 @@ describe('多列与截断', () => {
     expect(wrapper.find('.dt-ml-bins__toggle').text()).toBe('收起其余各列')
   })
 
+  /** 验证列数触及展示上限时提示可能存在未显示列。 */
   it('列数触到上限时说清可能还有列没画出来', () => {
     const wrapper = mount(BinsBlock, { props: { block: many } })
 
@@ -429,6 +452,7 @@ describe('多列与截断', () => {
     )
   })
 
+  /** 验证超长列名通过提示组件展示完整内容。 */
   it('极长的中文列名收成省略号，全名挂在 tooltip 上', () => {
     const long = '很长的台账列名字第一列很长的台账列名字第二列'
     const wrapper = mount(BinsBlock, {
@@ -446,7 +470,9 @@ describe('多列与截断', () => {
   })
 })
 
+/** 比率模式横条图展示与结论计算测试组。 */
 describe('比率档', () => {
+  /** 验证单值 0–1 比率数据使用横条图而非直方图渲染。 */
   it('每列一个铺在 0–1 上的数时改走横条，不画直方图', () => {
     const wrapper = mount(BinsBlock, { props: { block: RATIO } })
 
@@ -454,6 +480,7 @@ describe('比率档', () => {
     expect(wrapper.find('.dt-ml-hist__summary').exists()).toBe(false)
   })
 
+  /** 验证阈值标线在横条图上渲染为竖线并显示标签。 */
   it('阈值那条线画成横条上的一条竖线', () => {
     const wrapper = mount(BinsBlock, { props: { block: RATIO } })
 
@@ -461,6 +488,7 @@ describe('比率档', () => {
     expect(wrapper.find('.dt-ml-bars__mark-text').text()).toBe('阈值')
   })
 
+  /** 验证结论说明点名最高列并统计超过阈值的列数。 */
   it('结论那行点名最高的列，并数清几列越过阈值', () => {
     const wrapper = mount(BinsBlock, { props: { block: RATIO } })
 
@@ -469,6 +497,7 @@ describe('比率档', () => {
     )
   })
 
+  /** 验证无列超过阈值时结论明确说明无超限列。 */
   it('一列都没越过阈值时明说没有，不含糊', () => {
     const safe = blockOf({
       by_column: [
@@ -482,6 +511,7 @@ describe('比率档', () => {
     )
   })
 
+  /** 验证前后双比率采用对比展示并格式化为箭头连接文本。 */
   it('转前转后两个数走前后对比，读数写成一条', () => {
     const wrapper = mount(BinsBlock, { props: { block: PAIRED } })
 
@@ -491,6 +521,7 @@ describe('比率档', () => {
     )
   })
 
+  /** 验证数据质量比率块使用横条图而非直方图绘制。 */
   it('空的格那一块走横条，一根直方柱都不画', () => {
     const wrapper = mount(BinsBlock, { props: { block: QUALITY } })
 
@@ -499,6 +530,7 @@ describe('比率档', () => {
     expect(wrapper.find('.dt-ml-hist__bar-kept').exists()).toBe(false)
   })
 
+  /** 验证空值与转换失败占比拆分为两段并在图例中各自命名。 */
   it('空的格与转坏的格分成两段，图例上各站一个名字', () => {
     const wrapper = mount(BinsBlock, { props: { block: QUALITY } })
     const keys = wrapper
@@ -506,13 +538,11 @@ describe('比率档', () => {
       .map((one) => one.text())
 
     expect(keys).toEqual(['空的格', '转坏的格'])
-    // 第二列两段各非零，两段各画一块
     const rows = wrapper.findAll('.dt-ml-bars__row')
     expect(rows[1]?.findAll('.dt-ml-bars__piece').length).toBe(2)
   })
 
-  // ⚠ 空的格已经是条子本身：再挂一笔「不在这条轴上」的同一撮，读者会把两个数
-  // 相加，得出的行数是真值的两倍
+  /** 验证结论说明按两段分别展示占比且不重复计数。 */
   it('结论那行把两段各印一次，不把同一撮数两遍', () => {
     const wrapper = mount(BinsBlock, { props: { block: QUALITY } })
 
@@ -522,9 +552,7 @@ describe('比率档', () => {
     expect(wrapper.find('.dt-ml-bars__num').text()).toBe('0.375')
   })
 
-  // ⚠ 挑最高那一列要按**两段之和**：只看第一段的话，一列大半格子转不成数（空得
-  // 少、坏得多）会被漏过去，而那正是类型配错时最该被指出来的一列。两段里第二段
-  // 恰好是 0 的夹具分不出这两种写法
+  /** 验证最高列按两段占比之和选取而非仅比较第一段。 */
   it('挑最高那一列按两段之和，不只看第一段', () => {
     const wrapper = mount(BinsBlock, {
       props: {
@@ -558,8 +586,7 @@ describe('比率档', () => {
     )
   })
 
-  // ⚠ 两根柱铺在 `[0, 总行数]` 上时箱宽恒是总行数的一半，画在那儿的参考线永远
-  // 贴着两柱交界：对任何一列、任何空值率都一模一样，一比特信息都没有
+  /** 验证未配置阈值的取数质量块不绘制参考线。 */
   it('取数那一步没有阈值可比，一条参考线都不画', () => {
     const wrapper = mount(BinsBlock, { props: { block: QUALITY } })
 
@@ -567,6 +594,7 @@ describe('比率档', () => {
     expect(wrapper.find('.dt-ml-bars__mark').exists()).toBe(false)
   })
 
+  /** 验证零行数据时将空值率显示为占位符而非 0。 */
   it('零行的帧上空值率算不出来：画成「—」而不是 0', () => {
     const blank = blockOf({
       by_column: [{ key: '湿度', bins: [], low: 0.0, high: 1.0, marks: [] }],

@@ -8,6 +8,7 @@ import {
   type LiveValues,
 } from '@/pages/Collect/scripts/useLiveValues'
 
+/** 模拟实时频道订阅记录。 */
 interface Subscription {
   topic: string
   handler: (payload: unknown) => void
@@ -28,11 +29,13 @@ vi.mock('@/composables/useRealtimeChannel', () => ({
   }),
 }))
 
+/** 挂载使用实时值的测试组件并返回其状态与控制句柄。 */
 function mountLive() {
   const sourceId = ref('s1')
   let state: LiveValues | undefined
   const wrapper = mount(
     defineComponent({
+      /** 初始化当前数据源的实时值状态。 */
       setup() {
         state = useLiveValues(sourceId)
         return () => h('div')
@@ -43,6 +46,12 @@ function mountLive() {
   return { sourceId, state, wrapper }
 }
 
+/**
+ * 构造单条模拟点位实时读数。
+ * @param number 点位序号
+ * @param sourceId 所属数据源标识
+ * @param value 点位读数
+ */
 function pointItem(number: number, sourceId = 's1', value = number) {
   return {
     nodeKey: `${sourceId}:PT${String(number).padStart(4, '0')}`,
@@ -53,16 +62,23 @@ function pointItem(number: number, sourceId = 's1', value = number) {
   }
 }
 
+/** 构造包含 1119 个点位的整源模拟读数列表。 */
 function sourceItems() {
   return Array.from({ length: 1119 }, (_, index) => pointItem(index + 1))
 }
 
+/**
+ * 向指定主题的订阅者推送模拟实时消息。
+ * @param items 推送的读数条目列表
+ * @param topic 目标订阅主题
+ */
 function emit(items: readonly unknown[], topic = 'collect:s1'): void {
   const subscription = subscriptions.find((one) => one.topic === topic)
   if (subscription === undefined) throw new Error(`尚未订阅 ${topic}`)
   subscription.handler({ items })
 }
 
+/** 分多片推送整源全部模拟点位读数。 */
 function emitFullSource(): void {
   const items = sourceItems()
   for (let start = 0; start < items.length; start += 500) {
@@ -84,7 +100,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证整源分片实时值的合并、心跳保鲜、断线陈旧与换源隔离行为。 */
 describe('整源分片实时值', () => {
+  /** 验证多片初帧合并为完整的点位读数集合。 */
   it('1119 个点位的多片初帧合并为完整清单', () => {
     const { state } = mountLive()
     emitFullSource()
@@ -102,6 +120,7 @@ describe('整源分片实时值', () => {
     expect(state.staleKeys.value.size).toBe(0)
   })
 
+  /** 验证增量更新指定点位时保留其余点位读数。 */
   it('第 1001 与 1119 个点位的增量更新保留其余点位', () => {
     const { state } = mountLive()
     emitFullSource()
@@ -113,6 +132,7 @@ describe('整源分片实时值', () => {
     expect(state.samples.value.get('s1:PT0001')).toMatchObject({ value: 1 })
   })
 
+  /** 验证周期性全源心跳可保持未变化读数处于有效状态。 */
   it('15 秒全源心跳使所有未变化读数保持有效', async () => {
     const { state } = mountLive()
     emitFullSource()
@@ -129,6 +149,7 @@ describe('整源分片实时值', () => {
     expect(state.staleKeys.value.size).toBe(1119)
   })
 
+  /** 验证局部点位心跳不会将其余未上报点位视为最新。 */
   it('前 1000 个点位的心跳不能把其余点位冒充为最新', async () => {
     const { state } = mountLive()
     emitFullSource()
@@ -144,6 +165,7 @@ describe('整源分片实时值', () => {
     expect(state.staleKeys.value.has('s1:PT1119')).toBe(true)
   })
 
+  /** 验证断线后保留最后值并标记陈旧，重连后按上报逐片恢复。 */
   it('断线保留最后值并标陈旧，重连后逐片恢复有效性', async () => {
     const { state } = mountLive()
     emitFullSource()
@@ -160,6 +182,7 @@ describe('整源分片实时值', () => {
     expect(state.staleKeys.value.size).toBe(1118)
   })
 
+  /** 验证切换数据源后清空旧状态并丢弃迟到或串源的消息。 */
   it('换源清空旧值并丢弃迟到的旧源帧与混入的新源帧', async () => {
     const { sourceId, state } = mountLive()
     const previous = subscriptions[0]
@@ -180,6 +203,7 @@ describe('整源分片实时值', () => {
   })
 })
 
+/** 验证有效零值在质量变坏或报错后仍可核对，切换数据源后清除。 */
 it('有效的零值可在质量变坏或读数报错后核对，换源后作废', async () => {
   const { state, sourceId } = mountLive()
   const item = pointItem(1, 's1', 0)

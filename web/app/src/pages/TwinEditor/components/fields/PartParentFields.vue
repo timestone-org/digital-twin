@@ -1,11 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 部件的从属：挂在哪个部件下面，以及它自己收着哪几个。
- *
- * ⚠ 上级下拉里**不列自己、也不列自己的后代**：环在这里就配不出来。诊断那几条
- * 是给手改 JSON 与导入配置兜底的，不是主路径。
- * ⚠ 层级与大纲的文件夹是两回事：文件夹是编辑器里的收纳，层级是运行态里父件
- * 详情弹窗左栏的那份装配清单。两者互不影响，也不互相校验。
+ * @fileoverview 部件装配层级配置组件，支持指定上级部件、查看子件列表并跳转选中子件。
  */
 import type { TwinPart } from '@dt/twin-config'
 import { partAssembly, partChildren } from '@dt/twin-config'
@@ -13,9 +8,9 @@ import { DtButton, DtField, DtNotice, DtSelect } from '@dt/ui'
 import { computed } from 'vue'
 
 const props = defineProps<{
-  /** 当前这个部件。 */
+  /** 当前编辑的部件。 */
   modelValue: TwinPart
-  /** 全部部件；候选与子件清单都从它来。 */
+  /** 全部部件列表，用于生成可选上级与下级清单。 */
   parts: readonly TwinPart[]
 }>()
 
@@ -25,7 +20,10 @@ const emit = defineEmits<{
   selectPart: [partId: string]
 }>()
 
-/** 名字空着退回 id：一行没有任何标识比显示 id 更糟。 */
+/**
+ * 获取部件的展示名称，名称为空时使用标识。
+ * @param part 目标部件
+ */
 function labelOf(part: TwinPart): string {
   return part.name === '' ? part.id : part.name
 }
@@ -49,14 +47,14 @@ const parentOptions = computed(() => [
 
 const children = computed(() => partChildren(props.parts, props.modelValue.id))
 
-/** 上级指到一个不存在的部件：运行态当顶层，配置里却明明写着。 */
+/** 上级部件引用是否指向不存在的部件。 */
 const dangling = computed(() => {
   const parentId = props.modelValue.parentId
   if (parentId === '') return false
   return !props.parts.some((part) => part.id === parentId)
 })
 
-/** 收着子件，自己却不弹详情：这些子件在运行态点不出来。 */
+/** 当前部件是否包含下级部件但未启用近距点击详情。 */
 const childrenUnreachable = computed(
   () => children.value.length > 0 && props.modelValue.click.near !== 'detail',
 )

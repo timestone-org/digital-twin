@@ -1,12 +1,17 @@
-/** @fileoverview 兼容旧客户端批次步骤：只用相邻实际工具回执恢复结果，不推断未执行项。 */
+/** @fileoverview 根据相邻实际工具回执还原历史中的客户端步骤状态。 */
 import type { AssistantStep } from '@dt/contracts'
 
+/** 回放步骤恢复所需的历史消息结构。 */
 interface HistoryMessage {
   role: string
   content_json: Record<string, unknown>
 }
 
-/** 当前助手消息之后、下一条发话之前的真实回执。 */
+/**
+ * 收集指定消息之后相邻工具消息中的实际回执。
+ * @param messages 历史消息列表
+ * @param index 当前消息下标
+ */
 export function followingReceipts(
   messages: readonly HistoryMessage[],
   index: number,
@@ -27,7 +32,11 @@ export function followingReceipts(
   return receipts
 }
 
-/** 将旧 calls 批次拆为每次调用；新步骤仍以持久化状态为准。 */
+/**
+ * 将历史客户端步骤与对应实际回执对齐并展开批次调用。
+ * @param steps 原始步骤列表
+ * @param receipts 调用 ID 到回执文本的映射
+ */
 export function replayClientSteps(
   steps: readonly AssistantStep[],
   receipts: ReadonlyMap<string, string>,
@@ -45,6 +54,12 @@ export function replayClientSteps(
   })
 }
 
+/**
+ * 将单条旧批次调用项转换为独立步骤并填充回执。
+ * @param step 所属批次步骤
+ * @param given 单个调用数据
+ * @param receipts 调用 ID 到回执文本的映射
+ */
 function legacyStep(
   step: AssistantStep,
   given: unknown,
@@ -69,6 +84,11 @@ function legacyStep(
   ]
 }
 
+/**
+ * 按匹配的回执文本更新步骤状态、错误与输出。
+ * @param step 目标步骤
+ * @param receipts 调用 ID 到回执文本的映射
+ */
 function withReceipt(
   step: AssistantStep,
   receipts: ReadonlyMap<string, string>,
@@ -86,6 +106,10 @@ function withReceipt(
   }
 }
 
+/**
+ * 判断回执文本是否表示用户取消回答。
+ * @param text 回执文本
+ */
 function cancelledAnswer(text: string): boolean {
   try {
     const given: unknown = JSON.parse(text)
@@ -95,6 +119,10 @@ function cancelledAnswer(text: string): boolean {
   }
 }
 
+/**
+ * 将未知值安全复制为普通对象；非对象返回空对象。
+ * @param given 待转换的值
+ */
 function objectOf(given: unknown): Record<string, unknown> {
   return typeof given === 'object' && given !== null && !Array.isArray(given)
     ? { ...given }

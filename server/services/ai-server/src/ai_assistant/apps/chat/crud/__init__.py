@@ -1,4 +1,4 @@
-"""数据访问。只读写，不提交——事务边界归 service 层。"""
+"""导出会话域的数据访问对象与默认排序常量。"""
 
 from ai_assistant.apps.chat.crud.session import (
     DEFAULT_ORDER,

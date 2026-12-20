@@ -1,4 +1,4 @@
-"""BUG-097/098/099/100/101 回归单测：绑定删检、点位反查、台账稀疏列与并发锁。"""
+"""验证绑定删检、点位反查、台账稀疏列与并发锁相关回归契约。"""
 
 from __future__ import annotations
 
@@ -50,13 +50,23 @@ from platform_server.apps.dataset.services.record_read import LatestByCode
 
 
 class _AllKnownPoints:
+    """将请求点位全部视为已知的测试桩。"""
+
     async def known_node_keys(
         self, node_keys: frozenset[str]
     ) -> frozenset[str]:
+        """原样返回传入的点位标识集合。
+
+        Args: node_keys。
+        """
         return node_keys
 
 
 def _make_dashboard(dashboard_id: uuid.UUID) -> Dashboard:
+    """构造测试大屏对象。
+
+    Args: dashboard_id。
+    """
     return Dashboard(
         id=dashboard_id,
         project_id=uuid.uuid4(),
@@ -71,6 +81,10 @@ def _make_dashboard(dashboard_id: uuid.UUID) -> Dashboard:
 def _make_node(
     dashboard_id: uuid.UUID, *, module_type: str = "info-feed"
 ) -> DashboardNode:
+    """构造测试大屏节点对象。
+
+    Args: dashboard_id, module_type。
+    """
     return DashboardNode(
         id=uuid.uuid4(),
         dashboard_id=dashboard_id,
@@ -90,7 +104,10 @@ def _make_node(
 async def test_bug097_delete_binding_rejects_non_tail_array_gap_and_allows_tail(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-097: 删非实体钉死数组槽中间索引被拒，删尾部索引放行。"""
+    """校验删除列表数组槽中间项被拒绝、删除尾部项被放行。
+
+    Args: monkeypatch。
+    """
     catalog = load_module_catalog()
     context = ValidationContext(catalog=catalog, points=_AllKnownPoints())
     dashboard_id = uuid.uuid4()
@@ -143,11 +160,20 @@ async def test_bug097_delete_binding_rejects_non_tail_array_gap_and_allows_tail(
 async def test_bug098_point_usage_filters_source_kind_and_patch_clears_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-098: 反查仅过滤 opcua/archive，切离 opcua 时清掉残留 node_key。"""
+    """校验点位反查按来源过滤且切换来源时清理残留点位键。
+
+    Args: monkeypatch。
+    """
     statements: list[Any] = []
 
     class _CapturingSession:
+        """记录执行语句的测试会话桩。"""
+
         async def execute(self, statement: Any) -> Any:
+            """记录语句并返回空结果集。
+
+            Args: statement。
+            """
             statements.append(statement)
             result = MagicMock()
             result.all.return_value = []
@@ -208,7 +234,7 @@ async def test_bug098_point_usage_filters_source_kind_and_patch_clears_key(
 def test_bug099_public_dataset_uses_schema_columns_for_sparse_and_empty() -> (
     None
 ):
-    """BUG-099: 定义列缺值返回 ok/None，未定义列在空表返回 error。"""
+    """校验公开台账列投影对已定义缺值列与未定义列的处理结果。"""
     ts = datetime(2026, 8, 23, 10, 0, tzinfo=UTC)
     sparse = LatestByCode(
         ts=ts,
@@ -218,8 +244,7 @@ def test_bug099_public_dataset_uses_schema_columns_for_sparse_and_empty() -> (
         is_enabled=True,
         column_keys=frozenset({"temp_a", "temp_b", "remark"}),
     )
-    # pyright: ignore 的理由 —— 单测直接验证公开台账列投影辅助函数
-    value_of = public_dataset._value_of  # pyright: ignore[reportPrivateUsage]
+    value_of = public_dataset._value_of  # pyright: ignore[reportPrivateUsage]  # fmt: skip  # 验证内部投影函数
     populated = value_of("ds:t:temp_a", column="temp_a", latest=sparse)
     assert populated.status == "ok"
     assert populated.value == 25.5
@@ -252,7 +277,10 @@ def test_bug099_public_dataset_uses_schema_columns_for_sparse_and_empty() -> (
 async def test_bug100_create_points_relocks_source_and_maps_fk_to_404(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-100: 建点释放读事务后写前重锁数据源，外键冲突收敛为 404。"""
+    """校验批量建点写前重锁数据源并将外键冲突映射为未找到错误。
+
+    Args: monkeypatch。
+    """
     source_id = uuid.uuid4()
     source = CollectSource(
         id=source_id,
@@ -272,14 +300,23 @@ async def test_bug100_create_points_relocks_source_and_maps_fk_to_404(
         *,
         should_lock: bool = False,
     ) -> CollectSource:
+        """记录加锁标记并返回测试数据源。
+
+        Args: _session, _source_id, should_lock。
+        """
         lock_calls.append(should_lock)
         return source
 
     class _FakePgCause(Exception):
+        """模拟带约束名的数据库底层异常。"""
+
         constraint_name = "fk_collect_points_source_id"
 
     class _FakeOrig(Exception):
+        """模拟包装底层约束异常的驱动异常。"""
+
         def __init__(self) -> None:
+            """挂载模拟底层异常原因。"""
             self.__cause__ = _FakePgCause()
 
     session = AsyncMock(spec=AsyncSession)
@@ -319,13 +356,28 @@ async def test_bug100_create_points_relocks_source_and_maps_fk_to_404(
 def _recording_context(
     events: list[tuple[str, list[str]]],
 ) -> ValidationContext:
+    """构造记录锁与点位校验顺序的测试上下文。
+
+    Args: events。
+    """
+
     async def record_lock(_session: AsyncSession, keys: Sequence[str]) -> None:
+        """记录点位加锁事件。
+
+        Args: _session, keys。
+        """
         events.append(("lock", list(keys)))
 
     class _RecordingPoints:
+        """记录点位存在性查询事件的测试桩。"""
+
         async def known_node_keys(
             self, node_keys: frozenset[str]
         ) -> frozenset[str]:
+            """记录查询事件并原样返回点位集合。
+
+            Args: node_keys。
+            """
             events.append(("known", sorted(node_keys)))
             return node_keys
 
@@ -339,7 +391,10 @@ def _recording_context(
 async def test_bug101_create_binding_locks_point_refs_before_known_check(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-101: 建绑定在查 known_node_keys 前获取点位咨询锁。"""
+    """校验创建绑定先锁点位引用再检查点位存在性。
+
+    Args: monkeypatch。
+    """
     events: list[tuple[str, list[str]]] = []
     context = _recording_context(events)
     dashboard_id = uuid.uuid4()
@@ -374,7 +429,10 @@ async def test_bug101_create_binding_locks_point_refs_before_known_check(
 async def test_bug101_replace_layout_locks_point_refs_before_known_check(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-101: 整树替换在查 known_node_keys 前获取点位咨询锁。"""
+    """校验整树替换先锁点位引用再检查点位存在性。
+
+    Args: monkeypatch。
+    """
     events: list[tuple[str, list[str]]] = []
     context = _recording_context(events)
     dashboard_id = uuid.uuid4()

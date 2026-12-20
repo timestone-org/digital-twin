@@ -1,4 +1,4 @@
-"""platform-server 进程入口。容器 `CMD` 直接用这个可执行名。"""
+"""platform-server 进程入口。"""
 
 from lib.config import load_settings_or_exit
 from lib.web import serve_http as serve_application
@@ -8,12 +8,7 @@ from platform_server.settings import ROLE_PUBLISHER, ROLE_WORKER, Settings
 
 
 def main() -> None:
-    """按运行角色起对应的进程。
-
-    ⚠ 这是**部署轴**的分叉不是环境轴的：同一份镜像按 `APP_ROLE` 跑出 api、
-    worker 与 publisher 三种进程（ARCHITECTURE §3.4）。API 角色永不跑重任务，
-    HTTP 只负责入队与查进度；publisher 全局单活，且**不监听任何端口**。
-    """
+    """按运行角色启动对应进程。"""
     settings = load_settings_or_exit(Settings)
     if settings.app_role == ROLE_WORKER:
         worker.run(settings)
@@ -25,10 +20,7 @@ def main() -> None:
 
 
 def serve_http(settings: Settings) -> None:
-    """api 角色：起 uvicorn。
-
-    Args: settings。
-    """
+    """启动平台 HTTP 服务。Args: settings。"""
     serve_application(build_app(settings), settings)
 
 

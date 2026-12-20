@@ -35,6 +35,7 @@ type Incoming = Mapping[tuple[str, str], GraphEdge | None]
 
 
 def _incoming(graph: PipelineGraph) -> dict[tuple[str, str], GraphEdge | None]:
+    """建立目标端口到唯一入边的映射，冲突端口记为空。Args: graph。"""
     feeds: dict[tuple[str, str], GraphEdge | None] = {}
     for edge in graph.edges:
         key = (edge.to_node, edge.to_port)
@@ -45,6 +46,7 @@ def _incoming(graph: PipelineGraph) -> dict[tuple[str, str], GraphEdge | None]:
 def _scoring_origin(
     node_id: str, nodes: Mapping[str, GraphNode], feeds: Incoming
 ) -> str:
+    """回溯评分端口上游的非后处理算子标识。Args: node_id, nodes, feeds。"""
     seen: set[str] = set()
     while node_id not in seen:
         seen.add(node_id)
@@ -61,6 +63,7 @@ def _scoring_origin(
 
 
 def _lacks_time_data(output: ObservationOutputOut) -> bool:
+    """判断输出形状是否不具备绘制时序图的数据条件。Args: output。"""
     return output.has_time_index is False or (
         output.columns is not None
         and all(column.dtype in ("bool", "string") for column in output.columns)
@@ -70,7 +73,7 @@ def _lacks_time_data(output: ObservationOutputOut) -> bool:
 def graph_observation_kinds(
     graph: PipelineGraph, outputs: OutputMap | None = None
 ) -> dict[str, PortKinds]:
-    """按具名输出及数据血统推导候选图型。Args: graph。"""
+    """按具名输出及数据血统推导候选图型。Args: graph, outputs。"""
     shapes = observation_outputs(graph) if outputs is None else outputs
     nodes = graph.node_by_id()
     feeds = _incoming(graph)
@@ -107,12 +110,15 @@ def graph_observation_kinds(
 
 @dataclass(frozen=True)
 class _Attachments:
+    """封装观察挂载校验所需的占位标识、候选图型与输出形状。"""
+
     occupied: set[str]
     kinds: dict[str, PortKinds]
     outputs: OutputMap
 
 
 def _invalid(item: GraphObservation, context: _Attachments) -> str:
+    """校验单个观察节点并返回首个错误消息。Args: item, context。"""
     if item.id in context.occupied:
         return "观察节点的标识与其他节点或连线重复"
     if item.kind not in context.kinds.get(item.source_node, {}).get(
@@ -128,6 +134,7 @@ def _invalid(item: GraphObservation, context: _Attachments) -> str:
 def _time_columns(
     item: GraphObservation, output: ObservationOutputOut | None
 ) -> str:
+    """校验时序图型观察所选列的有效性与单位一致性。Args: item, output。"""
     if not item.columns or len(set(item.columns)) != len(item.columns):
         return "时序走势需要选择一至两个不同的数值列"
     if output is None or output.columns is None:
@@ -148,7 +155,7 @@ def observation_issues(
     kinds: dict[str, PortKinds] | None = None,
     outputs: OutputMap | None = None,
 ) -> list[ObservationIssueOut]:
-    """列出有确定证据的挂载错误。Args: graph, kinds。"""
+    """列出有确定证据的挂载错误。Args: graph, kinds, outputs。"""
     items = graph.observations or []
     if not items:
         return []

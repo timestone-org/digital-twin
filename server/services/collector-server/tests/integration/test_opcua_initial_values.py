@@ -1,4 +1,4 @@
-"""用真实 OPC UA 会话验证稳定点位的初值能进入 Redis 快照。"""
+"""验证真实 OPC UA 会话下稳定点位初值进入快照及地址重定向行为。"""
 
 import asyncio
 import json
@@ -36,7 +36,7 @@ from collector_server.stream import stream_key
 from collectwire import CollectPlan, PlanPoint, PlanSource, snapshot_key
 from timeseries import Quality
 
-# ⚠ 标准地址空间放在子进程初始化，避免第三方生成代码拖慢分支覆盖追踪。
+# 本地测试用 OPC UA 服务启动脚本
 SERVER_SOURCE = """
 import asyncio
 import signal
@@ -67,7 +67,10 @@ asyncio.run(main())
 
 @pytest.fixture
 async def opcua_endpoint(unused_tcp_port: int) -> AsyncIterator[str]:
-    """启动一个点位始终不变的本地 OPC UA 服务。"""
+    """启动点位值保持不变的本地 OPC UA 测试服务。
+
+    Args: unused_tcp_port。
+    """
     endpoint = f"opc.tcp://127.0.0.1:{unused_tcp_port}/initial-values-test"
     process = await asyncio.create_subprocess_exec(
         sys.executable,
@@ -97,6 +100,10 @@ async def opcua_endpoint(unused_tcp_port: int) -> AsyncIterator[str]:
 async def test_stock_read_only_node_refuses_write_without_changing_value(
     opcua_endpoint: str,
 ) -> None:
+    """验证只读节点拒绝写入且保持原值不变。
+
+    Args: opcua_endpoint。
+    """
     driver = OpcuaDriver(connection=DriverConnection(endpoint=opcua_endpoint))
     driver.load_points([PointSpec("read_only", "ns=2;s=p12", 1000)])
     try:
@@ -118,6 +125,10 @@ async def test_static_points_land_in_snapshot_without_a_value_change(
     source_id: UUID,
     snapshot_lease: RedisLease,
 ) -> None:
+    """验证未发生值变化的静态点位仍会写入快照。
+
+    Args: opcua_endpoint, redis_url, source_id, snapshot_lease。
+    """
     driver = OpcuaDriver(connection=DriverConnection(endpoint=opcua_endpoint))
     store = RedisSnapshotStore(url=redis_url, lease=snapshot_lease)
     client = Redis.from_url(redis_url, decode_responses=True, socket_timeout=2)
@@ -156,6 +167,10 @@ async def test_static_points_land_in_snapshot_without_a_value_change(
 async def test_real_reconnection_repopulates_a_new_snapshot(
     opcua_endpoint: str,
 ) -> None:
+    """验证重新连接后会重新获取稳定点位初值。
+
+    Args: opcua_endpoint。
+    """
     driver = OpcuaDriver(connection=DriverConnection(endpoint=opcua_endpoint))
     buffer = ValueBuffer()
     try:
@@ -175,10 +190,18 @@ async def test_real_reconnection_repopulates_a_new_snapshot(
 async def test_changing_an_address_retargets_live_subscription(
     opcua_endpoint: str, build_source: Any, build_point: Any, reporter: Any
 ) -> None:
+    """验证更新点位地址后在线订阅会切换至新节点。
+
+    Args: opcua_endpoint, build_source, build_point, reporter。
+    """
     first_sample = asyncio.Event()
     buffer = ValueBuffer()
 
     def receive(code: str, value: object, ts_ms: int, quality: Quality) -> None:
+        """记录采样值并标记首条样本已到达。
+
+        Args: code, value, ts_ms, quality。
+        """
         buffer.record(code, value, ts_ms, quality)
         first_sample.set()
 
@@ -215,6 +238,10 @@ async def test_changing_an_address_retargets_live_subscription(
 def _retarget_plan(
     endpoint: str, source_id: UUID, point_id: str
 ) -> CollectPlan:
+    """构造用于验证地址重定向的采集计划。
+
+    Args: endpoint, source_id, point_id。
+    """
     points = tuple(
         PlanPoint(
             point_code=code,
@@ -241,11 +268,19 @@ def _retarget_plan(
 async def _archived_point_codes(
     container: Container, source_id: UUID
 ) -> list[str]:
+    """读取指定数据源归档流中的点位编码列表。
+
+    Args: container, source_id。
+    """
     batches = await container.redis.stream.read(stream_key(source_id), count=10)
     return [row["point_code"] for batch in batches for row in batch.rows]
 
 
 async def _flush_buffers(container: Container) -> None:
+    """刷写快照与归档缓冲。
+
+    Args: container。
+    """
     await container.sink.flush_once()
     await container.archive.flush_once()
 
@@ -258,14 +293,20 @@ async def test_rejected_retarget_leaves_no_live_or_archived_old_value(
     source_id: UUID,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证重定向失败后不保留旧点位的实时值或归档值。
+
+    Args: opcua_endpoint, redis_url, live_settings, source_id, monkeypatch。
+    """
     plan = _retarget_plan(opcua_endpoint, source_id, "p0")
     ready = asyncio.Event()
     now = utc_now_ms()
 
     async def fetch(_: PlanClient) -> CollectPlan:
+        """返回当前测试采集计划。Args: _。"""
         return plan
 
     async def report(_: SourceStateService, status: SourceStatus) -> None:
+        """在数据源上线时触发就绪信号。Args: _, status。"""
         if status.state == "online":
             ready.set()
 

@@ -1,9 +1,4 @@
-/**
- * @fileoverview API 密钥管理页的行为契约。
- *
- * ⚠ 两条最要紧：明文**只在签发弹窗里出现一次**（列表任何时候都不该有它），
- * 以及吊销必须二次确认（它会让对方的系统当场收到 401）。
- */
+/** @fileoverview API 密钥管理页的行为测试。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -21,9 +16,12 @@ vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
-const SECRET = 'dtk_a1b2c3d4_head_middle_tail'
+const SECRET = 'dtk_a1b2c3d4_head_middle_tail' // 测试用密钥明文
 
-/** 密钥假件。⚠ 形状照后端 `ApiKeyOut`——**没有明文字段**。 */
+/**
+ * 构造密钥记录测试数据。
+ * @param over 需要覆盖的字段
+ */
 function key(over: Record<string, unknown> = {}) {
   return {
     id: 'k1',
@@ -39,6 +37,10 @@ function key(over: Record<string, unknown> = {}) {
   } as never
 }
 
+/**
+ * 构造用户列表项测试数据。
+ * @param over 需要覆盖的字段
+ */
 function listItem(over: Record<string, unknown> = {}) {
   return {
     id: 'u1',
@@ -57,6 +59,10 @@ function listItem(over: Record<string, unknown> = {}) {
   } as never
 }
 
+/**
+ * 设置当前登录用户的权限码。
+ * @param codes 授予的权限码列表
+ */
 function signIn(codes: string[]): void {
   const auth = useAuthStore()
   auth.user = listItem({ permissions: codes, role_permissions: codes })
@@ -65,7 +71,6 @@ function signIn(codes: string[]): void {
 
 beforeEach(() => {
   setActivePinia(createPinia())
-  // 视图模式落在 localStorage 里，不清会跨用例串
   localStorage.clear()
   vi.spyOn(admin, 'getUser').mockResolvedValue(listItem())
   vi.spyOn(admin, 'listUsers').mockResolvedValue({
@@ -82,7 +87,6 @@ beforeEach(() => {
   })
 })
 
-// 宿主 teleport 到 body，不自动卸载会撞上已被摘掉的容器
 enableAutoUnmount(afterEach)
 
 afterEach(() => {
@@ -91,6 +95,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/**
+ * 挂载 API 密钥管理页。
+ * @param codes 当前用户的权限码列表
+ */
 async function render(codes: string[]) {
   signIn(codes)
   const wrapper = mount(ApiKeysPage)
@@ -98,6 +106,10 @@ async function render(codes: string[]) {
   return wrapper
 }
 
+/**
+ * 挂载 API 密钥管理页及确认、提示宿主组件。
+ * @param codes 当前用户的权限码列表
+ */
 async function renderWithHosts(codes: string[]) {
   const wrapper = await render(codes)
   mount(DtConfirmHost)
@@ -106,6 +118,10 @@ async function renderWithHosts(codes: string[]) {
   return wrapper
 }
 
+/**
+ * 点击确认弹窗中包含指定文本的按钮。
+ * @param text 按钮包含的文本
+ */
 async function clickInConfirm(text: string): Promise<void> {
   const button = [...document.querySelectorAll('button')].find((node) =>
     node.textContent?.includes(text),
@@ -114,26 +130,30 @@ async function clickInConfirm(text: string): Promise<void> {
   await flushPromises()
 }
 
+/** 测试 API 密钥管理页。 */
 describe('API 密钥页', () => {
+  /** 验证列表展示用途、前缀与归属账号名称。 */
   it('列出用途、前缀与归属账号', async () => {
     const wrapper = await render(['user:view'])
     expect(wrapper.text()).toContain('XX系统写点位')
     expect(wrapper.text()).toContain('a1b2c3d4')
-    // user_id 是 UUID，光看它认不出这是哪个系统的钥匙
     expect(wrapper.text()).toContain('svc-third-party')
   })
 
+  /** 验证列表不展示完整密钥明文。 */
   it('列表里只有前缀，没有完整明文', async () => {
     const wrapper = await render(['user:view'])
     expect(wrapper.text()).not.toContain(SECRET)
   })
 
+  /** 验证从未使用和永不过期状态显示明确文案。 */
   it('从未使用与永不过期各有明确文案，不是空白', async () => {
     const wrapper = await render(['user:view'])
     expect(wrapper.text()).toContain('从未使用')
     expect(wrapper.text()).toContain('永不过期')
   })
 
+  /** 验证已吊销与已过期状态分别展示对应标签。 */
   it('已吊销与已过期分开显示——处置方式不同', async () => {
     vi.spyOn(apiKeys, 'listApiKeys').mockResolvedValue({
       items: [
@@ -157,18 +177,21 @@ describe('API 密钥页', () => {
     expect(wrapper.text()).toContain('已过期')
   })
 
+  /** 验证只读权限用户无法看到签发与吊销操作入口。 */
   it('只读账号看不到签发与吊销入口', async () => {
     const wrapper = await render(['user:view'])
     expect(wrapper.text()).not.toContain('签发密钥')
     expect(wrapper.find('[aria-label="吊销"]').exists()).toBe(false)
   })
 
+  /** 验证具备管理权限的用户可看到签发与吊销操作入口。 */
   it('持 user:manage 才出现签发与吊销', async () => {
     const wrapper = await render(['user:view', 'user:manage'])
     expect(wrapper.text()).toContain('签发密钥')
     expect(wrapper.find('[aria-label="吊销"]').exists()).toBe(true)
   })
 
+  /** 验证已吊销的密钥记录不显示吊销按钮。 */
   it('已吊销的行不再给吊销按钮', async () => {
     vi.spyOn(apiKeys, 'listApiKeys').mockResolvedValue({
       items: [
@@ -182,6 +205,7 @@ describe('API 密钥页', () => {
     expect(wrapper.find('[aria-label="吊销"]').exists()).toBe(false)
   })
 
+  /** 验证取消吊销确认后不执行吊销请求。 */
   it('吊销要二次确认，取消则什么都不做', async () => {
     const revoke = vi.spyOn(apiKeys, 'revokeApiKey')
     const wrapper = await renderWithHosts(['user:view', 'user:manage'])
@@ -191,6 +215,7 @@ describe('API 密钥页', () => {
     expect(revoke).not.toHaveBeenCalled()
   })
 
+  /** 验证确认吊销后调用吊销接口并刷新列表。 */
   it('确认后吊销并刷新列表', async () => {
     const revoke = vi
       .spyOn(apiKeys, 'revokeApiKey')
@@ -200,10 +225,10 @@ describe('API 密钥页', () => {
     await flushPromises()
     await clickInConfirm('吊销')
     expect(revoke).toHaveBeenCalledWith('k1')
-    // 第一次是挂载时，第二次是吊销后的刷新
     expect(vi.mocked(apiKeys.listApiKeys).mock.calls.length).toBeGreaterThan(1)
   })
 
+  /** 验证默认列表查询不包含已吊销记录参数。 */
   it('默认不带 should_include_revoked——已吊销的行会一直堆着', async () => {
     await render(['user:view'])
     const [firstCall] = vi.mocked(apiKeys.listApiKeys).mock.calls

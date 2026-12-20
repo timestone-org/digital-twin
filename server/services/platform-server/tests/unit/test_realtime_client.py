@@ -1,8 +1,4 @@
-"""打 hub 内部端点的调用形状：路径、服务级密钥、traceparent、失败不抛。
-
-⚠ 这一层**不重试**：一条链路只有一层负责重试，而重试归上层的发布循环——
-逐层重试会相乘成雪崩（runtime-resilience §4.2）。
-"""
+"""实时中心客户端的请求契约、鉴权头、链路透传与失败语义测试。"""
 
 import json
 from typing import Any
@@ -17,8 +13,8 @@ from platform_server.realtime import (
     RealtimeClient,
 )
 
-SERVICE_KEY = "k" * 32
-TOPIC = "dashboard:0198f0c0-0000-7000-8000-0000000000a1"
+SERVICE_KEY = "k" * 32  # 测试用服务级密钥
+TOPIC = "dashboard:0198f0c0-0000-7000-8000-0000000000a1"  # 示例主题名
 
 
 def build_client(
@@ -33,7 +29,7 @@ def build_client(
         service_key=SERVICE_KEY,
         timeout_s=1.0,
     )
-    client._transport = handler  # 理由 —— 只替传输层，调用形状仍是真的
+    client._transport = handler
     return client
 
 
@@ -46,6 +42,10 @@ def recorder(
     """
 
     def handle(request: httpx.Request) -> httpx.Response:
+        """记录请求并返回固定应答。
+
+        Args: request。
+        """
         calls.append(request)
         return httpx.Response(status_code, json=body or {"data": {}})
 
@@ -53,6 +53,7 @@ def recorder(
 
 
 async def test_declaring_a_topic_posts_the_code_it_requires() -> None:
+    """验证声明主题时发送正确的路径与请求体。"""
     calls: list[httpx.Request] = []
     client = build_client(recorder(calls))
     is_declared = await client.declare(
@@ -68,19 +69,21 @@ async def test_declaring_a_topic_posts_the_code_it_requires() -> None:
 
 
 async def test_every_call_carries_the_service_key() -> None:
-    # ⚠ 少了它 hub 一律 401：推送端点挡的正是「任何人」
+    """验证请求头携带服务级密钥。"""
     calls: list[httpx.Request] = []
     await build_client(recorder(calls)).revoke(TOPIC)
     assert calls[0].headers["x-service-key"] == SERVICE_KEY
 
 
 async def test_every_call_carries_a_traceparent() -> None:
+    """验证请求头自动携带链路追踪标识。"""
     calls: list[httpx.Request] = []
     await build_client(recorder(calls)).publish(topic=TOPIC, items=[])
     assert calls[0].headers["traceparent"].startswith("00-")
 
 
 async def test_the_callers_traceparent_wins_over_the_current_context() -> None:
+    """验证调用方显式传入的 traceparent 优先于上下文默认值。"""
     calls: list[httpx.Request] = []
     given = "00-11111111111111111111111111111111-2222222222222222-01"
     await build_client(recorder(calls)).publish(
@@ -90,6 +93,7 @@ async def test_the_callers_traceparent_wins_over_the_current_context() -> None:
 
 
 async def test_publishing_sends_the_items_as_given() -> None:
+    """验证推送请求发送正确的路径与消息项。"""
     calls: list[httpx.Request] = []
     items = [{"nodeKey": "a:b", "state": "ok"}]
     await build_client(recorder(calls)).publish(topic=TOPIC, items=items)
@@ -98,13 +102,14 @@ async def test_publishing_sends_the_items_as_given() -> None:
 
 
 async def test_a_rejected_publish_is_reported_as_failure_not_raised() -> None:
-    # hub 不可达降级为「没有实时通道」，绝不降级为「大屏打不开」
+    """验证推送被拒时返回 False 而不抛异常。"""
     calls: list[httpx.Request] = []
     client = build_client(recorder(calls, status_code=503))
     assert await client.publish(topic=TOPIC, items=[]) is False
 
 
 async def test_a_failed_call_is_not_retried() -> None:
+    """验证客户端层在失败时不执行内部重试。"""
     calls: list[httpx.Request] = []
     client = build_client(recorder(calls, status_code=500))
     await client.publish(topic=TOPIC, items=[])
@@ -112,6 +117,7 @@ async def test_a_failed_call_is_not_retried() -> None:
 
 
 async def test_revoking_a_topic_deletes_it_by_name() -> None:
+    """验证撤销主题发送按主题名定位的 DELETE 请求。"""
     calls: list[httpx.Request] = []
     is_revoked = await build_client(recorder(calls)).revoke(TOPIC)
     assert is_revoked is True
@@ -120,12 +126,14 @@ async def test_revoking_a_topic_deletes_it_by_name() -> None:
 
 
 async def test_a_failed_revoke_is_reported_so_the_next_round_retries() -> None:
+    """验证撤销主题失败时返回 False。"""
     calls: list[httpx.Request] = []
     client = build_client(recorder(calls, status_code=503))
     assert await client.revoke(TOPIC) is False
 
 
 async def test_the_topic_list_comes_back_as_the_hub_reported_it() -> None:
+    """验证查询主题列表传递发布者参数并返回响应主题。"""
     calls: list[httpx.Request] = []
     client = build_client(
         recorder(calls, body={"data": {"publisher": "p", "topics": [TOPIC]}})
@@ -135,7 +143,7 @@ async def test_the_topic_list_comes_back_as_the_hub_reported_it() -> None:
 
 
 async def test_an_unreachable_hub_answers_none_instead_of_raising() -> None:
-    # ⚠ 空列表是「hub 上一个都没有」，会触发全量补登记；问不到必须分得开
+    """验证中心不可达时主题查询返回 None 而非空列表。"""
     calls: list[httpx.Request] = []
     client = build_client(recorder(calls, status_code=503))
     assert await client.topics("platform-publisher") is None
@@ -144,13 +152,14 @@ async def test_an_unreachable_hub_answers_none_instead_of_raising() -> None:
 async def test_a_reshaped_envelope_lands_in_the_same_bucket_as_a_failure() -> (
     None
 ):
-    # 信封变形与 hub 不可达对对账是同一件事：这一轮问不到
+    """验证主题响应信封结构不符时返回 None。"""
     calls: list[httpx.Request] = []
     client = build_client(recorder(calls, body={"topics": [TOPIC]}))
     assert await client.topics("platform-publisher") is None
 
 
 def test_the_traceparent_has_the_shape_the_hub_passes_through() -> None:
+    """验证生成的 traceparent 符合四段标准格式。"""
     parts = current_traceparent().split("-")
     assert parts[0] == "00"
     assert len(parts[1]) == 32
@@ -159,6 +168,7 @@ def test_the_traceparent_has_the_shape_the_hub_passes_through() -> None:
 
 
 async def test_declaring_a_grant_posts_the_fingerprint_not_the_token() -> None:
+    """验证声明授权仅发送票据指纹。"""
     calls: list[httpx.Request] = []
     client = build_client(recorder(calls))
 
@@ -169,7 +179,6 @@ async def test_declaring_a_grant_posts_the_fingerprint_not_the_token() -> None:
     assert is_declared is True
     body = json.loads(calls[0].content)
     assert calls[0].url.path == GRANTS_PATH
-    # ⚠ 送指纹不送令牌：令牌是可直接使用的凭据，不该在两个服务之间来回走
     assert body == {
         "ticket_hash": "a" * 64,
         "topic": TOPIC,
@@ -178,6 +187,7 @@ async def test_declaring_a_grant_posts_the_fingerprint_not_the_token() -> None:
 
 
 async def test_listing_grants_asks_for_this_publisher_only() -> None:
+    """验证授权列表查询按发布者过滤并返回指纹集合。"""
     calls: list[httpx.Request] = []
     client = build_client(
         recorder(calls, body={"data": {"ticket_hashes": ["a" * 64]}})
@@ -190,26 +200,28 @@ async def test_listing_grants_asks_for_this_publisher_only() -> None:
 
 
 async def test_an_unreachable_hub_yields_no_grant_list() -> None:
-    # ⚠ 空列表是「hub 上一条都没有」，会触发全量补登记；问不到必须分得开
+    """验证中心不可达时授权查询返回 None。"""
     client = build_client(recorder([], status_code=503))
 
     assert await client.grants("platform-x") is None
 
 
 async def test_a_malformed_grant_envelope_is_not_read_as_empty() -> None:
-    # 信封变形时要响亮失败并按「这一轮问不到」处理，而不是让空集合流下去
+    """验证授权响应信封格式异常时返回 None。"""
     client = build_client(recorder([], body={"data": {"nope": []}}))
 
     assert await client.grants("platform-x") is None
 
 
 async def test_a_failing_grant_list_answers_none_not_empty() -> None:
+    """验证授权查询返回服务端错误时返回 None。"""
     calls: list[httpx.Request] = []
     client = build_client(recorder(calls, status_code=500))
     assert await client.grants("platform-x") is None
 
 
 async def test_revoking_a_grant_deletes_by_fingerprint() -> None:
+    """验证撤销授权按指纹发起 DELETE 请求。"""
     calls: list[httpx.Request] = []
     client = build_client(recorder(calls))
 
@@ -221,14 +233,14 @@ async def test_revoking_a_grant_deletes_by_fingerprint() -> None:
 
 
 async def test_a_failed_grant_revoke_is_reported_as_such() -> None:
-    # ⚠ 失败必须被看见：一条已经撤回的公开链接还能收实时值
+    """验证撤销授权失败时返回 False。"""
     client = build_client(recorder([], status_code=500))
 
     assert await client.revoke_grant("b" * 64) is False
 
 
 async def test_an_unsendable_payload_fails_this_batch_without_raising() -> None:
-    # ⚠ 严格 JSON 编码抛的是 ValueError：放它出去，排在后面的主题这一拍全断
+    """验证无法编码为合法 JSON 的载荷返回 False 且不发包。"""
     calls: list[httpx.Request] = []
     client = build_client(recorder(calls))
 

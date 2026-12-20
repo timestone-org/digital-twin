@@ -1,4 +1,4 @@
-"""逐条绑定的写入面。与整树替换共用同一套校验与同一套 id 保持逻辑。"""
+"""提供大屏节点逐条绑定的查询、创建、更新与删除服务。"""
 
 import uuid
 
@@ -53,7 +53,7 @@ _logger = get_logger("platform.dashboard.binding")
 async def list_bindings(
     session: AsyncSession, *, node_id: uuid.UUID
 ) -> list[BindingOut]:
-    """一个节点的全部绑定，顺序钉死在 `(field_key, id)`。
+    """按节点查询全部绑定列表。
 
     Args: session, node_id。
     """
@@ -69,7 +69,7 @@ async def create_binding(
     payload: BindingCreateIn,
     context: ValidationContext,
 ) -> BindingOut:
-    """新增一条绑定。id 一经创建永不改变。
+    """为指定节点创建绑定并推进大屏版本。
 
     Args: session, node_id, payload, context。
     """
@@ -109,7 +109,7 @@ async def update_binding(
     payload: BindingUpdateIn,
     context: ValidationContext,
 ) -> BindingOut:
-    """改绑定。换槽要删了重建——id 是实时推送的关联键。
+    """更新绑定内容并按变更范围校验。
 
     Args: session, binding_id, payload, context。
     """
@@ -150,7 +150,7 @@ async def delete_binding(
     binding_id: uuid.UUID,
     context: ValidationContext | None = None,
 ) -> None:
-    """删绑定；当提供校验上下文时拒绝在非实体钉死数组槽留下索引断层。
+    """删除绑定并在提供校验上下文时检查剩余槽位合法性。
 
     Args: session, binding_id, context。
     """
@@ -176,9 +176,8 @@ async def delete_binding(
 async def locked_binding(
     session: AsyncSession, binding_id: uuid.UUID
 ) -> tuple[DashboardBinding, Dashboard]:
-    """取绑定并锁住它所在的大屏，取不到即 404。
+    """查询绑定并对其所属大屏加锁。
 
-    ⚠ 绑定实体必须在锁之后才载入，理由同 `locked_node`。
     Args: session, binding_id。
     """
     dashboard_id = await binding_crud.dashboard_id_of(session, binding_id)
@@ -191,7 +190,7 @@ async def locked_binding(
 async def require_binding(
     session: AsyncSession, binding_id: uuid.UUID
 ) -> DashboardBinding:
-    """取绑定，取不到即 404。
+    """按标识获取绑定，不存在时抛出未找到错误。
 
     Args: session, binding_id。
     """
@@ -209,7 +208,7 @@ async def _check(
     context: ValidationContext,
     should_check_compute: bool,
 ) -> None:
-    """把改动后的这个节点的绑定过一遍校验。
+    """对变更后的节点绑定集合执行完整校验。
 
     Args: session, state, binding, context, should_check_compute。
     """
@@ -234,6 +233,10 @@ async def _check(
 
 
 async def _flush(session: AsyncSession) -> None:
+    """刷新绑定写入并将唯一键冲突转为业务异常。
+
+    Args: session。
+    """
     try:
         await session.flush()
     except IntegrityError as error:

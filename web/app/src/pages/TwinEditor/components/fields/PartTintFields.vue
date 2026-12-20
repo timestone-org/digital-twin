@@ -1,10 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 部件的状态染色：开关、取色方式、档位表 / 渐变，以及回落色。
- *
- * ⚠ 开关一关，这个部件就不再占 `partValues` 的绑定行，**已经绑上的点位会跟着
- * 丢掉**（绑定按行号存，行没了就没了）。所以关之前先说清楚。
- * ⚠ 档位自上而下取第一个命中的：顺序就是优先级，区间重叠时靠它定胜负。
+ * @fileoverview 部件状态染色配置组件，支持开关染色、切换取色方式、编辑档位或渐变以及设置回落色。
  */
 import {
   TWIN_TINT_MODES,
@@ -30,12 +26,13 @@ import TintStopRow from './TintStopRow.vue'
 
 const props = defineProps<{
   modelValue: TwinPartTint | null
-  /** 这个部件在绑定页上已经挑好点位了吗；没绑的话染色永远只会是回落色。 */
+  /** 当前部件是否已绑定状态点位。 */
   bound: boolean
 }>()
 
 const emit = defineEmits<{ 'update:modelValue': [TwinPartTint | null] }>()
 
+// 常用语义色板
 const SWATCHES = [
   '--state-success',
   '--state-warning',
@@ -43,6 +40,7 @@ const SWATCHES = [
   '--accent-primary',
 ] as const
 
+// 取色方式文案映射
 const MODE_LABELS: Readonly<Record<TwinTintMode, string>> = {
   stops: '按档取色',
   gradient: '区间渐变',
@@ -55,48 +53,78 @@ const modeOptions = TWIN_TINT_MODES.map((value) => ({
 
 const tint = computed(() => props.modelValue)
 
+/**
+ * 更新部件状态染色配置的局部字段。
+ * @param patch 需要合并的染色配置字段
+ */
 function write(patch: Partial<TwinPartTint>): void {
   if (tint.value === null) return
   emit('update:modelValue', { ...tint.value, ...patch })
 }
 
+/**
+ * 启用或关闭部件状态染色。
+ * @param on 是否启用染色
+ */
 function toggle(on: boolean): void {
   emit('update:modelValue', on ? newTintRule() : null)
 }
 
+/**
+ * 切换取色方式。
+ * @param next 选中的取色方式标识
+ */
 function writeMode(next: string): void {
   const mode = TWIN_TINT_MODES.find((item) => item === next)
   if (mode !== undefined) write({ mode })
 }
 
+/**
+ * 更新区间渐变配置的局部字段。
+ * @param patch 需要合并的渐变配置字段
+ */
 function writeGradient(patch: Partial<TwinTintGradient>): void {
   if (tint.value === null) return
   write({ gradient: { ...tint.value.gradient, ...patch } })
 }
 
+/**
+ * 替换状态染色档位列表。
+ * @param stops 新的档位列表
+ */
 function writeStops(stops: TwinTintStop[]): void {
   write({ stops })
 }
 
+/**
+ * 更新指定下标的染色档位。
+ * @param index 目标档位下标
+ * @param next 新的档位配置
+ */
 function patchStop(index: number, next: TwinTintStop): void {
   if (tint.value === null) return
   writeStops(tint.value.stops.map((stop, at) => (at === index ? next : stop)))
 }
 
+/** 追加一条空白染色档位。 */
 function addStop(): void {
   if (tint.value === null) return
   writeStops([...tint.value.stops, blankTintStop(tint.value.stops)])
 }
 
+/**
+ * 删除指定下标的染色档位。
+ * @param index 待删除档位的下标
+ */
 function removeStop(index: number): void {
   if (tint.value === null) return
   writeStops(tint.value.stops.filter((_, at) => at !== index))
 }
 
 /**
- * 挪动一档。
- * @param index 当前位置
- * @param delta -1 上移，1 下移
+ * 上下移动指定下标的染色档位。
+ * @param index 当前下标
+ * @param delta 移动偏移量（-1 上移，1 下移）
  */
 function moveStop(index: number, delta: number): void {
   if (tint.value === null) return

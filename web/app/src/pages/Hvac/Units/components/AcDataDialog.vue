@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一台空调的「数据与达标」：读哪个外部对象，以及各指标的达标范围。
- *
- * 两段各自保存，走的是两个端点、两种语义——凑成一个「保存」按钮的话，一段成功
- * 一段失败时没法说清到底存进去了什么。
- * ⚠ 达标范围的 PUT 是覆盖式的：这里提交的永远是**全部**可配指标，留空的送
- * null 由后端删掉。少送一项等于把它清了。
- */
+/** @fileoverview 配置单台空调的外部数据源绑定与各指标季节达标范围的弹窗。 */
 import { computed, watch } from 'vue'
 import type { AcUnit } from '@dt/contracts'
 import {
@@ -41,7 +34,6 @@ const title = computed(() =>
   props.unit === null ? '数据与达标' : `数据与达标 · ${props.unit.serial}`,
 )
 const hasDatasetChoice = computed(() => config.datasetOptions.value.length > 1)
-// 只提醒不拦截：范围是用户自己定的，但「看着不像这个量」值得说一声
 const warnings = computed(() => [
   ...implausibleWarnings(config.rows.value).map(
     (warning) => `非冬季：${warning}`,
@@ -53,7 +45,6 @@ const warnings = computed(() => [
     : []),
 ])
 
-// immediate 兼作初值：组件在「已经是打开态」时被挂载时，只监听变化的 watch 一次都不跑
 watch(
   () => [props.modelValue, props.unit?.id] as const,
   ([open]) => {
@@ -62,10 +53,12 @@ watch(
   { immediate: true },
 )
 
+/** 保存当前空调的数据源对象绑定。 */
 async function onSaveBinding(): Promise<void> {
   if (await config.saveBinding()) toast.success('数据源已绑定')
 }
 
+/** 确认并解除当前空调的数据源对象绑定。 */
 async function onRemoveBinding(): Promise<void> {
   const confirmed = await confirm.ask({
     title: '解除绑定',
@@ -77,6 +70,7 @@ async function onRemoveBinding(): Promise<void> {
   if (await config.removeBinding()) toast.success('绑定已解除')
 }
 
+/** 保存当前空调的季节达标范围配置。 */
 async function onSaveLimits(): Promise<void> {
   if (await config.saveLimits()) toast.success('季节达标范围已保存')
 }

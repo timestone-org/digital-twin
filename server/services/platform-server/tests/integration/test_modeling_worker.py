@@ -1,8 +1,4 @@
-"""执行搬到 worker 之后的那几条不变量：入队、单飞、取消、重投递、保留期。
-
-⚠ 这一组必须打真库：单飞靠的是一条**部分唯一索引**，而索引的行为只有真
-Postgres 答得出来——假件里它就是一句注释。
-"""
+"""验证异步建模执行的入队、并发互斥、取消、重投递与保留期语义。"""
 
 import uuid
 from datetime import UTC, datetime
@@ -42,15 +38,12 @@ from platform_server.apps.modeling.services.run_dispatch import (
 
 pytestmark = pytest.mark.requires_postgres
 
-RUN_ALREADY_ACTIVE = 41406
-STALE_MINUTES = 30
+RUN_ALREADY_ACTIVE = 41406  # 流水线已有运行任务错误码
+STALE_MINUTES = 30  # 在途任务判定陈旧的分钟数
 
 
 async def _start(client: httpx.AsyncClient, pipeline_id: str) -> dict[str, Any]:
-    """只发起、不驱动，拿到那条 pending 的运行。
-
-    Args: client, pipeline_id。
-    """
+    """发起流水线运行但不驱动执行。Args: client, pipeline_id。"""
     response = await client.post(
         f"{PIPELINES}/{pipeline_id}:run", json={"trigger": "manual"}
     )
@@ -61,7 +54,7 @@ async def _start(client: httpx.AsyncClient, pipeline_id: str) -> dict[str, Any]:
 async def test_starting_a_run_only_enqueues_it(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """`:run` 只入队：立刻回一条 `pending`，一个节点都还没跑。"""
+    """验证发起运行仅入队并返回待执行状态。Args: app_client, db_session。"""
     await _seed_ledger(app_client, db_session, "energy_q1")
     created = await create_pipeline(app_client, "q1", linear_graph("energy_q1"))
     run = await _start(app_client, created["id"])
@@ -73,7 +66,10 @@ async def test_starting_a_run_only_enqueues_it(
 async def _beyond_keep(
     sessions: MakerSessions, pipeline_id: str, keep: int
 ) -> list[uuid.UUID]:
-    """收敛名单。Args: sessions, pipeline_id, keep。"""
+    """查询超出保留数量上限的运行标识列表。
+
+    Args: sessions, pipeline_id, keep。
+    """
     async with sessions.session() as session:
         return await run_crud.ids_beyond_keep(
             session,
@@ -87,10 +83,9 @@ async def _beyond_keep(
 async def test_a_second_run_is_rejected_by_the_database(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """同一条流水线的第二次发起 409。
+    """验证同一流水线存在在途运行时拒绝重复发起。
 
-    ⚠ 挡住它的是那条部分唯一索引，不是应用层先查再插——先查再插在并发下会
-    同时通过（D17）。
+    Args: app_client, db_session。
     """
     await _seed_ledger(app_client, db_session, "energy_q2")
     created = await create_pipeline(app_client, "q2", linear_graph("energy_q2"))
@@ -107,7 +102,10 @@ async def test_a_finished_run_frees_the_pipeline_again(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """跑完之后那条流水线又能再发起——在途集合放开了。"""
+    """验证前次运行完成后可再次发起运行。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     await _seed_ledger(app_client, db_session, "energy_q3")
     created = await create_pipeline(app_client, "q3", linear_graph("energy_q3"))
     first = await _start(app_client, created["id"])
@@ -121,7 +119,10 @@ async def test_cancelling_before_the_worker_picks_it_up(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """先取消再让 worker 跑：一个节点都不该执行，终态是 cancelled。"""
+    """验证认领前取消的运行直接终止为已取消状态。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     await _seed_ledger(app_client, db_session, "energy_q4")
     created = await create_pipeline(app_client, "q4", linear_graph("energy_q4"))
     run = await _start(app_client, created["id"])
@@ -138,10 +139,9 @@ async def test_a_redelivered_run_is_marked_interrupted_not_replayed(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """同一条消息第二次派发不重放，落 `failed` 并说明原因。
+    """验证重投递的运行标记为中断失败而非重放执行。
 
-    ⚠ 重放要先把已写的节点记录清干净再来一遍；而一张会让子进程崩溃的图会被
-    无限重投，把整个建模面堵死（D25）。
+    Args: app_client, db_session, worker_sessions。
     """
     await _seed_ledger(app_client, db_session, "energy_q5")
     created = await create_pipeline(app_client, "q5", linear_graph("energy_q5"))
@@ -161,7 +161,7 @@ async def test_a_redelivered_run_is_marked_interrupted_not_replayed(
 async def test_a_vanished_run_is_orphaned_not_an_error(
     worker_sessions: MakerSessions,
 ) -> None:
-    """消息指向一条已经不存在的运行时，确认丢弃而不是让循环炸掉。"""
+    """验证不存在的运行消息按孤儿丢弃处理。Args: worker_sessions。"""
     report = await drive_run(worker_sessions, uuid.uuid4())
     assert report.outcome == RUN_ORPHANED
 
@@ -169,7 +169,10 @@ async def test_a_vanished_run_is_orphaned_not_an_error(
 async def test_a_stale_run_is_reaped_so_the_pipeline_unlocks(
     app_client: httpx.AsyncClient, worker_sessions: MakerSessions
 ) -> None:
-    """心跳陈旧的在途运行被收成 failed，否则那条流水线永远发不起第二次。"""
+    """验证心跳陈旧的在途运行会被回收为失败状态。
+
+    Args: app_client, worker_sessions。
+    """
     created = await create_pipeline(app_client, "q6", linear_graph("any"))
     run = await _start(app_client, created["id"])
     async with worker_sessions.session() as session:
@@ -189,7 +192,10 @@ async def test_converge_keeps_only_the_newest_node_details(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """节点明细只留最近 N 次运行的，更老的删明细、**保留运行行**。"""
+    """验证收敛仅清理旧运行节点明细并保留运行记录。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     await _seed_ledger(app_client, db_session, "energy_q7")
     graph = linear_graph("energy_q7")
     graph["nodes"] = [graph["nodes"][0]]
@@ -209,7 +215,6 @@ async def test_converge_keeps_only_the_newest_node_details(
             await node_run_crud.list_by_run(session, uuid.UUID(first["id"]))
             == []
         )
-    # 运行行还在，只是点不开中间结果
     assert (
         data_of(await app_client.get(f"{RUNS}/{first['id']}"))["id"]
         == first["id"]
@@ -221,7 +226,10 @@ async def test_a_converged_run_leaves_the_list_but_keeps_its_slot(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """收敛过的运行不再进名单，但仍占 `keep` 名额，收敛范围不变。"""
+    """验证已收敛运行不重复入选但仍占用保留名额。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     await _seed_ledger(app_client, db_session, "energy_q8")
     graph = linear_graph("energy_q8")
     graph["nodes"] = [graph["nodes"][0]]
@@ -237,7 +245,6 @@ async def test_a_converged_run_leaves_the_list_but_keeps_its_slot(
         worker_sessions, pipeline_id=uuid.UUID(created["id"]), keep=2
     )
     assert await _beyond_keep(worker_sessions, created["id"], 2) == []
-    # 第一条明细已清仍占名额：keep=1 时只轮到第二条，第一条不重复进名单
     assert await _beyond_keep(worker_sessions, created["id"], 1) == [ids[1]]
 
 
@@ -246,7 +253,10 @@ async def test_an_interrupted_run_without_details_is_still_converged(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """字节写进存储、节点行没落上就断掉的运行：没有明细也要清字节。"""
+    """验证无节点明细的中断运行仍会纳入收敛范围。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     await _seed_ledger(app_client, db_session, "energy_q9")
     graph = linear_graph("energy_q9")
     graph["nodes"] = [graph["nodes"][0]]
@@ -268,6 +278,7 @@ async def test_an_interrupted_run_without_details_is_still_converged(
 
 
 def _options(*, keep: int, days: int) -> RetentionOptions:
+    """构造测试用保留与回收策略选项。Args: keep, days。"""
     return RetentionOptions(
         keep_per_pipeline=keep,
         retention_days=days,
@@ -279,7 +290,10 @@ def _options(*, keep: int, days: int) -> RetentionOptions:
 async def test_the_sweep_keeps_an_old_run_that_is_still_active(
     app_client: httpx.AsyncClient, worker_sessions: MakerSessions
 ) -> None:
-    """过了保留期却还在途（等着派发）的运行不删：删了它，那条消息就悬空了。"""
+    """验证清理过期记录时保留仍在途的运行。
+
+    Args: app_client, worker_sessions。
+    """
     created = await create_pipeline(
         app_client, "sweepactive", linear_graph("any")
     )
@@ -299,7 +313,10 @@ async def test_the_sweep_keeps_an_old_run_that_is_still_active(
 async def test_the_sweep_drops_an_old_finished_unpublished_run(
     app_client: httpx.AsyncClient, worker_sessions: MakerSessions
 ) -> None:
-    """过了保留期、没发布过的终态运行照删。"""
+    """验证清理过期记录时删除未发布的终态旧运行。
+
+    Args: app_client, worker_sessions。
+    """
     created = await create_pipeline(
         app_client, "sweepdone", linear_graph("any")
     )
@@ -320,13 +337,17 @@ async def test_a_run_cancelled_before_pickup_skips_the_data_fetch(
     worker_sessions: MakerSessions,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """取消在认领之前：不再整趟取数，也不先翻回 running。"""
+    """验证认领前取消的运行跳过数据预取直接结束。
+
+    Args: app_client, worker_sessions, monkeypatch。
+    """
     created = await create_pipeline(app_client, "q4b", linear_graph("any"))
     run = await _start(app_client, created["id"])
     await app_client.post(f"{RUNS}/{run['id']}:cancel")
     fetched: list[object] = []
 
     async def prefetch(*args: object, **kwargs: object) -> object:
+        """记录意外发生的数据预取调用并触发断言失败。Args: args, kwargs。"""
         fetched.append((args, kwargs))
         raise AssertionError("取消了的运行不该取数")
 
@@ -342,7 +363,10 @@ async def test_the_reaper_does_not_overwrite_a_run_that_just_finished(
     worker_sessions: MakerSessions,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """名单取出来之后才落定的运行，按行锁重读一遍，不再被改回 failed。"""
+    """验证回收任务不会覆盖刚完成落定的运行状态。
+
+    Args: app_client, worker_sessions, monkeypatch。
+    """
     created = await create_pipeline(app_client, "q6b", linear_graph("any"))
     run = await _start(app_client, created["id"])
     identity = uuid.UUID(run["id"])
@@ -353,6 +377,7 @@ async def test_the_reaper_does_not_overwrite_a_run_that_just_finished(
         row.finished_at = row.created_at
 
     async def listed(*args: object, **kwargs: object) -> list[uuid.UUID]:
+        """返回预置的陈旧运行标识列表。Args: args, kwargs。"""
         del args, kwargs
         return [identity]
 

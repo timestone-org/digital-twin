@@ -24,13 +24,17 @@ from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
 from platform_server.container import build_container
 from platform_server.settings import Settings
 
-STATUS_FILENAME = "hvac-observed-status.json"
-_INTERVAL_S = 60
-_ROOM_BUDGET_S = 55
+STATUS_FILENAME = "hvac-observed-status.json"  # 发布状态回执文件名
+_INTERVAL_S = 60  # 轮询发布周期秒数
+_ROOM_BUDGET_S = 55  # 单房间发布超时秒数
 _logger = get_logger("platform.hvac.observed")
 
 
 def _status_record(receipt: ObservedReceipt) -> dict[str, object]:
+    """将单房间发布回执转换为状态记录字典。
+
+    Args: receipt。
+    """
     record = asdict(receipt)
     if record.pop("is_paused"):
         record["paused"] = True
@@ -38,6 +42,10 @@ def _status_record(receipt: ObservedReceipt) -> dict[str, object]:
 
 
 def _save_status(receipts: list[ObservedReceipt]) -> None:
+    """将各房间发布回执持久化为状态文件。
+
+    Args: receipts。
+    """
     directory = Path(tempfile.gettempdir())
     with tempfile.TemporaryDirectory(dir=directory) as work:
         pending = Path(work) / STATUS_FILENAME
@@ -59,7 +67,10 @@ async def cycle(
     rooms: tuple[ObservedRoom, ...],
     stop: asyncio.Event,
 ) -> None:
-    """按房间写入并在整轮结束后原子保存回执。Args: publisher, rooms, stop。"""
+    """执行一轮房间组合发布并在全部完成后保存回执。
+
+    Args: publisher, rooms, stop。
+    """
     receipts: list[ObservedReceipt] = []
     for room in rooms:
         if stop.is_set():
@@ -89,7 +100,10 @@ async def cycle(
 
 
 async def serve(settings: Settings, rooms: tuple[ObservedRoom, ...]) -> None:
-    """发布并排空当前房间。Args: settings, rooms。"""
+    """按配置持续发布额外开机组合直至收到停止信号。
+
+    Args: settings, rooms。
+    """
     container = build_container(settings)
     reader = AcSourceReader(
         source=container.ac_source, timezone=settings.acsource_timezone
@@ -120,6 +134,7 @@ async def serve(settings: Settings, rooms: tuple[ObservedRoom, ...]) -> None:
 
 
 def main() -> None:
+    """解析命令行参数并启动额外开机组合发布循环。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
     args = parser.parse_args()

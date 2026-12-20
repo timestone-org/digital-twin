@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 函数面板：按分类分组、可搜索，点一个就插进公式。
- *
- * ⚠ **一个函数名都不许写在前端**。名字、分类、签名、参数个数、例子全部来自
- * `formula-functions`。参考实现早期硬编码了五个，后端补上对数与三角一族之后
- * 整族在界面上不可见，用户报的是「算不了 ln」（docs/DATASET_DESIGN.md §5.3）。
- */
+/** @fileoverview 公式函数选择面板，支持分类筛选、关键词搜索及点击插入函数。 */
 import { computed, ref } from 'vue'
 import type {
   DatasetCatalogChoice,
@@ -18,28 +12,20 @@ import { functionSnippet, type InsertPayload } from '../scripts/formulaText'
 const props = defineProps<{
   categories: readonly DatasetCatalogChoice[]
   functions: readonly DatasetCatalogFunction[]
-  /** 当前选中的文本：非空时函数会套住它而不是插一个空壳。 */
   selection: string
 }>()
 
 const emit = defineEmits<{ insert: [payload: InsertPayload] }>()
 
 const keyword = ref('')
-/** 空串 = 全部分类。 */
 const category = ref('')
 
-/**
- * 分类不在目录里的函数收进这一档。
- * ⚠ 后端加了一族函数、却忘了把分类也加进 `categories` 时，按分类分组会让那一族
- * **一个都不出现**——那正是「算不了 ln」那次故障的形状，只是换了个入口。
- */
-const OTHER_CATEGORY = 'dataset.formula.other'
+const OTHER_CATEGORY = 'dataset.formula.other' // 未归类函数的兜底分类
 
 const knownCategories = computed(
   () => new Set(props.categories.map((one) => one.value)),
 )
 
-/** 真有函数的分类；一个函数都没有的分类不给筛选钮，点了只会得到一片空。 */
 const buckets = computed(() => {
   const named = props.categories.filter((one) =>
     props.functions.some((fn) => fn.category === one.value),
@@ -52,22 +38,28 @@ const buckets = computed(() => {
     : named
 })
 
+/**
+ * 判断函数是否归属指定分类桶。
+ * @param fn 函数目录条目
+ * @param bucket 目标分类标识
+ */
 function inBucket(fn: DatasetCatalogFunction, bucket: string): boolean {
   return bucket === OTHER_CATEGORY
     ? !knownCategories.value.has(fn.category)
     : fn.category === bucket
 }
 
+/**
+ * 判断函数是否匹配搜索关键词。
+ * @param fn 函数目录条目
+ * @param word 小写搜索关键词
+ */
 function matches(fn: DatasetCatalogFunction, word: string): boolean {
   if (word === '') return true
   const haystack = `${fn.name} ${fn.description} ${fn.signature}`
   return haystack.toLowerCase().includes(word)
 }
 
-/**
- * 过滤后按分类分组。空分组不渲染，搜索时才不会剩一排空标题。
- * ⚠ 分类顺序就是后端给的顺序，不重排：那是面板的分组次序，不是字典序。
- */
 const groups = computed(() => {
   const word = keyword.value.trim().toLowerCase()
   return buckets.value
@@ -84,20 +76,23 @@ const groups = computed(() => {
 
 const willWrap = computed(() => props.selection.trim() !== '')
 
+/**
+ * 派发指定函数的插入载荷。
+ * @param fn 待插入的函数条目
+ */
 function insert(fn: DatasetCatalogFunction): void {
   emit('insert', functionSnippet(fn, props.selection))
 }
 
-/** 搜到了直接回车插第一个匹配项，不用再挪去点。 */
+/** 回车时插入当前筛选结果中的首个函数。 */
 function onEnter(): void {
   const first = groups.value[0]?.items[0]
   if (first !== undefined) insert(first)
 }
 
 /**
- * 悬停说明：签名、用途、参数个数与例子。
- * ⚠ 参数个数是后端从元数表注入的，不是这里数出来的。
- * @param fn 目录里的这个函数
+ * 生成函数的悬停说明文本。
+ * @param fn 函数目录条目
  */
 function tipOf(fn: DatasetCatalogFunction): string {
   const arity =
@@ -109,16 +104,16 @@ function tipOf(fn: DatasetCatalogFunction): string {
   return `${fn.signature}\n${fn.description}\n（${arity}）\n例：${fn.example}`
 }
 
-/** 说明只留第一小句：函数一多，长短参差会把整片区域搅乱。 */
+/**
+ * 截取函数说明的首句作为卡片摘要。
+ * @param fn 函数目录条目
+ */
 function briefOf(fn: DatasetCatalogFunction): string {
   return fn.description.split(/[；。（(]/)[0] ?? fn.description
 }
 </script>
 
 <template>
-  <!-- 目录一大（对数与三角一族齐了之后有几十个）这一片会吃掉半个弹窗，
-       默认收起。开合交给 details 原生管：把 :open 绑到会在 @toggle 里自我
-       翻转的 ref 上会自激成死循环 -->
   <details>
     <summary class="ftb-head cursor-pointer">
       函数（{{ props.functions.length }} 个，展开搜索选用）
@@ -190,7 +185,6 @@ function briefOf(fn: DatasetCatalogFunction): string {
 </template>
 
 <style scoped lang="scss">
-/* 抬头写成类名而不是一串工具类：理由见 FormulaToolbox 里同名的那一条 */
 .ftb-head {
   color: var(--text-disabled);
   font-size: var(--font-size-caption);
@@ -246,7 +240,6 @@ function briefOf(fn: DatasetCatalogFunction): string {
   font-size: 12px;
 }
 
-/* 说明截断不换行：函数一多，参差的高度会让整片区域很乱 */
 .ftb-fn__desc {
   max-width: 8rem;
   overflow: hidden;

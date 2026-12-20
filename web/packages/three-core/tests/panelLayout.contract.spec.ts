@@ -1,7 +1,4 @@
-/**
- * @fileoverview 信息牌标签按内容参与自动宽度计算，窄牌读数仍允许换行。
- * ⚠ happy-dom 不排版，编译真实 SCSS 并检查原生卡片的最终级联契约。
- */
+/** @fileoverview 验证信息牌样式契约中显式卡宽上限、标签自适应宽度与窄牌换行规则。 */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { normalizeTwinConfig, TWIN_PANEL_VARIANTS } from '@dt/twin-config'
@@ -9,6 +6,7 @@ import { compileString } from 'sass-embedded'
 import { afterEach, expect, it } from 'vitest'
 import { buildPanelCard, paintPanelField } from '../src/panelCard'
 
+// 编译后的信息牌样式表文本
 const CSS = compileString(
   readFileSync(
     join(process.cwd(), 'packages/three-core/src/styles/panel.scss'),
@@ -20,6 +18,7 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
+/** 验证显式配置卡宽可突破自适应牌面的默认最大宽度。 */
 it('显式卡宽可以超过自适应牌面的上限', () => {
   const stylesheet = document.createElement('style')
   stylesheet.textContent = CSS
@@ -33,6 +32,7 @@ it('显式卡宽可以超过自适应牌面的上限', () => {
   expect(getComputedStyle(card).maxWidth).toBe('840px')
 })
 
+/** 验证全部变体的标签按内容宽度排列且窄牌读数允许换行。 */
 it.each(TWIN_PANEL_VARIANTS)(
   '%s 标签按实际内容参与行宽计算，不额外预占固定字数',
   (variant) => {

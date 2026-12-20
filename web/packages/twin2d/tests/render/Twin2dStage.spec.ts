@@ -1,11 +1,5 @@
 /**
- * @fileoverview 舞台守的契约：`fitMode` 五档的倍率与对齐、量不出容器时只藏起来**不产
- * transform**、自下而上六层的 DOM 顺序、底图与三档图案底、空态那一行，以及 sprite 宿主
- * 在每个 DOM 文档里只挂一次。
- *
- * ⚠ 这几件事错了都不报错：少了 0 尺寸那条保护，`translate(NaN, NaN)` 让整块空白而
- * devtools 里一切正常；层序错了只是「标注跑到节点上面」；漏挂 sprite 时 `<use>` 元素
- * 照样在，图标静默消失。
+ * @fileoverview 校验舞台组件的五档缩放适配、零尺寸隐藏保护、容器尺寸监听与卸载、图层顺序、底图与图案、空态、精灵宿主单实例接管、节点连线传递及原型键安全性。
  */
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -21,8 +15,6 @@ import type { Twin2dFitMode, Twin2dStatus } from '../../src/kinds'
 import type { Twin2dSlotRead } from '../../src/paintText'
 import type { Twin2dConfig, Twin2dNode } from '../../src/types'
 
-// ⚠ 拥有 sprite 的舞台在卸载时才把文档级标记还回去，不逐条卸载会让后面的用例全都
-// 领不到宿主——而那看起来像「层序错了」
 enableAutoUnmount(afterEach)
 
 afterEach(() => {
@@ -30,9 +22,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** 画布 400×200：非方形，两轴换算写反了才看得出来 */
-const CANVAS = { width: 400, height: 200 }
+const CANVAS = { width: 400, height: 200 } // 测试用非方形画布尺寸
 
+// 测试用基础节点样式
 const NODE_STYLE = {
   id: 'ns',
   name: '方块',
@@ -45,6 +37,7 @@ const NODE_STYLE = {
   ],
 }
 
+// 测试用基础连线样式
 const EDGE_STYLE = {
   id: 'es',
   name: '单线',
@@ -53,11 +46,13 @@ const EDGE_STYLE = {
   flow: { enabled: true, dash: [10, 10], durationMs: 800 },
 }
 
+// 测试用节点列表
 const NODES = [
   { id: 'a', styleId: 'ns', x: 0, y: 0, w: 100, h: 60 },
   { id: 'b', styleId: 'ns', x: 260, y: 0, w: 100, h: 60 },
 ]
 
+// 测试用连线定义
 const EDGE = {
   id: 'e1',
   styleId: 'es',
@@ -65,7 +60,7 @@ const EDGE = {
   to: { nodeId: 'b', portId: 'l' },
 }
 
-/** 舞台四键的缺省，与组件里那份同值。 */
+// 测试用默认舞台视图配置
 const VIEW = {
   fitMode: 'contain' as Twin2dFitMode,
   fitPadding: 4,
@@ -73,6 +68,7 @@ const VIEW = {
   flowSpeed: 1,
 }
 
+/** 舞台文档配置覆盖项。 */
 interface Overrides {
   canvas?: Record<string, unknown>
   nodes?: readonly unknown[]
@@ -82,6 +78,7 @@ interface Overrides {
   marks?: readonly unknown[]
 }
 
+/** 舞台实时数据与解析回调集合。 */
 interface Live {
   status?: Readonly<Record<string, Twin2dStatus | null>>
   slots?: Readonly<Record<string, Twin2dSlotValues>>
@@ -91,12 +88,17 @@ interface Live {
   resolveImage?: (assetRef: string) => string
 }
 
+/** 舞台挂载附加选项。 */
 interface Extra {
   view?: Partial<typeof VIEW>
   live?: Live
   containerSize?: { w: number; h: number } | null
 }
 
+/**
+ * 构造归一化后的舞台测试配置文档。
+ * @param over 配置覆盖项
+ */
 function docOf(over: Overrides): Twin2dConfig {
   return normalizeTwin2dConfig({
     canvas: { ...CANVAS, ...over.canvas },
@@ -108,6 +110,11 @@ function docOf(over: Overrides): Twin2dConfig {
   })
 }
 
+/**
+ * 挂载舞台组件并返回包装器。
+ * @param over 配置覆盖项
+ * @param extra 视图与实时属性选项
+ */
 function render(over: Overrides = {}, extra: Extra = {}) {
   const doc = docOf(over)
   return mount(Twin2dStage, {
@@ -125,21 +132,17 @@ function render(over: Overrides = {}, extra: Extra = {}) {
   })
 }
 
+/** 舞台挂载包装器类型。 */
 type Wrapper = ReturnType<typeof render>
 
-/** ⚠ 容器尺寸必须显式喂：happy-dom 量不出真实布局，`offsetWidth/Height` 恒 0。 */
-const BOX = { w: 800, h: 800 }
+const BOX = { w: 800, h: 800 } // 测试用显式容器尺寸
 
-/** 替掉那一次读数用的排版盒：自己量容器那条路只有这么一个办法测。 */
-const MEASURED = { w: 800, h: 800 }
+const MEASURED = { w: 800, h: 800 } // 模拟排版盒测量尺寸
 
 /**
- * 给宿主按上一副排版盒读数。
- * ⚠ 桩的必须是 `offsetWidth/Height` 而不是 `getBoundingClientRect`：舞台量的是排版盒，
- * 桩错了这条用例会在「实现改回去用视觉盒」时照样绿——而那正是大屏编辑器里整块图缩成
- * 一角的那个 bug。
+ * 为宿主元素注入模拟排版盒尺寸属性。
  * @param host 宿主元素
- * @param box 要让它量出来的排版盒
+ * @param box 模拟宽高尺寸
  */
 function stubLayoutBox(host: Element, box: { w: number; h: number }): void {
   Object.defineProperty(host, 'offsetWidth', {
@@ -152,33 +155,52 @@ function stubLayoutBox(host: Element, box: { w: number; h: number }): void {
   })
 }
 
-/** 谁都不做的观察者，只为填 `ResizeObserverCallback` 的第二个参数。 */
+// 空操作 ResizeObserver 实例夹具
 const IDLE_OBSERVER: ResizeObserver = {
   observe: () => undefined,
   unobserve: () => undefined,
   disconnect: () => undefined,
 }
 
+/**
+ * 读取视口容器的内联样式字符串。
+ * @param wrapper 舞台挂载包装器
+ */
 function viewportStyle(wrapper: Wrapper): string {
   return wrapper.get('.t2-stage__viewport').attributes('style') ?? ''
 }
 
+/**
+ * 读取指定图层的内联样式字符串。
+ * @param wrapper 舞台挂载包装器
+ * @param layer 图层标识
+ */
 function layerStyle(wrapper: Wrapper, layer: string): string {
   return wrapper.get(`[data-layer="${layer}"]`).attributes('style') ?? ''
 }
 
+/**
+ * 统计舞台内挂载的图标精灵宿主数量。
+ * @param wrapper 舞台挂载包装器
+ */
 function spriteCount(wrapper: Wrapper): number {
   return wrapper.findAll('.twin2d-icon-sprite').length
 }
 
-/** 一层标注里各条的 id，文档序。 */
+/**
+ * 按文档顺序提取指定标注层内的标注标识列表。
+ * @param wrapper 舞台挂载包装器
+ * @param layer 图层标识
+ */
 function markIds(wrapper: Wrapper, layer: string): string[] {
   return wrapper
     .findAll(`[data-layer="${layer}"] [data-test="mark"]`)
     .map((node) => node.attributes('data-id') ?? '')
 }
 
+/** 验证舞台五种缩放适配模式的变换计算与留白规则。 */
 describe('缩放五档', () => {
+  /** 验证 contain 模式等比缩放、留白并居中。 */
   it('contain 取两轴较小者并按 fitPadding 留白，居中摆', () => {
     const wrapper = render({}, { containerSize: BOX })
 
@@ -187,6 +209,7 @@ describe('缩放五档', () => {
     )
   })
 
+  /** 验证 width 模式铺满宽度并顶端对齐。 */
   it('width 填满横轴、顶端对齐', () => {
     const wrapper = render(
       {},
@@ -198,6 +221,7 @@ describe('缩放五档', () => {
     )
   })
 
+  /** 验证 height 模式铺满高度并左侧对齐。 */
   it('height 填满竖轴、左对齐', () => {
     const wrapper = render(
       {},
@@ -209,6 +233,7 @@ describe('缩放五档', () => {
     )
   })
 
+  /** 验证 stretch 模式独立缩放宽高两轴。 */
   it('stretch 两轴各自缩放', () => {
     const wrapper = render(
       {},
@@ -220,6 +245,7 @@ describe('缩放五档', () => {
     )
   })
 
+  /** 验证 none 模式保持原始尺寸并居中显示。 */
   it('none 保持原尺寸并在容器中居中', () => {
     const wrapper = render(
       {},
@@ -231,8 +257,7 @@ describe('缩放五档', () => {
     )
   })
 
-  // ⚠ 其余三档的意思就是「把某一轴填满」，再乘一个安全留白就填不满了，而表现是
-  // 「配了 width 却两边留白」
+  /** 验证 fitPadding 仅在 contain 模式下生效。 */
   it('fitPadding 只作用在 contain 上', () => {
     const wrapper = render(
       {},
@@ -242,6 +267,7 @@ describe('缩放五档', () => {
     expect(viewportStyle(wrapper)).toContain('scale(2, 2)')
   })
 
+  /** 验证视口容器始终保留画布原始宽高。 */
   it('缩放层恒带画布的宽高', () => {
     const style = viewportStyle(render({}, { containerSize: BOX }))
 
@@ -250,8 +276,9 @@ describe('缩放五档', () => {
   })
 })
 
+/** 验证容器尺寸未知或为零时视口隐藏且不输出 transform。 */
 describe('量不出容器尺寸的那一帧', () => {
-  // 一个可选 prop 都不给，走组件自己那套缺省
+  /** 验证仅传入必填属性时组件可正常挂载并隐藏视口。 */
   it('只给必填 props 也渲染得出来', () => {
     const doc = normalizeTwin2dConfig({ canvas: CANVAS, nodes: [] })
     const wrapper = mount(Twin2dStage, {
@@ -270,8 +297,7 @@ describe('量不出容器尺寸的那一帧', () => {
     )
   })
 
-  // ⚠ 少了这条保护，transform 里会写出 translate(NaN, NaN)，整块空白而 devtools
-  // 里看什么都正常
+  /** 验证未获得容器尺寸时不输出 transform 并隐藏视口。 */
   it('不产 transform，只给宽高并藏起来', () => {
     const style = viewportStyle(render())
 
@@ -280,6 +306,7 @@ describe('量不出容器尺寸的那一帧', () => {
     expect(style).toContain('width: 400px')
   })
 
+  /** 验证容器任一维度为零时隐藏视口。 */
   it('容器某一轴为 0 时同样只藏起来', () => {
     const style = viewportStyle(render({}, { containerSize: { w: 0, h: 300 } }))
 
@@ -288,17 +315,25 @@ describe('量不出容器尺寸的那一帧', () => {
   })
 })
 
+/** 验证舞台通过 ResizeObserver 监听容器尺寸变化并在卸载时清理。 */
 describe('自己量容器', () => {
-  // ⚠ happy-dom 自带的 ResizeObserver 是彻底的空实现（observe / disconnect 都不做事），
-  // 所以「装了观察者」与「卸载时断开」只能靠替身证明
+  /** 验证容器尺寸变化回调会触发重新计算视口变换。 */
   it('容器尺寸变了就重新贴合', async () => {
     const callbacks: ResizeObserverCallback[] = []
+    /** 模拟 ResizeObserver 实现。 */
     class Fake implements ResizeObserver {
+      /**
+       * 保存尺寸变化回调函数。
+       * @param callback 尺寸变化回调
+       */
       constructor(callback: ResizeObserverCallback) {
         callbacks.push(callback)
       }
+      /** 开始观察目标元素。 */
       observe(): void {}
+      /** 停止观察目标元素。 */
       unobserve(): void {}
+      /** 断开全部观察目标。 */
       disconnect(): void {}
     }
     vi.stubGlobal('ResizeObserver', Fake)
@@ -314,11 +349,16 @@ describe('自己量容器', () => {
     )
   })
 
+  /** 验证组件卸载时调用观察者断开方法。 */
   it('卸载时把观察者断开', () => {
     const stops: string[] = []
+    /** 用于记录断开调用的模拟观察者。 */
     class Fake implements ResizeObserver {
+      /** 开始观察目标元素。 */
       observe(): void {}
+      /** 停止观察目标元素。 */
       unobserve(): void {}
+      /** 记录断开调用。 */
       disconnect(): void {
         stops.push('off')
       }
@@ -332,7 +372,9 @@ describe('自己量容器', () => {
   })
 })
 
+/** 验证舞台六层 DOM 渲染顺序与上下标注层分离。 */
 describe('层序', () => {
+  /** 验证视口子节点自下而上按固定六层顺序排列。 */
   it('自下而上是 底图 → 图案 → 下层标注 → 连线 → 节点 → 上层标注', () => {
     const wrapper = render({}, { containerSize: BOX })
 
@@ -348,8 +390,7 @@ describe('层序', () => {
     ])
   })
 
-  // ⚠ 编辑器与运行态共用这一份分层：两边分法不同的表现是「配 below 的标注在编辑器里
-  // 看着在上面、上了大屏跑到下面」
+  /** 验证标注按层级字段分配到上下两个标注层。 */
   it('标注按 zOrder 分进上下两层，各自真画出形状来', () => {
     const marks = [
       { id: 'm1', kind: 'rect', zOrder: 'below' },
@@ -362,6 +403,7 @@ describe('层序', () => {
     expect(markIds(wrapper, 'marks-above')).toEqual(['m2'])
   })
 
+  /** 验证无标注时上下两层均为空。 */
   it('两层标注都空时一条形状都不画', () => {
     const wrapper = render()
 
@@ -369,7 +411,7 @@ describe('层序', () => {
     expect(markIds(wrapper, 'marks-above')).toEqual([])
   })
 
-  // ⚠ 两层的 viewBox 跟着画布走：写死成节点层那一份的话，非方形画布上标注会整体错位
+  /** 验证标注层 viewBox 与画布尺寸一致。 */
   it('两层标注按画布尺寸取 viewBox', () => {
     const marks = [{ id: 'm1', kind: 'rect', zOrder: 'below' }]
 
@@ -381,11 +423,9 @@ describe('层序', () => {
   })
 })
 
+/** 验证底图层的资源解析、CSS 渐变透传与安全过滤。 */
 describe('底图', () => {
-  // ⚠ 两层底的取值出成自定义属性、由组件自己的 scoped 规则接过去：值里带 var() 的标准
-  // 属性会被 happy-dom 的 CSSOM 整条丢掉，浏览器上没事、用例里却断言不到
-  // ⚠ 底图吃的是**图片**那一条解析槽，不是图标那一条：共用一条时其中一档必然拼错
-  // 对象键前缀，而拼错的表现只是那一档 404（§11.4）
+  /** 验证资源引用通过图片解析函数输出带铺法配置的背景变量。 */
   it('素材引用经图片那条解析槽落进 url() 并带上铺法', () => {
     const wrapper = render(
       { canvas: { background: 'asset:7f3a', backgroundFit: 'contain' } },
@@ -397,13 +437,14 @@ describe('底图', () => {
     )
   })
 
-  // ⚠ 未注入解析槽时整层不画，不发一个必 404 的请求
+  /** 验证未注入图片解析函数时不输出底图背景变量。 */
   it('未注入解析槽时素材引用一层都不画', () => {
     const wrapper = render({ canvas: { background: 'asset:7f3a' } })
 
     expect(layerStyle(wrapper, 'background')).toBe('')
   })
 
+  /** 验证合法 CSS 渐变背景简写原样输出。 */
   it('CSS background 简写原样用', () => {
     const wrapper = render({
       canvas: { background: 'linear-gradient(180deg, #04121f, #071a2c)' },
@@ -414,7 +455,7 @@ describe('底图', () => {
     )
   })
 
-  // ⚠ 消毒是在挡把请求打到外部的那条路，被拒的值回落成「不画」而不是原样注入
+  /** 验证直接书写的 url() 背景值会被安全过滤丢弃。 */
   it('自己写的 url() 被消毒挡掉', () => {
     const wrapper = render({
       canvas: { background: 'url(https://evil.example/x.png)' },
@@ -424,7 +465,9 @@ describe('底图', () => {
   })
 })
 
+/** 验证舞台图案底的各类图案样式与默认色回退。 */
 describe('图案底', () => {
+  /** 验证斜织图案输出双角度重复线性渐变。 */
   it('斜织是两层角度对称的等距斜线', () => {
     const wrapper = render({
       canvas: { pattern: 'weave', patternGap: 26, patternWidth: 1 },
@@ -436,6 +479,7 @@ describe('图案底', () => {
     expect(style).toContain('transparent 0 26px')
   })
 
+  /** 验证平行线图案仅输出单层重复线性渐变。 */
   it('平行线只出一层', () => {
     const style = layerStyle(
       render({ canvas: { pattern: 'lines' } }),
@@ -446,6 +490,7 @@ describe('图案底', () => {
     expect(style).not.toContain('-45deg')
   })
 
+  /** 验证点阵图案输出径向渐变并设置背景平铺尺寸。 */
   it('点阵靠 background-size 按格铺', () => {
     const wrapper = render({ canvas: { pattern: 'dots', patternGap: 18 } })
 
@@ -454,7 +499,7 @@ describe('图案底', () => {
     expect(style).toContain('background-size: 18px 18px')
   })
 
-  // 图案色留空时走兜底表达式：参考项目那几个变量全仓无定义，实际生效的就是兜底
+  /** 验证未指定图案色时使用默认回退表达式。 */
   it('没给图案色时用兜底表达式', () => {
     const style = layerStyle(
       render({ canvas: { pattern: 'lines' } }),
@@ -464,6 +509,7 @@ describe('图案底', () => {
     expect(style).toContain('color-mix(in srgb, var(--accent-primary) 5%')
   })
 
+  /** 验证图案设为 none 时不输出样式声明。 */
   it('none 一档一条声明都不产', () => {
     expect(layerStyle(render({ canvas: { pattern: 'none' } }), 'pattern')).toBe(
       '',
@@ -471,7 +517,9 @@ describe('图案底', () => {
   })
 })
 
+/** 验证舞台在无节点与无标注时的空态显示逻辑。 */
 describe('空态', () => {
+  /** 验证节点与标注均为空时显示空态提示文案。 */
   it('一个节点、一条标注都没有时出那一行字', () => {
     const wrapper = render({ nodes: [], edges: [] })
 
@@ -480,11 +528,12 @@ describe('空态', () => {
     )
   })
 
+  /** 验证存在节点时不显示空态提示。 */
   it('有节点时不出空态', () => {
     expect(render().find('.t2-stage__empty').exists()).toBe(false)
   })
 
-  // 只有标注的纯图框是合法用法，盖一行「还没画任何节点」在上面是错的
+  /** 验证仅存在标注时不显示空态提示。 */
   it('只有标注时不算空', () => {
     const marks = [{ id: 'm1', kind: 'rect', zOrder: 'above' }]
 
@@ -494,7 +543,9 @@ describe('空态', () => {
   })
 })
 
+/** 验证图标精灵宿主在同文档中的单实例挂载与接管行为。 */
 describe('sprite 宿主', () => {
+  /** 验证精灵宿主挂载在舞台根元素内部。 */
   it('挂在舞台根上', () => {
     const wrapper = render()
 
@@ -503,8 +554,7 @@ describe('sprite 宿主', () => {
     ).not.toBeNull()
   })
 
-  // ⚠ 挂两份时 symbol id 在整个文档里重号，浏览器只认头一个；漏挂则 <use> 解析不到
-  // 任何目标，图标静默消失而元素还在
+  /** 验证同一文档内多个舞台仅挂载一份精灵宿主。 */
   it('同一个 DOM 文档里只挂一次', () => {
     const first = render()
     const second = render()
@@ -513,6 +563,7 @@ describe('sprite 宿主', () => {
     expect(spriteCount(second)).toBe(0)
   })
 
+  /** 验证持有者卸载后其他已挂载舞台会接管精灵宿主。 */
   it('拥有者卸载后已挂载的下一个舞台立即接手', async () => {
     const first = render()
     const second = render()
@@ -527,7 +578,9 @@ describe('sprite 宿主', () => {
   })
 })
 
+/** 验证节点层的渲染过滤、运行态分发与渐变前缀隔离。 */
 describe('节点层', () => {
+  /** 验证每个节点对应一个节点渲染组件实例。 */
   it('每个节点一个节点件，样式按 styleId 取', () => {
     const boxes = render().findAllComponents(Twin2dNodeBox)
 
@@ -535,7 +588,7 @@ describe('节点层', () => {
     expect((boxes[0]?.props('node') as Twin2dNode).id).toBe('a')
   })
 
-  // ⚠ 样式悬空时整个不画：造一个空壳出来会在图上留一块吃指针的透明区
+  /** 验证引用不存在样式的节点会被跳过不渲染。 */
   it('样式悬空的节点不画', () => {
     const nodes = [NODES[0], { id: 'c', styleId: 'gone', x: 0, y: 0 }]
 
@@ -544,8 +597,7 @@ describe('节点层', () => {
     expect(boxes).toHaveLength(1)
   })
 
-  // ⚠ 运行态按节点 id 取而不按下标：两个 props 各自变化时下标会错位，表现是
-  // 「状态点串到隔壁节点上」
+  /** 验证运行时状态覆盖按节点标识准确传递。 */
   it('状态覆盖按节点 id 喂到对应节点', () => {
     const live: Live = { status: { b: 'alarm' } }
 
@@ -555,6 +607,7 @@ describe('节点层', () => {
     expect(boxes[1]?.props('status')).toBe('alarm')
   })
 
+  /** 验证运行时槽位映射按节点标识准确传递。 */
   it('读数按节点 id 喂到对应节点', () => {
     const live: Live = { slots: { a: new Map([['temp', 60]]) } }
 
@@ -566,6 +619,7 @@ describe('节点层', () => {
     expect((boxes[1]?.props('slotValues') as Twin2dSlotValues).size).toBe(0)
   })
 
+  /** 验证槽位读取回调自动绑定对应节点标识。 */
   it('取数槽带上节点 id 再往下递', () => {
     const seen: string[] = []
     const live: Live = {
@@ -584,6 +638,7 @@ describe('节点层', () => {
     expect(seen).toEqual(['a/temp'])
   })
 
+  /** 验证节点实例前缀包含舞台标识与节点标识。 */
   it('实例前缀带舞台唯一标识与节点 id，同页两张图的局部渐变 id 不会撞', () => {
     const boxes = render().findAllComponents(Twin2dNodeBox)
     const firstPrefix = boxes[0]?.props('idPrefix')
@@ -596,13 +651,16 @@ describe('节点层', () => {
   })
 })
 
+/** 验证连线层的挂载与动画、状态、尺寸参数透传。 */
 describe('连线层', () => {
+  /** 验证配置的连线在连线层中渲染。 */
   it('连线画在连线层里', () => {
     const wrapper = render({ edges: [EDGE] })
 
     expect(wrapper.findAll('[data-test="edge"]')).toHaveLength(1)
   })
 
+  /** 验证流动动画开关与倍率透传给连线层。 */
   it('流动动画的总闸与倍率递给连线层', () => {
     const wrapper = render(
       { edges: [EDGE] },
@@ -614,6 +672,7 @@ describe('连线层', () => {
     )
   })
 
+  /** 验证连线运行时状态按连线标识传递。 */
   it('连线运行态按连线 id 喂', () => {
     const live: Live = {
       edges: { e1: { active: false, reversed: false, label: '' } },
@@ -626,6 +685,7 @@ describe('连线层', () => {
     )
   })
 
+  /** 验证连线层 viewBox 与画布尺寸一致。 */
   it('连线层按画布尺寸出 viewBox', () => {
     const wrapper = render({ edges: [EDGE] })
 
@@ -633,8 +693,7 @@ describe('连线层', () => {
   })
 })
 
-// ⚠ 一张普通对象上 `slots['constructor']` 取到的是 `Object` 构造函数而不是 undefined，
-// `?? EMPTY_SLOTS` 兜不住它（函数不是 nullish），下游 `.get()` 当场 TypeError 整块白掉
+/** 验证节点标识与原型属性同名时的安全渲染与读数绑定。 */
 describe('实体 id 撞上原型链上的名字', () => {
   const SLOT_STYLE = {
     id: 'ns-slot',
@@ -647,8 +706,6 @@ describe('实体 id 撞上原型链上的名字', () => {
         id: 'frame',
         kind: 'box',
         size: { w: 100, h: 60 },
-        // ⚠ 这条 `when` 是这两条用例的要害：条件求值会对读数表调 `.get()`，
-        // 表里落进一个 `Object` 构造函数时正是在这儿 TypeError，整块大屏白掉
         children: [
           {
             id: 'val',
@@ -664,6 +721,7 @@ describe('实体 id 撞上原型链上的名字', () => {
     { id: 'constructor', styleId: 'ns-slot', x: 0, y: 0, w: 100, h: 60 },
   ]
 
+  /** 验证名为 constructor 的无读数节点可正常渲染。 */
   it('叫 constructor 的节点一个读数都没绑时照常画，不从原型链上拿到函数', () => {
     const over: Overrides = { styles: [SLOT_STYLE], nodes: PROTO_NODE }
     const values = twin2dValues(docOf(over), {})
@@ -677,6 +735,7 @@ describe('实体 id 撞上原型链上的名字', () => {
     expect(wrapper.text()).not.toContain('60')
   })
 
+  /** 验证名为 constructor 的节点绑定读数后正常展示数值。 */
   it('绑上读数之后照常画出它自己那一份', () => {
     const over: Overrides = { styles: [SLOT_STYLE], nodes: PROTO_NODE }
     const values = twin2dValues(docOf(over), { nodeValues: [{ value: 60 }] })

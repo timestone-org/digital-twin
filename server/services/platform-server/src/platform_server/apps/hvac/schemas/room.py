@@ -1,4 +1,4 @@
-"""房间面的入参与出参。"""
+"""定义房间管理相关的入参与出参数据模型。"""
 
 import uuid
 
@@ -12,7 +12,7 @@ from platform_server.apps.hvac.schemas.common import (
 
 
 class RoomOut(OutputModel):
-    """房间详情。`ac_unit_count` 是这个热力空间里的空调台数。"""
+    """房间详情及空调数量响应模型。"""
 
     id: uuid.UUID
     name: str
@@ -23,14 +23,14 @@ class RoomOut(OutputModel):
 
 
 class RoomCreateIn(InputModel):
-    """建房间。房间必定属于某个车间。"""
+    """创建房间的请求模型。"""
 
     workshop_id: uuid.UUID
     name: Label
 
 
 class RoomUpdateIn(InputModel):
-    """改房间。给了 `workshop_id` 就是把整间房连同里面的空调挪到别的车间。"""
+    """更新房间的请求模型。"""
 
     name: Label | None = None
     workshop_id: uuid.UUID | None = None

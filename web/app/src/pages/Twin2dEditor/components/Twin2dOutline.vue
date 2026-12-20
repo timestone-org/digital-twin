@@ -1,16 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 左栏大纲：节点 / 连线 / 标注 / 样式四段可折叠列表。点一行选中，
- * Ctrl / ⌘ 点加选，每一段的动作条对**这一段当前选中的那一批**生效。
- *
- * ⚠ 样式那一段接的是 `styleFocus` 那条轴，与前三段的 `pick` **并行**，互不清空：
- * 合成一条的话「选着一个节点、同时编着它用的样式」就成了二选一，而那正是常态。
- * ⚠ 一切改动都由 ops 算出整份新配置再上抛（前三段走 R10 的三支，样式那两类走
- * `styleOps`），本层一个数组都不自己改：「恢复内置」= 删掉文档里那条同 id 的覆盖
- * （§13.4），在这一层就地删就是把那条口径复制出第二份。
- * ⚠ 每行都画主名加副名两段：只画 id 的话几十行下来认不出谁是谁。
- * ⚠ 层序即文档序，也是数组绑定的行号：动一次等于把它与相邻那条的取值来源对调，
- * 所以一律走 `change` 交给文档态重派绑定，不在这里就地改数组。
+ * @fileoverview 左栏大纲面板，展示节点、连线、标注与样式四段可折叠列表及对应批量操作。
  */
 import type { Pt, Twin2dConfig, Twin2dMarkKind } from '@dt/twin2d'
 import { DtButton, DtEmpty, DtIcon } from '@dt/ui'
@@ -95,7 +85,7 @@ const emit = defineEmits<{
   change: [config: Twin2dConfig]
 }>()
 
-/** 四档来路各自的徽标；大纲只列文档里那些，所以只会落到中间两档。 */
+// 样式来源徽标文案映射
 const ORIGIN_BADGES: Readonly<Record<Twin2dStyleOrigin, string>> = {
   builtin: '内置',
   override: '覆盖内置',
@@ -103,7 +93,7 @@ const ORIGIN_BADGES: Readonly<Record<Twin2dStyleOrigin, string>> = {
   missing: '',
 }
 
-/** 四档层序按「越靠后画得越上」摆：置顶在最左，置底在最右。 */
+// 层序调整动作定义
 const ORDER_MOVES: readonly {
   move: Twin2dOrderMove
   icon: string
@@ -115,7 +105,7 @@ const ORDER_MOVES: readonly {
   { move: 'back', icon: 'align-bottom', label: '置底' },
 ]
 
-/** 标注那一段的三枚「新加」键。 */
+// 新增标注按钮定义
 const MARK_ADDS: readonly {
   kind: Twin2dMarkKind
   label: string
@@ -146,10 +136,9 @@ function toggle(key: string): void {
 }
 
 /**
- * 复制这一段选中的那一批；副本按一格栅格错开。
- * ⚠ 连线那一类没有可加的位移（位置由两端定），副本与原件完全重合。
- * @param kind 这一类
- * @param ids 这一批
+ * 复制指定类别下选中的实体并生成错开副本。
+ * @param kind 实体类别
+ * @param ids 选中的实体 id 列表
  */
 function copyOf(kind: Twin2dPickKind, ids: readonly string[]): Twin2dCopied {
   const step = props.config.canvas.grid
@@ -180,10 +169,8 @@ function onAddMark(kind: Twin2dMarkKind): void {
 }
 
 /**
- * 删掉这一段选中的那一批。
- * ⚠ 悬空的选中由页面那道 `prune` 摘，不在这里清：删节点会连带删掉挂在它上头的
- * 连线，只清被点名的那一类就会在连线那条轴上留下已经不存在的 id。
- * @param kind 这一类
+ * 删除指定类别下选中的实体。
+ * @param kind 实体类别
  */
 function onRemove(kind: Twin2dPickKind): void {
   const ids = props.selection.idsOf(kind)
@@ -206,12 +193,11 @@ function onOrder(kind: Twin2dPickKind, move: Twin2dOrderMove): void {
 }
 
 /**
- * 造一枚动作键。
- * ⚠ 危险色按键名认：两段的删除都叫 `remove`，另开一个字段就是第二处真源。
- * @param key 动作名，也是它的测试钩子后缀
- * @param label 可读名，进 aria-label 与悬浮提示
- * @param icon 图标
- * @param run 按下去做什么
+ * 构造单枚大纲动作按钮描述符。
+ * @param key 动作标识
+ * @param label 按钮可读名称
+ * @param icon 按钮图标名
+ * @param run 点击回调
  */
 function action(
   key: string,
@@ -255,10 +241,8 @@ function originOf(kind: Twin2dStyleKind, id: string): Twin2dStyleOrigin {
 }
 
 /**
- * 「删除」那一档的可读名：还有实体在用就把数目说出来。
- * ⚠ 样式删了，用它的节点不跟着删，只是再也解析不出样式——画面上那几个整个不见了。
- * 不把数目说出来，用户就是在没有提示的情况下按下去的。
- * @param kind 哪条样式轴
+ * 生成样式删除动作的可读提示文案，包含当前引用数量。
+ * @param kind 样式类别
  * @param id 样式 id
  */
 function dropLabel(kind: Twin2dStyleKind, id: string): string {
@@ -288,25 +272,21 @@ function dropEdgeStyle(config: Twin2dConfig, id: string): Twin2dConfig {
 }
 
 /**
- * 复制落定：焦点转到副本上，好接着改它的名字。
- * @param kind 哪条样式轴
- * @param added 复制的结果
+ * 提交样式复制结果并聚焦到新副本。
+ * @param kind 样式类别
+ * @param added 复制结果
  */
 function onStyleCopy(kind: Twin2dStyleKind, added: Twin2dAdded): void {
   emit('change', added.config)
-  // ⚠ 加不进去时不动焦点：交一个落不到实处的 id 出去，右栏会画一份不存在的样式
   if (added.id !== null) props.selection.focusStyle(kind, added.id)
 }
 
 /**
- * 样式那一段的一条：行、来路徽标与两枚动作键。
- * ⚠ 覆盖内置的那一档给「恢复内置」、自建的那一档给「删除」——两档摆同一个按钮会让
- * 用户以为自建样式也能恢复，而它删掉就没了。两者落到同一支 `remove*`：同 id 有内置
- * 兜底时，删掉那条覆盖**就是**恢复内置（§13.4）。
- * @param kind 哪条样式轴
- * @param style 这一份样式
- * @param copy 复制这一类样式的那一支
- * @param drop 删这一类样式的那一支
+ * 构建样式段中的单条展示项及其动作按钮。
+ * @param kind 样式类别
+ * @param style 样式对象
+ * @param copy 复制样式的操作函数
+ * @param drop 删除或恢复样式的操作函数
  */
 function styleEntry<T extends { id: string; name: string }>(
   kind: Twin2dStyleKind,
@@ -316,6 +296,7 @@ function styleEntry<T extends { id: string; name: string }>(
 ): StyleEntry {
   const focus = props.selection.styleFocus.value
   const origin = originOf(kind, style.id)
+  /** 删除或恢复当前样式并提交新配置。 */
   const away = (): void => emit('change', drop(props.config, style.id))
   return {
     row: {

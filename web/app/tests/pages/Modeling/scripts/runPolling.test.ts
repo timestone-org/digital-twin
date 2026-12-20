@@ -1,7 +1,4 @@
-/**
- * @fileoverview 运行轮询：终态停表、失败也接着试、换一次运行看时旧回包不覆盖
- * 新的、节点结果拉过就缓存。
- */
+/** @fileoverview 运行轮询的启停、并发隔离、退避重试与节点预览缓存行为。 */
 import type { ModelingNodeRun, ModelingRun } from '@dt/contracts'
 import * as ui from '@dt/ui'
 import { mount } from '@vue/test-utils'
@@ -12,8 +9,12 @@ import { BizError } from '@/api/client'
 import * as modeling from '@/api/modeling'
 import { useRunPolling } from '@/pages/Modeling/Canvas/scripts/useRunPolling'
 
-const STAMP = '2026-01-01T00:00:00.000Z'
+const STAMP = '2026-01-01T00:00:00.000Z' // 测试用固定 UTC 时间戳
 
+/**
+ * 构造测试用建模运行记录。
+ * @param over 需要覆盖的运行字段
+ */
 function run(over: Partial<ModelingRun> = {}): ModelingRun {
   return {
     id: 'r1',
@@ -35,6 +36,7 @@ function run(over: Partial<ModelingRun> = {}): ModelingRun {
   }
 }
 
+/** 创建并挂载提示消息桩对象。 */
 function toaster() {
   const toast = {
     info: vi.fn(),
@@ -49,10 +51,12 @@ function toaster() {
   return toast
 }
 
+/** 挂载使用运行轮询组合函数的测试宿主组件。 */
 function setup() {
   let runner!: ReturnType<typeof useRunPolling>
   const wrapper = mount(
     defineComponent({
+      /** 初始化运行轮询实例并返回空渲染函数。 */
       setup() {
         runner = useRunPolling()
         return () => h('div')
@@ -71,7 +75,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证运行监控轮询的启停、切换隔离与卸载清理行为。 */
 describe('盯着一次运行', () => {
+  /** 验证停止轮询后迟到的成功响应不会恢复状态或轮询。 */
   it('停表后同一运行的迟到成功回包不能恢复状态或轮询', async () => {
     let finish: ((value: ModelingRun) => void) | undefined
     const get = vi.spyOn(modeling, 'getModelingRun').mockImplementation(
@@ -92,6 +98,7 @@ describe('盯着一次运行', () => {
     wrapper.unmount()
   })
 
+  /** 验证切换运行后迟到的取消回执不会覆盖当前运行。 */
   it('切换运行后迟到取消回执不替换当前运行', async () => {
     let finish: ((value: ModelingRun) => void) | undefined
     vi.spyOn(modeling, 'cancelModelingRun').mockImplementation(
@@ -110,6 +117,7 @@ describe('盯着一次运行', () => {
     wrapper.unmount()
   })
 
+  /** 验证自动发布未完成时持续轮询并在完成后停止。 */
   it('训练成功但自动发布仍在进行时继续轮询，发布完成后停止', async () => {
     const get = vi
       .spyOn(modeling, 'getModelingRun')
@@ -127,6 +135,7 @@ describe('盯着一次运行', () => {
     wrapper.unmount()
   })
 
+  /** 验证发起训练并发布时透传自动发布意图参数。 */
   it('训练并发布将自动发布意图提交给服务端', async () => {
     const start = vi
       .spyOn(modeling, 'startModelingRun')
@@ -137,6 +146,7 @@ describe('盯着一次运行', () => {
     wrapper.unmount()
   })
 
+  /** 验证运行中状态会按间隔持续轮询。 */
   it('还在跑就一拍一拍地问', async () => {
     const get = vi
       .spyOn(modeling, 'getModelingRun')
@@ -150,6 +160,7 @@ describe('盯着一次运行', () => {
     expect(get).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证运行进入终态后停止继续轮询。 */
   it('跑完了就停表——不然一个开着的画布能整夜打请求', async () => {
     const get = vi
       .spyOn(modeling, 'getModelingRun')
@@ -164,6 +175,7 @@ describe('盯着一次运行', () => {
     expect(runner.run.value?.status).toBe('succeeded')
   })
 
+  /** 验证初始即为终态的运行不会启动轮询。 */
   it('已经是终态的运行根本不开表', async () => {
     const get = vi.spyOn(modeling, 'getModelingRun')
     const { runner } = setup()
@@ -174,6 +186,7 @@ describe('盯着一次运行', () => {
     expect(get).not.toHaveBeenCalled()
   })
 
+  /** 验证单次轮询失败后仍会安排后续重试。 */
   it('一次问失败不打断用户，下一拍接着试', async () => {
     const get = vi
       .spyOn(modeling, 'getModelingRun')
@@ -188,6 +201,7 @@ describe('盯着一次运行', () => {
     expect(get).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证切换监听目标后旧运行的迟到响应不会覆盖当前状态。 */
   it('换一次运行看之后，上一轮晚到的回包不许盖回去', async () => {
     const settles: ((value: ModelingRun) => void)[] = []
     vi.spyOn(modeling, 'getModelingRun').mockImplementation(
@@ -208,6 +222,7 @@ describe('盯着一次运行', () => {
     expect(runner.run.value?.status).toBe('failed')
   })
 
+  /** 验证卸载时在途请求失败后不再安排后续轮询。 */
   it('卸载时那一拍还在飞，它落地之后也不许再排下一拍', async () => {
     const fails: ((reason: Error) => void)[] = []
     const get = vi.spyOn(modeling, 'getModelingRun').mockImplementation(
@@ -221,13 +236,13 @@ describe('盯着一次运行', () => {
     runner.watchRun(run({ status: 'running' }))
     await vi.advanceTimersByTimeAsync(1000)
     wrapper.unmount()
-    // 卸载把在飞的那次 abort 掉，于是它以 reject 落地
     fails[0]?.(new Error('已取消'))
     await vi.advanceTimersByTimeAsync(10_000)
 
     expect(get).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证组件卸载后停止轮询且不再发起请求。 */
   it('组件卸下时停表，卸载之后不再打请求', async () => {
     const get = vi
       .spyOn(modeling, 'getModelingRun')
@@ -242,7 +257,9 @@ describe('盯着一次运行', () => {
   })
 })
 
+/** 验证节点结果预览的缓存、并发读取与切换清理行为。 */
 describe('节点结果', () => {
+  /** 构造测试用节点运行结果。 */
   function nodeRun(): ModelingNodeRun {
     return {
       node_id: 'n1',
@@ -261,6 +278,7 @@ describe('节点结果', () => {
     }
   }
 
+  /** 验证同一节点的预览结果读取一次后命中缓存。 */
   it('拉过一次就缓存，同一个节点不重复拉', async () => {
     const get = vi
       .spyOn(modeling, 'getModelingNodeRun')
@@ -275,6 +293,7 @@ describe('节点结果', () => {
     expect(runner.previews.value.get('n1')?.preview).toEqual({ kind: 'frame' })
   })
 
+  /** 验证未监听任何运行时拉取节点结果为空操作。 */
   it('还没有在看任何一次运行时，拉结果是个空操作', async () => {
     const get = vi.spyOn(modeling, 'getModelingNodeRun')
     const { runner } = setup()
@@ -284,6 +303,7 @@ describe('节点结果', () => {
     expect(get).not.toHaveBeenCalled()
   })
 
+  /** 验证切换运行后迟到的节点预览不会写入新运行缓存。 */
   it('切换运行后迟到节点预览不写入新运行缓存', async () => {
     let finish: ((value: ModelingNodeRun) => void) | undefined
     vi.spyOn(modeling, 'getModelingNodeRun').mockImplementation(
@@ -302,6 +322,7 @@ describe('节点结果', () => {
     wrapper.unmount()
   })
 
+  /** 验证多节点并发读取预览且切换运行时全部中止不回填。 */
   it('不同节点预览并发读取，取消时逐一中止且不回填', async () => {
     const finishes: ((value: ModelingNodeRun) => void)[] = []
     const get = vi.spyOn(modeling, 'getModelingNodeRun').mockImplementation(
@@ -325,6 +346,7 @@ describe('节点结果', () => {
     wrapper.unmount()
   })
 
+  /** 验证切换运行后清空上一运行的预览缓存。 */
   it('换一次运行看，缓存跟着清掉', async () => {
     vi.spyOn(modeling, 'getModelingNodeRun').mockResolvedValue(nodeRun())
     const { runner } = setup()
@@ -337,7 +359,9 @@ describe('节点结果', () => {
   })
 })
 
+/** 验证运行轮询在状态切换、4xx 终止与连续失败退避下的边界行为。 */
 describe('运行轮询的边角', () => {
+  /** 验证旧运行的发布收尾响应不会覆盖新发起的训练。 */
   it('发布收尾那一拍不吞掉在飞的新一次训练', async () => {
     let finishStart: ((value: ModelingRun) => void) | undefined
     vi.spyOn(modeling, 'startModelingRun').mockImplementation(
@@ -361,6 +385,7 @@ describe('运行轮询的边角', () => {
     wrapper.unmount()
   })
 
+  /** 验证运行完成时刻仍在途的节点结果仍会写入缓存。 */
   it('运行刚跑完时在飞的节点结果照样落进缓存', async () => {
     let finish: ((value: ModelingNodeRun) => void) | undefined
     vi.spyOn(modeling, 'getModelingRun').mockResolvedValue(
@@ -383,6 +408,7 @@ describe('运行轮询的边角', () => {
     wrapper.unmount()
   })
 
+  /** 验证遇到 4xx 错误后停止轮询并记录陈旧原因。 */
   it('运行没了（4xx）就停表并标出界面停在旧状态', async () => {
     const get = vi
       .spyOn(modeling, 'getModelingRun')
@@ -397,6 +423,7 @@ describe('运行轮询的边角', () => {
     wrapper.unmount()
   })
 
+  /** 验证连续请求失败时轮询间隔逐步退避。 */
   it('连着失败就逐次放慢，不是一秒一次打到天亮', async () => {
     const get = vi
       .spyOn(modeling, 'getModelingRun')
@@ -412,7 +439,9 @@ describe('运行轮询的边角', () => {
   })
 })
 
+/** 验证节点结果后台预取失败与用户主动重试的交互契约。 */
 describe('节点结果的后台预取', () => {
+  /** 验证后台预取失败静默记录原因且不重复拉取。 */
   it('预取失败不弹红条，记下原因，也不跟着每拍重拉', async () => {
     const toast = toaster()
     const get = vi
@@ -430,6 +459,7 @@ describe('节点结果的后台预取', () => {
     wrapper.unmount()
   })
 
+  /** 验证用户主动打开节点结果时忽略预取失败记录并重新拉取。 */
   it('用户亲手点开时不受预取失败影响，照样重拉', async () => {
     const toast = toaster()
     const get = vi
@@ -450,6 +480,10 @@ describe('节点结果的后台预取', () => {
   })
 })
 
+/**
+ * 按节点标识构造测试用节点运行结果。
+ * @param nodeId 节点标识
+ */
 function nodeRunOf(nodeId: string): ModelingNodeRun {
   return {
     node_id: nodeId,

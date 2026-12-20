@@ -1,4 +1,4 @@
-"""HTTP 与已有驱动共用接口、快照及归档四元组，并分别装配网络策略。"""
+"""验证 HTTP 驱动接口能力、编码契约及与 PLC 独立的网络策略。"""
 
 import asyncio
 
@@ -17,6 +17,7 @@ from timeseries import split_value
 
 
 def test_registered_http_driver_has_only_poll_read_capabilities() -> None:
+    """验证已注册 HTTP 驱动仅声明轮询只读能力。"""
     driver = create_driver(
         "http", DriverConnection(endpoint="http://127.0.0.1:18080/data")
     )
@@ -29,6 +30,7 @@ def test_registered_http_driver_has_only_poll_read_capabilities() -> None:
 
 
 def _source() -> PlanSource:
+    """构造测试用 HTTP 采集数据源定义。"""
     return PlanSource(
         source_id="0192f000-0000-7000-8000-000000000001",
         code="http-test",
@@ -52,6 +54,7 @@ def _source() -> PlanSource:
 
 
 def test_http_plan_preserves_point_identity_type_and_archive_settings() -> None:
+    """验证 HTTP 采集计划序列化往返保留点位标识、类型与归档配置。"""
     source = _source()
     roundtrip = PlanSource.model_validate_json(source.model_dump_json())
     assert roundtrip == source
@@ -63,6 +66,7 @@ def test_http_plan_preserves_point_identity_type_and_archive_settings() -> None:
 
 
 def test_http_reading_has_the_existing_snapshot_and_archive_encoding() -> None:
+    """验证 HTTP 读数复用既有的快照与归档编码规则。"""
     assert encode_fields({"temperature": (21.5, 1787544300000, "good")}) == {
         "temperature": '{"value":21.5,"ts_ms":1787544300000,"quality":"good"}'
     }
@@ -73,6 +77,10 @@ def test_http_reading_has_the_existing_snapshot_and_archive_encoding() -> None:
 def test_http_and_plc_connections_have_independent_network_policies(
     settings: Settings,
 ) -> None:
+    """验证 HTTP 与 PLC 连接各自使用独立的网络访问策略与限流器。
+
+    Args: settings。
+    """
     configured = settings.model_copy(
         update={
             "http_read_enabled": True,
@@ -113,6 +121,10 @@ def test_http_and_plc_connections_have_independent_network_policies(
 def test_empty_http_policy_cannot_reuse_plc_authorization(
     settings: Settings,
 ) -> None:
+    """验证 HTTP 网络策略为空时不会复用 PLC 的访问授权。
+
+    Args: settings。
+    """
     limiters: dict[str, RequestLimiter] = {
         "http": asyncio.Semaphore(1),
         "plc": asyncio.Semaphore(1),

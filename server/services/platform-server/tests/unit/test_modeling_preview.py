@@ -125,10 +125,7 @@ def test_an_unknown_payload_gets_an_honest_placeholder() -> None:
 
 
 def test_a_metrics_summary_is_capped_by_bytes_too() -> None:
-    """非帧摘要走的是另一条分支，同样必须压进字节上限。
-
-    ⚠ 大键黑名单摘不动的东西（这里是混淆矩阵）不会让它自己变小。
-    """
+    """验证指标摘要超限时会被压缩到字节预算内。"""
     summary = preview.summarize(metrics_with_big_matrix(260))
     assert byte_size(summary) > preview.PREVIEW_MAX_BYTES
     fitted, truncated = preview.fit_budget(summary)
@@ -156,12 +153,7 @@ def test_stripping_that_is_not_enough_falls_to_the_last_tier() -> None:
 
 
 def test_stripping_keeps_the_keys_the_publish_path_reads() -> None:
-    """降档摘的是画图用的大键，`kind`/`task`/`metrics` 必须原样留下。
-
-    ⚠ 这三个键是黑名单守着的：改成白名单的话，`model_service._metrics_of` 读
-    `preview["metrics"]["metrics"]` 会取到空字典，发布出去的模型版本指标全空、
-    后端不报错、界面只是一片空白。
-    """
+    """验证摘要降档保留发布路径所需的摘要类型与核心指标键。"""
     summary = preview.summarize(metrics_with_big_pairs(30_000))
     assert byte_size(summary) > preview.PREVIEW_MAX_BYTES
     fitted, truncated = preview.fit_budget(summary)

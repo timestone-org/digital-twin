@@ -25,10 +25,11 @@ from platform_server.apps.modeling.schemas.pipeline_folder import (
 )
 from platform_server.apps.modeling.services.constraints import violates
 
-_SIBLING_NAME = "uq_modeling_pipeline_folders_parent_id_name"
+_SIBLING_NAME = "uq_modeling_pipeline_folders_parent_id_name"  # 同级重名约束
 
 
 def _present(row: ModelingPipelineFolder, count: int) -> PipelineFolderOut:
+    """将文件夹记录转换为对外输出模型。Args: row, count。"""
     return PipelineFolderOut(
         id=row.id,
         name=row.name,
@@ -40,6 +41,7 @@ def _present(row: ModelingPipelineFolder, count: int) -> PipelineFolderOut:
 
 
 async def _persist(session: AsyncSession) -> None:
+    """提交文件夹变更并映射同级重名冲突。Args: session。"""
     try:
         await session.flush()
     except IntegrityError as error:

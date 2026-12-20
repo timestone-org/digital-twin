@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 右区的对话面板：驾驶舱标题栏（当前对话与回合状态）、时间线、输入区。
- * 与助手面板同一形态，时间线与输入框的壳都是共用件。
- *
- * ⚠ `--ai-edge` 在这里的根上再声明一遍：助手把它声明在 `.ai-panel` 上，
- * 这一页不套那层壳，标题栏与输入区的两条发光线引的都是这一份。
- */
+/** @fileoverview 对话主面板，汇总当前对话标题状态、消息时间线与输入区。 */
 import { computed, ref, onScopeDispose, provide } from 'vue'
 import { LIVE_SOURCES, createLiveSources } from '../scripts/liveSources'
 import { livePointOfStep } from '@/features/knowledgeChat/liveTools'
@@ -31,18 +25,19 @@ import KnowledgeMascot from '@/features/knowledge/components/KnowledgeMascot.vue
 import KnowledgeChatComposer from './KnowledgeChatComposer.vue'
 
 const props = defineProps<{
-  /** 这一页的那段对话，由页面持有；面板只把它接到时间线与输入区上。 */
+  /** 当前页持有的对话会话对象。 */
   chat: KnowledgeConversation
-  /** 当前对话的显示名；没选中时 null，标题栏写「新对话」。 */
+  /** 当前对话标题，未选中时为 null。 */
   title: string | null
-  /** 空态里可点的几句开场。 */
+  /** 空态可点击的快捷开场提问。 */
   starters: readonly string[]
-  /** 这套部署接了语音识别：输入区多一枚麦克风键。 */
+  /** 是否启用语音输入能力。 */
   speechEnabled: boolean
+  /** 允许自动订阅的活跃实时卡片上限。 */
   liveCardLimit?: number | undefined
-  /** 范围选择器能选的库。 */
+  /** 可供选择的知识库列表。 */
   bases: readonly KnowledgeBase[]
-  /** 这次对话的检索范围；null = 全部知识库。 */
+  /** 当前对话的检索范围，null 表示全部知识库。 */
   scope: readonly KnowledgeChatScopeBase[] | null
 }>()
 
@@ -82,6 +77,10 @@ const emit = defineEmits<{
   send: [text: string, effort?: KnowledgeReasoningEffort | undefined]
   scope: [ids: string[] | null]
 }>()
+/**
+ * 发送消息并重置当次选择的思考强度。
+ * @param text 待发送的问题文本
+ */
 function send(text: string): void {
   emit('send', text, effort.value === 'default' ? undefined : effort.value)
   effort.value = 'default'
@@ -100,7 +99,6 @@ function send(text: string): void {
       <span class="chat-panel__where" :title="title ?? '新对话'">{{
         title ?? '新对话'
       }}</span>
-      <!-- 反问期间回合也还跑着，先认「等待选择」：那才是此刻要用户做的事 -->
       <DtTag v-if="chat.isAsking.value" intent="warning" size="sm">
         等待选择
       </DtTag>
@@ -168,8 +166,6 @@ function send(text: string): void {
       transparent 74%
     ),
     var(--surface-panel);
-  /* 两条发光分隔线共用的一笔。⚠ 用强调色的 rgb 伴生变量拼出来，
-     换主题时跟着全局强调色走，不携带任何一种固定色相 */
   --ai-edge: linear-gradient(
     90deg,
     transparent,
@@ -259,7 +255,6 @@ function send(text: string): void {
   letter-spacing: 0.015em;
 }
 
-/* 消息列钉在可读的宽度上居中：铺满整块面板时一行有一千多像素，读起来要甩头 */
 .chat-panel :deep(.ai-stream__list) {
   max-width: 56rem;
   margin-inline: auto;

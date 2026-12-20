@@ -1,8 +1,5 @@
 /**
- * @fileoverview 契约：公开态的跨屏跳转句柄就是**目标屏的公开令牌**——服务端
- * 已经把大屏 id 改写掉了（ADR-0021），这一页只负责拼公开路由。
- * ⚠ 自跳同样挡在宿主里：`router.push` 到同一路由既不重载也不报错，
- * 表现正好是这套里最不想要的那种「点了没反应」。
+ * @fileoverview 公开大屏跨屏跳转的路由拼接与自跳拦截验证。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -14,7 +11,7 @@ import type { PublicDashboardPayload } from '@dt/contracts'
 import { __resetDashboardBootstrap } from '@/bootstrap/dashboard'
 import PublicDashboard from '@/pages/PublicDashboard/index.vue'
 
-const TOKEN = 'tok-self'
+const TOKEN = 'tok-self' // 当前公开大屏访问票据
 const push = vi.fn()
 
 vi.mock('vue-router', () => ({
@@ -42,7 +39,6 @@ vi.mock('@/composables/useRealtimeChannel', () => ({
   closeRealtimeChannel: vi.fn(),
 }))
 
-// ⚠ 显式给出签名：`vi.fn()` 不带类型时返回 any，转手一层就成了 unsafe return
 const getPublicDashboard =
   vi.fn<
     (token: string, signal?: AbortSignal) => Promise<PublicDashboardPayload>
@@ -53,7 +49,10 @@ vi.mock('@/api/dashboardShare', () => ({
     getPublicDashboard(token, signal),
 }))
 
-/** 一张只摆了一块可点文字的公开屏，文字上挂一条跳转规则。 */
+/**
+ * 构造包含单条跳转规则的公开大屏载荷。
+ * @param target 跳转目标的公开令牌。
+ */
 function payloadJumpingTo(target: string): PublicDashboardPayload {
   return {
     name: '总览屏',
@@ -99,7 +98,10 @@ beforeEach(() => {
   __resetDashboardBootstrap()
 })
 
-/** 挂上页面并点那块可点的模块。 */
+/**
+ * 挂载公开大屏并点击触发跳转的模块。
+ * @param target 跳转目标的公开令牌。
+ */
 async function clickTheModule(target: string) {
   getPublicDashboard.mockResolvedValue(payloadJumpingTo(target))
   const wrapper = mount(PublicDashboard)
@@ -111,7 +113,9 @@ async function clickTheModule(target: string) {
   return wrapper
 }
 
+/** 验证公开态跨屏跳转行为。 */
 describe('公开态跨屏跳转', () => {
+  /** 验证点击配置跳转规则的模块会导航到目标公开路由。 */
   it('点配了跳转规则的模块，跳到目标屏的公开路由', async () => {
     const wrapper = await clickTheModule('tok-other')
 
@@ -122,6 +126,7 @@ describe('公开态跨屏跳转', () => {
     wrapper.unmount()
   })
 
+  /** 验证跳转目标为当前屏时不触发导航。 */
   it('目标就是当前这张屏时一次都不跳', async () => {
     const wrapper = await clickTheModule(TOKEN)
 
@@ -129,9 +134,8 @@ describe('公开态跨屏跳转', () => {
     wrapper.unmount()
   })
 
+  /** 验证空目标跳转规则不触发导航。 */
   it('跳不到的规则服务端压根不下发，这里不必再判一次', async () => {
-    // 目标是空串（服务端只会在改写不出令牌时整条丢掉，不会留空目标），
-    // 引擎照旧把空句柄当成「还没挑目标」——不叫宿主，也就不会跳去 404
     const wrapper = await clickTheModule('')
 
     expect(push).not.toHaveBeenCalled()

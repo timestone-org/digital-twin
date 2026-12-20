@@ -1,4 +1,4 @@
-"""真实 PostgreSQL 上验证候选提交的版本与命令回执。"""
+"""验证批量节点编辑的版本推进、原子回滚与命令回执幂等契约。"""
 
 import asyncio
 import uuid
@@ -44,6 +44,7 @@ pytestmark = pytest.mark.requires_postgres
 async def test_replayed_batch_preserves_version_and_payload(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证重复提交相同编辑命令保留版本与回执摘要。Args: app_client。"""
     dash = await make_dashboard(
         app_client, project_id=await make_project(app_client)
     )
@@ -90,6 +91,10 @@ async def _assert_conflicts(
     headers: dict,
     version: int,
 ) -> None:
+    """断言同键异参与过期版本编辑均返回冲突。
+
+    Args: app_client, url, batch, headers, version。
+    """
     batch["edits"][0]["set_config"]["text"] = "异参"
     conflict = await app_client.post(
         url + ":apply-node-edits", json=batch, headers=headers
@@ -110,6 +115,7 @@ async def _assert_conflicts(
 async def test_invalid_second_edit_rolls_back_entire_batch(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证批次中后续编辑非法时回滚全部修改且不留回执。Args: app_client。"""
     dash = await make_dashboard(
         app_client, project_id=await make_project(app_client)
     )
@@ -152,6 +158,7 @@ async def test_invalid_second_edit_rolls_back_entire_batch(
 async def test_patch_config_updates_info_card_item_without_replacing_siblings(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证局部配置补丁仅更新目标项而不覆盖兄弟项。Args: app_client。"""
     dash = await make_dashboard(
         app_client, project_id=await make_project(app_client)
     )
@@ -214,6 +221,7 @@ async def test_patch_config_updates_info_card_item_without_replacing_siblings(
 
 @pytest.mark.usefixtures("_require_postgres")
 async def test_concurrent_retries_share_one_committed_version(settings) -> None:
+    """验证并发重试同一编辑命令只提交一次并共享版本。Args: settings。"""
     database = Database(
         dsn=settings.dsn(), search_path=settings.postgres_schema
     )
@@ -236,6 +244,7 @@ async def test_concurrent_retries_share_one_committed_version(settings) -> None:
         )
 
         async def submit():
+            """提交单次节点编辑批次并返回回执。"""
             async with database.session() as session:
                 return await apply_edits(session, identity, batch, catalog)
 
@@ -258,6 +267,7 @@ async def test_concurrent_retries_share_one_committed_version(settings) -> None:
 
 
 async def _seed_concurrent_dashboard(database, catalog):
+    """创建用于并发编辑回执测试的大屏与节点。Args: database, catalog。"""
     async with database.session() as session:
         project = await project_service.create_project(
             session,

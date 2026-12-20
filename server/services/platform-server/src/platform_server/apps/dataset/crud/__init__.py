@@ -1,4 +1,4 @@
-"""数据访问层。只做查询与挂载实体，**不提交**——事务边界归 service 层。"""
+"""聚合导出台账与公式域的数据访问对象及查询数据结构。"""
 
 from platform_server.apps.dataset.crud import retention as retention_crud
 from platform_server.apps.dataset.crud.column import (

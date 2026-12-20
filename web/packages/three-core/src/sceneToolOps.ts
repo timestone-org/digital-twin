@@ -1,7 +1,4 @@
-/**
- * @fileoverview 场景工具里直接操作 three 的那几支：并包围盒、取图、套剖切面。
- * 与 `useSceneTools` 分开放——那边只管状态与响应，这里只管对场景做什么。
- */
+/** @fileoverview 场景工具中的测量绘制、包围盒计算、截图导出与剖切面应用。 */
 import {
   clipPlaneFor,
   screenshotFileName,
@@ -16,7 +13,12 @@ import { sceneExporter } from './host'
 import { disposeSceneGraph, type SceneCore } from './sceneCore'
 import { ACCENT_COLOR_TOKEN, resolveColorSpec } from './themeColor'
 
-/** 按当前测点绘制端点与连线，返回本轮测量图形的释放动作。 */
+/**
+ * 绘制测量端点与连线并返回清理回调。
+ * @param core 场景核心
+ * @param element 用于解析主题色的宿主元素
+ * @param points 测量点坐标列表
+ */
 export function drawMeasurement(
   core: SceneCore,
   element: HTMLElement | null,
@@ -56,7 +58,11 @@ export function drawMeasurement(
   }
 }
 
-/** 把一组节点名并成一个包围盒；一个都找不到时给 null。 */
+/**
+ * 计算指定名称节点集合的合并包围盒。
+ * @param index 节点名称索引
+ * @param names 目标节点名称列表
+ */
 export function boxOfNames(
   index: NodeIndex,
   names: readonly string[],
@@ -72,7 +78,11 @@ export function boxOfNames(
   return found ? box : null
 }
 
-/** 导出当前画面。 */
+/**
+ * 导出当前场景画面为图片文件。
+ * @param core 场景核心
+ * @param title 截图文件标题
+ */
 export async function saveScreenshot(
   core: SceneCore | null,
   title: string,
@@ -109,7 +119,12 @@ export async function saveScreenshot(
   }
 }
 
-/** 按当前轴与位置重算剖切面并套到渲染器。 */
+/**
+ * 按指定轴向与比例应用场景剖切面。
+ * @param core 场景核心
+ * @param axis 剖切轴向
+ * @param ratio 剖切位置比例
+ */
 export function applyClipping(
   core: SceneCore | null,
   axis: TwinClipAxis,

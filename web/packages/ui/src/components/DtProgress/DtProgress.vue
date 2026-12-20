@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview DtProgress —— 进度指示，条形轨道或环形描边两种呈现。
- * 取值归一与环形几何在 ./progress.ts。
+ * @fileoverview 进度指示组件，支持条形轨道与环形描边两种呈现形态及不确定进度模式。
  */
 import { computed } from 'vue'
 import { DT_CONTROL_DEFAULT_SIZE } from '@dt/contracts'
@@ -13,8 +12,7 @@ import {
   safeMax,
 } from './progress'
 
-// 未知进度时环上留出的缺口比例，转起来才看得出是在转
-const SPINNER_GAP = 0.75
+const SPINNER_GAP = 0.75 // 未知进度状态下环形的缺口比例
 
 const props = withDefaults(
   defineProps<{
@@ -39,7 +37,6 @@ const props = withDefaults(
   },
 )
 
-/** intent → 局部强调色变量，供轨道与描边共用。 */
 const accentVars = computed<Record<string, string>>(() => {
   const table: Record<DtIntent, [string, string]> = {
     primary: ['--accent-primary', '--accent-primary-rgb'],
@@ -68,7 +65,6 @@ const dashOffset = computed(() =>
     : ring.value.circumference * (1 - fraction.value),
 )
 
-/** 未知进度不报当前值：报一个假的比不报更糟。 */
 const ariaNow = computed(() =>
   props.indeterminate ? undefined : current.value,
 )
@@ -186,7 +182,6 @@ $rails: (
     animation: dt-progress-slide 1.2s ease-in-out infinite;
   }
 
-  // 描边从 12 点方向起画，SVG 的 0° 在 3 点
   &__svg {
     transform: rotate(-90deg);
   }

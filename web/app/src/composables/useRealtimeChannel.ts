@@ -1,4 +1,4 @@
-/** @fileoverview 共用的 WebSocket 连接、主题订阅与凭据生命周期，见 ADR-0014、0049。 */
+/** @fileoverview 实时连接、主题订阅与凭据生命周期管理。 */
 
 import {
   REALTIME_HANDSHAKE_REJECTED_CLOSE_CODE,
@@ -47,8 +47,7 @@ import { useAuthStore } from '@/stores/auth'
 
 export type { RealtimeErrorListener }
 
-// 浏览器用 1006 表示无关闭帧，包括 accept 前的 HTTP 拒绝。
-const ABNORMAL_CLOSE = 1006
+const ABNORMAL_CLOSE = 1006 // 异常关闭状态码
 const isRejected = ref(false)
 const rejectedCount = ref(0)
 const publicAbnormalCloses = ref(0)
@@ -67,36 +66,40 @@ let channelEpoch = 0
 const ports: DispatchPorts = {
   topics,
   send: (message) => send(message),
-  // ⚠ 公开连接换票不能改用登录态凭据，否则服务端会拒绝主体切换。
   token: () => credential()?.token ?? null,
   refreshToken: refreshRealtimeAuthToken,
   isPublic: hasPublicTicket,
   newRequestId: newClientUuid,
   requestSnapshot: (topic) => requestSnapshot(topic),
+  /** 取出并清除请求对应的主题。@param reqId 请求标识 */
   topicOfRequest(reqId) {
     const topic = pendingTopicRequests.get(reqId)
     pendingTopicRequests.delete(reqId)
     return topic
   },
+  /** 清除已确认请求的主题映射。@param reqId 请求标识 */
   onAck(reqId) {
     pendingTopicRequests.delete(reqId)
   },
+  /** 向所有错误监听器广播错误帧。@param frame 错误帧 @param topic 关联主题 */
   onError(frame, topic) {
     for (const listener of [...errorListeners]) listener(frame, topic)
   },
 }
 const dispatcher = createFrameDispatcher(ports)
 
-/** 当前该拿什么去握手；没有任何凭据时给 null。 */
+/** 获取当前可用的握手凭据。 */
 function credential() {
   return currentCredential(useAuthStore().accessToken)
 }
 
+/** 标记连接被拒绝并累加拒绝计数。 */
 function markRejected(): void {
   isRejected.value = true
   rejectedCount.value += 1
 }
 
+/** 重置连接、定时器与运行时状态。 */
 function resetConnection(): void {
   channelEpoch += 1
   isAwaitingAuthRefresh = false
@@ -114,7 +117,7 @@ function resetConnection(): void {
   publicAbnormalCloses.value = 0
 }
 
-/** 往服务端发一条动作。连接没就绪时丢弃——重连后会重订。 */
+/** 发送客户端消息；未连接时忽略。@param message 待发送的消息 */
 function send(message: ClientMessage): void {
   if (socket?.readyState !== WebSocket.OPEN) return
   if (
@@ -126,13 +129,14 @@ function send(message: ClientMessage): void {
   socket.send(JSON.stringify(message))
 }
 
-/** 把当前登记的全部主题重订一遍。重连后必须做，否则连上了却收不到数据。 */
+/** 重新订阅当前已登记的全部主题。 */
 function resubscribeAll(): void {
   for (const topic of topics.topics()) {
     send({ action: 'subscribe', topic, req_id: newClientUuid() })
   }
 }
 
+/** 按退避间隔调度重连任务。@param task 到期执行的回调 */
 function scheduleTimer(task: () => void): void {
   if (isClosing || reconnectTimer !== null) return
   connectionState.value = 'reconnecting'
@@ -142,10 +146,12 @@ function scheduleTimer(task: () => void): void {
   }, nextBackoffMs())
 }
 
+/** 调度下一次连接重试。 */
 function scheduleReconnect(): void {
   scheduleTimer(connect)
 }
 
+/** 判断令牌刷新重连是否已过期。@param epoch 连接代次 */
 function isStaleAuthReconnect(epoch: number): boolean {
   return (
     isClosing || epoch !== channelEpoch || hasPublicTicket() || socket !== null
@@ -155,11 +161,13 @@ function isStaleAuthReconnect(epoch: number): boolean {
 const authRecoveryPorts: AuthRecoveryPorts = {
   isStale: isStaleAuthReconnect,
   scheduleTimer,
+  /** 令牌刷新成功后重置退避并调度重连。 */
   onRefreshed() {
     isAwaitingAuthRefresh = false
     resetBackoff()
     scheduleReconnect()
   },
+  /** 令牌刷新失败后标记拒绝并置为错误态。 */
   onFailed() {
     isAwaitingAuthRefresh = false
     markRejected()
@@ -167,12 +175,14 @@ const authRecoveryPorts: AuthRecoveryPorts = {
   },
 }
 
+/** 发起令牌刷新并等待后重连。@param expiredToken 过期的访问令牌 */
 function beginAuthRefreshReconnect(expiredToken: string): void {
   connectionState.value = 'reconnecting'
   isAwaitingAuthRefresh = true
   void reconnectAfterAuthRefresh(channelEpoch, expiredToken, authRecoveryPorts)
 }
 
+/** 处理连接关闭事件并决定后续状态。@param event 关闭事件 @param offered 本次握手使用的凭据 */
 function handleSocketClose(
   event: CloseEvent,
   offered: RealtimeCredential,
@@ -181,7 +191,6 @@ function handleSocketClose(
     publicAbnormalCloses.value =
       event.code === ABNORMAL_CLOSE ? publicAbnormalCloses.value + 1 : 0
   }
-  // ⚠ 握手被拒后必须停止重连并报告错误，不能让旧值仍显示为实时。
   if (event.code === REALTIME_HANDSHAKE_REJECTED_CLOSE_CODE) {
     lastRejectedToken =
       offered.marker === REALTIME_PUBLIC_SUBPROTOCOL ? null : offered.token
@@ -189,13 +198,11 @@ function handleSocketClose(
     connectionState.value = 'error'
     return
   }
-  // ⚠ 公开授权尚未对账也会报 4003，须保留退避重连并递增拒绝计数驱动复核。
   if (event.code === REALTIME_PUBLIC_GRANT_CLOSE_CODE) {
     markRejected()
     scheduleReconnect()
     return
   }
-  // ⚠ 票过期（4001）：登录态先刷新令牌再重连，避免携过期票触发 1008 永久断连。
   if (event.code === CLOSE_TOKEN_EXPIRED) {
     if (offered.marker === REALTIME_PUBLIC_SUBPROTOCOL) {
       resetBackoff()
@@ -208,11 +215,10 @@ function handleSocketClose(
   scheduleReconnect()
 }
 
+/** 建立实时连接并绑定事件处理。 */
 function connect(): void {
   const offered = credential()
   if (offered === null || socket !== null || isAwaitingAuthRefresh) return
-  // ⚠ 1006/1012/1013 重连时 JWT 可能已在断线窗口内过期，先换票再握手，
-  // 避免把过期令牌交给 hub 触发 1008 永久停摆。
   if (
     offered.marker !== REALTIME_PUBLIC_SUBPROTOCOL &&
     needsAuthRefreshBeforeConnect(offered.token)
@@ -222,7 +228,6 @@ function connect(): void {
   }
   const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   const url = `${scheme}//${window.location.host}${REALTIME_WS_PATH}`
-  // ⚠ 两个子协议一起报：服务端只认「标记之后的那一个」这种固定形状
   const opened = new WebSocket(url, [offered.marker, offered.token])
   socket = opened
   markConnecting()
@@ -254,7 +259,7 @@ function connect(): void {
   })
 }
 
-/** 订一个主题；调用方卸载时须调用返回的退订函数。 */
+/** 订阅指定主题并返回退订函数。@param topic 主题名称 @param handler 消息处理器 */
 function subscribe(topic: string, handler: TopicHandler): () => void {
   if (topics.add(topic, handler))
     send({ action: 'subscribe', topic, req_id: newClientUuid() })
@@ -265,7 +270,7 @@ function subscribe(topic: string, handler: TopicHandler): () => void {
   }
 }
 
-/** 更新订阅身份，让发布器为当前观看者补发全量。 */
+/** 请求刷新指定主题的快照数据。@param topic 主题名称 */
 function requestSnapshot(topic: string): void {
   if (socket?.readyState !== WebSocket.OPEN || !topics.listeners(topic).length)
     return
@@ -273,12 +278,13 @@ function requestSnapshot(topic: string): void {
   send({ action: 'subscribe', topic, req_id: newClientUuid() })
 }
 
-/** 监听服务端下发的 error 控制帧；卸载时须调用返回函数。 */
+/** 注册错误帧监听器并返回注销函数。@param listener 错误监听器 */
 function onError(listener: RealtimeErrorListener): () => void {
   errorListeners.add(listener)
   return () => void errorListeners.delete(listener)
 }
 
+// 全局实时通道对外句柄
 const CHANNEL: RealtimeChannel = {
   isConnected,
   connectionState,
@@ -289,7 +295,7 @@ const CHANNEL: RealtimeChannel = {
   onError,
 }
 
-/** 关掉连接并停掉重连。登出与离开公开页时用。 */
+/** 关闭实时通道并停止重连。 */
 export function closeRealtimeChannel(): void {
   isClosing = true
   isChannelRequested = false
@@ -297,11 +303,10 @@ export function closeRealtimeChannel(): void {
   topics.clear()
   errorListeners.clear()
   resetPointSnapshots(subscribe)
-  // ⚠ 残留公开票据会让回到登录态后的握手仍使用公开子协议。
   setPublicTicket(null)
 }
 
-/** 新 access token 到达时，唤醒因 1008 停在 error 态的登录态通道。 */
+/** 在新令牌到达后尝试恢复处于错误态的登录态通道。@param nextToken 最新访问令牌 */
 export function recoverRealtimeChannelOnTokenChange(
   nextToken: string | null,
 ): void {
@@ -320,7 +325,7 @@ export function recoverRealtimeChannelOnTokenChange(
   connect()
 }
 
-/** 取全局唯一的实时通道。 */
+/** 获取并启动全局唯一的实时通道。 */
 export function useRealtimeChannel(): RealtimeChannel {
   isClosing = false
   isChannelRequested = true
@@ -328,10 +333,7 @@ export function useRealtimeChannel(): RealtimeChannel {
   return { ...CHANNEL }
 }
 
-/**
- * 使用公开票据建立通道，须在页面 setup 的其它取通道操作之前调用。
- * @param ticket 公开令牌
- */
+/** 使用公开票据建立实时通道。@param ticket 公开令牌 */
 export function usePublicRealtimeChannel(
   ticket: string,
 ): PublicRealtimeChannel {
@@ -339,8 +341,6 @@ export function usePublicRealtimeChannel(
     resetConnection()
     clearPointSnapshots(subscribe)
   }
-  // ⚠ 空票据已被规范化为 null：不发起空子协议握手，也不回落登录态 dt.auth。
   if (!hasPublicTicket()) return { ...CHANNEL, publicAbnormalCloses }
-  // ⚠ 换屏由取数层重订，清主题表会误删它刚登记的处理器。
   return { ...useRealtimeChannel(), publicAbnormalCloses }
 }

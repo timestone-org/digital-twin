@@ -1,7 +1,4 @@
-"""模型面的推理侧：试算与开机策略推荐。纯计算，不训练也不碰外库。
-
-写侧（建/改/删/入队）在 `ac_model_service`，读侧组装在 `ac_model_query`。
-"""
+"""提供历史空调模型的试算与开机策略推荐能力。"""
 
 import uuid
 from dataclasses import dataclass
@@ -56,25 +53,23 @@ from platform_server.apps.hvac.services.ac_startup_frames import (
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 from platform_server.apps.hvac.startup_assessment import cold_start_assessment
 
-# 摄氏读数的指标：越出可信区间按缺测处理，与训练、实时读数同一口径
-_CELSIUS_METRICS = frozenset(
+_CELSIUS_METRICS = frozenset(  # 摄氏温度类读数指标集合
     metric.key
     for metric in RAW_MINUTE_METRICS
     if metric.group == GROUP_TEMPERATURE
 )
-_WORKFLOW_RECOMMEND_TIMEOUT_S = 10.0
+_WORKFLOW_RECOMMEND_TIMEOUT_S = 10.0  # 工作流推荐超时秒数
 
 
 @dataclass(frozen=True)
 class PredictResult:
-    """一次试算的结果。"""
+    """表示单次空调开机试算的预测结果。"""
 
     p10: float
     p50: float
     p90: float
     instant_probability: float
     is_in_serving_sets: bool
-    # 答话的是这个组合的专属子模型，还是房间共用模型在兜底
     is_dedicated: bool
     trained_at: datetime
     timezone: str
@@ -86,7 +81,7 @@ class PredictResult:
 
 @dataclass(frozen=True)
 class RecommendEntry:
-    """推荐结果里一个组合的成绩。"""
+    """表示单个开机组合在推荐列表中的预测项。"""
 
     running_set: tuple[str, ...]
     set_key: str
@@ -102,7 +97,7 @@ class RecommendEntry:
 
 @dataclass(frozen=True)
 class RecommendResult:
-    """全部服务组合按「更快达标」排好序的推荐。"""
+    """表示全部服务组合排序后的开机推荐结果。"""
 
     entries: list[RecommendEntry]
     trained_at: datetime
@@ -119,9 +114,9 @@ async def predict(
     *,
     timezone: str,
 ) -> PredictResult:
-    """试算：读工件、算特征、出三分位。
+    """执行指定模型的开机达标时长试算。
 
-    Args: session, model_id, payload, timezone（业务时区，取自配置）。
+    Args: session, model_id, payload, timezone。
     """
     model, bundle = await _load_bundle(session, model_id, timezone=timezone)
     at = payload.at or utcnow()
@@ -133,7 +128,7 @@ async def predict(
             f"组合里有模型不认识的机组：{'、'.join(unknown)}"
         )
     found = score_set(bundle, running, payload=payload)
-    if model.trained_at is None:  # pragma: no cover - _load_bundle 已挡
+    if model.trained_at is None:  # pragma: no cover  # 模型加载前已校验
         raise ModelNotReady("模型还没有一次成功的训练，先训练再试算")
     return PredictResult(
         p10=found.p10,
@@ -153,9 +148,9 @@ async def predict(
 async def _load_bundle(
     session: AsyncSession, model_id: uuid.UUID, *, timezone: str
 ) -> tuple[AcModel, ModelBundle]:
-    """取模型与过完护栏的工件；没训过或工件不可用都在这里拒绝。
+    """加载并校验指定空调模型及其工件。
 
-    Args: session, model_id。
+    Args: session, model_id, timezone。
     """
     model = await ac_model_service.get_model(session, model_id)
     require_startup(model.prediction_mode)
@@ -187,10 +182,9 @@ def score_set(
     *,
     payload: PredictIn | RecommendIn,
 ) -> RecommendEntry:
-    """一个组合在给定起始条件下的成绩（推荐标位由调用方定）。
+    """计算给定机组组合在起始条件下的预测评分。
 
-    ⚠ 按工件自己的机组清单拼行，不按房间当前清单：房间变动不改老工件的列。
-    Args: bundle, running（已排序去重）, payload。
+    Args: bundle, running, payload。
     """
     conditions = _conditions_of(payload, running)
     if not cold_start_assessment(bundle.units, bundle.timezone).allows(
@@ -228,9 +222,9 @@ def score_set(
 def _conditions_of(
     payload: PredictIn | RecommendIn, running: list[str]
 ) -> StartConditions:
-    """试算/推荐入参 → 起始条件。
+    """将试算或推荐入参转换为起始条件。
 
-    Args: payload, running（已排序去重）。
+    Args: payload, running。
     """
     return StartConditions(
         started_at=payload.at or utcnow(),
@@ -244,10 +238,8 @@ def _conditions_of(
 
 
 def _plausible(reading: PredictReadingsIn) -> dict[str, float]:
-    """一台机组的假想读数，越出可信区间的温度按缺测去掉。
+    """过滤超出可信范围的温度读数。
 
-    ⚠ 不去掉的话训练里从没见过的值会被照常打分；靠近 -265.5 还会让焓值公式
-    除零或溢出成 500。
     Args: reading。
     """
     return {

@@ -1,12 +1,5 @@
 /**
- * @fileoverview 守 data-table 的形态层与它和样式表之间的那几条契约：
- * 修饰类逐档、数值夹回可配区间、留空的读数颜色整条键都不写，
- * 以及本族最要紧的那一条——**表头与数据行的列宽模板逐字相同**。
- *
- * ⚠ 列宽写成两处字符串就会错列，而 typecheck 与 lint 都看不出问题。
- * 只有本文件这条源码级断言拦得住。
- * ⚠ `--dtb-*` 这套变量个个带回落值，而全局那道 css-var-names 契约只查**不带回落**的
- * 引用——于是这套名字它一个都不管，拼错既不报错也不生效，只有下面那条双向吻合断言管。
+ * @fileoverview 验证数据表格形态层及样式表中的列宽模板与变量名契约。
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -18,7 +11,7 @@ import {
   readTableLook,
 } from '../../../src/modules/data-table/look'
 
-// ⚠ 用 cwd 而不是 import.meta.url：happy-dom 环境下后者不是 file: URL
+// 表格变体样式文件路径
 const STYLE_FILE = join(
   process.cwd(),
   'packages',
@@ -29,22 +22,25 @@ const STYLE_FILE = join(
   '_variants.scss',
 )
 
-/** 剥掉注释：文件头里提到的变量名是说明，不是引用。 */
+/** 读取并移除行注释后的样式表源码。 */
 function styleSource(): string {
   return readFileSync(STYLE_FILE, 'utf8').replace(/\/\/[^\n]*/g, '')
 }
 
-/** 表头与数据行的列宽都写在这条规则里；抓选择器与那一行声明。 */
+// 匹配包含列宽模板声明的样式规则
 const COLUMNS_RULE =
   /(?<selectors>(?:\.[\w-]+,\s*)*\.[\w-]+)\s*\{(?<body>[^}]*grid-template-columns[^}]*)\}/g
 
+/** 校验表头与数据行共享同一份列宽模板规则。 */
 describe('列宽模板：表头与数据行只有一份', () => {
+  /** 校验样式表中列宽属性仅声明一次。 */
   it('整份样式表里 grid-template-columns 只出现一次', () => {
     const source = styleSource()
 
     expect(source.split('grid-template-columns')).toHaveLength(2)
   })
 
+  /** 校验唯一列宽规则同时覆盖表头与数据行选择器。 */
   it('那唯一一条规则同时管着表头与数据行', () => {
     const [match] = [...styleSource().matchAll(COLUMNS_RULE)]
     const selectors = (match?.groups?.selectors ?? '')
@@ -55,6 +51,7 @@ describe('列宽模板：表头与数据行只有一份', () => {
     expect(selectors).toContain('.dtb-row')
   })
 
+  /** 校验列宽规则统一读取共享 CSS 变量。 */
   it('两边读的是同一个变量，不是各拼一份字面量', () => {
     const [match] = [...styleSource().matchAll(COLUMNS_RULE)]
     const declaration = /grid-template-columns:\s*(?<value>[^;]+);/.exec(
@@ -65,7 +62,9 @@ describe('列宽模板：表头与数据行只有一份', () => {
   })
 })
 
+/** 校验脚本与样式表中的自定义属性名称一致。 */
 describe('CSS 变量名两侧吻合', () => {
+  /** 校验脚本声明的每个变量都在样式表中被引用。 */
   it('联合里的每一个都真被样式表引用了', () => {
     const source = styleSource()
     const unused = DTB_VAR_NAMES.filter((name) => !source.includes(name))
@@ -73,6 +72,7 @@ describe('CSS 变量名两侧吻合', () => {
     expect(unused).toEqual([])
   })
 
+  /** 校验样式表引用的每个变量都在脚本名单中声明。 */
   it('样式表引用的每一个都在联合里', () => {
     const referenced = [
       ...styleSource().matchAll(/var\((?<name>--dtb-[\w-]+)/g),
@@ -83,6 +83,7 @@ describe('CSS 变量名两侧吻合', () => {
     expect([...new Set(referenced)]).toEqual([])
   })
 
+  /** 校验样式表中每次变量引用均提供回落值。 */
   it('每个 var() 都带回落值——不带的那条拼错就整条声明作废', () => {
     const bare = [...styleSource().matchAll(/var\(\s*--dtb-[\w-]+\s*\)/g)].map(
       (match) => match[0],
@@ -92,7 +93,9 @@ describe('CSS 变量名两侧吻合', () => {
   })
 })
 
+/** 校验表格形态配置对应的修饰类生成逻辑。 */
 describe('修饰类', () => {
+  /** 校验各外观选项映射为对应修饰类。 */
   it('密度、网格线、斑马纹与钉住表头各自挂类', () => {
     const look = readTableLook({
       density: 'loose',
@@ -110,6 +113,7 @@ describe('修饰类', () => {
     ])
   })
 
+  /** 校验非法档位配置回落到默认修饰类。 */
   it('认不出的档位回落缺省，不让脏配置挑走一档语义', () => {
     const look = readTableLook({ density: 'huge', gridLines: 1 })
 
@@ -117,6 +121,7 @@ describe('修饰类', () => {
     expect(look.classes).toContain('dtb--lines-horizontal')
   })
 
+  /** 校验关闭斑马纹与固定表头时不生成对应修饰类。 */
   it('斑马纹与钉住表头关掉时对应的类整条不挂', () => {
     const look = readTableLook({ striped: false, headerSticky: false })
 
@@ -124,6 +129,7 @@ describe('修饰类', () => {
     expect(look.classes).not.toContain('dtb--sticky')
   })
 
+  /** 校验隐藏表头时不挂载固定表头修饰类。 */
   it('表头不画时钉不钉都不算钉住——类挂在不存在的表头上没有意义', () => {
     const look = readTableLook({ showHeader: false, headerSticky: true })
 
@@ -132,7 +138,9 @@ describe('修饰类', () => {
   })
 })
 
+/** 校验行名列表头文案解析规则。 */
 describe('表头文案', () => {
+  /** 校验留空或纯空白表头文案回落默认值。 */
   it('留空与一串空格都回落缺省', () => {
     expect(readTableLook({}).header.name).toBe(NAME_HEADER_DEFAULT)
     expect(readTableLook({ nameHeader: '   ' }).header.name).toBe(
@@ -140,17 +148,21 @@ describe('表头文案', () => {
     )
   })
 
+  /** 校验显式配置表头文案时原样生效。 */
   it('配了就用配的', () => {
     expect(readTableLook({ nameHeader: '设备' }).header.name).toBe('设备')
   })
 })
 
+/** 校验字号与间距等数值参数的边界与输出。 */
 describe('数值', () => {
+  /** 校验字号配置被钳制到合法区间。 */
   it('字号夹回可配区间：0 字号会让整张表看不见', () => {
     expect(readTableLook({ valueSize: 0 }).nums.valueSize).toBe(8)
     expect(readTableLook({ headSize: 999 }).nums.headSize).toBe(48)
   })
 
+  /** 校验三档密度对应互不相同的行内垂直边距。 */
   it('行高按密度走，三档互不相同', () => {
     const pads = (['compact', 'normal', 'loose'] as const).map(
       (density) => readTableLook({ density }).nums.cellPadY,
@@ -159,6 +171,7 @@ describe('数值', () => {
     expect(new Set(pads).size).toBe(3)
   })
 
+  /** 校验字号变量与解析后的像素数值一致。 */
   it('变量里的 px 串跟着解析后的数值走', () => {
     const look = readTableLook({ valueSize: 22, nameSize: 15, headSize: 11 })
 
@@ -168,11 +181,14 @@ describe('数值', () => {
   })
 })
 
+/** 校验读数与行名颜色变量输出契约。 */
 describe('读数颜色', () => {
+  /** 校验留空读数颜色时不注入对应变量。 */
   it('留空时整条键都不写，样式表的回落才生效', () => {
     expect(readTableLook({}).vars).not.toHaveProperty('--dtb-value-color')
   })
 
+  /** 校验显式配置的读数颜色原样写入变量。 */
   it('配了就原样写下去', () => {
     expect(
       readTableLook({ valueColor: 'var(--accent-primary)' }).vars[
@@ -181,6 +197,7 @@ describe('读数颜色', () => {
     ).toBe('var(--accent-primary)')
   })
 
+  /** 校验行名层级映射为对应主题颜色变量。 */
   it('行名层级走主题变量，换肤时跟着走', () => {
     expect(readTableLook({ nameTone: 'title' }).vars['--dtb-name-color']).toBe(
       'var(--text-title)',

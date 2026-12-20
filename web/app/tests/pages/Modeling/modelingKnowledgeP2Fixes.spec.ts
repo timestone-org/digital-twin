@@ -1,8 +1,4 @@
-/**
- * @fileoverview 回归测试：DeploymentFormDialog 配额必填校验（BUG-277）、RunHistory 对比防重发与状态复位（BUG-278）、
- * Modeling/Canvas 指针取消与 KeepAlive 清理（BUG-279/295）、Runs 后台轮询与瞬时失败保底（BUG-281）、
- * 重嵌任务首载不误触发发布（BUG-282）、知识库对话回放失败可重试（BUG-283）及运行进度上界夹紧（BUG-284）。
- */
+/** @fileoverview 部署配额校验、运行对比防重发、画布手势清理、轮询容错、重嵌任务回调、会话回放重试与运行进度夹紧验证。 */
 import type {
   CursorPage,
   KnowledgeReembeddingJob,
@@ -32,8 +28,13 @@ import ModelingRunsPage from '@/pages/Modeling/Runs/index.vue'
 import DeploymentFormDialog from '@/pages/Modeling/Services/components/DeploymentFormDialog.vue'
 import { deployment } from '@/testing/modelingTemplateFixtures'
 
-const STAMP = '2026-01-01T00:00:00Z'
+const STAMP = '2026-01-01T00:00:00Z' // 固定测试时间戳
 
+/**
+ * 构造建模运行摘要测试夹具。
+ * @param id 运行记录标识
+ * @param over 需覆盖的摘要字段
+ */
 function runSummary(
   id: string,
   over: Partial<ModelingRunSummary> = {},
@@ -57,6 +58,11 @@ function runSummary(
   }
 }
 
+/**
+ * 构造完整建模运行详情测试夹具。
+ * @param id 运行记录标识
+ * @param over 需覆盖的详情字段
+ */
 function fullRun(id: string, over: Partial<ModelingRun> = {}): ModelingRun {
   return {
     ...runSummary(id),
@@ -85,6 +91,11 @@ function fullRun(id: string, over: Partial<ModelingRun> = {}): ModelingRun {
   }
 }
 
+/**
+ * 构造知识库重嵌任务测试夹具。
+ * @param id 任务标识
+ * @param status 任务状态
+ */
 function reembeddingJob(
   id: string,
   status: KnowledgeReembeddingJob['status'],
@@ -113,7 +124,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证部署表单在配额输入为空时阻止提交并提示校验错误。 */
 describe('BUG-277: DeploymentFormDialog 阻止清空配额后静默提交 undefined', () => {
+  /** 验证清空任一配额会显示范围错误并禁用保存，恢复有效值后允许提交。 */
   it('清空任一配额输入框时显示校验错误并禁用保存按钮，恢复有效值后可提交', async () => {
     vi.spyOn(modelingApi, 'getModelingVersion').mockResolvedValue({
       id: deployment.model_version_id,
@@ -156,6 +169,7 @@ describe('BUG-277: DeploymentFormDialog 阻止清空配额后静默提交 undefi
     await flushPromises()
     expect(numInputs[0]?.props('error')).toContain('1 至 1000')
 
+    /** 查找正文中的保存按钮包装器。 */
     const saveBtn = () =>
       new DOMWrapper(document.body)
         .findAll('button')
@@ -182,7 +196,9 @@ describe('BUG-277: DeploymentFormDialog 阻止清空配额后静默提交 undefi
   })
 })
 
+/** 验证运行对比面板的首开请求去重、同运行清理与取消复位行为。 */
 describe('BUG-278: RunHistory 对比面板首开不重发，同运行与取消不留陈旧结果或卡死加载态', () => {
+  /** 验证首开仅拉取一次对比数据，切换同运行与取消请求均正确清理状态。 */
   it('首开仅拉取一次，切到 base===cand 清理结论并解除加载态，收起再开不卡加载态', async () => {
     const getRunSpy = vi
       .spyOn(modelingApi, 'getModelingRun')
@@ -208,17 +224,14 @@ describe('BUG-278: RunHistory 对比面板首开不重发，同运行与取消�
 
     await wrapper.getComponent(DtButton).trigger('click')
     await flushPromises()
-    // 仅拉取 r1 与 r2 各一次，共 2 次，不再重复触发 4 次
     expect(getRunSpy).toHaveBeenCalledTimes(2)
 
-    // 把两个下拉改为同一运行：立刻清理旧对比结果且不再发请求
     const selects = wrapper.findAllComponents(DtSelect)
     selects[0]?.vm.$emit('update:modelValue', 'r2')
     await flushPromises()
     expect(getRunSpy).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).not.toContain('正在读取对比数据')
 
-    // 切回不同运行并模拟在途时点击收起：加载态必须被清理
     const deferred: Array<() => void> = []
     getRunSpy.mockImplementationOnce(
       (id) =>
@@ -237,7 +250,9 @@ describe('BUG-278: RunHistory 对比面板首开不重发，同运行与取消�
   })
 })
 
+/** 验证画布指针交互在取消、失焦与组件失活时的手势收尾与监听移除。 */
 describe('BUG-279 & BUG-295: Modeling/Canvas useCanvasPointer 处理 pointercancel、blur 与 KeepAlive 失活', () => {
+  /** 验证指针取消与页面失活均能终止拖拽并移除全局移动监听。 */
   it('pointercancel、blur 及 KeepAlive 失活均收尾手势并摘除 window 指针监听', async () => {
     const onDragMove = vi.fn()
     const onDragEnd = vi.fn()
@@ -246,6 +261,7 @@ describe('BUG-279 & BUG-295: Modeling/Canvas useCanvasPointer 处理 pointercanc
     let api!: ReturnType<typeof useCanvasPointer>
 
     const Inner = defineComponent({
+      /** 注册画布指针交互组合式逻辑。 */
       setup() {
         api = useCanvasPointer((left, top) => ({ left, top }), {
           onPan: vi.fn(),
@@ -258,6 +274,7 @@ describe('BUG-279 & BUG-295: Modeling/Canvas useCanvasPointer 处理 pointercanc
       },
     })
     const Host = defineComponent({
+      /** 提供工作区激活状态并包裹缓存子树。 */
       setup() {
         provide(WORKSPACE_PAGE_KEY, { key: 'ml', active, cached: true })
         return () => h(KeepAlive, null, () => (show.value ? h(Inner) : null))
@@ -265,10 +282,15 @@ describe('BUG-279 & BUG-295: Modeling/Canvas useCanvasPointer 处理 pointercanc
     })
     const wrapper = mount(Host)
 
+    /**
+     * 构造指定类型与坐标的指针事件。
+     * @param type 事件名称
+     * @param clientX 视口横坐标
+     * @param clientY 视口纵坐标
+     */
     const ptr = (type: string, clientX: number, clientY: number) =>
       new PointerEvent(type, { clientX, clientY })
 
-    // pointercancel 结束拖拽并摘除 window 监听
     api.startDrag(ptr('pointerdown', 10, 10), ['n1'])
     window.dispatchEvent(ptr('pointermove', 30, 40))
     expect(api.gesture.value.kind).toBe('dragging')
@@ -279,7 +301,6 @@ describe('BUG-279 & BUG-295: Modeling/Canvas useCanvasPointer 处理 pointercanc
     window.dispatchEvent(ptr('pointermove', 90, 90))
     expect(onDragMove).not.toHaveBeenCalled()
 
-    // KeepAlive 停用结束拖拽并摘除监听
     api.startDrag(ptr('pointerdown', 10, 10), ['n1'])
     window.dispatchEvent(ptr('pointermove', 25, 25))
     show.value = false
@@ -289,7 +310,6 @@ describe('BUG-279 & BUG-295: Modeling/Canvas useCanvasPointer 处理 pointercanc
     window.dispatchEvent(ptr('pointermove', 120, 120))
     expect(onDragMove).not.toHaveBeenCalled()
 
-    // 重新激活后通过页签 active=false 失活也能收尾
     show.value = true
     await flushPromises()
     api.startDrag(ptr('pointerdown', 10, 10), ['n1'])
@@ -301,7 +321,9 @@ describe('BUG-279 & BUG-295: Modeling/Canvas useCanvasPointer 处理 pointercanc
   })
 })
 
+/** 验证游标分页与运行历史页在后台轮询瞬时失败时保留既有列表。 */
 describe('BUG-281: Runs 后台轮询与 useCursorPages 瞬时失败保留列表', () => {
+  /** 验证后台刷新失败时保留现有条目并在后续成功后无缝更新。 */
   it('background 刷新报错时保留已有条目，下一次轮询成功后无缝更新', async () => {
     const fetcher = vi
       .fn<
@@ -335,6 +357,7 @@ describe('BUG-281: Runs 后台轮询与 useCursorPages 瞬时失败保留列表'
     expect(pages.items.value).toEqual(['r-done'])
   })
 
+  /** 验证存在活跃任务时定时轮询，并在任务完成后停止轮询。 */
   it('Modeling/Runs 页面存在运行中任务时后台轮询，瞬时失败后不清空并可自动恢复', async () => {
     vi.useFakeTimers()
     const listSpy = vi
@@ -377,12 +400,10 @@ describe('BUG-281: Runs 后台轮询与 useCursorPages 瞬时失败保留列表'
     await flushPromises()
     expect(listSpy).toHaveBeenCalledTimes(2)
 
-    // 瞬时报错后保留运行中列表，定时器继续触发直到自动恢复
     await vi.advanceTimersByTimeAsync(5000)
     await flushPromises()
     expect(listSpy).toHaveBeenCalledTimes(3)
 
-    // 恢复为 succeeded 后不再存在活跃任务，停止继续轮询
     await vi.advanceTimersByTimeAsync(10000)
     await flushPromises()
     expect(listSpy).toHaveBeenCalledTimes(3)
@@ -390,7 +411,9 @@ describe('BUG-281: Runs 后台轮询与 useCursorPages 瞬时失败保留列表'
   })
 })
 
+/** 验证重嵌任务组合式逻辑仅在后续状态完成时触发发布回调。 */
 describe('BUG-282: useReembeddingTask 首次加载历史成功任务不误触发 onPublished', () => {
+  /** 验证初次加载已完成任务不触发回调，后续刷新新任务完成时触发一次。 */
   it('挂载读到历史 succeeded 不回调 onPublished，仅后续状态推进到 succeeded 时回调', async () => {
     const onPublished = vi.fn()
     const latestSpy = vi
@@ -400,6 +423,7 @@ describe('BUG-282: useReembeddingTask 首次加载历史成功任务不误触发
 
     let api!: ReturnType<typeof useReembeddingTask>
     const Host = defineComponent({
+      /** 初始化重嵌任务状态监听。 */
       setup() {
         api = useReembeddingTask('kb-1', onPublished)
         return () => h('div')
@@ -419,7 +443,9 @@ describe('BUG-282: useReembeddingTask 首次加载历史成功任务不误触发
   })
 })
 
+/** 验证知识库对话会话历史回放失败后支持重试选择同一会话。 */
 describe('BUG-283: KnowledgeChat 会话历史回放失败后允许再次点击同一会话重试', () => {
+  /** 验证回放失败置位失败状态后允许再次加载同一会话，成功后恢复防重。 */
   it('回放失败置位 hasReplayFailed，再次 select 同一会话会重新请求 readSession', async () => {
     const readSpy = vi
       .spyOn(knowledgeChatApi, 'readSession')
@@ -456,7 +482,6 @@ describe('BUG-283: KnowledgeChat 会话历史回放失败后允许再次点击�
     expect(state.hasReplayFailed.value).toBe(true)
     expect(note).toHaveBeenCalledTimes(1)
 
-    // 再次点击同一会话：允许重试并成功恢复，随后第三次点击则防抖跳过
     await select(state, 's1')
     expect(readSpy).toHaveBeenCalledTimes(2)
     expect(state.hasReplayFailed.value).toBe(false)
@@ -467,7 +492,9 @@ describe('BUG-283: KnowledgeChat 会话历史回放失败后允许再次点击�
   })
 })
 
+/** 验证运行进度文案按图节点总数计算并夹紧节点序号范围。 */
 describe('BUG-284: progressOf 使用图节点总数并夹紧当前序号', () => {
+  /** 验证空图不输出非法分数且全部节点完成时序号不超过节点总数。 */
   it('空节点图不出现 1/0，全部节点落定时夹紧到 N/N 而不显示 N+1/N', () => {
     const now = new Date('2026-01-01T00:01:05Z')
     expect(

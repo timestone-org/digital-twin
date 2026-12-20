@@ -11,6 +11,7 @@ import { harness } from '../../../../src/testing/hierarchyHarness'
 
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证计量节点为省略字段保留完整编号、参数和多行名称提示。 */
 it('计量节点保留省略字段的完整编号、参数和多行名称', () => {
   const node = {
     id: 'meter',
@@ -34,6 +35,7 @@ it('计量节点保留省略字段的完整编号、参数和多行名称', () =
   wrapper.unmount()
 })
 
+/** 验证添加和定位不同类型节点时按实际节点高度居中。 */
 it.each(['meter', 'junction'] as const)(
   '添加和查找 %s 时按实际节点高度居中',
   (kind) => {

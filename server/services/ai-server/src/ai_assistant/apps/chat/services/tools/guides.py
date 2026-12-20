@@ -1,10 +1,10 @@
-"""工具返回语义与副作用目录；输入定义始终取自实际 ToolSpec。"""
+"""维护工具输出语义、副作用说明与工具目录描述构建能力。"""
 
 from dataclasses import replace
 
 from llmcore.tools.shapes import ToolSpec
 
-OUTPUT_GUIDES = (
+OUTPUT_GUIDES = (  # 工具输出语义映射
     ("report.read_content", "正文窗口及has_more/next_offset，保留路径与类型。"),
     ("report.replace_text", "按原文核对后修改的草稿路径，未保存。"),
     (
@@ -170,7 +170,7 @@ OUTPUT_GUIDES = (
     ("twin2d.diagnose", "二维孪生草稿的问题清单。"),
 )
 
-READ_TOOLS = frozenset(
+READ_TOOLS = frozenset(  # 只读工具名称集合
     {
         "skills.load",
         "skills.read_resource",
@@ -218,6 +218,7 @@ READ_TOOLS = frozenset(
 
 
 def output_of(name: str) -> str:
+    """返回指定工具的输出语义说明。Args: name。"""
     return next(
         (body for key, body in OUTPUT_GUIDES if key == name),
         "外部工具的结果内容；按内容标明的错误和执行状态判断，不据工具调用本身认定成功。",
@@ -225,6 +226,7 @@ def output_of(name: str) -> str:
 
 
 def effect_of(name: str) -> str:
+    """返回指定工具的副作用说明。Args: name。"""
     if name in READ_TOOLS:
         return "只读，不改变业务状态"
     special = {
@@ -250,6 +252,7 @@ def effect_of(name: str) -> str:
 
 
 def describe_tool(specs: tuple[ToolSpec, ...], name: str) -> dict[str, object]:
+    """生成指定工具的完整描述信息。Args: specs, name。"""
     spec = next((one for one in specs if one.name == name), None)
     if spec is None:
         raise ValueError("本轮没有这个工具，请使用当前工具清单中的规范名")
@@ -269,6 +272,7 @@ def describe_tool(specs: tuple[ToolSpec, ...], name: str) -> dict[str, object]:
 
 
 def with_guides(spec: ToolSpec) -> ToolSpec:
+    """为工具规格追加执行位置与影响说明。Args: spec。"""
     return replace(
         spec,
         description=(

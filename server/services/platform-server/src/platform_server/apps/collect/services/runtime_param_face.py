@@ -1,10 +1,4 @@
-"""采集/归档运行参数的写编排：scope 校验 → 落覆盖行 → **就地提交**。
-
-事务边界在这一层：路由函数只做取参 → 调这里 → 通知计划变更 → 包封。
-⚠ 提交必须在通知之前（与 source_service 同一条理由）：FastAPI 把「发响应」
-放在 yield 依赖的退出栈里面，不就地提交，collector 收到通知时重拉到的还是
-旧覆盖值，而它不会再拉第二次。
-"""
+"""提供采集与归档运行参数的查询、更新与重置编排能力。"""
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +15,7 @@ from platform_server.settings import Settings
 async def read_items(
     session: AsyncSession, *, settings: Settings, section: str | None
 ) -> list[RuntimeParamOut]:
-    """列出采集与归档两组运行参数。给了 `section` 就只回那一组。
+    """查询采集与归档运行参数列表。
 
     Args: session, settings, section。
     """
@@ -38,7 +32,7 @@ async def write_section(
     payload: RuntimeParamWriteIn,
     caller: CallerContext,
 ) -> list[RuntimeParamOut]:
-    """改一个分组里的若干项并就地提交。
+    """更新指定分组的运行参数并返回最新状态。
 
     Args: session, settings, section, payload, caller。
     """
@@ -57,7 +51,7 @@ async def write_section(
 async def reset_section(
     session: AsyncSession, *, settings: Settings, section: str, actor: str
 ) -> list[RuntimeParamOut]:
-    """删掉该分组的覆盖行并就地提交，此后重新跟随采集器的环境变量。
+    """重置指定分组的运行参数并返回最新状态。
 
     Args: session, settings, section, actor。
     """

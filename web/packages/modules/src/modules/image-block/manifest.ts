@@ -1,7 +1,4 @@
-/**
- * @fileoverview image-block —— 装饰图片块：从素材库挑一张，或填一个图片 URL / 一段
- * CSS background 值，再给一组画面调节（填充、圆角、旋转、滤镜）。不取任何数。
- */
+/** @fileoverview 图片块模块定义，支持素材引用、图片地址或背景样式及画面调节配置。 */
 import { defineModule } from '../../registry'
 
 export default defineModule({
@@ -102,7 +99,6 @@ export default defineModule({
       group: '填充与定位',
       default: 'no-repeat',
       span: 'half',
-      // ⚠ 只对「CSS 值」那条路生效：`<img>` 走的是 object-fit，没有平铺这回事
       help: '仅对 CSS background 值生效，可用于重复铺设底纹。',
       options: [
         { value: 'no-repeat', label: '不平铺' },
@@ -121,8 +117,6 @@ export default defineModule({
       max: 100,
       step: 1,
       span: 'half',
-      // ⚠ 量纲是 0–100（百分比），与文本块同名字段的 0–1 不是一回事：
-      //   两边各自锁死，改任何一边的取值范围都会改存量大屏的渲染
       help: '取值范围为 0–100，100 表示完全不透明。',
     },
     {
@@ -255,7 +249,6 @@ export default defineModule({
       help: '100 表示完整应用棕褐色调。',
     },
   ],
-  // 装饰图片不取数：按读数换图请用状态类模块，那边才有阈值与枚举映射
   bindings: [],
   preview: {
     config: {

@@ -1,9 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 灵枢（TwinCore）助手核心图标：随全局主题原生换色，
- * 并按 idle / thinking / working / asking 四种状态切换光效与微表情。
- * 入口胶囊、面板徽标、欢迎页与工作流助手共用这一套矢量组件。
- */
+/** @fileoverview 助手核心图标组件，随主题配色并按 idle、thinking、working、asking 状态呈现动效与表情。 */
 import { useId } from 'vue'
 
 import AiCoreFigure from '@/components/ai/AiCoreFigure.vue'
@@ -11,16 +7,14 @@ import type { AiMood } from '@/features/ai/aiMood'
 
 withDefaults(
   defineProps<{
-    /** 边长（px），图是方的。 */
+    /** 图标边长（像素）。 */
     size?: number
-    /** 当前状态，驱动光效与表情节奏。 */
+    /** 当前状态，控制光效与表情。 */
     mood?: AiMood
   }>(),
   { size: 48, mood: 'idle' },
 )
 
-// ⚠ SVG 的渐变/滤镜 id 是文档级全局的：同屏多份实例若同名，
-// 后一份会引用到前一份的 defs 上，所以每份实例带自己的前缀
 const uid = useId()
 </script>
 
@@ -152,8 +146,6 @@ const uid = useId()
 </template>
 
 <style scoped lang="scss">
-/* 全套配色由全局语义令牌推导；视窗腔体用 --text-on-emphasis 兜底，
-   保证在深浅 8 套主题下始终保持深邃光学质感与高对比瞳光。 */
 .ai-core {
   --ai-shell-top: color-mix(
     in srgb,
@@ -248,7 +240,6 @@ const uid = useId()
   );
 }
 
-/* 动画的目标都在子件 AiCoreFigure 里，一律 :deep 打进去 */
 .ai-core :deep(.bot),
 .ai-core :deep(.eyes),
 .ai-core :deep(.eye-left),
@@ -300,7 +291,6 @@ const uid = useId()
   transition: opacity 0.2s ease;
 }
 
-/* —— 思考态：节奏收紧，微笑切换为律动思考点 —— */
 .ai-core--thinking :deep(.bot) {
   animation-duration: 2.4s;
 }
@@ -349,7 +339,6 @@ const uid = useId()
   animation-duration: 1.6s;
 }
 
-/* —— 执行态：顶冠旋转、扫光提速、轨道星点滑动 —— */
 .ai-core--working :deep(.bot) {
   animation-duration: 1.8s;
 }
@@ -378,7 +367,6 @@ const uid = useId()
   animation: ai-orbit-glide 1.5s ease-in-out infinite;
 }
 
-/* —— 等待确认态：友好歪头与暖色脉动 —— */
 .ai-core--asking :deep(.bot) {
   animation: ai-tilt-ask 3s ease-in-out infinite;
 }
@@ -396,7 +384,6 @@ const uid = useId()
   animation-duration: 1.5s;
 }
 
-/* 悬停互动：待机态下立刻活跃起来 */
 .ai-core--idle:hover :deep(.bot) {
   animation-duration: 2.2s;
 }
@@ -405,7 +392,6 @@ const uid = useId()
   animation-duration: 2.8s;
 }
 
-/* 小尺寸（≤26px 徽标）光学简化：隐藏细纹与细圆点，轮廓更利落 */
 .ai-core--sm :deep(.detail-fine),
 .ai-core--sm :deep(.orbit-back),
 .ai-core--sm :deep(.mouth),

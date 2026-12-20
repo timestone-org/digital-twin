@@ -1,8 +1,4 @@
-"""大屏组态面自己的依赖注入件。
-
-组合根、事务、闸 2 与幂等键是服务级公共件，在 `platform_server.deps` 里；
-本模块只补大屏面自己的校验依据与两档写上下文。
-"""
+"""提供大屏组态面所需的校验依据与写请求上下文依赖。"""
 
 from dataclasses import dataclass
 from typing import Annotated
@@ -45,7 +41,7 @@ __all__ = [
 def get_validation_context(
     container: Annotated[Container, Depends(get_container)],
 ) -> ValidationContext:
-    """校验要问的两件外部事实。测试用 `dependency_overrides` 换成假件。
+    """提供大屏校验所需的外部目录与点位上下文。
 
     Args: container。
     """
@@ -58,7 +54,7 @@ def get_validation_context(
 
 @dataclass(frozen=True)
 class WriteContext(WriteGate):
-    """一次写请求要的全套：幂等键、调用者与校验依据。"""
+    """封装写请求所需的幂等控制、调用者与校验上下文。"""
 
     validation: ValidationContext
 
@@ -70,7 +66,7 @@ def get_edit_context(
     idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> WriteContext:
-    """改大屏内容用的写上下文。
+    """构建编辑大屏内容所需的写请求上下文。
 
     Args: container, validation, caller, idempotency_key, session。
     """
@@ -90,7 +86,7 @@ def get_manage_context(
     idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> WriteContext:
-    """建删项目与大屏用的写上下文。
+    """构建管理项目与大屏所需的写请求上下文。
 
     Args: container, validation, caller, idempotency_key, session。
     """

@@ -11,7 +11,7 @@ import * as workflow from '@/api/modelingWorkflow'
 import * as idempotency from '@/api/idempotency'
 import { usePipelineOps } from '@/pages/Modeling/Pipelines/scripts/usePipelineOps'
 
-const STAMP = '2026-10-30T00:00:00Z'
+const STAMP = '2026-10-30T00:00:00Z' // 测试用例固定时间戳
 const source: ModelingPipeline = {
   id: 'original',
   code: 'energy',
@@ -55,6 +55,7 @@ const wrappers: VueWrapper[] = []
 const done = vi.fn()
 const error = vi.fn()
 
+/** 挂载测试宿主并打开来源工作流的复制草稿表单。 */
 function openCopy() {
   const wrapper = mount(
     defineComponent({
@@ -88,6 +89,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证复制草稿预填原说明、保留副本后缀并生成新的编码。 */
 it('预填原说明，长名称保留副本后缀，并生成新编码', () => {
   const { ops } = openCopy()
   ops.openCopy({ ...source, name: '名'.repeat(128) })
@@ -100,12 +102,14 @@ it('预填原说明，长名称保留副本后缀，并生成新编码', () => {
   })
 })
 
+/** 验证复制名称截断时不会破坏多字节 Unicode 字符。 */
 it('复制名称截断保持完整的 Unicode 字符', () => {
   const { ops } = openCopy()
   ops.openCopy({ ...source, name: '🧪'.repeat(128) })
   expect(ops.draft.value?.name).toBe(`${'🧪'.repeat(125)} 副本`)
 })
 
+/** 验证复制完整克隆保存图且创建请求不携带来源标识或运行历史。 */
 it('复制完整保存图并隔离对象，创建请求不携带来源身份或历史', async () => {
   const original = structuredClone(source)
   const read = vi
@@ -144,6 +148,7 @@ it('复制完整保存图并隔离对象，创建请求不携带来源身份或�
   expect(ops.draft.value).toBeNull()
 })
 
+/** 验证读取来源失败时中止创建并保留表单供用户重试。 */
 it('来源读取失败不创建空白副本，保留表单以便重试', async () => {
   vi.spyOn(modeling, 'getModelingPipeline').mockRejectedValue(
     new Error('source missing'),
@@ -158,6 +163,7 @@ it('来源读取失败不创建空白副本，保留表单以便重试', async (
   expect(done).not.toHaveBeenCalled()
 })
 
+/** 验证创建失败时保留已编辑元数据和来源以支持原样重试。 */
 it('创建失败保留修改的元数据和来源，重试仍从同一来源复制', async () => {
   const read = vi
     .spyOn(modeling, 'getModelingPipeline')
@@ -182,6 +188,7 @@ it('创建失败保留修改的元数据和来源，重试仍从同一来源复�
   )
 })
 
+/** 验证复制进行中阻止重复提交、切换来源与关闭表单。 */
 it('复制进行中阻止重复提交、切换来源与关闭表单', async () => {
   let finish: ((value: ModelingPipeline) => void) | undefined
   const read = vi.spyOn(modeling, 'getModelingPipeline').mockImplementation(
@@ -208,6 +215,7 @@ it('复制进行中阻止重复提交、切换来源与关闭表单', async () =
   expect(create).toHaveBeenCalledOnce()
 })
 
+/** 验证取消复制表单不发起读写请求并在重开时更新来源。 */
 it('取消复制表单不读取也不创建，并在重新打开时恢复来源', () => {
   const read = vi.spyOn(modeling, 'getModelingPipeline')
   const create = vi.spyOn(modeling, 'createModelingPipeline')
@@ -220,6 +228,7 @@ it('取消复制表单不读取也不创建，并在重新打开时恢复来源'
   expect(ops.draft.value?.sourcePipelineId).toBe('another')
 })
 
+/** 验证读取来源期间卸载组件会中止请求且后续不再创建副本。 */
 it('来源读取期间离开页面会中止读取，返回后不再创建', async () => {
   let finish: ((value: ModelingPipeline) => void) | undefined
   let requestSignal: AbortSignal | undefined
@@ -243,6 +252,7 @@ it('来源读取期间离开页面会中止读取，返回后不再创建', asyn
   expect(done).not.toHaveBeenCalled()
 })
 
+/** 验证创建请求发出后卸载组件，返回后不再执行导航回调。 */
 it('创建已经发出后离开页面，完成时不再触发导航回调', async () => {
   vi.spyOn(modeling, 'getModelingPipeline').mockResolvedValue(source)
   let finish: ((value: ModelingPipeline) => void) | undefined
@@ -264,6 +274,7 @@ it('创建已经发出后离开页面，完成时不再触发导航回调', asyn
   expect(done).not.toHaveBeenCalled()
 })
 
+/** 验证基于已保存模板创建工作流时传入目标文件夹与用户说明。 */
 it('已保存模板在当前文件夹内创建，保留模板名称和用户说明', async () => {
   const create = vi
     .spyOn(workflow, 'createWorkflowFromTemplate')
@@ -290,6 +301,7 @@ it('已保存模板在当前文件夹内创建，保留模板名称和用户说�
   expect(done).toHaveBeenCalledOnce()
 })
 
+/** 验证普通创建使用当前文件夹而复制操作继承来源工作流文件夹。 */
 it('普通工作流创建带上当前文件夹，副本继承来源工作流的文件夹', async () => {
   const create = vi
     .spyOn(modeling, 'createModelingPipeline')
@@ -312,6 +324,7 @@ it('普通工作流创建带上当前文件夹，副本继承来源工作流的�
   )
 })
 
+/** 验证基于命名模板创建失败时保留表单以便使用同一模板重试。 */
 it('命名模板创建失败保留新建表单，重试仍选用同一模板', async () => {
   const create = vi
     .spyOn(workflow, 'createWorkflowFromTemplate')

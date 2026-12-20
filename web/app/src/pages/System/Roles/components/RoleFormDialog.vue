@@ -1,12 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 建角色 / 改角色。新建形态可以顺手带上一整组权限码，
- * 免得「建完再配」这一步在开箱状态下无处可去。
- *
- * ⚠ 内置角色只允许改描述：`name` 是种子的幂等键，改名后种子只会新建一个
- * 空壳而不是修复它。名称输入框因此对内置角色禁用。
- * ⚠ 编辑态一个码都不渲染：`PATCH /roles/{id}` 不收 codes，摆一个提交不出去
- * 的选择器是纯误导；改自定义角色的码走 RolePermissionsDialog。
+ * @fileoverview 角色新建与编辑弹窗，支持创建角色（可预填权限码）及修改角色信息。
  */
 import { computed, ref, watch } from 'vue'
 import type { RoleSummary } from '@dt/contracts'
@@ -29,7 +23,6 @@ const catalog = usePermissionCatalog()
 const busy = ref(false)
 const error = ref<string | null>(null)
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty([form, codes], () => props.task !== null)
 
 const isEdit = computed(() => props.task?.mode === 'edit')
@@ -63,15 +56,15 @@ watch(
       return
     }
     form.value = { name: task.name, description: task.description }
-    // ⚠ new 一份：直接持有源角色的 permissions 会让勾选反写进列表数据
     codes.value = new Set(task.codes)
   },
-  // ⚠ immediate：组件在「已经是打开态」时被挂载（深链、或标记与挂载同一 tick）
-  // 时，只监听变化的 watch 一次都不会跑，表单会是空的。
   { immediate: true },
 )
 
-/** 内置角色不下发 name：后端会拒，前端也不该发一个必被拒的字段。 */
+/**
+ * 提交角色编辑内容。
+ * @param role 待编辑的角色
+ */
 async function saveEdit(role: RoleSummary): Promise<void> {
   const changes = nameLocked.value
     ? { description: form.value.description }
@@ -80,9 +73,8 @@ async function saveEdit(role: RoleSummary): Promise<void> {
   emit('saved', '角色已更新')
 }
 
-/** 建角色，顺带把勾好的码一次授予。 */
+/** 提交新建角色及初始权限码。 */
 async function saveCreate(): Promise<void> {
-  // ⚠ 排序：Set 的迭代序是插入序，不排序的话同一集合会因勾选顺序给出不同数组
   const picked = [...codes.value].sort()
   await admin.createRole({
     name: form.value.name,
@@ -97,6 +89,7 @@ async function saveCreate(): Promise<void> {
   )
 }
 
+/** 校验表单并提交角色保存请求。 */
 async function onSubmit(): Promise<void> {
   if (busy.value) return
   const task = props.task
@@ -109,7 +102,6 @@ async function onSubmit(): Promise<void> {
     else await saveCreate()
     emit('close')
   } catch (caught) {
-    // 弹窗不关、勾选不清：错误里点名了哪几个码超限，人要能就地取消勾选再存
     error.value = describeError(caught)
   } finally {
     busy.value = false
@@ -149,7 +141,6 @@ async function onSubmit(): Promise<void> {
       </section>
 
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
-      <!-- 保存键在页脚、表单之外；多输入框的表单没有提交键时浏览器不做回车提交 -->
       <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true" />
     </form>
 

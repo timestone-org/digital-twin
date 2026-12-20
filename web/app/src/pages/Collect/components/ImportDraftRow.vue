@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 导入草稿行：现场名称、寻址串与可编辑编码，规则见 docs/COLLECT_DESIGN.md §2。 */
+/** @fileoverview 导入草稿行，用于展示节点信息并编辑点位编码。 */
 import { computed } from 'vue'
 import type { CollectDataType } from '@dt/contracts'
 import { DtInput, DtTag } from '@dt/ui'
@@ -9,7 +9,7 @@ import type { ImportDraft } from '../scripts/importDrafts'
 const props = withDefaults(
   defineProps<{
     draft: ImportDraft
-    /** 现场没读出类型时按它建，整批一档。 */
+    /** 未识别现场类型时的默认数据类型。 */
     fallbackType: CollectDataType
     problem?: string | undefined
     disabled?: boolean | undefined
@@ -20,7 +20,6 @@ const props = withDefaults(
 const emit = defineEmits<{ 'update:code': [value: string] }>()
 
 const dataType = computed(() => props.draft.fieldType ?? props.fallbackType)
-// 现场没读到类型时说出来：它与「读出来就是 float」是两件事
 const typeTitle = computed(() =>
   props.draft.fieldType === null
     ? '未识别数据类型，将使用所选默认类型。'

@@ -1,16 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 配置预览里的「运行态」那一页：按这块孪生在大屏上的宽高比，用运行态
- * 那一条渲染链画当前草稿——看到的就是它最终在大屏上的样子。
- *
- * ⚠ 走 `ModuleRenderer` 而不是在这里照着运行态再拼一遍：标题、场景工具条、
- * 结构树、部件详情、按距离的显隐与自动旋转全都长在模块里，拼第二遍必然漂，
- * 漂了以后预览里看到的就不是大屏上的那一份。
- * ⚠ 内容按**设计像素**铺开再整体缩放：直接渲染进一个小框的话，16px 的标题
- * 在小框里占的比例远大于大屏上，字号、边距这类配置全看不准。
- * ⚠ 外层只在切到这一页时挂它：3D 预览自带一个 WebGL 上下文并把模型再解析一遍，
- * 常挂着等于整页把模型显存吃两份。
- */
+/** @fileoverview 运行态预览面板，按目标大屏比例展示当前草稿的运行效果。 */
 import type { BindingView, DashboardNodePayload } from '@dt/contracts'
 import { getModule } from '@dt/modules'
 import {
@@ -42,29 +31,22 @@ import {
 
 const props = defineProps<{
   dashboard?: SubEditorAppearance | null | undefined
-  /** 被编辑的大屏节点；null = 还没读出来。 */
+  /** 被编辑的大屏节点。 */
   node: DashboardNodePayload | null
-  /**
-   * 编辑器内存里的这份配置。
-   * ⚠ 必须是不带左栏眼睛那层临时显隐的原配置：眼睛只属于本次编辑，
-   * 把它套进预览会让「大屏上到底看不看得见」问错人。
-   */
+  /** 编辑器当前内存中的孪生配置。 */
   config: TwinConfig | null
-  /** 当前这一份绑定，含还没保存的草稿。 */
+  /** 当前绑定列表（含未保存草稿）。 */
   bindings: readonly BindingView[]
-  /** 取绑定读取器；每次求值都会重新调它。 */
+  /** 获取实时绑定值读取器。 */
   readBinding: () => BindingValueReader
 }>()
 
 const { stage, cardChrome } = useSubEditorAppearance(() => props.dashboard)
 
-// 预览与编辑视口共用同一条取数：同一份绑定、同一个读取器、同一个订阅
 provideRuntimeData({ readBinding: () => props.readBinding() })
 
-/** 宿主还没量出宽度时先按这么宽画，像素。 */
-const INITIAL_WIDTH = 320
-/** 预览框的高度上限，像素；竖长的格子到这儿就不再长高。 */
-const MAX_HEIGHT = 520
+const INITIAL_WIDTH = 320 // 宿主宽度未测量时的初始宽度（像素）
+const MAX_HEIGHT = 520 // 预览框最大高度（像素）
 
 const hostRef = ref<HTMLDivElement | null>(null)
 const hostWidth = ref(INITIAL_WIDTH)
@@ -101,7 +83,7 @@ const boxStyle = computed<CSSProperties | undefined>(() =>
     : { width: `${box.value.width}px`, height: `${box.value.height}px` },
 )
 
-/** 内容按设计像素铺开，再整体缩到预览框那么大。 */
+/** 计算按设计像素缩放的预览舞台样式。 */
 const stageStyle = computed<CSSProperties | undefined>(() => {
   const size = target.value
   const current = box.value
@@ -187,7 +169,6 @@ const sizeLabel = computed(() => {
     color: var(--text-primary);
   }
 
-  // 尺寸靠右，读数与标题不会挤在一起
   &__size {
     flex: 1;
     font-size: var(--font-size-caption);
@@ -195,7 +176,6 @@ const sizeLabel = computed(() => {
     font-variant-numeric: tabular-nums;
   }
 
-  // ⚠ 必须裁掉：里面那层按设计像素铺开，缩放前比这个框大得多
   &__box {
     position: relative;
     overflow: hidden;

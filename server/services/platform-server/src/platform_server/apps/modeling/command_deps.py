@@ -21,12 +21,14 @@ from platform_server.deps import WriteGate, get_container
 
 
 def get_command_now() -> datetime:
+    """返回当前命令时间戳。"""
     return utcnow()
 
 
 def get_operator_identity(
     request: Request, caller: CallerContext
 ) -> OperatorIdentity:
+    """解析请求中的外部操作者身份。Args: request, caller。"""
     headers = request.headers.getlist("X-Modeling-Operator-Id")
     if len(headers) > 1:
         raise ValidationFailed("外部操作者标识只能提交一次")
@@ -45,6 +47,10 @@ async def build_command_gate(
     base: WriteGate,
     sessions: Sessions,
 ) -> DurableModelingGate:
+    """装配建模写命令的持久执行器。
+
+    Args: request, response, session, base, sessions。
+    """
     identity = get_operator_identity(request, base.caller)
     return DurableModelingGate(
         idempotency=base.idempotency,

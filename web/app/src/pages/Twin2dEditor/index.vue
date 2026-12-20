@@ -48,7 +48,7 @@ import { useTwin2dBindings } from './scripts/useTwin2dBindings'
 import { useTwin2dEditorPage } from './scripts/useTwin2dEditorPage'
 import { useTwin2dSizing } from './scripts/useTwin2dSizing'
 
-// ⚠ 直达子编辑器也要装配模块，否则素材地址与内置图标恒回空串。
+// 初始化模块注册表
 installDashboardModules()
 
 const route = useRoute()
@@ -69,12 +69,11 @@ const showIssues = ref(false)
 /** 画布层按这个信号取一次景；「适应」每按一次加一。 */
 const fitRequest = ref(0)
 const stageRef = ref<{ cancelGesture: () => boolean } | null>(null)
-/** 样式库抽屉开着没有。 */
+/** 样式库抽屉打开状态。 */
 const libraryOpen = ref(false)
-// ⚠ 编辑面开着时抽屉已经关闭，键盘手势仍必须暂停。
-/** 带预览的节点样式编辑面；空串表示关闭。 */
+/** 节点样式工作台当前编辑的样式 id；为空时关闭。 */
 const styleEditId = ref('')
-/** 带预览的连线样式编辑面；空串表示关闭。 */
+/** 连线样式工作台当前编辑的样式 id；为空时关闭。 */
 const edgeStyleEditId = ref('')
 /** 图元树选中项；右栏字段与画布高亮共用，空串表示未选。 */
 const selectedPrim = ref('')
@@ -95,20 +94,16 @@ const pickerLabel = computed(() => {
   return twin2dRowLabels(config.value)[key]?.title
 })
 
-// ⚠ SVG/DOM 舞台未接截图能力，见 scripts/aiSurface.ts。
 const ai = useTwin2dAi(page, binding, selection)
 
-// ⚠ 顶栏计数与诊断清单共用 twin2dIssues，避免显示不一致。
 const issues = computed(() =>
   config.value === null ? [] : twin2dScan(config.value).issues,
 )
 
-// ⚠ 读的是库里那份原始配置：保存成功后它换成新落库的那一份，这一族随之清空
 const loadDrops = computed(() =>
   twin2dLoadDrops(page.node.value?.configJson[TWIN_2D_CONFIG_KEY]),
 )
 
-// ⚠ 装配缺口只在启动时读取，并合入顶栏计数，避免素材缺失却没有诊断提示。
 const setupIssues = twin2dSetupIssues()
 
 const canvasSummary = computed(() => {
@@ -133,9 +128,7 @@ const targetSummary = computed(() => {
 })
 
 /**
- * 一手势、一次点选改出来的整份配置落一步撤销。
- * ⚠ 写配置只有这一支与 `commitMerged`：绕开文档态写的那一笔不会重派绑定，
- * 而界面上一切照旧。
+ * 提交单次配置修改并记入撤销栈。
  * @param next 整份新配置
  */
 function commit(next: Twin2dConfig): void {
@@ -143,21 +136,20 @@ function commit(next: Twin2dConfig): void {
 }
 
 /**
- * 连续输入的一帧：同 `key` 的连着并成一帧撤销。
- * ⚠ 文本框逐键各落一帧的话，敲一个显示名就往撤销栈里塞进十几格，撤销键从此
- * 按不回上一步。
+ * 提交可合并的连续配置修改。
  * @param next 整份新配置
- * @param key 这一段连续输入的标识
+ * @param key 连续输入的合并标识
  */
 function commitMerged(next: Twin2dConfig, key: string): void {
   page.doc.value?.commitMerged(next, key)
 }
 
-/** 一段连续输入到此为止；下一次输入重新开一帧。 */
+/** 结束当前连续输入合并段。 */
 function endMerge(): void {
   page.doc.value?.endMerge()
 }
 
+/** 判断当前是否有覆盖层或样式工作台处于打开状态。 */
 const isOverlayOpen = (): boolean =>
   libraryOpen.value || styleEditId.value !== '' || edgeStyleEditId.value !== ''
 
@@ -182,8 +174,6 @@ const commands = createTwin2dCommands({
 useTwin2dShortcuts({
   handlers: commands.handlers,
   grid: () => config.value?.canvas.grid ?? 0,
-  // ⚠ 编辑面也算一道覆盖层：它开着的时候抽屉已经被 `focusStyle` 关掉了，只认
-  //   `libraryOpen` 的话这道硬闸自己失效，Delete 会去删画布上选中的那个节点
   suspended: isOverlayOpen,
 })
 
@@ -233,7 +223,10 @@ function closeStyleStudio(): void {
   }
 }
 
-/** 进入页内全宽连线样式可视化工作台。 */
+/**
+ * 打开页内连线样式可视化工作台。
+ * @param id 连线样式 id
+ */
 function openEdgeStyleStudio(id: string): void {
   if (id === '') {
     closeEdgeStyleStudio()
@@ -254,10 +247,8 @@ function closeEdgeStyleStudio(): void {
 }
 
 /**
- * 诊断里点了一条：跳到出问题的那一个。
- * ⚠ 两条样式轴走 `styleFocus` 而不是画布选中：塞进画布那条轴的话，右栏画不出样式面，
- * 而画布上还会多出一个选不中的幽灵。
- * @param target 出问题的那个实体
+ * 聚焦到诊断条目对应的实体或样式。
+ * @param target 诊断目标实体
  */
 function focusIssue(target: { kind: Twin2dEntityKind; id: string }): void {
   if (target.kind === 'styles' || target.kind === 'edgeStyles') {
@@ -267,15 +258,11 @@ function focusIssue(target: { kind: Twin2dEntityKind; id: string }): void {
   selection.select(target.kind, target.id)
 }
 
-// ⚠ 撤销、重做与删除之后选中里会留下已经不存在的 id：不摘的表现是右栏画着一个
-// 已经不存在的东西，改哪一项都写不回去且不报错
 watch(config, (next) => {
   if (next === null) return
   selection.prune((kind, id) => twin2dEntityExists(next, kind, id))
 })
 
-// ⚠ 换一份样式必须把图元选中清掉：图元 id 只在**它自己那份样式**里唯一，留着上一份
-// 的 id 会让右栏画出另一份样式里同名的那一枚，而改哪一项都落在别人身上
 watch(
   () => selection.styleFocus.value?.id ?? '',
   () => {
@@ -283,11 +270,11 @@ watch(
   },
 )
 
-/** 返回大屏编辑器；外壳的返回入口按站内路径走。 */
+/** 返回大屏编辑器的站内路径。 */
 const backTo = computed(() => `/dashboards/${dashboardId.value}/edit`)
 
+/** 保存当前 2D 孪生草稿并提示结果。 */
 async function save(): Promise<void> {
-  // ⚠ 上一次还在路上时再按一次是「忙」，不是「失败」：报红会让人以为没存上
   if (page.saving.value) return
   const ok = await page.save()
   if (ok) toast.success('2D 孪生已保存')

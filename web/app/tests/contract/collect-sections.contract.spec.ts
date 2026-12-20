@@ -1,11 +1,4 @@
-/**
- * @fileoverview 采集主从单页对外面的契约。
- *
- * ⚠ 存在的理由只有一条：**模板里的 prop 名、插槽名、组件注册名写错时，
- * typecheck 与 lint 双双放行**。主从页往两个分区里喂 `source`，把某个分区的
- * prop 改名成别的，编译一路绿，运行时那个分区收到 undefined，页面白掉——
- * 没有任何一道现成的闸门会响。
- */
+/** @fileoverview 校验采集主从页面、弹窗及子组件的对外属性与事件契约。 */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
@@ -27,10 +20,9 @@ import WriteValueDialog from '@/pages/Collect/components/WriteValueDialog.vue'
 import { router } from '@/router'
 
 /**
- * 读组件对外面上的某个名字表。`<script setup>` 编译出来的 props / emits
- * 可能是数组也可能是对象，统一成名字数组。
- * @param component 组件本身
- * @param field 'props' 或 'emits'
+ * 读取组件对外声明的属性或事件名称列表。
+ * @param component 目标组件对象
+ * @param field 要读取的声明字段名
  */
 function faceNames(component: unknown, field: 'props' | 'emits'): string[] {
   if (typeof component !== 'object' || component === null) return []
@@ -42,26 +34,39 @@ function faceNames(component: unknown, field: 'props' | 'emits'): string[] {
   return []
 }
 
+/**
+ * 读取组件对外声明的属性名称列表。
+ * @param component 目标组件对象
+ */
 function propNames(component: unknown): string[] {
   return faceNames(component, 'props')
 }
 
+/**
+ * 读取组件对外声明的事件名称列表。
+ * @param component 目标组件对象
+ */
 function emitNames(component: unknown): string[] {
   return faceNames(component, 'emits')
 }
 
+// 待校验共同属性的采集主从分区列表
 const PANELS = [
   ['点位', NodeTable],
   ['在线浏览', BrowsePanel],
 ] as const
 
+/** 校验采集主从页各分区共享统一属性契约。 */
 describe('主从页两个分区收同一个 prop', () => {
+  /** 验证分区组件仅接收数据源属性。 */
   it.each(PANELS)('%s 收 source', (_label, component) => {
     expect(propNames(component)).toEqual(['source'])
   })
 })
 
+/** 校验采集主从页面的路由注册契约。 */
 describe('主从单页挂在路由上', () => {
+  /** 验证采集主从页面为单页路由且无详情子路由。 */
   it('/collect/opcua 是一整页，不再有 :sourceId 详情子路由', () => {
     const paths = router.getRoutes().map((route) => route.path)
     expect(paths).toContain('/collect/opcua')
@@ -71,7 +76,9 @@ describe('主从单页挂在路由上', () => {
   })
 })
 
+/** 校验采集相关弹窗与配置面板的对外属性和事件。 */
 describe('弹窗的对外面', () => {
+  /** 验证 HTTP 样例映射弹窗的对外属性与事件。 */
   it('HTTP 样例映射只收来源身份，创建后通知通用点位表刷新', () => {
     expect(propNames(HttpPointMappingDialog).sort()).toEqual([
       'modelValue',
@@ -83,6 +90,7 @@ describe('弹窗的对外面', () => {
     ])
   })
 
+  /** 验证西门子 S7 DB 块批量建点弹窗的对外属性与事件。 */
   it('西门子 S7 DB 块批量建点只收来源身份，创建后通知点位表刷新', () => {
     expect(propNames(S7DbBatchDialog).sort()).toEqual([
       'modelValue',
@@ -94,12 +102,14 @@ describe('弹窗的对外面', () => {
     ])
   })
 
+  /** 验证西门子 S7 连接参数面板不接收凭据且仅同步配置。 */
   it('西门子 S7 连接参数面板只经 modelValue 同步 options_json，不收凭据', () => {
     expect(propNames(S7SourceFields)).toContain('modelValue')
     expect(propNames(S7SourceFields)).not.toContain('credential')
     expect(emitNames(S7SourceFields)).toEqual(['update:modelValue'])
   })
 
+  /** 验证 HTTP 认证配置面板的对外属性与事件。 */
   it('HTTP 认证秘密使用独立字段；清凭据走「无认证」，不另设开关', () => {
     expect(propNames(HttpSourceFields)).toEqual(
       expect.arrayContaining([
@@ -117,6 +127,7 @@ describe('弹窗的对外面', () => {
       'update:username',
     ])
   })
+  /** 验证数据源表单弹窗的对外属性与事件。 */
   it('数据源表单收 source（编辑态）与在途 loading，抛建与改两种意图', () => {
     expect(propNames(SourceFormDialog).sort()).toEqual([
       'fixedProtocol',
@@ -131,6 +142,7 @@ describe('弹窗的对外面', () => {
     ])
   })
 
+  /** 验证省略加载状态时数据源表单按钮默认可用且可取消。 */
   it('旧调用方省略 loading 时默认空闲，创建与取消仍可操作', async () => {
     const wrapper = mount(SourceFormDialog, {
       props: { modelValue: true, source: null, fixedProtocol: 'opcua' },
@@ -152,6 +164,7 @@ describe('弹窗的对外面', () => {
     }
   })
 
+  /** 验证点位表单弹窗的对外属性与事件。 */
   it('点位表单收 point 与在途标记，抛建与改两种意图', () => {
     expect(propNames(PointFormDialog).sort()).toEqual([
       'busy',
@@ -166,6 +179,7 @@ describe('弹窗的对外面', () => {
     ])
   })
 
+  /** 验证写值弹窗接收当前读数并声明写值事件。 */
   it('写值弹窗收当前读数——核对现值是下发前唯一的一道人工防线', () => {
     expect(propNames(WriteValueDialog).sort()).toEqual([
       'busy',
@@ -179,6 +193,7 @@ describe('弹窗的对外面', () => {
     ])
   })
 
+  /** 验证 CSV 导入弹窗的对外属性。 */
   it('CSV 导入弹窗接收数据源身份和协议，已有编码由它自己全量扫', () => {
     expect(propNames(ImportPointsDialog).sort()).toEqual([
       'modelValue',
@@ -186,6 +201,7 @@ describe('弹窗的对外面', () => {
     ])
   })
 
+  /** 验证浏览导入弹窗的对外属性与事件。 */
   it('浏览导入弹窗收草稿与已用编码——判重要同时看本批与库里', () => {
     expect(propNames(ImportNodesDialog).sort()).toEqual([
       'drafts',
@@ -199,6 +215,7 @@ describe('弹窗的对外面', () => {
     ])
   })
 
+  /** 验证强制删除确认弹窗的对外属性与事件。 */
   it('强删弹窗以 conflict 非空进入二级确认，confirm 带 force 布尔', () => {
     expect(propNames(ForceDeleteDialog).sort()).toEqual([
       'conflict',
@@ -216,11 +233,14 @@ describe('弹窗的对外面', () => {
   })
 })
 
+/** 校验采集展示小组件的对外属性与事件。 */
 describe('小件的对外面', () => {
+  /** 验证状态徽标同时接收运行态与启用态属性。 */
   it('状态徽标同时收运行态与启用态——两件事不许合成一个灯', () => {
     expect(propNames(SourceStateTag).sort()).toEqual(['isEnabled', 'runtime'])
   })
 
+  /** 验证当前值单元格接收读数、陈旧标记与单位属性。 */
   it('当前值格收读数与单位', () => {
     expect(propNames(PointValueCell).sort()).toEqual([
       'sample',
@@ -229,6 +249,7 @@ describe('小件的对外面', () => {
     ])
   })
 
+  /** 验证数据源列表项的对外属性与选择事件。 */
   it('源条目收 source 与选中态，点击抛 select', () => {
     expect(propNames(SourceListItem).sort()).toEqual(['active', 'source'])
     expect(emitNames(SourceListItem)).toEqual(['select'])

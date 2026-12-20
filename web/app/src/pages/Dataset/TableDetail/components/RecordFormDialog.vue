@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 录入 / 编辑一行数据的弹窗。公式列只读展示，保存后由后端算。
- *
- * ⚠ 点位汇总列填进去的值会被记成**人工修正**（盖住采集原值）而不是改采集值，
- * 所以只提交用户真的动过的那几格——理由与做法见 `scripts/recordForm.ts`。
- * ⚠ 查询用原时刻定位。只有在表单里改了数据时间，才提交新时刻。
- */
+/** @fileoverview 录入或编辑台账数据行的弹窗，展示只读公式列并提交修改。 */
 import { computed, ref, watch } from 'vue'
 import type { DatasetColumn, DatasetRecord } from '@dt/contracts'
 import {
@@ -36,7 +30,7 @@ const props = defineProps<{
   modelValue: boolean
   tableId: string
   columns: readonly DatasetColumn[]
-  /** 正在改的那一行；`null` 即录入新行。 */
+  /** 正在编辑的数据行；为空表示录入新行。 */
   record: DatasetRecord | null
 }>()
 
@@ -46,7 +40,6 @@ const emit = defineEmits<{
 }>()
 
 const form = ref<RecordFormState>(recordFormOf(null, []))
-// 打开那一刻的取值：认「哪几格被动过」的基准，见 scripts/recordForm.ts
 const opened = ref<RecordFormState>(recordFormOf(null, []))
 const busy = ref(false)
 const error = ref<string | null>(null)
@@ -58,7 +51,6 @@ const { isDirty } = useFormDirty(
 )
 
 const isEdit = computed(() => props.record !== null)
-// ⚠ 采集行的 row_id 由桶派生，挪走数据时间后原桶会再长出一行，故后端拒改
 const isCollected = computed(() => props.record?.source === 'collect')
 const editable = computed(() => writableColumns(props.columns))
 const derived = computed(() => formulaColumns(props.columns))
@@ -72,11 +64,9 @@ watch(
     if (!open) return
     reset()
   },
-  // ⚠ immediate：组件挂载时就已经是打开态的那种，只监听变化的 watch 一次都不跑
   { immediate: true },
 )
 
-// 开着的时候被换成另一行（表格里点了别的行的编辑）同样要重播种
 watch(
   () => props.record,
   () => {
@@ -84,6 +74,7 @@ watch(
   },
 )
 
+/** 根据当前目标行重置表单状态与错误提示。 */
 function reset(): void {
   form.value = recordFormOf(props.record, props.columns)
   opened.value = recordFormOf(props.record, props.columns)
@@ -91,6 +82,7 @@ function reset(): void {
   tsError.value = ''
 }
 
+/** 保存录入或编辑的数据行并通知父级。 */
 async function save(): Promise<void> {
   const input = toRecordInput(form.value, opened.value, props.columns)
   const target = props.record
@@ -107,7 +99,7 @@ async function save(): Promise<void> {
 }
 
 /**
- * 输入框的标签：单位跟在列名后面，不放占位符里——一填值就看不见了。
+ * 生成列输入项的显示标签。
  * @param column 列定义
  */
 function labelOf(column: DatasetColumn): string {
@@ -115,13 +107,14 @@ function labelOf(column: DatasetColumn): string {
 }
 
 /**
- * 这一列要不要打必填星号；点位汇总列的必填由采集兜着，不拦手填。
+ * 判断该列在表单中是否必填。
  * @param column 列定义
  */
 function isRequired(column: DatasetColumn): boolean {
   return column.source === 'manual' && column.is_required
 }
 
+/** 校验并提交数据行表单。 */
 async function onSubmit(): Promise<void> {
   if (busy.value) return
   if (form.value.ts === '') {
@@ -141,8 +134,6 @@ async function onSubmit(): Promise<void> {
     await save()
     emit('update:modelValue', false)
   } catch (caught) {
-    // ⚠ 取值的类型转换与必填校验一概由后端裁定，这里只如实转述它那一句：
-    // 两处各写一份规则，迟早漂成两种口径
     error.value = describeError(caught)
   } finally {
     busy.value = false
@@ -204,7 +195,6 @@ async function onSubmit(): Promise<void> {
         </template>
       </div>
 
-      <!-- 公式列只读摆着：改原始值时能立刻看到会影响到哪几个派生指标 -->
       <div
         v-if="derived.length > 0"
         class="flex flex-col gap-1.5 rounded-md border border-border-subtle p-3 text-xs"

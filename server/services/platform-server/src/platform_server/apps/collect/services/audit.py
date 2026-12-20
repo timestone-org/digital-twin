@@ -24,6 +24,8 @@ class AuditActor:
 
 
 class _SourceState(BaseModel):
+    """数据源审计快照字段模型。"""
+
     protocol: str
     read_mode: str
     poll_interval_ms: int
@@ -32,6 +34,8 @@ class _SourceState(BaseModel):
 
 
 class _PointState(BaseModel):
+    """点位审计快照字段模型。"""
+
     data_type: str
     sampling_interval_ms: int
     deadband: float

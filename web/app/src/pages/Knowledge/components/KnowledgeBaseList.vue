@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 左栏的知识库列表卡片：骨架 / 空 / 列表三态。
- * 选择、刷新与新建都冒泡给主从页，本组件不发请求。
+ * @fileoverview 知识库列表卡片：展示加载、空态与分页列表，并向上转发选择、刷新和新建事件。
  */
 import { computed, ref, watch } from 'vue'
 
@@ -32,7 +31,7 @@ defineEmits<{
 }>()
 
 const page = ref(1)
-const PAGE_SIZE = 20
+const PAGE_SIZE = 20 // 每页展示的知识库数量
 const boundedPage = computed(() =>
   Math.max(1, Math.min(page.value, Math.ceil(props.bases.length / PAGE_SIZE))),
 )
@@ -75,11 +74,9 @@ watch(
 
     <div class="relative min-h-0 flex-1">
       <div class="absolute inset-0 overflow-y-auto">
-        <!-- 骨架 -->
         <div v-if="loading && bases.length === 0" class="flex flex-col gap-2">
           <DtSkeleton v-for="row in 4" :key="row" class="h-14 w-full" />
         </div>
-        <!-- 空 -->
         <DtEmpty
           v-else-if="bases.length === 0"
           icon="folder-open"
@@ -92,7 +89,6 @@ watch(
             </DtButton>
           </PermGuard>
         </DtEmpty>
-        <!-- 列表 -->
         <div v-else class="flex flex-col gap-2">
           <KnowledgeBaseItem
             v-for="one in visibleBases"

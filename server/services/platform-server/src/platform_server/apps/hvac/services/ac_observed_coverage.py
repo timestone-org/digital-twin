@@ -58,6 +58,7 @@ def training_window_counts(
 
 
 def _window(model: AcModel, batch: AcStartupBatch) -> tuple[datetime, datetime]:
+    """校验批次覆盖条件并返回模型的训练时间窗口。Args: model, batch。"""
     if (
         model.window_start is None
         or model.window_end is None
@@ -79,6 +80,10 @@ async def _counts(
     timezone: str,
     run_id: uuid.UUID | None,
 ) -> Counter[str]:
+    """统计指定模型训练窗口内各开机组合的有效事件数。
+
+    Args: session, model, timezone, run_id。
+    """
     rule = await frozen_event_filter(session, run_id) if run_id else None
     if rule is None:
         inputs = await load_training_inputs(
@@ -128,9 +133,10 @@ type _Version = tuple[
 
 
 class ObservedCoverage:
-    """同模型、同批次及同排除清单复用计数。"""
+    """查询指定模型在观测批次中的组合事件覆盖度计数。"""
 
     def __init__(self) -> None:
+        """初始化观测覆盖度查询器。"""
         self._cache: dict[uuid.UUID, tuple[_Version, Counter[str]]] = {}
 
     async def counts(

@@ -1,12 +1,4 @@
-/**
- * @fileoverview 点位表的行为契约：实时值的三档、写值的安全线、退订。
- *
- * ⚠ 这一页能真的往 PLC 写。最要紧的不是渲染，而是：
- * 1. 「没收到过 / 取不到 / 陈旧 / 现值」四种情形在界面上分得开。
- * 2. 写值走 `:write` 且带幂等键，失败**不自动重试**。
- * 3. 卸载时退订——不退的话，切走的页面还在收消息并更新已经不在的状态。
- * 4. 批量删除整批一次发出去，且被绑着时先给二次确认再强删。
- */
+/** @fileoverview 点位表组件的实时订阅退订、读数状态、写值安全校验、权限控制、筛选查询与批量操作契约测试。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -45,9 +37,9 @@ vi.mock('@dt/ui', async () => {
   }
 })
 
-/** WS 通道的假件：记下订过哪些主题，并能手工推一帧。 */
 const subscribed: string[] = []
 const unsubscribed: string[] = []
+/** 当前订阅回调的实时帧推送函数占位。 */
 let pushFrame: (payload: Record<string, unknown>) => void = () => undefined
 const isConnected = ref(true)
 
@@ -65,6 +57,10 @@ vi.mock('@/composables/useRealtimeChannel', () => ({
   }),
 }))
 
+/**
+ * 构造测试用数据源对象。
+ * @param over 需要覆盖的数据源字段
+ */
 function source(over: Partial<CollectSource> = {}): CollectSource {
   return {
     id: 's1',
@@ -95,6 +91,10 @@ function source(over: Partial<CollectSource> = {}): CollectSource {
   }
 }
 
+/**
+ * 构造测试用点位对象。
+ * @param over 需要覆盖的点位字段
+ */
 function point(over: Partial<CollectPoint> = {}): CollectPoint {
   return {
     id: 'p1',
@@ -116,6 +116,10 @@ function point(over: Partial<CollectPoint> = {}): CollectPoint {
   }
 }
 
+/**
+ * 设置当前登录账号与权限列表。
+ * @param permissions 赋予用户的权限标识列表
+ */
 function signIn(permissions: string[]): void {
   const auth = useAuthStore()
   auth.user = {
@@ -128,6 +132,12 @@ function signIn(permissions: string[]): void {
   auth.accessToken = 'token'
 }
 
+/**
+ * 挂载点位表组件并等待初始请求完成。
+ * @param rows 初始返回的点位列表
+ * @param over 需要覆盖的数据源字段
+ * @param total 后端声明的匹配总数
+ */
 async function render(
   rows: CollectPoint[] = [point()],
   over: Partial<CollectSource> = {},
@@ -153,6 +163,11 @@ async function render(
   return wrapper
 }
 
+/**
+ * 点击包装器中文本完全匹配的按钮。
+ * @param wrapper 已挂载的组件包装器
+ * @param label 目标按钮文本
+ */
 function clickByText(wrapper: VueWrapper, label: string): Promise<void> {
   const button = wrapper.findAll('button').find((one) => one.text() === label)
   return button === undefined
@@ -160,7 +175,10 @@ function clickByText(wrapper: VueWrapper, label: string): Promise<void> {
     : button.trigger('click').then(() => undefined)
 }
 
-/** 弹窗 teleport 在 body 上，`wrapper.findAll` 看不见它。 */
+/**
+ * 查找挂载在文档根部的弹窗按钮。
+ * @param label 目标按钮文本
+ */
 function bodyButton(label: string): HTMLButtonElement {
   const found = [...document.body.querySelectorAll('button')].find(
     (one) => one.textContent?.trim() === label,
@@ -169,6 +187,7 @@ function bodyButton(label: string): HTMLButtonElement {
   return found
 }
 
+/** 获取当前打开弹窗内的文本输入框。 */
 function modalInput(): HTMLInputElement {
   const found = document.body
     .querySelector('.dt-modal')
@@ -177,6 +196,10 @@ function modalInput(): HTMLInputElement {
   return found
 }
 
+/**
+ * 在写值弹窗输入目标值并触发下发。
+ * @param value 待提交的输入文本
+ */
 async function typeAndSubmit(value: string): Promise<void> {
   const input = modalInput()
   input.value = value
@@ -186,18 +209,30 @@ async function typeAndSubmit(value: string): Promise<void> {
   await flushPromises()
 }
 
+/**
+ * 向订阅处理器推送单条实时帧数据。
+ * @param item 实时点位载荷对象
+ */
 async function push(item: Record<string, unknown>): Promise<void> {
   pushFrame({ items: [item] })
   await flushPromises()
 }
 
-/** 勾中一行——多选是批量删除唯一的入口。 */
+/**
+ * 勾选指定名称的点位行。
+ * @param wrapper 已挂载的组件包装器
+ * @param name 目标点位名称
+ */
 async function selectRow(wrapper: VueWrapper, name: string): Promise<void> {
   await wrapper.find(`input[aria-label="选择 ${name}"]`).setValue(true)
   await flushPromises()
 }
 
-/** 在工具栏的搜索框里打字。 */
+/**
+ * 在工具栏搜索框中输入关键词。
+ * @param wrapper 已挂载的组件包装器
+ * @param text 搜索关键词
+ */
 async function search(wrapper: VueWrapper, text: string): Promise<void> {
   const input = wrapper.find('input[placeholder="搜索名称或编码"]')
   await input.setValue(text)
@@ -223,31 +258,38 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 实时主题订阅、卸载退订与断连提示行为。 */
 describe('实时订阅', () => {
+  /** 验证挂载时订阅当前数据源主题。 */
   it('订的是这个数据源的主题', async () => {
     await render()
     expect(subscribed).toEqual(['collect:s1'])
   })
 
+  /** 验证组件卸载时取消订阅。 */
   it('⚠ 卸载时退订——不退就是在更新一个已经不在的页面', async () => {
     const wrapper = await render()
     wrapper.unmount()
     expect(unsubscribed).toEqual(['collect:s1'])
   })
 
+  /** 验证实时通道断开时显示明确提示。 */
   it('通道断了要说出来，不让上一批值冒充现值', async () => {
     isConnected.value = false
     expect((await render()).text()).toContain('实时通道未连接')
   })
 })
 
+/** 当前实时读数各状态的展示区分。 */
 describe('当前值的四种情形', () => {
+  /** 验证未收到过数据时显示未上报占位文案。 */
   it('还没收到过时说「未上报」，不摆一个 0', async () => {
     const text = (await render()).text()
     expect(text).toContain('未上报')
     expect(text).not.toContain('0 ℃')
   })
 
+  /** 验证收到有效读数时按两位小数并带单位展示。 */
   it('收到现值时带单位显示，小数补齐两位', async () => {
     const wrapper = await render()
     await push({
@@ -260,6 +302,7 @@ describe('当前值的四种情形', () => {
     expect(wrapper.text()).toContain('36.50 ℃')
   })
 
+  /** 验证零值作为合法读数展示而非视作未上报。 */
   it('⚠ 0 是合法读数，不当成「没有值」', async () => {
     const wrapper = await render()
     await push({
@@ -273,6 +316,7 @@ describe('当前值的四种情形', () => {
     expect(wrapper.text()).not.toContain('未上报')
   })
 
+  /** 验证收到实时帧后解除旧的离线状态显示。 */
   it('实时首帧恢复后解除来源列表里的旧离线状态', async () => {
     const wrapper = await render([point()], {
       runtime: { ...source().runtime, state: 'offline' },
@@ -296,6 +340,7 @@ describe('当前值的四种情形', () => {
     expect(wrapper.find('tbody').text()).not.toContain('陈旧')
   })
 
+  /** 验证长时间未变化的正常读数不误标陈旧。 */
   it('很久没变的值照显示，不因为时刻旧就标出来', async () => {
     const wrapper = await render()
     await push({
@@ -309,6 +354,7 @@ describe('当前值的四种情形', () => {
     expect(wrapper.find('tbody').text()).not.toContain('陈旧')
   })
 
+  /** 验证读取错误状态明确提示失败。 */
   it('取不到时标「取不到」，不留着上一个值', async () => {
     const wrapper = await render()
     await push({
@@ -319,6 +365,7 @@ describe('当前值的四种情形', () => {
     expect(wrapper.text()).toContain('读取失败')
   })
 
+  /** 验证其他点位的实时推送不会影响当前行。 */
   it('别的点位的推送不会串到这一行上', async () => {
     const wrapper = await render()
     await push({
@@ -332,7 +379,9 @@ describe('当前值的四种情形', () => {
   })
 })
 
+/** 实时值覆盖范围提示规则。 */
 describe('实时值的覆盖范围', () => {
+  /** 验证点位较多时不再限制实时值覆盖并移除截断提示。 */
   it('实时值覆盖全部点位，不再出「只覆盖前 N 个」的提示', async () => {
     const text = (
       await render([point()], { point_count: 1500, live_point_limit: 1500 })
@@ -341,18 +390,19 @@ describe('实时值的覆盖范围', () => {
   })
 })
 
-/**
- * ⚠ 这一组守的是「一屏能看几行」。寻址串没有空格，一旦允许换行就只能按字符断，
- * 一条 76 字符的串会把行撑到 200px 以上——一屏只剩两三行，而这不会报任何错。
- * ⚠ 只能断言到类名与属性：happy-dom 不做布局，量不到盒高与列宽。
- */
+/** 寻址串列的单行省略、完整提示与固定列宽契约。 */
 describe('寻址串那一列', () => {
   const LONG = 'ns=2;s=DLS01.IFIX.Server.Tags.Analog Input.K01_X.Value.F_CV'
 
+  /**
+   * 定位表格中第一行的寻址串单元格文本节点。
+   * @param wrapper 已挂载的组件包装器
+   */
   function addressCell(wrapper: VueWrapper) {
     return wrapper.find('tbody tr td:nth-child(8) span')
   }
 
+  /** 验证长寻址串单行中段省略且保留尾部标识。 */
   it('⚠ 单行中段省略保留尾部标识，绝不按字符换行', async () => {
     const cell = addressCell(await render([point({ address: LONG })]))
     const parts = cell.findAll('span')
@@ -365,12 +415,14 @@ describe('寻址串那一列', () => {
     expect(cell.text()).toBe(LONG)
   })
 
+  /** 验证截断后的寻址串可通过悬停属性查看全文。 */
   it('截断了也要够得着完整值——鼠标悬停看 title', async () => {
     const cell = addressCell(await render([point({ address: LONG })]))
 
     expect(cell.attributes('title')).toBe(LONG)
   })
 
+  /** 验证表格启用固定列宽布局。 */
   it('⚠ 表格必须开固定列宽，否则列宽只是建议、这一列会被挤没', async () => {
     const table = (await render()).find('table')
 
@@ -378,7 +430,9 @@ describe('寻址串那一列', () => {
   })
 })
 
+/** 下发写值交互与安全防护。 */
 describe('下发写值', () => {
+  /** 挂载点位表并打开第一行的写值弹窗。 */
   async function openWriteDialog(): Promise<VueWrapper> {
     const wrapper = await render()
     const button = wrapper.get('button[aria-label="写值"]')
@@ -388,11 +442,13 @@ describe('下发写值', () => {
     return wrapper
   }
 
+  /** 验证写值弹窗展示完整寻址串供人工核对。 */
   it('弹窗里摆出寻址串，核对是下发前唯一的人工防线', async () => {
     await openWriteDialog()
     expect(document.body.textContent).toContain('ns=2;s=Plant1.OutletTemp')
   })
 
+  /** 验证下发写值携带幂等键调用动作接口。 */
   it('写值打动作端点并带幂等键', async () => {
     const write = vi.spyOn(collectApi, 'writePoint').mockResolvedValue({
       point_id: 'p1',
@@ -407,6 +463,7 @@ describe('下发写值', () => {
     expect(key).toBeTruthy()
   })
 
+  /** 验证拒绝提交非数值输入。 */
   it('⚠ 填了非数字就拒绝，绝不当成 0 写下去', async () => {
     const write = vi.spyOn(collectApi, 'writePoint')
     await openWriteDialog()
@@ -416,6 +473,7 @@ describe('下发写值', () => {
     expect(document.body.textContent).toContain('不是有效的数值')
   })
 
+  /** 验证未确认写入成功时提示错误。 */
   it('⚠ 采集侧没确认写入时报错，不显示成成功', async () => {
     vi.spyOn(collectApi, 'writePoint').mockResolvedValue({
       point_id: 'p1',
@@ -429,6 +487,7 @@ describe('下发写值', () => {
     expect(toastError).toHaveBeenCalled()
   })
 
+  /** 验证写请求失败后不会自动重试。 */
   it('⚠ 失败之后不自动重发——写超时不代表没写成功', async () => {
     const write = vi
       .spyOn(collectApi, 'writePoint')
@@ -440,7 +499,9 @@ describe('下发写值', () => {
   })
 })
 
+/** 基于权限的按钮显隐规则。 */
 describe('权限', () => {
+  /** 验证只读权限隐藏写值与新建入口。 */
   it('只读账号看不到写入口', async () => {
     signIn(['collect:view'])
     const labels = (await render()).findAll('button').map((one) => one.text())
@@ -448,6 +509,7 @@ describe('权限', () => {
     expect(labels).not.toContain('新建点位')
   })
 
+  /** 验证写值入口独立受操作权限控制。 */
   it('⚠ 下发写值单包 operate，不跟着 manage 一起放行', async () => {
     signIn(['collect:view', 'collect:manage'])
     const wrapper = await render()
@@ -459,6 +521,7 @@ describe('权限', () => {
     expect(labels).not.toContain('写值')
   })
 
+  /** 验证只读账号仍可执行配置导出。 */
   it('导出不需要写权限——它只是把配置读出来', async () => {
     signIn(['collect:view'])
     const labels = (await render()).findAll('button').map((one) => one.text())
@@ -466,14 +529,18 @@ describe('权限', () => {
   })
 })
 
+/** 只读协议下的写值入口隐藏行为。 */
 describe('只读 Modbus TCP', () => {
+  /** 验证 Modbus TCP 数据源不显示写值入口。 */
   it('不渲染任何写值入口', async () => {
     const wrapper = await render(undefined, { protocol: 'modbus_tcp' })
     expect(wrapper.text()).not.toContain('写值')
   })
 })
 
+/** HTTP 协议点位表专属能力与权限控制。 */
 describe('HTTP 接口点位', () => {
+  /** 验证 HTTP 数据源提供 JSON 映射入口并隐藏写值按钮。 */
   it('复用相同实时主题和历史开关，提供 JSON 映射入口并移除写值', async () => {
     const wrapper = await render([point({ address: '/data/temperature' })], {
       protocol: 'http',
@@ -497,6 +564,7 @@ describe('HTTP 接口点位', () => {
     await flushPromises()
     expect(document.body.textContent).toContain('从 JSON 响应生成点位')
   })
+  /** 验证只读账号可查看 HTTP 实时值但无映射创建入口。 */
   it('只读账号看得到 HTTP 实时值而不能创建解析映射', async () => {
     signIn(['collect:view'])
     const wrapper = await render([point({ address: '/data/temperature' })], {
@@ -508,13 +576,16 @@ describe('HTTP 接口点位', () => {
   })
 })
 
+/** 未导入点位与无匹配筛选结果两类空态区分。 */
 describe('两种空态', () => {
+  /** 验证初始无点位时引导从浏览树导入。 */
   it('一个点位都没导过时，引导去浏览树里勾选', async () => {
     const wrapper = await render([])
 
     expect(wrapper.text()).toContain('尚未导入点位')
   })
 
+  /** 验证搜索无结果时展示无匹配提示而非未导入引导。 */
   it('⚠ 搜不到时不许说「尚未导入」：那会让人把同一批点位再导一遍', async () => {
     const wrapper = await render([])
 
@@ -526,7 +597,13 @@ describe('两种空态', () => {
   })
 })
 
+/** 全数据源范围的状态筛选与分页联动。 */
 describe('全数据源状态查询', () => {
+  /**
+   * 在状态下拉框中选择指定文案的筛选选项。
+   * @param wrapper 已挂载的组件包装器
+   * @param label 目标选项文本
+   */
   async function chooseStatus(
     wrapper: VueWrapper,
     label: string,
@@ -543,6 +620,7 @@ describe('全数据源状态查询', () => {
     await flushPromises()
   }
 
+  /** 验证跨页异常点位可通过全数据源状态筛选查出。 */
   it('异常节点在未加载分页中也能查询并显示匹配总数', async () => {
     const rows = Array.from({ length: 20 }, (_unused, index) =>
       point({
@@ -589,6 +667,7 @@ describe('全数据源状态查询', () => {
     )
   })
 
+  /** 验证切换状态回到第一页并在翻页时保留筛选条件。 */
   it('在后续页切状态回第一页，再翻页仍保留状态与匹配总数', async () => {
     const wrapper = await render()
     const listed = vi.mocked(collectApi.listPoints)
@@ -618,6 +697,7 @@ describe('全数据源状态查询', () => {
     expect(wrapper.text()).toContain('查询第2页')
   })
 
+  /** 验证关键词与状态可组合筛选并支持刷新保持。 */
   it('关键词和状态组合查询，刷新列表重新获取筛选集合', async () => {
     const wrapper = await render()
     const listed = vi.mocked(collectApi.listPoints)
@@ -653,6 +733,7 @@ describe('全数据源状态查询', () => {
     ).toBe(true)
   })
 
+  /** 验证切换状态清空选择且切换数据源重置筛选与订阅。 */
   it('切状态清多选，换源同时重置关键词与状态并切换实时主题', async () => {
     const wrapper = await render()
     await selectRow(wrapper, '出口温度')
@@ -681,6 +762,7 @@ describe('全数据源状态查询', () => {
     expect(unsubscribed).toContain('collect:s1')
   })
 
+  /** 验证全选仅选中当前筛选页的点位行。 */
   it('全选只选择后端筛选结果的当前页', async () => {
     const wrapper = await render()
     vi.mocked(collectApi.listPoints).mockResolvedValue({
@@ -698,6 +780,7 @@ describe('全数据源状态查询', () => {
     expect(wrapper.text()).toContain('已选 1 项')
   })
 
+  /** 验证快速切换状态时中止并忽略迟到的旧响应。 */
   it('快速切换状态时迟到的旧请求不能覆盖最新结果', async () => {
     const wrapper = await render()
     const listed = vi.mocked(collectApi.listPoints)
@@ -731,6 +814,7 @@ describe('全数据源状态查询', () => {
     expect(wrapper.text()).not.toContain('旧异常结果')
   })
 
+  /** 验证状态筛选失败时展示错误且支持重试恢复。 */
   it('状态查询失败显示错误，重试与零结果不引导重复导入', async () => {
     const wrapper = await render()
     const listed = vi.mocked(collectApi.listPoints)
@@ -747,9 +831,11 @@ describe('全数据源状态查询', () => {
   })
 })
 
+/** 批量开关历史归档的并发限流与部分失败提示。 */
 describe('批量开关记录历史', () => {
   const SAVED = { point: point(), address_check: null }
 
+  /** 挂载两行点位并同时勾选它们。 */
   async function selectBoth(): Promise<VueWrapper> {
     const wrapper = await render([
       point(),
@@ -760,6 +846,7 @@ describe('批量开关记录历史', () => {
     return wrapper
   }
 
+  /** 验证批量开启后更新所有已选点位并提示数量。 */
   it('勾中的每一行都改过去，并把改了几个说出来', async () => {
     const update = vi.spyOn(collectApi, 'updatePoint').mockResolvedValue(SAVED)
     await clickByText(await selectBoth(), '批量开启记录历史')
@@ -770,6 +857,7 @@ describe('批量开关记录历史', () => {
     expect(toastSuccess).toHaveBeenCalledWith('已开启记录历史：2 个点位')
   })
 
+  /** 验证批量更新的并发在途请求数不超过上限。 */
   it('⚠ 一次最多 4 个请求在途：每个改动都会触发重新下发采集计划', async () => {
     const pending: (() => void)[] = []
     vi.spyOn(collectApi, 'updatePoint').mockImplementation(
@@ -794,6 +882,7 @@ describe('批量开关记录历史', () => {
     expect(toastSuccess).toHaveBeenCalledWith('已开启记录历史：10 个点位')
   })
 
+  /** 验证部分更新失败时明确提示成功与失败个数。 */
   it('⚠ 部分失败要报出失败个数，静默吞掉会让人以为整批都改成了', async () => {
     vi.spyOn(collectApi, 'updatePoint')
       .mockResolvedValueOnce(SAVED)
@@ -806,9 +895,14 @@ describe('批量开关记录历史', () => {
   })
 })
 
+/** 批量删除的确认流程、引用冲突提示与安全边界。 */
 describe('批量删除', () => {
   const BOUND = new BizError(41105, '这批里有 1 个点位还被大屏绑着', 409, 't')
 
+  /**
+   * 勾选全部给定点位并触发批量删除确认弹窗。
+   * @param rows 待删除的点位列表
+   */
   async function askToDelete(rows: CollectPoint[]): Promise<VueWrapper> {
     const wrapper = await render(rows)
     for (const row of rows) await selectRow(wrapper, row.name)
@@ -817,6 +911,7 @@ describe('批量删除', () => {
     return wrapper
   }
 
+  /** 验证仅在存在选中行时展示批量操作条。 */
   it('勾中之后才出现批量条，没勾时不占位', async () => {
     const wrapper = await render()
     expect(wrapper.text()).not.toContain('批量删除')
@@ -826,6 +921,7 @@ describe('批量删除', () => {
     expect(wrapper.text()).toContain('批量删除')
   })
 
+  /** 验证批量删除合并为单次批量接口调用。 */
   it('⚠ 整批一次发出去，不是勾几个就打几次接口', async () => {
     const remove = vi
       .spyOn(collectApi, 'deletePoints')
@@ -838,6 +934,7 @@ describe('批量删除', () => {
     expect(remove).toHaveBeenCalledWith(['p1', 'p2'], false)
   })
 
+  /** 验证删除确认框说明影响点数与历史保留规则。 */
   it('确认框里说清删的是几个点位，以及历史仍然留着', async () => {
     vi.spyOn(collectApi, 'deletePoints').mockResolvedValue(undefined)
     await askToDelete([point(), point({ id: 'p2', name: '进口温度' })])
@@ -846,11 +943,10 @@ describe('批量删除', () => {
     expect(document.body.textContent).toContain('已归档的历史会保留')
   })
 
+  /** 验证删除成功后提示数量并重新加载列表。 */
   it('删完把删掉几个说出来，并重拉当前页', async () => {
     vi.spyOn(collectApi, 'deletePoints').mockResolvedValue(undefined)
     await askToDelete([point()])
-    // ⚠ 读 render 装上去的那个桩，不再 spyOn 一次：重复 spyOn 会换出一个
-    // 调用记录空着的新桩，断言于是永远看不到这次重拉
     const listed = vi.mocked(collectApi.listPoints)
     const before = listed.mock.calls.length
     bodyButton('删除').click()
@@ -860,6 +956,7 @@ describe('批量删除', () => {
     expect(listed.mock.calls.length).toBeGreaterThan(before)
   })
 
+  /** 验证点位存在外部引用冲突时进入二次确认。 */
   it.each(['还被大屏绑着', '仍有台账列引用'])(
     '%s时先打开二次确认',
     async (reason) => {
@@ -876,6 +973,7 @@ describe('批量删除', () => {
     },
   )
 
+  /** 验证引用冲突详情仅展示当前已选中的受阻点位。 */
   it('批量引用冲突只展示受阻的已选点位编码和计数', async () => {
     vi.spyOn(collectApi, 'deletePoints').mockRejectedValueOnce(
       new BizError(41105, '这批里有 1 个点位仍有台账列引用', 409, 't', [
@@ -913,6 +1011,7 @@ describe('批量删除', () => {
     expect(document.body.textContent).not.toContain('未选点位')
   })
 
+  /** 验证二次确认强删时才会传递强制参数。 */
   it('二次确认按下去才带 force，后果已经在文案里说过了', async () => {
     const remove = vi
       .spyOn(collectApi, 'deletePoints')
@@ -927,6 +1026,7 @@ describe('批量删除', () => {
     expect(remove).toHaveBeenLastCalledWith(['p1'], true)
   })
 
+  /** 验证普通网络错误不会升级为强制删除确认。 */
   it('⚠ 网络错误不许升级成强删——那会诱导人删掉还被绑着的点位', async () => {
     vi.spyOn(collectApi, 'deletePoints').mockRejectedValue(new Error('超时'))
     await askToDelete([point()])
@@ -937,6 +1037,7 @@ describe('批量删除', () => {
     expect(document.body.textContent).not.toContain('强制删除')
   })
 
+  /** 验证只读账号不渲染批量选择复选框。 */
   it('只读账号连勾选框都没有，也就点不到批量删除', async () => {
     signIn(['collect:view'])
     const wrapper = await render()
@@ -947,7 +1048,9 @@ describe('批量删除', () => {
   })
 })
 
+/** 失败项保留选择、心跳陈旧判定与重复提交防抖。 */
 describe('操作反馈与实时有效性', () => {
+  /** 验证批量失败项在刷新后保留勾选以便单独重试。 */
   it('批量失败的点位在刷新后仍选中，只重试失败项', async () => {
     const update = vi
       .spyOn(collectApi, 'updatePoint')
@@ -968,6 +1071,7 @@ describe('操作反馈与实时有效性', () => {
     expect(update.mock.calls.map(([id]) => id)).toEqual(['p1', 'p2', 'p2'])
   })
 
+  /** 验证超过心跳超时后标记读数陈旧并在恢复推送后清除。 */
   it('通道在线但点位超过心跳期限没有消息时标明陈旧', async () => {
     vi.useFakeTimers()
     try {
@@ -995,6 +1099,7 @@ describe('操作反馈与实时有效性', () => {
     }
   })
 
+  /** 验证写请求未返回前忽略重复提交操作。 */
   it('写请求在途时重复点击只下发一次', async () => {
     let finish: (() => void) | undefined
     const write = vi.spyOn(collectApi, 'writePoint').mockImplementation(
@@ -1021,12 +1126,14 @@ describe('操作反馈与实时有效性', () => {
   })
 })
 
+/** 卡片视图模式下的信息呈现、操作转发与权限限制。 */
 describe('紧凑点位卡片', () => {
   beforeEach(() =>
     localStorage.setItem('dt.view-mode.collect-points-opcua', 'card'),
   )
   afterEach(() => localStorage.removeItem('dt.view-mode.collect-points-opcua'))
 
+  /** 验证卡片优先展示名称与读数并隐藏冗余配置字段。 */
   it('名称与读数优先，单位随值显示，配置字段不重复铺开', async () => {
     const wrapper = await render()
     await push({
@@ -1048,6 +1155,7 @@ describe('紧凑点位卡片', () => {
     )
   })
 
+  /** 验证卡片中未上报、错误及断连陈旧状态清晰可见。 */
   it('未上报、质量异常与断线陈旧仍明确可见', async () => {
     const wrapper = await render()
     expect(wrapper.find('.point-card').text()).toContain('未上报')
@@ -1070,6 +1178,7 @@ describe('紧凑点位卡片', () => {
     expect(wrapper.find('.point-card__status').text()).toBe('陈旧 · 质量不可用')
   })
 
+  /** 验证卡片勾选与历史开关正确触发对应操作。 */
   it('勾选与历史开关转发到原有操作', async () => {
     const update = vi
       .spyOn(collectApi, 'updatePoint')
@@ -1083,6 +1192,7 @@ describe('紧凑点位卡片', () => {
     expect(update).toHaveBeenCalledWith('p1', { archive_enabled: false })
   })
 
+  /** 验证点击卡片名称打开点位详情弹窗。 */
   it('点击名称打开原有详情，完整寻址串仍可查到', async () => {
     vi.spyOn(histories, 'fetchLatestPointArchive').mockResolvedValue(null)
     vi.spyOn(histories, 'fetchPointAggregate').mockResolvedValue({
@@ -1099,6 +1209,7 @@ describe('紧凑点位卡片', () => {
     expect(document.body.textContent).toContain('ns=2;s=Plant1.OutletTemp')
   })
 
+  /** 验证卡片写值入口复用写值弹窗与提交逻辑。 */
   it('卡片写值使用已有弹窗和下发流程', async () => {
     const write = vi.spyOn(collectApi, 'writePoint').mockResolvedValue({
       point_id: 'p1',
@@ -1114,6 +1225,7 @@ describe('紧凑点位卡片', () => {
     expect(write).toHaveBeenCalledWith('p1', 42, expect.any(String))
   })
 
+  /** 验证卡片设置与删除入口分别打开编辑弹窗与确认框。 */
   it('设置入口打开点位表单，删除入口仍先确认', async () => {
     const remove = vi.spyOn(collectApi, 'deletePoint')
     const wrapper = await render()
@@ -1132,6 +1244,7 @@ describe('紧凑点位卡片', () => {
     expect(remove).not.toHaveBeenCalled()
   })
 
+  /** 验证只读账号在卡片模式下仅保留详情查看入口。 */
   it('只读账号保留查看入口，但没有勾选、写值与配置操作', async () => {
     signIn(['collect:view'])
     const wrapper = await render()

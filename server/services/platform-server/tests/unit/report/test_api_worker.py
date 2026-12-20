@@ -23,15 +23,20 @@ from platform_server.apps.report.services.worker import (
     WorkerOptions,
 )
 
+# 测试追踪标识
 TRACE = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"
 
 
 class Sessions:
+    """记录活跃会话计数的异步会话提供器桩。"""
+
     def __init__(self):
+        """初始化会话活跃计数。"""
         self.active = 0
 
     @asynccontextmanager
     async def session(self):
+        """提供异步数据库会话并维护活跃计数。"""
         self.active += 1
         try:
             async with AsyncSession() as session:
@@ -41,6 +46,10 @@ class Sessions:
 
 
 def assemble_worker(monkeypatch):
+    """组装带替代依赖的出稿消费者及测试夹具。
+
+    Args: monkeypatch。
+    """
     body = api_template(
         metrics=[
             MetricDef(name="总量", table="api:energy", key="value", agg="sum")
@@ -77,9 +86,17 @@ def assemble_worker(monkeypatch):
 async def test_worker_queries_outside_transactions_and_saves_mapped_snapshot(
     monkeypatch,
 ):
+    """验证消费者在事务外取数并保存脱敏映射快照。
+
+    Args: monkeypatch。
+    """
     consumer, row, sessions, pool, completed = assemble_worker(monkeypatch)
 
     async def fetch(*_arguments):
+        """断言无活跃事务后返回测试快照数据。
+
+        Args: _arguments。
+        """
         assert sessions.active == 0
         return api_snapshot()
 
@@ -102,6 +119,10 @@ async def test_worker_queries_outside_transactions_and_saves_mapped_snapshot(
 async def test_missing_necessary_values_fail_before_word_generation(
     monkeypatch,
 ):
+    """验证必要数据缺失时在文档生成前判定失败。
+
+    Args: monkeypatch。
+    """
     consumer, row, _sessions, pool, completed = assemble_worker(monkeypatch)
     monkeypatch.setattr(
         worker, "fetch_api_sources", AsyncMock(return_value=api_snapshot(0))
@@ -122,8 +143,10 @@ async def test_missing_necessary_values_fail_before_word_generation(
 async def test_a_data_check_failure_names_the_metric_and_is_not_an_error(
     monkeypatch, caplog
 ):
-    # ⚠ 只存一句笼统的「检查未通过」，用户不知道该去修哪个指标；而缺数是
-    # 业务结果不是系统故障，记 ERROR 会把真正的故障埋掉
+    """验证数据检查失败指明指标名称且不按系统错误记录。
+
+    Args: monkeypatch, caplog。
+    """
     consumer, row, _sessions, _pool, completed = assemble_worker(monkeypatch)
     monkeypatch.setattr(
         worker, "fetch_api_sources", AsyncMock(return_value=api_snapshot(0))
@@ -146,6 +169,10 @@ async def test_a_data_check_failure_names_the_metric_and_is_not_an_error(
 async def test_api_read_failure_is_visible_and_does_not_generate_word(
     monkeypatch,
 ):
+    """验证接口读取失败时错误信息可见且中止文档生成。
+
+    Args: monkeypatch。
+    """
     consumer, row, _sessions, pool, completed = assemble_worker(monkeypatch)
     monkeypatch.setattr(
         worker,
@@ -168,6 +195,10 @@ async def test_api_read_failure_is_visible_and_does_not_generate_word(
 
 
 async def test_mapping_failure_propagates_from_execute(monkeypatch):
+    """验证数据映射失败时异常从执行入口透传且不生成文档。
+
+    Args: monkeypatch。
+    """
     consumer, row, _sessions, pool, _completed = assemble_worker(monkeypatch)
     monkeypatch.setattr(
         worker,
@@ -182,6 +213,10 @@ async def test_mapping_failure_propagates_from_execute(monkeypatch):
 async def test_a_db_outage_on_the_failure_write_keeps_the_consumer(
     monkeypatch, caplog
 ):
+    """验证失败落库时数据库故障不会崩溃消费者并记录故障事件。
+
+    Args: monkeypatch, caplog。
+    """
     consumer, row, _sessions, pool, _completed = assemble_worker(monkeypatch)
     monkeypatch.setattr(
         worker.renders, "claim", AsyncMock(side_effect=OSError("db down"))
@@ -205,7 +240,10 @@ async def test_a_db_outage_on_the_failure_write_keeps_the_consumer(
 async def test_worker_invokes_api_fetch_even_when_template_has_no_api_sources(
     monkeypatch,
 ):
-    """无 API 来源的模板也走统一取数入口，保持消费幂等钩子一致。"""
+    """验证无 API 来源模板仍走统一取数入口。
+
+    Args: monkeypatch。
+    """
     consumer, row, _sessions, pool, _completed = assemble_worker(monkeypatch)
     row.snapshot_json = {"name": "空源月报", "granularity": "month"}
     reader = AsyncMock(return_value={})

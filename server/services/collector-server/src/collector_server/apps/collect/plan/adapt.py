@@ -1,8 +1,4 @@
-"""计划的形状 → 驱动与收敛决策认识的形状。
-
-协议知识在这里换手：`address` 从这一步之后才被驱动解析（ADR-0011）。
-计划本身的形状归 `collectwire`，本模块不复述任何字段名。
-"""
+"""将采集计划对象转换为驱动连接、点位配置与重连比对所需的形态。"""
 
 from collector_server.apps.collect.drivers.base import (
     DriverConnection,
@@ -14,7 +10,7 @@ from collectwire import PlanPoint, PlanSource
 
 
 def to_spec(point: PlanPoint) -> PointSpec:
-    """一个点位交给驱动的那部分。
+    """将单个计划点位转换为驱动点位配置。
 
     Args: point。
     """
@@ -27,7 +23,7 @@ def to_spec(point: PlanPoint) -> PointSpec:
 
 
 def specs_of(source: PlanSource) -> tuple[PointSpec, ...]:
-    """一个数据源下全部点位的驱动形态。
+    """提取数据源下全部点位的驱动配置。
 
     Args: source。
     """
@@ -41,9 +37,10 @@ def to_connection(
     is_network_access_enabled: bool = False,
     allowed_endpoints: frozenset[str] = frozenset(),
 ) -> DriverConnection:
-    """建一次会话要的连接参数。
+    """构建数据源会话所需的驱动连接参数。
 
-    Args: source, timeouts。
+    Args: source, timeouts, request_limiter, is_network_access_enabled,
+        allowed_endpoints。
     """
     return DriverConnection(
         endpoint=source.endpoint,
@@ -58,10 +55,8 @@ def to_connection(
 
 
 def without_points(source: PlanSource) -> PlanSource:
-    """去掉点位的副本。
+    """返回移除点位列表后的数据源副本，用于连接参数比对。
 
-    ⚠ 判「要不要重连」只看它：只加了一个点位就把整台设备的会话断一次，是每次
-    保存配置都要停采几秒的做法。
     Args: source。
     """
     return source.model_copy(update={"points": ()})

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 导航按钮的矢量轮廓，描边与透明高光随节点尺寸缩放。 */
+/** @fileoverview 操作按钮的矢量外框组件，随按钮尺寸与形状渲染描边和高光轮廓。 */
 import { computed, useId } from 'vue'
 import type { ButtonShape } from './options'
 

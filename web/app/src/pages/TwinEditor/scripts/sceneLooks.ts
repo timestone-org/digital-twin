@@ -6,6 +6,7 @@ import type {
   TwinStarfield,
 } from '@dt/twin-config'
 
+/** 场景预设风格配置。 */
 export interface SceneLook {
   id: string
   label: string
@@ -26,6 +27,7 @@ const stage: Partial<TwinPedestal> = {
   radius: 1.35,
 }
 
+// 可选的场景预设风格列表
 export const SCENE_LOOKS: readonly SceneLook[] = [
   {
     id: 'studio',
@@ -64,7 +66,11 @@ export const SCENE_LOOKS: readonly SceneLook[] = [
   },
 ]
 
-/** 将同一风格的所有视觉参数写成一次检查器修改。 */
+/**
+ * 将指定场景风格的全部视觉参数合并到模型配置中。
+ * @param model 当前模型配置
+ * @param look 目标场景风格
+ */
 export function applySceneLook(
   model: TwinModelRef,
   look: SceneLook,
@@ -81,14 +87,22 @@ export function applySceneLook(
   }
 }
 
-/** 仅比较当前风格指定的参数。 */
+/**
+ * 判断对象在补丁指定的字段上是否与补丁完全一致。
+ * @param actual 当前对象
+ * @param patch 待比较的字段补丁
+ */
 function matches<T extends object>(actual: T, patch: Partial<T>): boolean {
   return (Object.keys(patch) as (keyof T)[]).every(
     (key) => actual[key] === patch[key],
   )
 }
 
-/** 已保存或手调的场景都从当前参数确定选中态。 */
+/**
+ * 判断当前模型配置是否与指定场景风格匹配。
+ * @param model 当前模型配置
+ * @param look 目标场景风格
+ */
 export function matchesSceneLook(
   model: TwinModelRef,
   look: SceneLook,

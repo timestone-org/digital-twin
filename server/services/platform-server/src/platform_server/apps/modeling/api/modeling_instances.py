@@ -69,6 +69,7 @@ async def list_instances(
     _viewer: ViewDep,
     query: Annotated[InstanceListQuery, Query()],
 ) -> ApiResponse[Page[ModelingInstanceOut] | CursorPage[ModelingInstanceOut]]:
+    """分页列出模型实例。Args: session, _viewer, query。"""
     return ok(await management_queries.list_instances(session, query))
 
 
@@ -84,6 +85,7 @@ async def create_instance(
     response: Response,
     write: WriteDep,
 ) -> ApiResponse[ModelingInstanceOut]:
+    """通过模板创建模型实例。Args: payload, session, response, write。"""
     command = TaskCommand(
         endpoint="modeling.create_instance",
         model=ModelingInstanceOut,
@@ -106,6 +108,7 @@ async def create_instance(
 async def get_instance(
     instance_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[ModelingInstanceOut]:
+    """查询指定模型实例详情。Args: instance_id, session, _viewer。"""
     return ok(await instance_service.get_instance(session, instance_id))
 
 
@@ -120,6 +123,10 @@ async def get_configuration(
     _viewer: ViewDep,
     run_id: uuid.UUID | None = None,
 ) -> ApiResponse[ModelingConfigurationOut]:
+    """获取模型实例的配置与模式定义。
+
+    Args: instance_id, session, _viewer, run_id。
+    """
     return ok(
         await instance_service.get_configuration(session, instance_id, run_id)
     )
@@ -136,6 +143,10 @@ async def configure_instance(
     session: SessionDep,
     write: WriteDep,
 ) -> ApiResponse[ModelingInstanceOut]:
+    """更新模型实例的全部配置参数。
+
+    Args: instance_id, payload, session, write。
+    """
     return ok(
         await write.gate.run_once(
             endpoint=f"modeling.configure_instance.{instance_id}",
@@ -160,6 +171,10 @@ async def train_instance(
     write: WriteDep,
     context: RunDep,
 ) -> ApiResponse[RunOut]:
+    """发起指定模型实例的训练任务。
+
+    Args: instance_id, payload, session, write, context。
+    """
     run = await write.gate.run_once(
         endpoint=f"modeling.train_instance.{instance_id}",
         model=RunOut,
@@ -183,6 +198,10 @@ async def deploy_instance(
     write: PublishDep,
     response: Response,
 ) -> ApiResponse[ModelDeploymentOut]:
+    """部署模型实例的指定版本。
+
+    Args: instance_id, payload, session, write, response。
+    """
     command = TaskCommand(
         endpoint=f"modeling.deploy_instance.{instance_id}",
         model=ModelDeploymentOut,

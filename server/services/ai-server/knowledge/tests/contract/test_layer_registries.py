@@ -1,9 +1,4 @@
-"""每个注册表都要有一条「注册的实现都满足 Protocol」。
-
-⚠ 不钉这一条的话，注册表本身就成了新的静默失效点：一个少写了 `suffixes`
-的解析器装得进去，只在真有人传那种文件时才炸——而那时报出来的是
-`AttributeError`，与「这套部署不收这种格式」完全对不上号。
-"""
+"""验证解析器与切块器注册表满足协议及唯一性契约。"""
 
 from knowledge_server.apps.knowledge.services.chunking import (
     CHUNKERS,
@@ -21,55 +16,53 @@ from knowledge_server.apps.knowledge.services.parsing import (
     accepted_suffixes,
 )
 
-# 接了外部那一路之后的样子。⚠ 以前这几条拿的是一个空元组，于是断言恒真——
-# 那种「空跑的闸门」比没有闸门更糟，因为它让人以为这件事被守着
-EXTERNAL = (MineruBackend(base_url="http://mineru:8000"),)
+EXTERNAL = (MineruBackend(base_url="http://mineru:8000"),)  # 示例外部解析器
 
 
 def test_every_parser_satisfies_the_protocol() -> None:
+    """验证全部内置解析器满足文档解析协议。"""
     for one in PARSERS:
         assert isinstance(one, DocumentParser), one
 
 
 def test_every_external_backend_satisfies_the_protocol() -> None:
-    """⚠ 少写一个 `suffixes` 的后端装得进去，只在真有人传那种文件时才炸。"""
+    """验证全部外部解析器满足外部解析协议。"""
     for one in EXTERNAL:
         assert isinstance(one, ExternalParserBackend), one
 
 
 def test_both_lanes_satisfy_the_shared_backend_protocol() -> None:
+    """验证内置与外部解析器均满足公共后端协议。"""
     for one in (*PARSERS, *EXTERNAL):
         assert isinstance(one, ParserBackend), one
 
 
 def test_no_backend_name_is_used_twice_across_the_two_lanes() -> None:
-    """⚠ 两路重名的话，`/capabilities` 报出来的那份名单指不清是哪一个，
-    而运维照着名字去查日志会查到另一路。"""
+    """验证内置与外部解析器名称互不重复。"""
     names = [one.name for one in (*PARSERS, *EXTERNAL)]
     assert len(names) == len(set(names))
 
 
 def test_every_chunker_satisfies_the_protocol() -> None:
+    """验证全部注册切块器满足切块协议。"""
     for one in CHUNKERS:
         assert isinstance(one, Chunker), one
 
 
 def test_every_parser_declares_at_least_one_suffix() -> None:
-    """认不出任何后缀的解析器永远不会被挑中——那是一段没人调的死代码，
-    而它看起来像一路正常的实现。"""
+    """验证每个内置解析器至少声明一个文件后缀。"""
     for one in PARSERS:
         assert one.suffixes, one.name
 
 
 def test_every_parser_declares_at_least_one_media_type() -> None:
-    """media type 是 `discover` 那一路唯一的判据：外部系统的条目常常没有
-    像样的文件名。"""
+    """验证每个内置解析器至少声明一个媒体类型。"""
     for one in PARSERS:
         assert one.media_types, one.name
 
 
 def test_no_two_parsers_claim_the_same_suffix() -> None:
-    """⚠ 重了的话「先到先得」就成了实际规则，而那条规则没人记得。"""
+    """验证不同内置解析器不认领同一文件后缀。"""
     seen: dict[str, str] = {}
     clashes: list[str] = []
     for parser in PARSERS:
@@ -81,14 +74,12 @@ def test_no_two_parsers_claim_the_same_suffix() -> None:
 
 
 def test_the_default_chunker_is_actually_registered() -> None:
-    """⚠ 默认名写歪一个字符的表现是「每一次摄取都抛」，而那句错说的是
-    「没有叫 xxx 的切法」——与「我没改过配置」对不上号。"""
+    """验证默认切块器名称已存在于注册表中。"""
     assert DEFAULT_CHUNKER in chunker_names()
 
 
 def test_block_kinds_stay_a_closed_set() -> None:
-    """切块层按它决定在哪里下刀。加一种块类型要连着切块层一起改，
-    不然新类型会被当成普通段落而丢掉层级信息。"""
+    """验证文档块类型集合保持既定闭合范围。"""
     assert BLOCK_KINDS == (
         "heading",
         "paragraph",
@@ -100,8 +91,7 @@ def test_block_kinds_stay_a_closed_set() -> None:
 
 
 def test_the_accept_list_is_what_gets_sent_to_the_browser() -> None:
-    """⚠ 前端不写死一份：两份漂开的表现是「选得中的文件传上去被拒」，
-    而两边单看都对。"""
+    """验证对外可接受后缀名单覆盖全部可用后端。"""
     assert set(accepted_suffixes(EXTERNAL)) == {
         one for backend in (*PARSERS, *EXTERNAL) for one in backend.suffixes
     }

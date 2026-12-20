@@ -27,12 +27,14 @@ const preview: ReportPreview = {
   },
 }
 
+/** 验证空数据的图表和表格展示缺省提示。 */
 it('图表和表格没有数据时不留空白卡片', () => {
   const wrapper = mount(PreviewPanel, { props: { preview } })
 
   expect(wrapper.text().match(/当前报告期暂无可展示数据/g)).toHaveLength(2)
 })
 
+/** 验证有数据的图表和表格交给对应渲染器展示。 */
 it('有数据时把图表和表格交给各自的渲染器', () => {
   const populated: ReportPreview = {
     ...preview,
@@ -70,6 +72,7 @@ it('有数据时把图表和表格交给各自的渲染器', () => {
   expect(wrapper.text()).not.toContain('当前报告期暂无可展示数据')
 })
 
+/** 验证无效、缺失和陈旧指标展示对应提示。 */
 it('无效、缺失和陈旧的指标有明确提示', () => {
   const wrapper = mount(PreviewPanel, {
     props: {
@@ -88,6 +91,7 @@ it('无效、缺失和陈旧的指标有明确提示', () => {
   expect(wrapper.text()).toContain('使用了报告期之前的数据')
 })
 
+/** 验证未插入正文的 API 来源展示映射样例与核对时间。 */
 it('API 来源即使未插入正文也展示映射样例与核对时间', () => {
   const wrapper = mount(PreviewPanel, {
     props: {
@@ -125,6 +129,7 @@ it('API 来源即使未插入正文也展示映射样例与核对时间', () => 
   expect(wrapper.text()).toContain('本期暂无匹配数据')
 })
 
+/** 验证指标数值按两位小数显示并在悬停保留全精度。 */
 it('⚠ 指标值按两位小数给人看，全精度留在悬停里', () => {
   const wrapper = mount(PreviewPanel, {
     props: {
@@ -149,6 +154,7 @@ it('⚠ 指标值按两位小数给人看，全精度留在悬停里', () => {
   wrapper.unmount()
 })
 
+/** 验证取数失败的 API 来源直接展示失败原因。 */
 it('⚠ 取数失败的 API 来源报出原因，不说成「已返回、暂无匹配数据」', () => {
   const wrapper = mount(PreviewPanel, {
     props: {
@@ -176,6 +182,7 @@ it('⚠ 取数失败的 API 来源报出原因，不说成「已返回、暂无�
   wrapper.unmount()
 })
 
+/** 验证空串与空白数值指标显示缺测占位而真实零值正常显示。 */
 it('空串与纯空白数值指标显示为缺测占位「—」，真实零值仍按 0.00 显示', () => {
   const wrapper = mount(PreviewPanel, {
     props: {
@@ -214,6 +221,7 @@ it('空串与纯空白数值指标显示为缺测占位「—」，真实零值�
   wrapper.unmount()
 })
 
+/** 验证采集来源展示数据行数、空数据提示与失败原因。 */
 it('采集来源展示数据行数、空数据提示与失败原因', () => {
   const wrapper = mount(PreviewPanel, {
     props: {

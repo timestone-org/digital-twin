@@ -22,14 +22,15 @@ from platform_server.apps.modeling.services.publish_service import inspect_run
 from platform_server.apps.modeling.services.run_executor import execute_graph
 from platform_server.apps.modeling.services.serving import compile_model
 
-FIXTURE = (
+FIXTURE = (  # 短期负荷模板夹具路径
     Path(__file__).resolve().parents[5]
     / "web/app/tests/pages/Modeling/fixtures/shortTermLoadGraph.json"
 )
-STEP_MS = 1_800_000
+STEP_MS = 1_800_000  # 半小时步长毫秒数
+# 样本起始时间戳毫秒数
 START = int(datetime(2026, 7, 1, 16, tzinfo=UTC).timestamp() * 1000)
-KEYS = ("计划产量", "工单数", "预报温度", "负荷")
-ENTRY = (
+KEYS = ("计划产量", "工单数", "预报温度", "负荷")  # 源数据列名集合
+ENTRY = (  # 发布模型入参列名顺序
     "计划产量",
     "工单数",
     "预报温度",
@@ -37,16 +38,18 @@ ENTRY = (
     "昨日_负荷",
     "上周_负荷",
 )
-ROWS = 60 * 48
+ROWS = 60 * 48  # 样本总行数
 
 
 def template() -> PipelineGraph:
+    """加载半小时短期负荷预测模板图。"""
     graph = PipelineGraph.model_validate(json.loads(FIXTURE.read_text()))
     graph.node_by_id()["s"].config["identifiers"] = list(KEYS)
     return graph
 
 
 def samples() -> Frame:
+    """构造用于短期负荷验证的历史半小时数据帧。"""
     rows = []
     for seat in range(ROWS):
         quantity = float(seat * 17 % 70)
@@ -81,6 +84,7 @@ def samples() -> Frame:
 
 
 def test_half_hour_graph_and_forecast_time_budget_are_explicit() -> None:
+    """验证半小时负荷图配置与预测时间偏移约束明确。"""
     graph = template()
     assert check_graph(graph) == []
     nodes = graph.node_by_id()
@@ -99,6 +103,7 @@ def test_half_hour_graph_and_forecast_time_budget_are_explicit() -> None:
 async def test_publish_and_predict_twelve_half_hours_match_scored_values() -> (
     None
 ):
+    """验证发布模型预测未来十二个半小时结果与打分一致。"""
     graph = template()
     outcome = await execute_graph(
         graph, execution=execution_of(DirectRunner(), frames={"s": samples()})
@@ -146,6 +151,7 @@ async def test_publish_and_predict_twelve_half_hours_match_scored_values() -> (
 async def test_gaps_and_missing_targets_do_not_become_fake_load_labels() -> (
     None
 ):
+    """验证断档与缺失目标不会生成伪造负荷样本。"""
     original = samples()
     assert original.index is not None
     missing = 400

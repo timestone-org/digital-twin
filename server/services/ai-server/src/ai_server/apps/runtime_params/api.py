@@ -1,4 +1,4 @@
-"""各模块保留独立的签名权限与事务会话，外部目录核验留在事务外。"""
+"""提供知识库与助手运行参数管理接口。"""
 
 from typing import Annotated
 
@@ -38,7 +38,7 @@ def knowledge_defaults(
     request: Request,
     container: KnowledgeContainerDep,
 ) -> Knowledge:
-    """返回进程启动前的知识库环境变量默认值。Args: request, container。"""
+    """获取知识库运行参数默认值。Args: request, container。"""
     defaults = getattr(request.app.state, "knowledge_defaults", None)
     return defaults if isinstance(defaults, Knowledge) else container.settings
 
@@ -49,7 +49,7 @@ KnowledgeDefaults = Annotated[Knowledge, Depends(knowledge_defaults)]
 async def check_assignment(
     container: KnowledgeContainer, target: object
 ) -> None:
-    """变更布局前强制核实最新模型分配，不采信陈旧缓存。"""
+    """校验目标嵌入维数与已分配模型是否一致。Args: container, target。"""
     catalog = await container.catalog.confirm_current()
     assigned = catalog.resolve(PURPOSE_EMBEDDING)
     if (
@@ -76,7 +76,7 @@ async def read_knowledge_params(
     defaults: KnowledgeDefaults,
     _actor: KnowledgeActor,
 ) -> ApiResponse[list[Item]]:
-    """读取知识库运行参数目录与当前覆盖。"""
+    """读取知识库运行参数列表。Args: session, defaults, _actor。"""
     return ok(await services.read(session, defaults))
 
 
@@ -88,7 +88,10 @@ async def write_knowledge_params(
     payload: Changes,
     container: KnowledgeContainerDep,
 ) -> ApiResponse[list[Item]]:
-    """修改知识库运行参数；模型分配校验在数据库事务外执行。"""
+    """更新知识库运行参数配置。
+
+    Args: sessions, defaults, actor, payload, container。
+    """
     services.validate_changes(defaults, payload)
     if "embedding_dimensions" in payload.values:
         await check_assignment(
@@ -106,7 +109,7 @@ async def reset_knowledge_params(
     actor: KnowledgeActor,
     container: KnowledgeContainerDep,
 ) -> ApiResponse[list[Item]]:
-    """恢复知识库运行参数默认；仅在重置会改动维数时核验模型分配。"""
+    """恢复知识库运行参数默认。Args: sessions, defaults, actor, container。"""
     async with sessions() as session:
         has_dim = await services.has_knowledge_dimension_override(session)
     if has_dim:
@@ -133,7 +136,7 @@ def assistant_defaults(
         AssistantContainer, Depends(assistant_deps.get_container)
     ],
 ) -> Assistant:
-    """返回进程启动前的助手环境变量默认值。Args: request, container。"""
+    """获取助手运行参数默认值。Args: request, container。"""
     defaults = getattr(request.app.state, "assistant_defaults", None)
     return defaults if isinstance(defaults, Assistant) else container.settings
 
@@ -147,7 +150,7 @@ async def read_assistant_params(
     defaults: AssistantDefaults,
     _actor: AssistantActor,
 ) -> ApiResponse[list[Item]]:
-    """读取助手运行参数目录与当前覆盖。"""
+    """读取助手运行参数列表。Args: session, defaults, _actor。"""
     return ok(await services.read(session, defaults))
 
 
@@ -158,7 +161,7 @@ async def write_assistant_params(
     actor: AssistantActor,
     payload: Changes,
 ) -> ApiResponse[list[Item]]:
-    """修改助手运行参数。"""
+    """更新助手运行参数配置。Args: session, defaults, actor, payload。"""
     return ok(await services.update(session, defaults, actor, payload))
 
 
@@ -168,5 +171,5 @@ async def reset_assistant_params(
     defaults: AssistantDefaults,
     actor: AssistantActor,
 ) -> ApiResponse[list[Item]]:
-    """恢复助手运行参数默认。"""
+    """恢复助手运行参数默认。Args: session, defaults, actor。"""
     return ok(await services.update(session, defaults, actor, None))

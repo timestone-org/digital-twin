@@ -6,6 +6,7 @@ import { useEChart } from '../../../src/shared/chart/useEChart'
 
 vi.mock('../../../src/shared/chart/useEChart', () => ({ useEChart: vi.fn() }))
 
+/** 验证配置更新后的系列重读与柔化样式边界。 */
 it('配置更新后重读系列，未设置柔化时保留清晰边缘', async () => {
   const wrapper = mount(CategoryChart, { props: { config: {}, values: {} } })
   try {

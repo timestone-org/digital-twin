@@ -1,7 +1,5 @@
 /**
- * @fileoverview 锁死三个绑定槽键在两处的一致：模块清单声明的槽键与行 fieldKey 构造。
- * ⚠ 这两处任意一处把名字写错，typecheck 与 lint 都放行，表现只是「这个槽永远取不到值」。
- * 顺带锁住归一化共用的上限与缺省——缺省落到区间外时，脏数据会被"修"成另一个非法值。
+ * @fileoverview 测试 2D 孪生绑定槽常量、字段键构造及归一化上限与默认值一致性。
  */
 import type { BindingSpec } from '@dt/contracts'
 import { describe, expect, it } from 'vitest'
@@ -39,22 +37,33 @@ import {
   statusRowFieldKey,
 } from '../src/constants'
 
+/**
+ * 按键名查找模块绑定槽位定义。
+ * @param key 绑定槽键
+ */
 function specOf(key: string): BindingSpec {
   const found = TWIN_2D_VIEW_BINDINGS.find((spec) => spec.key === key)
   if (found === undefined) throw new Error(`模块清单里没有绑定槽 ${key}`)
   return found
 }
 
+/**
+ * 提取绑定槽声明的行内子槽键名列表。
+ * @param spec 绑定槽位定义
+ */
 function fieldKeysOf(spec: BindingSpec): string[] {
   return (spec.arrayFields ?? []).map((field) => field.key)
 }
 
+/** 验证文档配置键、版本号与绑定槽键字面量。 */
 describe('文档身份', () => {
+  /** 验证配置键与配置版本默认值。 */
   it('配置键与版本是写死的字面量', () => {
     expect(TWIN_2D_CONFIG_KEY).toBe('twin2d')
     expect(TWIN_2D_CONFIG_VERSION).toBe(1)
   })
 
+  /** 验证三个绑定槽键常量值。 */
   it('三个槽键各是自己的字面量', () => {
     expect(TWIN_2D_NODE_BINDING_KEY).toBe('nodeValues')
     expect(TWIN_2D_STATUS_BINDING_KEY).toBe('nodeStatus')
@@ -62,7 +71,9 @@ describe('文档身份', () => {
   })
 })
 
+/** 验证视图绑定槽清单的完整性与契约属性。 */
 describe('绑定槽清单', () => {
+  /** 验证绑定清单键名与槽键常量一致。 */
   it('清单里的槽与槽键常量逐字一致', () => {
     expect(TWIN_2D_VIEW_BINDINGS.map((spec) => spec.key)).toEqual([
       TWIN_2D_NODE_BINDING_KEY,
@@ -71,8 +82,7 @@ describe('绑定槽清单', () => {
     ])
   })
 
-  // ⚠ 三个槽的行都钉在实体上：漏掉这个标记会让面板要求索引连续，
-  //   而「一张图四十个槽位只接三个点位」正是这个模块的常态
+  /** 验证三个绑定槽均为钉实体的数组槽并包含子槽。 */
   it('三个槽都是数组槽且都钉实体、都声明了行内子槽', () => {
     for (const spec of TWIN_2D_VIEW_BINDINGS) {
       expect(spec.isArray).toBe(true)
@@ -81,6 +91,7 @@ describe('绑定槽清单', () => {
     }
   })
 
+  /** 验证各槽位行内子槽清单与常量一致。 */
   it('清单声明的行内子槽与子槽常量逐字一致', () => {
     expect(fieldKeysOf(specOf(TWIN_2D_NODE_BINDING_KEY))).toEqual([
       ...TWIN_2D_NODE_ROW_SLOTS,
@@ -93,29 +104,26 @@ describe('绑定槽清单', () => {
     ])
   })
 
-  // ⚠ 声明了 enumMap 会把数值 1 换成映射表里的串，toDeviceStatus 认不出来于是
-  //   全图状态集体退回 unknown（灰），而没有任何一处报错（§10.2）
+  /** 验证节点状态子槽未声明 enumMap。 */
   it('节点状态的子槽刻意不声明 enumMap', () => {
     const [field] = specOf(TWIN_2D_STATUS_BINDING_KEY).arrayFields ?? []
     expect(field?.enumMap).toBeUndefined()
   })
 
-  // ⚠ 状态槽也是 `number`：状态在这里是数字编码（0/1/2/3），由 toDeviceStatus
-  //   分档。`enum` 那一档的意思是「配了 enumMap，值要换成映射里的文案」——
-  //   声明成 enum 却不给 map，等于摆着一个「看起来该配映射」的槽等人踩，
-  //   还让绑点面板上静态常量那一格从数字框退化成文本框
+  /** 验证三个绑定槽的数据类型均为 number。 */
   it('三个槽的 dataType 都是数值', () => {
     expect(specOf(TWIN_2D_NODE_BINDING_KEY).dataType).toBe('number')
     expect(specOf(TWIN_2D_STATUS_BINDING_KEY).dataType).toBe('number')
     expect(specOf(TWIN_2D_EDGE_BINDING_KEY).dataType).toBe('number')
   })
 
+  /** 验证节点状态子槽的数据类型为 number。 */
   it('节点状态的子槽也是数值', () => {
     const [field] = specOf(TWIN_2D_STATUS_BINDING_KEY).arrayFields ?? []
     expect(field?.dataType).toBe('number')
   })
 
-  // ⚠ 一张纯静态工艺图是合法用法，所以本模块没有必绑槽
+  /** 验证所有绑定槽均为可选绑定。 */
   it('一个槽都不是必绑', () => {
     for (const spec of TWIN_2D_VIEW_BINDINGS) {
       expect(spec.isRequired).toBeUndefined()
@@ -123,11 +131,14 @@ describe('绑定槽清单', () => {
   })
 })
 
+/** 验证数组行 fieldKey 构造函数输出格式。 */
 describe('数组行 fieldKey', () => {
+  /** 验证通用行字段键格式为槽键、下标与子槽组合。 */
   it('形状是 槽键[下标].子槽', () => {
     expect(arrayRowFieldKey('rows', 0, 'value')).toBe('rows[0].value')
   })
 
+  /** 验证节点、状态和连线行键构造格式一致。 */
   it('三类的构造函数走同一套形状', () => {
     expect(nodeRowFieldKey(4)).toBe('nodeValues[4].value')
     expect(statusRowFieldKey(2)).toBe('nodeStatus[2].status')
@@ -136,6 +147,7 @@ describe('数组行 fieldKey', () => {
     expect(edgeRowFieldKey(3, 'value')).toBe('edgeValues[3].value')
   })
 
+  /** 验证构造出的行键前缀与对应槽键常量匹配。 */
   it('构造出的 fieldKey 前缀就是清单里的槽键', () => {
     expect(nodeRowFieldKey(0).startsWith(TWIN_2D_NODE_BINDING_KEY)).toBe(true)
     expect(statusRowFieldKey(0).startsWith(TWIN_2D_STATUS_BINDING_KEY)).toBe(
@@ -147,19 +159,22 @@ describe('数组行 fieldKey', () => {
   })
 })
 
+/** 验证配置上限与默认值区间约束。 */
 describe('上限与缺省', () => {
+  /** 验证图元与表达式递归深度上限常量。 */
   it('两条递归深度是文档里的 6 与 3', () => {
     expect(TWIN_2D_MAX_PRIM_DEPTH).toBe(6)
     expect(TWIN_2D_MAX_EXPR_DEPTH).toBe(3)
   })
 
+  /** 验证画布尺寸下限与网格尺寸范围常量。 */
   it('画布下限 200、网格 2..200', () => {
     expect(TWIN_2D_MIN_CANVAS_SIZE).toBe(200)
     expect(TWIN_2D_MIN_GRID).toBe(2)
     expect(TWIN_2D_MAX_GRID).toBe(200)
   })
 
-  // ⚠ 缺省本身落在区间外时，脏数据会被"修"成另一个非法值而且一路不报错
+  /** 验证所有默认值均处于对应最小与最大边界内。 */
   it('每个缺省都落在自己的区间内', () => {
     expect(TWIN_2D_DEFAULT_CANVAS_WIDTH).toBeGreaterThanOrEqual(
       TWIN_2D_MIN_CANVAS_SIZE,
@@ -189,6 +204,7 @@ describe('上限与缺省', () => {
     )
   })
 
+  /** 验证默认占位符与标签最大长度常量。 */
   it('占位符是 em dash，标签长度上限是正数', () => {
     expect(TWIN_2D_DEFAULT_PLACEHOLDER).toBe('—')
     expect(TWIN_2D_MAX_TAG_LENGTH).toBeGreaterThan(0)

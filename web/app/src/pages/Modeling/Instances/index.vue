@@ -79,10 +79,15 @@ const emptyState = computed(() =>
     },
   }),
 )
+/** 按当前输入关键词重新查询模型实例列表。 */
 async function search(): Promise<void> {
   appliedKeyword.value = keyword.value.trim()
   await list.reloadFromFirstPage()
 }
+/**
+ * 更新归档状态筛选条件。
+ * @param value 目标归档筛选取值
+ */
 function setArchiveFilter(value: string): void {
   if (value === 'active' || value === 'archived' || value === 'all')
     archived.value = value

@@ -1,4 +1,4 @@
-/** @fileoverview TwinEditor 模型特效检查器与变量联动行组件单测。 */
+/** @fileoverview 验证模型特效检查器与变量联动行的绑定、上传、仿真及异常提示行为。 */
 import { normalizeTwinConfig, type TwinModelEffect } from '@dt/twin-config'
 import {
   DtButton,
@@ -39,9 +39,10 @@ vi.mock('@/api/assets', async () => ({
   createModelEffect: mocks.createModelEffect,
 }))
 
-const EFFECT_ID = '0192f0aa-0000-7000-8000-000000000002'
-const ASSET_REF = 'asset:0192f0aa-0000-7000-8000-000000000001'
+const EFFECT_ID = '0192f0aa-0000-7000-8000-000000000002' // 测试特效标识
+const ASSET_REF = 'asset:0192f0aa-0000-7000-8000-000000000001' // 测试模型资源引用
 
+/** 构造示例模型特效清单数据。 */
 function sampleEffect(): ModelEffect {
   return {
     id: EFFECT_ID,
@@ -108,6 +109,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+/** 挂载注入特效仿真通道的字段测试宿主。 */
 function mountFieldsHost() {
   const cfg = normalizeTwinConfig({
     model: {
@@ -137,6 +139,7 @@ function mountFieldsHost() {
   const importEvents: unknown[] = []
 
   const Host = defineComponent({
+    /** 注入特效仿真通道并渲染模型特效字段组件。 */
     setup() {
       simHolder.channel = provideTwinEffectSimulation(
         computed(() => ({ fanFrequency: 42 })),
@@ -181,7 +184,9 @@ function mountFieldsHost() {
   }
 }
 
+/** 验证模型特效字段与变量联动行的配置与仿真交互。 */
 describe('ModelEffectFields 与 ModelEffectVarRow', () => {
+  /** 验证未选择模型素材时展示引导提示。 */
   it('未选模型素材时展示引导提示', () => {
     const cfg = normalizeTwinConfig({})
     const wrapper = mount(ModelEffectFields, {
@@ -195,6 +200,7 @@ describe('ModelEffectFields 与 ModelEffectVarRow', () => {
     expect(wrapper.text()).toContain('请先在「模型」页签选择一个三维模型素材')
   })
 
+  /** 验证变量点位绑定、控制模式调整、比例映射及特效包上传。 */
   it('支持变量点位绑定、控制模式与比例映射及特效上传', async () => {
     const fx = sampleEffect()
     mocks.listModelEffects.mockResolvedValue([fx])
@@ -242,6 +248,7 @@ describe('ModelEffectFields 与 ModelEffectVarRow', () => {
     wrapper.unmount()
   })
 
+  /** 验证主题、透视、图层开关、推荐视点导入与本地仿真预设控制。 */
   it('支持切换主题、X-Ray、图层、推荐视点导入与本地仿真预设', async () => {
     mocks.listModelEffects.mockResolvedValue([sampleEffect()])
     const { wrapper, simHolder, emittedEffects, importEvents } =
@@ -265,7 +272,6 @@ describe('ModelEffectFields 与 ModelEffectVarRow', () => {
     await buttonByText(wrapper, '恢复实时控制').trigger('click')
     expect(simHolder.channel?.overrides.value).toEqual({})
 
-    // 取消选择特效方案时清空残留 variables，模拟滑块实时生效
     const slider = wrapper.findComponent(DtSlider)
     slider.vm.$emit('update:modelValue', 35)
     expect(simHolder.channel?.overrides.value).toEqual({ fanFrequency: 35 })
@@ -279,6 +285,7 @@ describe('ModelEffectFields 与 ModelEffectVarRow', () => {
     wrapper.unmount()
   })
 
+  /** 验证非直连绑定来源摘要、自动模式提示及布尔与枚举变量仿真。 */
   it('支持非 OPC-UA 绑定来源摘要、自动模式已绑定提示及布尔/枚举变量控制与模拟', async () => {
     const richFx: ModelEffect = {
       ...sampleEffect(),
@@ -348,6 +355,7 @@ describe('ModelEffectFields 与 ModelEffectVarRow', () => {
       channel: null,
     }
     const Host = defineComponent({
+      /** 注入空实时值仿真通道并渲染模型特效字段组件。 */
       setup() {
         simHolder.channel = provideTwinEffectSimulation(computed(() => ({})))
         return () =>
@@ -377,13 +385,11 @@ describe('ModelEffectFields 与 ModelEffectVarRow', () => {
     const wrapper = mount(Host, { global: { stubs: { teleport: true } } })
     await flushPromises()
 
-    // default 模式存在非 OPC-UA 绑定时显示人类可读来源（不误报「尚未绑定点位」）
     expect(wrapper.text()).toContain('派生计算公式')
     expect(wrapper.text()).not.toContain('尚未绑定点位')
     await buttonByText(wrapper, '调整映射/回退').trigger('click')
     expect(emitted.at(-1)?.variables[0]?.mode).toBe('point')
 
-    // 枚举静态选择与布尔/枚举模拟均正常工作
     const selects = wrapper.findAllComponents(DtSelect)
     const enumStatic = selects.find((s) => s.props('label') === '固定选项')
     enumStatic?.vm.$emit('update:modelValue', '0')
@@ -398,13 +404,12 @@ describe('ModelEffectFields 与 ModelEffectVarRow', () => {
       .find((s) => s.props('label') === '告警状态')
     boolSim?.vm.$emit('update:modelValue', true)
     expect(simHolder.channel?.overrides.value.alarm).toBe(1)
-    // 空 min/max 不渲染 null–null
     expect(wrapper.text()).not.toContain('null')
-    // 卸载（切走标签页）时保留模拟覆盖值不被清空
     wrapper.unmount()
     expect(simHolder.channel?.overrides.value.alarm).toBe(1)
   })
 
+  /** 验证语义状态徽章、固定值暂停提示、错误重试及全息底座冲突避让。 */
   it('展示语义状态徽章、固定值暂停警告、运行态错误重试与全息底座冲突避让', async () => {
     const holoFx: ModelEffect = {
       ...sampleEffect(),
@@ -452,6 +457,7 @@ describe('ModelEffectFields 与 ModelEffectVarRow', () => {
       channel: null,
     }
     const Host = defineComponent({
+      /** 注入带错误与诊断信息的仿真通道并渲染模型特效字段组件。 */
       setup() {
         const ch = provideTwinEffectSimulation(computed(() => ({})))
         ch.registerRetry(retrySpy)
@@ -517,6 +523,11 @@ describe('ModelEffectFields 与 ModelEffectVarRow', () => {
   })
 })
 
+/**
+ * 按包含的按钮文本查找按钮组件。
+ * @param wrapper 组件挂载包装器
+ * @param label 目标按钮文本片段
+ */
 function buttonByText(wrapper: ReturnType<typeof mount>, label: string) {
   const found = wrapper
     .findAllComponents(DtButton)

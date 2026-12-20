@@ -1,7 +1,6 @@
-"""按业务执行链声明重放语义；REST 依赖声明请求头不构成幂等证明。"""
+"""声明平台操作重放语义与丢包恢复说明。"""
 
-# 使用 WriteGate.run_once 的数据库写入口（Redis 幂等缓存，24 小时窗口）。
-_RECEIPTS = frozenset(
+_RECEIPTS = frozenset(  # 短期回执类写操作
     {
         "collection.create_source",
         "collection.create_points",
@@ -35,8 +34,7 @@ _RECEIPTS = frozenset(
     }
 )
 
-# 使用 DurableModelingGate / 持久建模命令回执的入口（平台 ADR-0009）。
-_DURABLE_COMMANDS = frozenset(
+_DURABLE_COMMANDS = frozenset(  # 持久命令回执类写操作
     {
         "modeling.start_run",
         "modeling.import_pipeline",
@@ -73,14 +71,14 @@ _DURABLE_COMMANDS = frozenset(
     }
 )
 
-_TASK_RECEIPTS = frozenset(
+_TASK_RECEIPTS = frozenset(  # 任务回执类写操作
     {
         "reports.start_render",
         "reports.import_document",
     }
 )
 
-_VERSION_GUARDED = frozenset(
+_VERSION_GUARDED = frozenset(  # 版本并发保护类写操作
     {
         "design.replace_layout",
         "reports.update_template",
@@ -88,7 +86,7 @@ _VERSION_GUARDED = frozenset(
     }
 )
 
-KEYED_MODES = frozenset(
+KEYED_MODES = frozenset(  # 需携带幂等键的恢复模式
     {
         "task_receipt",
         "cached_receipt",
@@ -98,7 +96,7 @@ KEYED_MODES = frozenset(
 )
 
 
-_MODE_GROUPS: tuple[tuple[frozenset[str], str], ...] = (
+_MODE_GROUPS: tuple[tuple[frozenset[str], str], ...] = (  # 操作与恢复模式映射
     (frozenset({"design.apply_node_edits"}), "transactional_receipt"),
     (_DURABLE_COMMANDS, "durable_command"),
     (_TASK_RECEIPTS, "task_receipt"),
@@ -118,7 +116,7 @@ def mode(name: str, *, is_read_only: bool) -> str:
 
 
 def recovery_info(name: str, *, is_read_only: bool) -> dict[str, object]:
-    """生成给 Agent 遵循的丢包与冲突恢复说明。Args: name, is_read_only。"""
+    """生成丢包与冲突恢复说明。Args: name, is_read_only。"""
     strategy = mode(name, is_read_only=is_read_only)
     instructions = {
         "task_receipt": (

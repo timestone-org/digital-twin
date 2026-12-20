@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 能量流检查器：能源种类 / 路径锚点 / 线宽 / 反向 / 显隐。
- *
- * ⚠ 种类只决定配色 token（渲染层认 `--flow-<kind>`，认不出就用内置色），
- * 它不是枚举——落库里的自定义种类要原样留着，不能被下拉「归一」成缺省色。
- */
+/** @fileoverview 能量流检查器，用于配置名称、能源种类、线宽、反向流动、路径锚点与显隐规则。 */
 import {
   FLOW_KIND_OPTIONS,
   type TwinAnchor,
@@ -24,7 +19,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ 'update:modelValue': [TwinFlowLink] }>()
 
-/** 渲染层内置了配色的种类；中文名与图例同一份。 */
+// 能源种类下拉选项
 const KIND_OPTIONS = [
   { value: '', label: '（不指定，用缺省色）' },
   ...FLOW_KIND_OPTIONS.map((option) => ({
@@ -33,18 +28,20 @@ const KIND_OPTIONS = [
   })),
 ]
 
-// 归一化把线宽夹在 [0.01, 100]；面板给到 20 就够粗，再宽只是遮挡模型
-const WIDTH_RANGE = { min: 0.1, max: 20, step: 0.1 }
+const WIDTH_RANGE = { min: 0.1, max: 20, step: 0.1 } // 线宽倍率范围
 
 const kindOptions = computed(() => {
   const current = props.modelValue.kind
   const known = KIND_OPTIONS.some((option) => option.value === current)
-  // 认不出的种类原样列出来，否则下拉会显示成「缺省色」，一改别的就把它抹了
   return known
     ? [...KIND_OPTIONS]
     : [...KIND_OPTIONS, { value: current, label: `自定义：${current}` }]
 })
 
+/**
+ * 更新能量流配置字段。
+ * @param patch 待更新的能量流字段
+ */
 function write(patch: Partial<TwinFlowLink>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }

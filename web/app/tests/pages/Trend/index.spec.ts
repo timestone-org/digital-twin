@@ -1,10 +1,4 @@
-/**
- * @fileoverview 趋势分析页的行为契约：两个数据源各按各的读码出现、深链预选、
- * 深链指向的台账没了时只说一句而不是把整页判成失败、点位那面取数失败绝不
- * 画成一张空图，以及两面的截断提示说的是相反的那一头。
- *
- * ⚠ 「两个源的读码互不蕴含」是产品判断：只有一个码的账号该看得到自己那一半。
- */
+/** @fileoverview 趋势分析页的数据源权限隔离、深链预选、查询交互与异常提示测试。 */
 import { ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -38,9 +32,11 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   useRoute: () => ({
     path: '/trend',
+    /** 读取当前路由查询参数。 */
     get query() {
       return query.value
     },
+    /** 读取当前完整路由路径表示。 */
     get fullPath() {
       return JSON.stringify(query.value)
     },
@@ -54,8 +50,13 @@ const ChartStub = {
     '<div data-test="chart">{{ series.map((one) => one.key).join(",") }}</div>',
 }
 
-const STUBS = { DtLineChart: ChartStub }
+const STUBS = { DtLineChart: ChartStub } // 趋势页折线图组件测试桩
 
+/**
+ * 构造测试用数据台账摘要对象。
+ * @param id 台账 ID
+ * @param name 台账显示名称
+ */
 function summary(id: string, name = '能耗台账'): DatasetTableSummary {
   return {
     id,
@@ -73,6 +74,10 @@ function summary(id: string, name = '能耗台账'): DatasetTableSummary {
   }
 }
 
+/**
+ * 构造测试用数据台账详情对象。
+ * @param id 台账 ID
+ */
 function detail(id: string): DatasetTable {
   return {
     ...summary(id),
@@ -100,10 +105,18 @@ function detail(id: string): DatasetTable {
   }
 }
 
+/**
+ * 将台账摘要数组包装为分页响应。
+ * @param items 台账摘要列表
+ */
 function tablePage(items: DatasetTableSummary[]): Page<DatasetTableSummary> {
   return { items, total: items.length, page: 1, size: 200 }
 }
 
+/**
+ * 构造测试用采集点位对象。
+ * @param over 需要覆盖的点位字段
+ */
 function point(over: Partial<CollectPoint> = {}): CollectPoint {
   return {
     id: 'p1',
@@ -125,10 +138,18 @@ function point(over: Partial<CollectPoint> = {}): CollectPoint {
   }
 }
 
+/**
+ * 将点位数组包装为分页响应。
+ * @param items 采集点位列表
+ */
 function pointPage(items: CollectPoint[]): Page<CollectPoint> {
   return { items, total: items.length, page: 1, size: 50 }
 }
 
+/**
+ * 构造测试用点位历史聚合响应对象。
+ * @param over 需要覆盖的聚合响应字段
+ */
 function aggregate(
   over: Partial<CollectHistoryAggregate> = {},
 ): CollectHistoryAggregate {
@@ -149,7 +170,11 @@ function aggregate(
   }
 }
 
-/** 按 label 找到那一格控件的下拉触发器：一屏上不止一个下拉。 */
+/**
+ * 按表单标签查找对应下拉触发器。
+ * @param wrapper 页面组件包装器
+ * @param label 字段标签文本
+ */
 function triggerOf(wrapper: VueWrapper, label: string) {
   const field = wrapper
     .findAll('.dt-field')
@@ -157,10 +182,18 @@ function triggerOf(wrapper: VueWrapper, label: string) {
   return field?.find('.dt-select__trigger')
 }
 
+/**
+ * 构造测试用台账序列响应对象。
+ * @param over 需要覆盖的序列响应字段
+ */
 function series(over: Partial<DatasetSeries> = {}): DatasetSeries {
   return { series: { power: [] }, is_truncated: false, limit: 5000, ...over }
 }
 
+/**
+ * 写入指定权限集合的登录用户状态。
+ * @param codes 权限码列表
+ */
 function signIn(codes: string[]): void {
   const auth = useAuthStore()
   auth.user = { permissions: codes } as never
@@ -195,13 +228,16 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 挂载趋势分析页并等待初始异步请求完成。 */
 async function open() {
   const wrapper = mount(TrendPage, { global: { stubs: STUBS } })
   await flushPromises()
   return wrapper
 }
 
+/** 验证两个数据源各自按对应查看权限控制可见与请求行为。 */
 describe('两个数据源各按各的读码', () => {
+  /** 验证同时具备两种读码时可切换两个数据源。 */
   it('两个码都有时给出两面可切', async () => {
     signIn([PERMISSION_CODES.collectView, PERMISSION_CODES.datasetView])
     const wrapper = await open()
@@ -209,6 +245,7 @@ describe('两个数据源各按各的读码', () => {
     expect(wrapper.text()).toContain('数据台账')
   })
 
+  /** 验证仅有采集读码时不请求台账接口且隐藏切换控件。 */
   it('⚠ 只有采集读码时不去打台账的接口，也不摆一个点不进去的页签', async () => {
     signIn([PERMISSION_CODES.collectView])
     const wrapper = await open()
@@ -217,6 +254,7 @@ describe('两个数据源各按各的读码', () => {
     expect(wrapper.find('[role="group"]').exists()).toBe(false)
   })
 
+  /** 验证仅有台账读码时默认进入台账视图且不请求点位接口。 */
   it('⚠ 只有台账读码时直接落在台账那一面，不去打点位的接口', async () => {
     signIn([PERMISSION_CODES.datasetView])
     await open()
@@ -226,6 +264,7 @@ describe('两个数据源各按各的读码', () => {
     expect(vi.mocked(dataset.listDatasetTables)).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证无任何数据源读码时展示空权限提示。 */
   it('一个码都没有时说清缺什么，而不是白页', async () => {
     signIn([])
     const wrapper = await open()
@@ -233,7 +272,9 @@ describe('两个数据源各按各的读码', () => {
   })
 })
 
+/** 验证切换数据源页签时加载目标数据源内容。 */
 describe('换数据源', () => {
+  /** 验证切换到数据台账页签后触发台账列表请求。 */
   it('点另一个页签就换到那一面，并把那一面要的东西拉起来', async () => {
     signIn([PERMISSION_CODES.collectView, PERMISSION_CODES.datasetView])
     const wrapper = await open()
@@ -247,7 +288,9 @@ describe('换数据源', () => {
   })
 })
 
+/** 验证携带台账查询参数的深链预选与回落逻辑。 */
 describe('深链', () => {
+  /** 验证深链指定台账时直接进入台账视图并加载该表。 */
   it('带着台账进来时直接落在台账那一面，并预选那一张', async () => {
     signIn([PERMISSION_CODES.collectView, PERMISSION_CODES.datasetView])
     query.value = { source: 'dataset', tableId: 't2' }
@@ -256,6 +299,7 @@ describe('深链', () => {
     expect(vi.mocked(dataset.getDatasetTable)).toHaveBeenCalledWith('t2')
   })
 
+  /** 验证深链台账不存在时仅提示警告并在重选后消除。 */
   it('⚠ 链接里的台账没了时只说一句，既不静默改选第一张也不判成加载失败', async () => {
     signIn([PERMISSION_CODES.datasetView])
     query.value = { source: 'dataset', tableId: 'gone' }
@@ -273,12 +317,14 @@ describe('深链', () => {
     )
   })
 
+  /** 验证无深链进入台账视图时默认加载第一张台账。 */
   it('没带深链时落到第一张台账，进来就有东西看', async () => {
     signIn([PERMISSION_CODES.datasetView])
     await open()
     expect(vi.mocked(dataset.getDatasetTable)).toHaveBeenCalledWith('t1')
   })
 
+  /** 验证无台账权限的台账深链回落到可见的点位视图。 */
   it('深链要台账那一面但账号没有台账读码时，回落到看得见的那一面', async () => {
     signIn([PERMISSION_CODES.collectView])
     query.value = { source: 'dataset', tableId: 't1' }
@@ -288,6 +334,7 @@ describe('深链', () => {
   })
 })
 
+/** 验证从点位详情深链进入趋势页并追加比较点位的行为。 */
 describe('从点位详情进入比较', () => {
   const link = {
     source: 'point',
@@ -299,6 +346,7 @@ describe('从点位详情进入比较', () => {
     aggregate: 'max',
   }
 
+  /** 验证深链点位已删除时给出提示且仍可手工选择查询。 */
   it('链接中的对象已删除时说明原因，手工选择后仍可查询', async () => {
     signIn([PERMISSION_CODES.collectView])
     query.value = link
@@ -315,6 +363,7 @@ describe('从点位详情进入比较', () => {
     )
   })
 
+  /** 验证快速切换深链时丢弃旧点位确认的过期响应。 */
   it('快速切换到同一路由的新链接丢弃旧点位确认结果', async () => {
     signIn([PERMISSION_CODES.collectView])
     query.value = link
@@ -341,6 +390,7 @@ describe('从点位详情进入比较', () => {
     expect(wrapper.get('[data-test="chart"]').text()).toBe('s1:p1')
   })
 
+  /** 验证按稳定键打开深链点位并在追加点位时保留原查询参数。 */
   it('按稳定身份打开已停止归档的同名点，追加第二个点时保留原窗口、桶宽和统计方式', async () => {
     signIn([PERMISSION_CODES.collectView])
     const sourcePoint = point({
@@ -381,7 +431,9 @@ describe('从点位详情进入比较', () => {
   })
 })
 
+/** 验证点位历史视图的清单展示、筛选、查询、失败与截断提示。 */
 describe('点位历史那一面', () => {
+  /** 验证数据源名称加载失败时顶部提示且点位仍可勾选。 */
   it('数据源名称不可用时在顶栏提示，点位清单仍可选', async () => {
     signIn([PERMISSION_CODES.collectView])
     vi.mocked(collect.listSources).mockRejectedValue(new Error('读取超时'))
@@ -392,6 +444,7 @@ describe('点位历史那一面', () => {
     expect(wrapper.text()).toContain('查询 1 条')
   })
 
+  /** 验证默认仅显示已启用归档的点位。 */
   it('默认筛选当前已启用归档的点位', async () => {
     signIn([PERMISSION_CODES.collectView])
     vi.mocked(collect.listPoints).mockResolvedValue(
@@ -401,6 +454,7 @@ describe('点位历史那一面', () => {
     expect(wrapper.text()).not.toContain('未记录历史')
   })
 
+  /** 验证关闭归档筛选后展示停用归档点位并标明状态。 */
   it('关掉「仅显示已启用归档的点位」就能看见它们，而且当场标出来', async () => {
     signIn([PERMISSION_CODES.collectView])
     vi.mocked(collect.listPoints).mockResolvedValue(
@@ -411,6 +465,7 @@ describe('点位历史那一面', () => {
     expect(wrapper.text()).toContain('未记录历史')
   })
 
+  /** 验证点位超过单页上限时显示总数与当前展示条数。 */
   it('⚠ 一页列不下时把总数说出来，别让人以为看到的就是全部', async () => {
     signIn([PERMISSION_CODES.collectView])
     vi.mocked(collect.listPoints).mockResolvedValue({
@@ -424,6 +479,7 @@ describe('点位历史那一面', () => {
     expect(wrapper.text()).toContain('当前显示前 50 个')
   })
 
+  /** 验证未勾选任何点位时不发起查询且不渲染图表。 */
   it('一条都没勾时不发请求，也不画一张会被读成「没数据」的空图', async () => {
     signIn([PERMISSION_CODES.collectView])
     const wrapper = await open()
@@ -431,6 +487,7 @@ describe('点位历史那一面', () => {
     expect(wrapper.find('[data-test="chart"]').exists()).toBe(false)
   })
 
+  /** 验证勾选点位后查询渲染对应曲线。 */
   it('勾一个点位再查询就画得出曲线', async () => {
     signIn([PERMISSION_CODES.collectView])
     const wrapper = await open()
@@ -445,6 +502,7 @@ describe('点位历史那一面', () => {
     expect(wrapper.get('[data-test="chart"]').text()).toBe('s1:p1')
   })
 
+  /** 验证查询失败时隐藏图表并展示错误信息。 */
   it('⚠ 取数失败时不画图：空图与「这段时间没采到数」长得一模一样', async () => {
     signIn([PERMISSION_CODES.collectView])
     vi.mocked(histories.fetchPointAggregate).mockRejectedValue(
@@ -461,6 +519,7 @@ describe('点位历史那一面', () => {
     expect(wrapper.text()).toContain('归档库连不上')
   })
 
+  /** 验证结果截断时提示后续记录未展示。 */
   it('⚠ 触顶时说的是**更晚**那一段没画——与台账那一面正好相反', async () => {
     signIn([PERMISSION_CODES.collectView])
     vi.mocked(histories.fetchPointAggregate).mockResolvedValue(
@@ -478,7 +537,9 @@ describe('点位历史那一面', () => {
   })
 })
 
+/** 验证台账视图切换目标数据表的行为。 */
 describe('台账那一面的选表', () => {
+  /** 验证切换台账后请求新台账的列详情。 */
   it('换一张表就取它的列，图跟着整块重建', async () => {
     signIn([PERMISSION_CODES.datasetView])
     const wrapper = await open()
@@ -493,7 +554,9 @@ describe('台账那一面的选表', () => {
   })
 })
 
+/** 验证台账视图列表与详情加载失败时的恢复与提示。 */
 describe('台账那一面的失败', () => {
+  /** 验证某表详情加载失败后仍可切换加载其他表。 */
   it('⚠ 一张表取列失败后选表框还在，换一张就画得出来', async () => {
     signIn([PERMISSION_CODES.datasetView])
     vi.mocked(dataset.getDatasetTable)
@@ -513,6 +576,7 @@ describe('台账那一面的失败', () => {
     expect(wrapper.text()).not.toContain('取不到')
   })
 
+  /** 验证台账列表请求失败时不误报深链台账已删除。 */
   it('⚠ 台账清单取不到时不把深链说成「已被删除」', async () => {
     signIn([PERMISSION_CODES.datasetView])
     query.value = { source: 'dataset', tableId: 't2' }
@@ -524,14 +588,16 @@ describe('台账那一面的失败', () => {
   })
 })
 
+/** 验证聚合间隔的自动档位展示与手动选择请求行为。 */
 describe('聚合间隔', () => {
+  /** 验证默认自动档位在下拉标签中展示实际计算间隔。 */
   it('默认走自动档，标签里写明它这次落在哪一格', async () => {
     signIn([PERMISSION_CODES.collectView])
     const wrapper = await open()
-    // 默认「最近 24 小时」→ 自动档落在 10 分钟
     expect(triggerOf(wrapper, '聚合间隔')?.text()).toContain('10 分钟')
   })
 
+  /** 验证手动选择聚合间隔后按指定间隔发起查询。 */
   it('手选一档就按它去问，不再跟着窗口走', async () => {
     signIn([PERMISSION_CODES.collectView])
     const wrapper = await open()
@@ -554,7 +620,9 @@ describe('聚合间隔', () => {
   })
 })
 
+/** 验证查询条件变更后顶栏过期警告的显示与清除。 */
 describe('图已过期的提示', () => {
+  /** 验证变更聚合间隔后在顶栏展示警告并在重查后清除。 */
   it('切换聚合间隔时只在顶栏提示，重查后移除警告', async () => {
     signIn([PERMISSION_CODES.collectView])
     const wrapper = await open()
@@ -585,7 +653,9 @@ describe('图已过期的提示', () => {
   })
 })
 
+/** 验证自定义时间范围校验提示不撑高工具条。 */
 describe('工具条对齐', () => {
+  /** 验证时间范围非法提示不在字段下方内联渲染。 */
   it('⚠ 范围不合法时那句话不许挤进工具条：一格长高整条就错位', async () => {
     signIn([PERMISSION_CODES.collectView])
     const wrapper = await open()
@@ -597,12 +667,13 @@ describe('工具条对齐', () => {
     custom?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await flushPromises()
     expect(wrapper.text()).toContain('请选择开始时间和结束时间')
-    // `DtField` 把 error 渲染在控件底下，工具条是 items-end 对齐的
     expect(wrapper.find('.dt-field__error').exists()).toBe(false)
   })
 })
 
+/** 验证点位列表关键字搜索行为。 */
 describe('点位那一面的搜索', () => {
+  /** 验证点击搜索按钮按输入关键字重新查询点位。 */
   it('点搜索按当前关键字重搜一遍', async () => {
     signIn([PERMISSION_CODES.collectView])
     const wrapper = await open()
@@ -616,6 +687,10 @@ describe('点位那一面的搜索', () => {
   })
 })
 
+/**
+ * 构造测试用采集数据源对象。
+ * @param over 需要覆盖的数据源字段
+ */
 function source(over: Partial<CollectSource> = {}): CollectSource {
   return {
     id: 's1',
@@ -646,6 +721,7 @@ function source(over: Partial<CollectSource> = {}): CollectSource {
   }
 }
 
+/** 验证同名点位按数据源可读名称区分且不暴露内部键。 */
 it('同名点按可读的数据源名称区分，图例不暴露长键', async () => {
   signIn([PERMISSION_CODES.collectView])
   vi.mocked(collect.listSources).mockResolvedValue({
@@ -666,7 +742,9 @@ it('同名点按可读的数据源名称区分，图例不暴露长键', async (
   expect(wrapper.text()).not.toContain('s1:p1')
 })
 
+/** 验证数据源筛选、搜索输入组、已选标签与原值开关交互。 */
 describe('数据源筛选与选点交互打磨', () => {
+  /** 验证切换数据源筛选下拉立即按对应数据源重搜点位。 */
   it('多个数据源时展示数据源筛选，切换数据源立刻重搜对应点位', async () => {
     signIn([PERMISSION_CODES.collectView])
     vi.mocked(collect.listSources).mockResolvedValue({
@@ -690,6 +768,7 @@ describe('数据源筛选与选点交互打磨', () => {
     )
   })
 
+  /** 验证回车搜索、已选标签移除与原值显示切换行为。 */
   it('点位搜索框与搜索键在同一不换行输入组内，已选标签可一键取消，原值开关位于图表头部', async () => {
     signIn([PERMISSION_CODES.collectView])
     const wrapper = await open()

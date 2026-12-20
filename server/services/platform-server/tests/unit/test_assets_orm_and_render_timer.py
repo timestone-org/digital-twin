@@ -17,12 +17,17 @@ from platform_server.apps.assets.models.effect_plugin import (
     EffectPluginVersion,
 )
 
+# 仪表盘渲染脚本路径
 RENDER_SCRIPT = (
     Path(__file__).resolve().parents[2] / "nodetools" / "render-dashboard.mjs"
 )
 
 
 def _check_names(model: type[Base]) -> set[str]:
+    """提取模型表定义的 CHECK 约束名称集合。
+
+    Args: model。
+    """
     return {
         str(constraint.name)
         for constraint in model.__table__.constraints
@@ -31,7 +36,7 @@ def _check_names(model: type[Base]) -> set[str]:
 
 
 def test_assets_orm_checks_match_migrations() -> None:
-    """四张 assets 相关表的 ORM CHECK 名称与数量与迁移完全一致（BUG-342）。"""
+    """验证素材相关 ORM 表的 CHECK 约束名称与数量与迁移一致。"""
     assert _check_names(Asset) == {
         "assets_kind_known",
         "assets_name_nonempty",
@@ -77,7 +82,7 @@ def test_assets_orm_checks_match_migrations() -> None:
 
 
 def test_render_dashboard_clears_sample_delivery_timeout() -> None:
-    """sampleValues 竞速等待的 1500ms 定时器在 finally 中清理（BUG-334）。"""
+    """验证仪表盘渲染脚本在结束时清理采样等待计时器。"""
     source = RENDER_SCRIPT.read_text(encoding="utf-8")
     assert "clearTimeout(sampleTimer)" in source
     assert "sampleTimer = setTimeout(resolve, 1500)" in source

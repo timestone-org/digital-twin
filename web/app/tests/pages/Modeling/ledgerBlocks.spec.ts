@@ -1,10 +1,4 @@
-/**
- * @fileoverview 三种账画出来的样子：漏斗分两条轴、名单可折叠、格子带原值样例，
- * 以及图下那一行可见的文字结论（规格 §2-P6）。
- *
- * ⚠ 夹具照抄后端真实产出：手编一份形状的话，用例全绿而界面全错。
- * ⚠ 断言里带具体数字：只钉「有几个条」的用例，把 5 行画成 50 行也照样绿。
- */
+/** @fileoverview 行数账、列数账与单元格账三类结果块的布局、摘要结论、上限提示与样例展示验证。 */
 import { DtNotice, DtTooltip } from '@dt/ui'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -15,8 +9,14 @@ import ColumnsBlock from '@/pages/Modeling/Canvas/components/ColumnsBlock.vue'
 import RowsBlock from '@/pages/Modeling/Canvas/components/RowsBlock.vue'
 import type { ReportBlock } from '@/pages/Modeling/Canvas/scripts/reportBlocks'
 
-const LONG_NAME = '1#冷冻水泵出口温度与回水温度的差值折算后的读数'
+const LONG_NAME = '1#冷冻水泵出口温度与回水温度的差值折算后的读数' // 超长中文列名夹具
 
+/**
+ * 构造报告块数据结构。
+ * @param kind 块类型标识
+ * @param title 块标题
+ * @param payload 块业务载荷
+ */
 function blockOf(
   kind: string,
   title: string,
@@ -33,7 +33,7 @@ function blockOf(
   }
 }
 
-// `ledger_source` 真实产出：前三级数的是列、后三级数的是行
+// 数据源取数漏斗报告块夹具
 const SOURCE = blockOf('rows', '取数漏斗', {
   before: 5,
   after: 5,
@@ -54,12 +54,11 @@ const SOURCE = blockOf('rows', '取数漏斗', {
     { name: '行数上限', value: 50000, unit: '行', note: '' },
     { name: '实取', value: 5, unit: '行', note: '' },
   ],
-  // ⚠ 这一步的漏斗按构造恰好六级，一级都没被截：与列数上限相等 ≠ 截过
   funnel_total: 6,
   by_column: [],
 })
 
-// `drop_missing` 真实产出
+// 缺失值丢弃报告块夹具
 const HOLED = blockOf('rows', '丢缺失', {
   before: 5,
   after: 2,
@@ -83,7 +82,7 @@ const HOLED = blockOf('rows', '丢缺失', {
   ],
 })
 
-// `split_dataset` 真实产出：两个比例不一样
+// 数据集切分报告块夹具
 const SPLIT = blockOf('rows', '切分的账', {
   before: 10,
   after: 10,
@@ -100,7 +99,7 @@ const SPLIT = blockOf('rows', '切分的账', {
   notes: ['两路来自同一次取数，切分不改出处'],
 })
 
-// `rolling_feature` 真实产出：没有漏斗，只有逐列的头部空行，且挂着告警
+// 滚动特征头部空行报告块夹具
 const ROLLING = blockOf('rows', '空掉的行', {
   before: 5,
   after: 5,
@@ -116,7 +115,7 @@ const ROLLING = blockOf('rows', '空掉的行', {
   ],
 })
 
-// `one_hot` 真实产出
+// 独热编码列变更报告块夹具
 const ONE_HOT = blockOf('columns', '列 diff', {
   added: ['机组=甲', '机组=丙', '机组=乙'],
   removed: ['机组'],
@@ -125,7 +124,7 @@ const ONE_HOT = blockOf('columns', '列 diff', {
   reason: '1 列编成 3 个 0/1 列',
 })
 
-// `cast_type` 真实产出：只换类型
+// 类型转换列对照报告块夹具
 const CAST_COLUMNS = blockOf('columns', '类型对照', {
   added: [],
   removed: [],
@@ -134,7 +133,7 @@ const CAST_COLUMNS = blockOf('columns', '类型对照', {
   reason: '1 列转成数值，转不动的当成空值放过',
 })
 
-// `select_feature` 真实产出：这一步静默退化了
+// 特征筛选报告块夹具
 const SELECT = blockOf('columns', '保留与淘汰', {
   added: [],
   removed: ['湿度'],
@@ -146,26 +145,28 @@ const SELECT = blockOf('columns', '保留与淘汰', {
   notes: ['方差对量纲敏感，单位大的列方差天然大'],
 })
 
-// `cast_type` 真实产出：转不动的格连原值一起带回来
+// 类型转换失败单元格报告块夹具
 const CAST_CELLS = blockOf('cells', '转不动的格', {
   by_column: [
     { key: '湿度', changed: 2, low: null, high: null, samples: ['--', 'n/a'] },
   ],
 })
 
-// `fill_missing` 真实产出：只有格数，没有区间也没有样例
+// 缺失值填充单元格报告块夹具
 const FILL = blockOf('cells', '填了多少格', {
   by_column: [{ key: '露点', changed: 2, low: null, high: null, samples: [] }],
 })
 
-// `clip_outlier` 真实产出：夹它的那两个数与被夹掉的原值
+// 异常值截断单元格报告块夹具
 const CLIP = blockOf('cells', '夹了多少格', {
   by_column: [
     { key: '露点', changed: 1, low: -10.25, high: 21.25, samples: [100.0] },
   ],
 })
 
+/** 验证行数账报告块的漏斗分轴、归因、比例对照与截断提示。 */
 describe('行数的账', () => {
+  /** 验证列级与行级漏斗分别占用独立坐标轴。 */
   it('列的三级与行的三级各占一条轴，量级差一万倍也读得出', () => {
     const wrapper = mount(RowsBlock, { props: { block: SOURCE } })
     const bars = wrapper.findAllComponents(BarList)
@@ -177,6 +178,7 @@ describe('行数的账', () => {
     expect(wrapper.text()).toContain('按行数')
   })
 
+  /** 验证缺失数值的阶段展示破折号并在图下附带原因说明。 */
   it('拿不到的那一级印成「—」并把原因摆在图下', () => {
     const wrapper = mount(RowsBlock, { props: { block: SOURCE } })
 
@@ -186,6 +188,7 @@ describe('行数的账', () => {
     )
   })
 
+  /** 验证图下摘要汇总前后行数、丢弃数、空值原因与首要归因列。 */
   it('图下那一行结论把四个数一起说清', () => {
     const wrapper = mount(RowsBlock, { props: { block: HOLED } })
 
@@ -195,6 +198,7 @@ describe('行数的账', () => {
     )
   })
 
+  /** 验证按列归因条形图逐列展示行数与单位。 */
   it('归因那张图逐列印行数', () => {
     const wrapper = mount(RowsBlock, { props: { block: HOLED } })
     const blame = wrapper.findAllComponents(BarList).at(-1)
@@ -205,6 +209,7 @@ describe('行数的账', () => {
     expect(blame?.text()).toContain('2 行')
   })
 
+  /** 验证配置比例与实际达成比例同时展示并提示差异。 */
   it('配的比例与实际达成的比例两个都印，并说破它们不一样', () => {
     const wrapper = mount(RowsBlock, { props: { block: SPLIT } })
     const text = wrapper.find('.dt-ml-rows__ratios').text()
@@ -216,6 +221,7 @@ describe('行数的账', () => {
     expect(wrapper.find('.dt-ml-rows__apart').exists()).toBe(true)
   })
 
+  /** 验证仅存在实际比例时缺失项展示破折号且不显示差异提示。 */
   it('只有实际达成时另一个印成「—」，那一行仍旧两个格子', () => {
     const wrapper = mount(RowsBlock, { props: { block: HOLED } })
 
@@ -223,12 +229,14 @@ describe('行数的账', () => {
     expect(wrapper.find('.dt-ml-rows__apart').exists()).toBe(false)
   })
 
+  /** 验证两项比例皆为空时隐藏比例对照行。 */
   it('两个比例都没有时整行不出现', () => {
     const wrapper = mount(RowsBlock, { props: { block: SOURCE } })
 
     expect(wrapper.find('.dt-ml-rows__ratios').exists()).toBe(false)
   })
 
+  /** 验证无漏斗数据时以成对条形展示前后行数对比。 */
   it('没有漏斗时至少画出前后两根条', () => {
     const wrapper = mount(RowsBlock, { props: { block: ROLLING } })
     const bars = wrapper.findAllComponents(BarList)
@@ -237,6 +245,7 @@ describe('行数的账', () => {
     expect(bars[0]?.text()).toContain('5 → 5')
   })
 
+  /** 验证阶段缺少单位时保持空单位并使用默认逐级标题。 */
   it('那一级没写单位时不编一个出来，只说这是逐级的账', () => {
     const wrapper = mount(RowsBlock, {
       props: {
@@ -252,6 +261,7 @@ describe('行数的账', () => {
     expect(wrapper.findComponent(BarList).props('unit')).toBe('')
   })
 
+  /** 验证告警与提示说明各自渲染在对应区域。 */
   it('告警整条摆出来，口径说明摆在图下', () => {
     const wrapper = mount(RowsBlock, { props: { block: ROLLING } })
 
@@ -261,6 +271,7 @@ describe('行数的账', () => {
     expect(wrapper.text()).toContain('开头那几行是空值不是 0')
   })
 
+  /** 验证空载荷降级为零行变化展示而非白屏。 */
   it('payload 整个读不出来时退化成 0 行 → 0 行，不是白屏', () => {
     const wrapper = mount(RowsBlock, {
       props: { block: blockOf('rows', '行数账', {}) },
@@ -272,14 +283,14 @@ describe('行数的账', () => {
     expect(wrapper.findAllComponents(BarList)).toHaveLength(1)
   })
 
-  // ⚠ 恰好摆满六级的算子一抓一把（`ledger_source` 就是），按条数判的话，这句
-  // 100% 是假话——它说的「后面还有几级」根本不存在
+  /** 验证漏斗阶段未发生截断时不输出截断提示。 */
   it('一级都没少时一个字都不说', () => {
     const wrapper = mount(RowsBlock, { props: { block: SOURCE } })
 
     expect(wrapper.text()).not.toContain('逐级账')
   })
 
+  /** 验证漏斗总阶段数超出显示数量时输出截断提示与总数。 */
   it('真的截了才说，并说清一共几级', () => {
     const wrapper = mount(RowsBlock, {
       props: {
@@ -293,6 +304,7 @@ describe('行数的账', () => {
     expect(wrapper.text()).toContain('共 9 个阶段，当前仅显示前 6 个阶段。')
   })
 
+  /** 验证未携带漏斗总阶段数时不臆测展示截断提示。 */
   it('老运行没带这个数时不硬猜，一句都不说', () => {
     const wrapper = mount(RowsBlock, {
       props: {
@@ -306,6 +318,7 @@ describe('行数的账', () => {
     expect(wrapper.text()).not.toContain('逐级账')
   })
 
+  /** 验证按列归因列表达到上限时显示截断提示。 */
   it('按列归因触到上限时说清摊得少的没带出来', () => {
     const many = Array.from({ length: 12 }, (_, seat) => ({
       key: `列${seat}`,
@@ -327,7 +340,9 @@ describe('行数的账', () => {
   })
 })
 
+/** 验证列数账报告块的新增移除名单、类型对照、折叠行为与上限提示。 */
 describe('列的账', () => {
+  /** 验证新增与移除列分组展示且包含真实列名。 */
   it('新增与移除两组名单各自成组，名单里是真的列名', () => {
     const wrapper = mount(ColumnsBlock, { props: { block: ONE_HOT } })
     const lists = wrapper.findAll('.dt-ml-cols__list')
@@ -338,6 +353,7 @@ describe('列的账', () => {
     expect(lists[1]?.text()).toContain('移除 1 列')
   })
 
+  /** 验证原样输出列变更原因说明。 */
   it('这一步为什么动列的那句话一个字不改地印出来', () => {
     const wrapper = mount(ColumnsBlock, { props: { block: SELECT } })
 
@@ -346,6 +362,7 @@ describe('列的账', () => {
     )
   })
 
+  /** 验证存在退化标记时完整展示退化提示信息。 */
   it('静默退化的那一句整条摆出来', () => {
     const wrapper = mount(ColumnsBlock, { props: { block: SELECT } })
 
@@ -354,6 +371,7 @@ describe('列的账', () => {
     )
   })
 
+  /** 验证未退化时不展示退化提示文本。 */
   it('没退化时那句话一个字都不出现', () => {
     const wrapper = mount(ColumnsBlock, {
       props: {
@@ -368,6 +386,7 @@ describe('列的账', () => {
     expect(wrapper.text()).not.toContain('这句不该印')
   })
 
+  /** 验证类型对照区域逐列显示变更前后的数据类型。 */
   it('类型对照逐列印出前后两个类型', () => {
     const wrapper = mount(ColumnsBlock, { props: { block: CAST_COLUMNS } })
 
@@ -378,6 +397,7 @@ describe('列的账', () => {
     )
   })
 
+  /** 验证短名单默认展开而长名单默认折叠。 */
   it('名单短的摊开、长的折起来', () => {
     const many = Array.from({ length: 60 }, (_, seat) => `列${seat}`)
     const wrapper = mount(ColumnsBlock, {
@@ -392,6 +412,7 @@ describe('列的账', () => {
     ).toBeDefined()
   })
 
+  /** 验证列名单达到 60 列上限时提示未展示全部。 */
   it('名单触到上限时说清后面的列名没带出来', () => {
     const many = Array.from({ length: 60 }, (_, seat) => `列${seat}`)
     const wrapper = mount(ColumnsBlock, {
@@ -401,6 +422,7 @@ describe('列的账', () => {
     expect(wrapper.text()).toContain('名单已到上限 60 列，原始总数未记录')
   })
 
+  /** 验证类型对照达到 12 列上限时提示未展示全部。 */
   it('类型对照触到上限时也说清', () => {
     const many = Array.from({ length: 12 }, (_, seat) => ({
       key: `列${seat}`,
@@ -416,6 +438,7 @@ describe('列的账', () => {
     expect(wrapper.text()).toContain('名单已到上限 12 列，原始总数未记录')
   })
 
+  /** 验证超长中文列名通过悬停提示提供完整文本。 */
   it('长中文列名截断靠版式，全名挂在 DtTooltip 上', () => {
     const wrapper = mount(ColumnsBlock, {
       props: {
@@ -427,6 +450,7 @@ describe('列的账', () => {
     expect(wrapper.find('.dt-ml-cols__text').text()).toBe(LONG_NAME)
   })
 
+  /** 验证无任何列变更时不渲染空名单并输出说明文案。 */
   it('一列都没动时照实说，不摆两组空名单', () => {
     const wrapper = mount(ColumnsBlock, {
       props: { block: blockOf('columns', '列 diff', {}) },
@@ -439,7 +463,9 @@ describe('列的账', () => {
   })
 })
 
+/** 验证单元格账报告块的变更统计、区间、原始样例、空态与上限提示。 */
 describe('格子的账', () => {
+  /** 验证逐列渲染变更格数、数值区间与原值样例。 */
   it('逐列印格数、区间与原值样例', () => {
     const wrapper = mount(CellsBlock, { props: { block: CLIP } })
 
@@ -448,6 +474,7 @@ describe('格子的账', () => {
     expect(wrapper.find('.dt-ml-cells__samples').text()).toContain('100')
   })
 
+  /** 验证原值占位符字符串按原文展示。 */
   it('原值里的占位符一个字不改地印出来', () => {
     const wrapper = mount(CellsBlock, { props: { block: CAST_CELLS } })
     const samples = wrapper.find('.dt-ml-cells__samples').text()
@@ -456,6 +483,7 @@ describe('格子的账', () => {
     expect(samples).toContain('n/a')
   })
 
+  /** 验证非数值列展示无取值区间说明。 */
   it('不是数值的列不印区间，改说清为什么没有', () => {
     const wrapper = mount(CellsBlock, { props: { block: CAST_CELLS } })
 
@@ -464,6 +492,7 @@ describe('格子的账', () => {
     )
   })
 
+  /** 验证缺少原值样例时展示未返回提示文案。 */
   it('没带回原值样例时明说，不留一行空白', () => {
     const wrapper = mount(CellsBlock, { props: { block: FILL } })
 
@@ -472,6 +501,7 @@ describe('格子的账', () => {
     )
   })
 
+  /** 验证空值样例明确展示为空占位标签。 */
   it('原本就是空的那一格印成「（空）」，不是凭空少一个样例', () => {
     const wrapper = mount(CellsBlock, {
       props: {
@@ -484,6 +514,7 @@ describe('格子的账', () => {
     expect(wrapper.find('.dt-ml-cells__samples').text()).toContain('（空）')
   })
 
+  /** 验证图下结论汇总修改格总数并注明行数未变。 */
   it('图下那一行结论说清行数一行没变', () => {
     const wrapper = mount(CellsBlock, { props: { block: CAST_CELLS } })
 
@@ -492,6 +523,7 @@ describe('格子的账', () => {
     )
   })
 
+  /** 验证无单元格变更时展示空态提示文本。 */
   it('一个格子都没改时给一句空态，不是一片空白', () => {
     const wrapper = mount(CellsBlock, {
       props: { block: blockOf('cells', '转不动的格', { by_column: [] }) },
@@ -505,6 +537,7 @@ describe('格子的账', () => {
     )
   })
 
+  /** 验证样例数达到上限时展示截断提示。 */
   it('样例触到上限时说清只带了前几个', () => {
     const wrapper = mount(CellsBlock, {
       props: {
@@ -517,6 +550,7 @@ describe('格子的账', () => {
     expect(wrapper.text()).toContain('样例已经列到上限 3 个')
   })
 
+  /** 验证逐列记录达到上限时展示截断提示。 */
   it('逐列的账触到上限时说清改得少的没带出来', () => {
     const many = Array.from({ length: 12 }, (_, seat) => ({
       key: `列${seat}`,
@@ -530,6 +564,7 @@ describe('格子的账', () => {
     expect(wrapper.text()).toContain('逐列的账已经列到上限 12 列')
   })
 
+  /** 验证超长列名与超长原值均通过悬停提示提供完整内容。 */
   it('超长的原值截断靠版式，全值挂在 DtTooltip 上', () => {
     const long = '这是一段很长的原值备注文字写在台账里没人管过'
     const wrapper = mount(CellsBlock, {
@@ -549,6 +584,7 @@ describe('格子的账', () => {
     expect(sample.text()).toBe(long)
   })
 
+  /** 验证重复列名记录均被完整保留渲染。 */
   it('同一列被讲两遍时两行都在，不会撞 key 少掉一行', () => {
     const wrapper = mount(CellsBlock, {
       props: {

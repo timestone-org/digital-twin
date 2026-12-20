@@ -34,7 +34,7 @@ from platform_server.apps.hvac.services.ac_startup_worker import (
 from platform_server.apps.hvac.startups import BATCH_STATUS_FAILED
 
 pytestmark = pytest.mark.requires_postgres
-TARGET = StreamGroup(stream="qa", group="qa", consumer="qa")
+TARGET = StreamGroup(stream="qa", group="qa", consumer="qa")  # 测试消费组
 
 
 @pytest.mark.parametrize("is_superseded", [False, True])
@@ -44,6 +44,10 @@ async def test_daily_read_revalidates_the_current_batch(
     monkeypatch: pytest.MonkeyPatch,
     is_superseded: bool,
 ) -> None:
+    """验证增量读取返回后重新校验当前批次有效性。
+
+    Args: app_context, stream, monkeypatch, is_superseded。
+    """
     room = await daily.make_room(app_context.session, "增量隔离")
     batch = await daily.seed_batch(app_context.session, room)
     await app_context.session.commit()
@@ -58,6 +62,7 @@ async def test_daily_read_revalidates_the_current_batch(
     )
 
     async def retire() -> None:
+        """将当前批次标记为非当前以模拟批次更替。"""
         async with app_context.sessions.session() as changed:
             old = await changed.get(AcStartupBatch, batch.id)
             assert old is not None
@@ -85,6 +90,10 @@ async def test_shard_revalidates_its_batch_after_source_read(
     monkeypatch: pytest.MonkeyPatch,
     is_stopped: bool,
 ) -> None:
+    """验证分片读取返回后重新校验所属批次状态。
+
+    Args: app_context, stream, monkeypatch, is_stopped。
+    """
     room = await shard.make_room(app_context.session, "分片隔离")
     plan = await request_rebuild(
         app_context.session,
@@ -102,6 +111,7 @@ async def test_shard_revalidates_its_batch_after_source_read(
     )
 
     async def stop_batch() -> None:
+        """将目标批次标记为失败以模拟外部中止。"""
         async with app_context.sessions.session() as changed:
             batch = await changed.get(AcStartupBatch, plan.batch.id)
             assert batch is not None
@@ -128,6 +138,10 @@ async def test_shard_revalidates_its_batch_after_source_read(
 async def test_late_failure_does_not_replace_a_completed_shard(
     app_context: AppContext, stream: InMemoryStream
 ) -> None:
+    """验证迟到的失败记录不会覆盖已完成的分片状态。
+
+    Args: app_context, stream。
+    """
     room = await shard.make_room(app_context.session, "迟到读失败")
     plan = await request_rebuild(
         app_context.session,
@@ -165,6 +179,10 @@ async def test_late_failure_does_not_replace_a_completed_shard(
 async def test_legacy_stream_delivery_preserves_a_shards_terminal_state(
     app_context: AppContext, stream: InMemoryStream, before: str, after: str
 ) -> None:
+    """验证旧格式消息重投时保留分片已有终态。
+
+    Args: app_context, stream, before, after。
+    """
     room = await shard.make_room(app_context.session, "旧信封重投")
     plan = await request_rebuild(
         app_context.session,

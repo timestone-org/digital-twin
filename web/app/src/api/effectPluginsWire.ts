@@ -1,6 +1,4 @@
-/**
- * @fileoverview 特效插件 HTTP 线形 → 前端领域类型的严格窄化器（零 `as` 断言）。
- */
+/** @fileoverview 特效插件外部线形数据到领域模型的转换与校验。 */
 import {
   EFFECT_PLUGIN_CATEGORIES,
   EFFECT_PLUGIN_FIELD_TYPES,
@@ -35,24 +33,48 @@ import {
 
 import { TransportError } from './client'
 
+/** 通用键值记录类型。 */
 type Rec = Record<string, unknown>
 
+/**
+ * 判断值是否为非数组对象记录。
+ * @param v 待检查值
+ */
 function isRec(v: unknown): v is Rec {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
+/**
+ * 读取字符串值，类型不符时返回回退值。
+ * @param v 待检查值
+ * @param fallback 回退字符串
+ */
 function str(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback
 }
 
+/**
+ * 读取有限数值，类型不符时返回回退值。
+ * @param v 待检查值
+ * @param fallback 回退数值
+ */
 function num(v: unknown, fallback = 0): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback
 }
 
+/**
+ * 读取可选有限数值，类型不符时返回 null。
+ * @param v 待检查值
+ */
 function optNum(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null
 }
 
+/**
+ * 读取三维向量元组，长度不足时返回回退值。
+ * @param v 待检查值
+ * @param fallback 回退三维向量
+ */
 function vec3(
   v: unknown,
   fallback: readonly [number, number, number],
@@ -65,30 +87,58 @@ function vec3(
   ]
 }
 
+/**
+ * 归一化特效插件分类取值。
+ * @param v 原始分类值
+ */
 function pickCategory(v: unknown): EffectPluginCategory {
   return EFFECT_PLUGIN_CATEGORIES.find((item) => item === v) ?? 'custom'
 }
 
+/**
+ * 归一化特效插件运行时取值。
+ * @param v 原始运行时值
+ */
 function pickRuntime(v: unknown): EffectPluginRuntime {
   return EFFECT_PLUGIN_RUNTIMES.find((item) => item === v) ?? 'declarative'
 }
 
+/**
+ * 归一化特效插件来源取值。
+ * @param v 原始来源值
+ */
 function pickSource(v: unknown): EffectPluginSource {
   return EFFECT_PLUGIN_SOURCES.find((item) => item === v) ?? 'uploaded'
 }
 
+/**
+ * 归一化特效插件状态取值。
+ * @param v 原始状态值
+ */
 function pickStatus(v: unknown): EffectPluginStatus {
   return EFFECT_PLUGIN_STATUSES.find((item) => item === v) ?? 'draft'
 }
 
+/**
+ * 归一化预览舞台几何类型。
+ * @param v 原始舞台类型值
+ */
 function pickStage(v: unknown): EffectPluginStageGeometry {
   return EFFECT_PLUGIN_STAGE_GEOMETRIES.find((item) => item === v) ?? 'box'
 }
 
+/**
+ * 归一化配置字段类型取值。
+ * @param v 原始字段类型值
+ */
 function pickFieldType(v: unknown): EffectPluginFieldType {
   return EFFECT_PLUGIN_FIELD_TYPES.find((item) => item === v) ?? 'string'
 }
 
+/**
+ * 解析单个下拉选项配置。
+ * @param raw 原始选项数据
+ */
 function toOption(raw: unknown): ModelEffectOption | null {
   if (!isRec(raw)) return null
   const value = str(raw.value).trim()
@@ -96,10 +146,18 @@ function toOption(raw: unknown): ModelEffectOption | null {
   return { value, label: str(raw.label).trim() || value }
 }
 
+/**
+ * 归一化插件变量值类型。
+ * @param raw 原始变量类型值
+ */
 function toVarKind(raw: unknown): ModelEffectVarKind {
   return raw === 'boolean' || raw === 'enum' ? raw : 'number'
 }
 
+/**
+ * 解析单个插件变量定义。
+ * @param raw 原始变量数据
+ */
 function toVariable(raw: unknown): ModelEffectVariable | null {
   if (!isRec(raw)) return null
   const key = str(raw.key).trim()
@@ -127,6 +185,10 @@ function toVariable(raw: unknown): ModelEffectVariable | null {
   }
 }
 
+/**
+ * 解析配置字段显隐条件。
+ * @param raw 原始条件数据
+ */
 function toWhen(raw: unknown): EffectPluginConfigFieldWhen | null {
   if (!isRec(raw)) return null
   const field = str(raw.field).trim()
@@ -136,6 +198,10 @@ function toWhen(raw: unknown): EffectPluginConfigFieldWhen | null {
   return { field, op, value: raw.value, scope }
 }
 
+/**
+ * 解析单个配置字段定义。
+ * @param raw 原始字段数据
+ */
 function toConfigField(raw: unknown): EffectPluginConfigField | null {
   if (!isRec(raw)) return null
   const key = str(raw.key).trim()
@@ -172,6 +238,10 @@ function toConfigField(raw: unknown): EffectPluginConfigField | null {
   }
 }
 
+/**
+ * 解析插件配置表单结构定义。
+ * @param raw 原始结构数据
+ */
 function toConfigSchema(raw: unknown): EffectPluginConfigSchema {
   if (!isRec(raw)) return { groups: [], fields: [] }
   const groups: EffectPluginConfigGroup[] = Array.isArray(raw.groups)
@@ -189,6 +259,10 @@ function toConfigSchema(raw: unknown): EffectPluginConfigSchema {
   return { groups: groups.filter((g) => g.key !== ''), fields }
 }
 
+/**
+ * 解析插件预览场景规格。
+ * @param raw 原始预览规格数据
+ */
 function toPreviewSpec(raw: unknown): EffectPluginPreviewSpec {
   if (!isRec(raw)) return {}
   const cam = isRec(raw.camera)
@@ -205,6 +279,10 @@ function toPreviewSpec(raw: unknown): EffectPluginPreviewSpec {
   }
 }
 
+/**
+ * 解析插件能力声明。
+ * @param raw 原始能力数据
+ */
 function toCapabilities(raw: unknown): EffectPluginCapabilities {
   if (!isRec(raw)) return {}
   return {
@@ -214,6 +292,10 @@ function toCapabilities(raw: unknown): EffectPluginCapabilities {
   }
 }
 
+/**
+ * 解析单个插件预设定义。
+ * @param raw 原始预设数据
+ */
 function toPreset(raw: unknown): EffectPluginPreset | null {
   if (!isRec(raw)) return null
   const key = str(raw.key).trim()
@@ -233,7 +315,10 @@ function toPreset(raw: unknown): EffectPluginPreset | null {
   }
 }
 
-/** 线形 → 特效插件清单。 */
+/**
+ * 解析特效插件清单数据。
+ * @param raw 原始清单数据
+ */
 export function toEffectPluginManifest(raw: unknown): EffectPluginManifest {
   if (!isRec(raw)) return {}
   return {
@@ -267,6 +352,10 @@ export function toEffectPluginManifest(raw: unknown): EffectPluginManifest {
   }
 }
 
+/**
+ * 解析插件包内单个文件描述。
+ * @param raw 原始文件数据
+ */
 function toPluginFile(raw: unknown): EffectPluginFile | null {
   if (!isRec(raw)) return null
   const path = str(raw.path)
@@ -279,7 +368,10 @@ function toPluginFile(raw: unknown): EffectPluginFile | null {
   }
 }
 
-/** 线形 → 插件不可变版本。 */
+/**
+ * 解析特效插件版本数据。
+ * @param raw 原始版本数据
+ */
 export function toEffectPluginVersion(raw: unknown): EffectPluginVersion {
   if (!isRec(raw)) throw new TransportError(0, '插件版本数据格式不对')
   return {
@@ -308,7 +400,10 @@ export function toEffectPluginVersion(raw: unknown): EffectPluginVersion {
   }
 }
 
-/** 线形 → 插件列表项。 */
+/**
+ * 解析特效插件摘要数据。
+ * @param raw 原始插件数据
+ */
 export function toEffectPlugin(raw: unknown): EffectPlugin {
   if (!isRec(raw)) throw new TransportError(0, '特效插件数据格式不对')
   return {
@@ -333,7 +428,10 @@ export function toEffectPlugin(raw: unknown): EffectPlugin {
   }
 }
 
-/** 线形 → 插件详情（含全部版本）。 */
+/**
+ * 解析包含全部版本的特效插件详情数据。
+ * @param raw 原始详情数据
+ */
 export function toEffectPluginDetail(raw: unknown): EffectPluginDetail {
   if (!isRec(raw)) throw new TransportError(0, '特效插件详情数据格式不对')
   return {
@@ -344,7 +442,10 @@ export function toEffectPluginDetail(raw: unknown): EffectPluginDetail {
   }
 }
 
-/** 线形 → 插件分页列表。 */
+/**
+ * 解析特效插件分页列表数据。
+ * @param raw 原始列表数据
+ */
 export function toEffectPluginList(raw: unknown): EffectPluginList {
   if (!isRec(raw)) throw new TransportError(0, '特效插件列表数据格式不对')
   return {
@@ -364,7 +465,10 @@ export interface EffectPluginRef {
   effectName: string
 }
 
-/** 线形 → 插件引用摘要。 */
+/**
+ * 解析插件引用摘要数据。
+ * @param raw 原始引用数据
+ */
 export function toEffectPluginRef(raw: unknown): EffectPluginRef {
   if (!isRec(raw)) throw new TransportError(0, '插件引用数据格式不对')
   return {
@@ -375,7 +479,10 @@ export function toEffectPluginRef(raw: unknown): EffectPluginRef {
   }
 }
 
-/** 线形 → 插件导入回执。 */
+/**
+ * 解析特效插件导入回执数据。
+ * @param raw 原始回执数据
+ */
 export function toEffectPluginImportResult(
   raw: unknown,
 ): EffectPluginImportResult {

@@ -1,21 +1,15 @@
 /**
- * @fileoverview 页面设置弹窗里数字字段与纸张边距容量的校验；取值范围照服务端的 PageSettings
- * （platform-server apps/report/schemas/document.py），超出的值存模板时会被拒。
+ * @fileoverview 页面设置弹窗的数字范围与纸张边距容量校验逻辑。
  */
 
-/** 正文字号的取值范围，磅。 */
-export const FONT_SIZE_RANGE = { min: 6, max: 72 } as const
-/** 页边距的取值范围，厘米。 */
-export const MARGIN_RANGE = { min: 0, max: 10 } as const
-/** 自定义纸张宽度范围，厘米（与后端 `PageSettings.width_cm` 对齐）。 */
-export const PAPER_WIDTH_RANGE = { min: 5, max: 60 } as const
-/** 自定义纸张高度范围，厘米（与后端 `PageSettings.height_cm` 对齐）。 */
-export const PAPER_HEIGHT_RANGE = { min: 5, max: 60 } as const
-/** 水印字号范围，磅（与后端 `Watermark.font_size_pt` 对齐）。 */
-export const WATERMARK_FONT_RANGE = { min: 8, max: 100 } as const
-/** 水印旋转角范围，度。 */
-export const WATERMARK_ROTATION_RANGE = { min: -90, max: 90 } as const
+export const FONT_SIZE_RANGE = { min: 6, max: 72 } as const // 正文字号范围（磅）
+export const MARGIN_RANGE = { min: 0, max: 10 } as const // 页边距范围（厘米）
+export const PAPER_WIDTH_RANGE = { min: 5, max: 60 } as const // 自定义纸张宽度范围（厘米）
+export const PAPER_HEIGHT_RANGE = { min: 5, max: 60 } as const // 自定义纸张高度范围（厘米）
+export const WATERMARK_FONT_RANGE = { min: 8, max: 100 } as const // 水印字号范围（磅）
+export const WATERMARK_ROTATION_RANGE = { min: -90, max: 90 } as const // 水印旋转角范围（度）
 
+// 可选正文字体清单
 export const FONT_FAMILY_OPTIONS = [
   { value: '宋体', label: '宋体（正式汇报默认）' },
   { value: '微软雅黑', label: '微软雅黑（现代无衬线）' },
@@ -24,12 +18,14 @@ export const FONT_FAMILY_OPTIONS = [
   { value: '楷体', label: '楷体' },
 ]
 
+// 页眉页脚支持的占位符变量
 export const HEADER_FOOTER_TOKENS = [
   { label: '当前页码', token: '{{page}}' },
   { label: '总页数', token: '{{total_pages}}' },
   { label: '报告期', token: '{{period}}' },
 ] as const
 
+// 预设纸张尺寸映射（宽, 高，厘米）
 const PRESET_CM: Record<string, [number, number]> = {
   A4: [21, 29.7],
   A3: [29.7, 42],
@@ -38,11 +34,9 @@ const PRESET_CM: Record<string, [number, number]> = {
 }
 
 /**
- * 把一格文本读成范围内的数。
- * ⚠ 空串不算 0：清空字号再应用会把正文排成 0 磅。
- * @param text 输入框里的文本
+ * 将输入文本解析为指定闭区间内的数值，空白或超范围时返回空。
+ * @param text 输入框文本
  * @param range 允许的闭区间
- * @returns 合法时给数，否则给 null
  */
 export function boundedNumber(
   text: string,
@@ -70,7 +64,12 @@ export function boundedError(
 }
 
 /**
- * 校验页边距相加是否仍给正文留出至少 4cm 宽与 4cm 高（与后端 `validate_template` 一致）。
+ * 校验页边距相加后是否仍为正文留出至少 4cm 宽与 4cm 高。
+ * @param size 纸张规格名称
+ * @param orientation 纸张方向
+ * @param widthCm 自定义纸张宽度
+ * @param heightCm 自定义纸张高度
+ * @param margins 四边页边距（厘米）
  */
 export function marginsFitPaperError(
   size: string,

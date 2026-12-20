@@ -1,11 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview 模型详情：评估、折外总览、按组合分组、逐条对比与实时测试。
- *
- * ⚠ 训练中详情继续显示上一次的评估并挂进度提示——半份/空数据比旧数据危险
- * （AC_MODEL_DESIGN §6）。轮询到终态即停，卸载时清定时器。
- * ⚠ 训练由 busy 转终态那一刻，折外预测被整体换掉：全量与分页两处都要刷新。
- */
+/** @fileoverview 模型详情页：展示评估指标、折外预测、点位绑定、关机失标、自动重训、工作流绑定及实时测试入口。 */
+
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { AcModel, ModelPrediction } from '@dt/contracts'
@@ -34,15 +29,14 @@ import {
   predictionModeLabel,
 } from '@/features/hvac/modelView'
 
-// 训练中的刷新间隔；一页逐条对比的行数
-const POLL_INTERVAL_MS = 5000
-const PREDICTION_PAGE_SIZE = 20
+const POLL_INTERVAL_MS = 5000 // 训练中刷新间隔
+const PREDICTION_PAGE_SIZE = 20 // 逐条对比单页条数
 
-/** 模型详情页签。 */
-const TAB_METRICS = 'metrics'
-const TAB_PUBLICATION = 'publication'
-const TAB_SCHEDULE = 'schedule'
-const TAB_WORKFLOW = 'workflow'
+const TAB_METRICS = 'metrics' // 评估页签标识
+const TAB_PUBLICATION = 'publication' // 点位绑定页签标识
+const TAB_SCHEDULE = 'schedule' // 自动重训页签标识
+const TAB_WORKFLOW = 'workflow' // 工作流绑定页签标识
+// 模型详情页签配置
 const TABS = [
   { value: TAB_METRICS, label: '评估' },
   { value: TAB_PUBLICATION, label: '点位绑定' },
@@ -79,7 +73,6 @@ const tabs = computed(() =>
   }),
 )
 
-/** 全页唯一的组合过滤；空串 = 全部。组合键是 `+` 拼的，后端要逗号分隔。 */
 const setFilter = ref('')
 
 const outOfFold = useOutOfFold(
@@ -92,7 +85,6 @@ const publication = usePublication(
   () => model.value,
 )
 
-// 页签是懒加载的：不点进去就不去打 opcua-server
 watch(tab, (value) => {
   if (value === TAB_PUBLICATION) void publication.load()
 })
@@ -109,7 +101,6 @@ const predictions = useAsyncList<ModelPrediction>(
   PREDICTION_PAGE_SIZE,
 )
 
-// 换过滤条件必须回第一页：旧页码在新过滤下多半是空页
 watch(setFilter, () => {
   if (startup.value) void predictions.reloadFromFirstPage()
 })
@@ -117,7 +108,6 @@ watch(setFilter, () => {
 const statusView = computed(() =>
   model.value ? MODEL_STATUS_VIEW[model.value.status] : null,
 )
-/** 一行要说的那件最要紧的事；失败原因单独有 DtNotice，不进这里。 */
 const staleNotice = computed(() => {
   if (model.value?.is_batch_stale === true) return '数据已更新，可重训取最新'
   if (model.value?.is_feature_stale === true) {
@@ -125,7 +115,6 @@ const staleNotice = computed(() => {
   }
   return null
 })
-/** 回列表时把房间带回去，选中态才不会丢。 */
 const backTo = computed(
   () =>
     `/hvac/prediction-studio?view=service&room=${model.value?.room.id ?? ''}`,
@@ -148,6 +137,10 @@ watch(
 
 onBeforeUnmount(() => fetcher.cancel())
 
+/**
+ * 根据查询参数与模型能力确定初始激活页签。
+ * @param found 当前加载的模型信息
+ */
 function selectInitialTab(found: AcModel): void {
   const requested = route.query?.['tab']
   tab.value =
@@ -157,6 +150,7 @@ function selectInitialTab(found: AcModel): void {
     isLiveTestOpen.value = true
 }
 
+/** 加载模型详情并按需同步预测评估结果。 */
 async function load(): Promise<void> {
   if (polling.isDisposed()) return
   await fetcher.run(() => hvac.getAcModel(modelId.value), {
@@ -166,7 +160,6 @@ async function load(): Promise<void> {
       model.value = found
       error.value = null
       polling.sync(isModelBusy(found))
-      // 训练刚结束这一刻，折外预测已整体换掉，两处都跟着刷新
       if (firstLoad) selectInitialTab(found)
       if (
         startup.value &&
@@ -186,6 +179,7 @@ async function load(): Promise<void> {
   })
 }
 
+/** 触发当前模型重新训练。 */
 async function retrain(): Promise<void> {
   const targetId = modelId.value
   try {
@@ -197,7 +191,7 @@ async function retrain(): Promise<void> {
   }
 }
 
-/** E4 的「去重训」：先关弹窗，再走与头部同一条重训路径。 */
+/** 关闭实时测试弹窗并跳转或触发重训。 */
 function retrainFromDialog(): void {
   isLiveTestOpen.value = false
   if (!model.value?.training_pipeline_id) {
@@ -208,6 +202,7 @@ function retrainFromDialog(): void {
   } else void retrain()
 }
 
+/** 确认后删除当前模型并返回工作台。 */
 async function remove(): Promise<void> {
   const found = model.value
   if (found === null) return
@@ -248,7 +243,6 @@ async function remove(): Promise<void> {
       />
     </template>
 
-    <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
     <div
       class="flex h-full min-h-0 w-full max-w-6xl flex-col gap-3 overflow-y-auto"
     >

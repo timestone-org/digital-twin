@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview DtRadio —— 单个单选圆点。选中态由父组件下发，自己不持状态。
- * ⚠ 单独用它不构成一组：方向键导航与 roving tabindex 都在 DtRadioGroup 里。
+ * @fileoverview 单个受控单选框项组件，负责呈现与触发选择事件。
  */
 import { DT_CONTROL_DEFAULT_SIZE } from '@dt/contracts'
 import type { DtSize } from '@dt/contracts'
@@ -21,6 +20,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{ select: [value: string] }>()
 
+/** 在未禁用状态下触发当前选项选中事件。 */
 function pick(): void {
   if (props.disabled) return
   emit('select', props.value)
@@ -75,7 +75,6 @@ function pick(): void {
       border-color 0.18s ease,
       box-shadow 0.18s ease;
 
-    // 内点用伪元素撑开而不是切换 display：后者没有过渡，选中是硬跳
     &::after {
       content: '';
       position: absolute;
@@ -119,7 +118,6 @@ function pick(): void {
   .dt-radio--#{$size} {
     @include ctl.control-font($size);
 
-    // 圆点与勾选框同轴，否则单选、多选并排时圆点小一圈
     .dt-radio__dot {
       width: var(--ctl-box-#{$size});
       height: var(--ctl-box-#{$size});

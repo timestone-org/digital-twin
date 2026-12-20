@@ -1,9 +1,5 @@
 /**
- * @fileoverview 守绑定求值：数组槽展开回行数组、定值变换与 enum 映射按声明生效、
- * 派生槽迭代求解（派生可以引用派生）、成环诚实给 null 并说出原因，
- * 以及取不到的槽**不注入值**——空值冒充「没数据」正是本仓要消灭的静默故障。
- * 时序槽那一段守的是同一条：序列缺席、序列为空、序列取不到三种情况在屏上
- * 必须长得不一样，且序列与末值永远同一个换算口径。
+ * @fileoverview 模块绑定值求值、派生槽求解、枚举映射与时序槽伴生键测试。
  */
 import type { BindingSpec, ModuleSlotMeta } from '@dt/contracts'
 import { describe, expect, it } from 'vitest'
@@ -19,6 +15,7 @@ import {
 } from '../src/moduleValues'
 import { fakeBinding } from '../src/testing/fixtures'
 
+// 测试用数组槽声明
 const ROWS_SPEC: BindingSpec = {
   key: 'rows',
   label: '行',
@@ -27,6 +24,7 @@ const ROWS_SPEC: BindingSpec = {
   arrayFields: [{ key: 'value', label: '数值', dataType: 'number' }],
 }
 
+// 测试用枚举槽声明
 const MODE_SPEC: BindingSpec = {
   key: 'mode',
   label: '状态',
@@ -34,7 +32,9 @@ const MODE_SPEC: BindingSpec = {
   enumMap: { 0: '停机', 1: '运行' },
 }
 
+/** 验证按需标量的采样时刻与派生元数据传递。 */
 describe('按需标量的时间与派生元数据', () => {
+  /** 验证非实时数据及其多层派生不计为实时采样。 */
   it('台账时刻保留给展示，及其多层派生都不计作实时采样', () => {
     const bindings = [
       fakeBinding({ id: 'a', fieldKey: 'a', sourceKind: 'dataset' }),
@@ -77,12 +77,17 @@ describe('按需标量的时间与派生元数据', () => {
   })
 })
 
-/** 按槽键给定结果的读取器；没给的槽当作还在等首帧。 */
+/**
+ * 构造按槽键返回预设结果的读取器，未提供的槽返回 pending。
+ * @param slots 预设的槽位结果表
+ */
 function readerOf(slots: Record<string, BindingSlot>): BindingValueReader {
   return (binding) => slots[binding.fieldKey] ?? { state: 'pending' }
 }
 
+/** 验证绑定值写入目标对象时的路径展开规则。 */
 describe('注入袋', () => {
+  /** 验证普通顶层槽键直接写入值。 */
   it('普通槽键直写', () => {
     const values: Record<string, unknown> = {}
 
@@ -91,6 +96,7 @@ describe('注入袋', () => {
     expect(values).toEqual({ power: 12 })
   })
 
+  /** 验证数组子槽键展开为行对象数组。 */
   it('数组槽展开成行对象数组', () => {
     const values: Record<string, unknown> = {}
 
@@ -103,6 +109,7 @@ describe('注入袋', () => {
     })
   })
 
+  /** 验证无子键数组槽直接写入数组元素。 */
   it('不带子键的数组槽直接落在行上', () => {
     const values: Record<string, unknown> = {}
 
@@ -112,23 +119,29 @@ describe('注入袋', () => {
   })
 })
 
+/** 验证槽声明路径解析行为。 */
 describe('槽声明的解析', () => {
+  /** 验证数组子槽解析到对应行内字段声明。 */
   it('数组行的子槽解析到行内声明', () => {
     expect(resolveBindingSpec([ROWS_SPEC], 'rows[3].value')?.dataType).toBe(
       'number',
     )
   })
 
+  /** 验证无子键数组路径解析到数组槽本身。 */
   it('不带子键时解析到数组槽本身', () => {
     expect(resolveBindingSpec([ROWS_SPEC], 'rows[3]')?.key).toBe('rows')
   })
 
+  /** 验证未知槽键返回 undefined。 */
   it('清单里没有这个槽就是没有', () => {
     expect(resolveBindingSpec([ROWS_SPEC], 'ghost')).toBeUndefined()
   })
 })
 
+/** 验证绑定值的变换、枚举映射与采样时刻汇总。 */
 describe('取到的值', () => {
+  /** 验证数值变换按缩放、偏移、取整顺序执行。 */
   it('定值变换按乘、加、取整的次序生效', () => {
     const result = computeModuleValues({
       specs: [],
@@ -146,6 +159,7 @@ describe('取到的值', () => {
     expect(result.values).toEqual({ power: 13.35 })
   })
 
+  /** 验证未配置取整位数时仅执行缩放和偏移。 */
   it('没写取整位数就不取整，乘加照做', () => {
     const result = computeModuleValues({
       specs: [],
@@ -163,6 +177,7 @@ describe('取到的值', () => {
     expect(result.values).toEqual({ power: 4.5 })
   })
 
+  /** 验证字符串数值不参与数值变换。 */
   it('字符串数值不参与变换：后端的精确小数是字符串，转成数再算是有损的', () => {
     const result = computeModuleValues({
       specs: [],
@@ -180,6 +195,7 @@ describe('取到的值', () => {
     expect(result.values).toEqual({ flow: '12.345' })
   })
 
+  /** 验证枚举槽按映射表转换并保留未命中原值。 */
   it('enum 槽按清单的映射换成语义值，映射外的数值原样保留', () => {
     const read = readerOf({
       mode: { state: 'ok', value: 1 },
@@ -198,6 +214,7 @@ describe('取到的值', () => {
     expect(result.values).toEqual({ mode: '运行', spare: 7 })
   })
 
+  /** 验证模块采样时刻取全部绑定的最新时刻。 */
   it('取最新的采样时刻，几条绑定里取最大的那个', () => {
     const result = computeModuleValues({
       specs: [],
@@ -214,6 +231,7 @@ describe('取到的值', () => {
     expect(result.valueTimeMs).toBe(300)
   })
 
+  /** 验证无任何采样时刻时返回 null。 */
   it('一条时刻都没有时是 null，不拿当前墙钟顶替', () => {
     const result = computeModuleValues({
       specs: [],
@@ -227,7 +245,9 @@ describe('取到的值', () => {
   })
 })
 
+/** 验证失败、等待与空值槽的处理及计数口径。 */
 describe('取不到的槽', () => {
+  /** 验证失败槽不注入值并记录错误原因与计数。 */
   it('失败的槽不注入值，原因逐槽记下来', () => {
     const result = computeModuleValues({
       specs: [],
@@ -251,6 +271,7 @@ describe('取不到的槽', () => {
     })
   })
 
+  /** 验证等待首帧的槽不注入值也不计入错误。 */
   it('等首帧的槽既不注入值也不算失败', () => {
     const result = computeModuleValues({
       specs: [],
@@ -264,6 +285,7 @@ describe('取不到的槽', () => {
     expect(result.tally.pending).toBe(1)
   })
 
+  /** 验证长期未变更的值仍正常注入并计入采样。 */
   it('很久没变的值照常注入，也照常算成取到了', () => {
     const result = computeModuleValues({
       specs: [],
@@ -281,6 +303,7 @@ describe('取不到的槽', () => {
     expect(result.valueTimeMs).toBe(1_700_000_000_000)
   })
 
+  /** 验证仅有采样时刻的槽计入 sampled 计数。 */
   it('⚠ 带采样时刻的才计进 sampled：常量槽通道断了也不会过期', () => {
     const result = computeModuleValues({
       specs: [],
@@ -294,6 +317,7 @@ describe('取不到的槽', () => {
     expect(result.tally.sampled).toBe(0)
   })
 
+  /** 验证空值槽不计入 sampled 计数。 */
   it('取到空值的槽不计进 sampled：屏上没有它可显示的东西', () => {
     const result = computeModuleValues({
       specs: [],
@@ -306,6 +330,7 @@ describe('取不到的槽', () => {
     expect(result.tally.sampled).toBe(0)
   })
 
+  /** 验证空值计入 empty 而不计入 error。 */
   it('取到的空值算「绑了但没有值」，不算取不到', () => {
     const result = computeModuleValues({
       specs: [],
@@ -321,7 +346,11 @@ describe('取不到的槽', () => {
   })
 })
 
-/** 只认识 sum 与 product 的读取器：派生槽用兄弟值算，缺输入就诚实给 null。 */
+/**
+ * 支持 sum 与 product 运算的测试用读取器，缺输入时返回 null。
+ * @param binding 当前求值的绑定
+ * @param siblings 同节点已求值的兄弟槽值
+ */
 const arithmeticReader: BindingValueReader = (binding, siblings) => {
   const spec = binding.computeJson
   if (spec === null) {
@@ -341,7 +370,9 @@ const arithmeticReader: BindingValueReader = (binding, siblings) => {
   }
 }
 
+/** 验证逐槽元信息表记录规则。 */
 describe('逐槽结论', () => {
+  /** 验证 ok、error、pending 三种状态均以 fieldKey 记录。 */
   it('三档各记一条，键就是 fieldKey', () => {
     const bindings = [
       fakeBinding({ id: 'b1', fieldKey: 'a', sourceKind: 'opcua' }),
@@ -365,6 +396,7 @@ describe('逐槽结论', () => {
     })
   })
 
+  /** 验证未绑定槽不出现在逐槽元信息表中。 */
   it('没配来源的槽压根不在里面——「没接」与「接了取不到」因此分得开', () => {
     const result = computeModuleValues({
       specs: [ROWS_SPEC],
@@ -375,6 +407,7 @@ describe('逐槽结论', () => {
     expect(result.slots).toEqual({})
   })
 
+  /** 验证缺少采样时刻时不伪造时间戳字段。 */
   it('没有采样时刻时不编一个：那一列是判断现场动没动的唯一依据', () => {
     const result = computeModuleValues({
       specs: [],
@@ -388,7 +421,9 @@ describe('逐槽结论', () => {
   })
 })
 
+/** 验证派生槽依赖求值、元数据继承与成环报错规则。 */
 describe('派生槽', () => {
+  /** 验证多层派生继承最早采样时刻和任一输入的陈旧标记。 */
   it('多层派生继承最早采样时刻与任一输入的陈旧标记', () => {
     const bindings = [
       fakeBinding({ id: 'source', fieldKey: 'source', sourceKind: 'opcua' }),
@@ -412,6 +447,11 @@ describe('派生槽', () => {
         computeJson: { op: 'sum', inputs: ['source', 'fresh'] },
       }),
     ]
+    /**
+     * 提供预设源值与派生计算结果的测试读取器。
+     * @param binding 当前求值的绑定
+     * @param siblings 同节点已求值的兄弟槽值
+     */
     const read: BindingValueReader = (binding, siblings) => {
       if (binding.fieldKey === 'source')
         return { state: 'ok', value: 1, timestampMs: 100, isStale: true }
@@ -441,6 +481,7 @@ describe('派生槽', () => {
     expect(result.valueTimeMs).toBe(300)
   })
 
+  /** 验证纯常量多层派生不产生采样时刻或陈旧标记。 */
   it('纯常量的多层派生不生成采样时刻或陈旧标记', () => {
     const result = computeModuleValues({
       specs: [],
@@ -475,6 +516,7 @@ describe('派生槽', () => {
     expect(result.valueTimeMs).toBeNull()
   })
 
+  /** 验证派生槽继承输入时保留读取器提供的序列与截断元信息。 */
   it('继承输入时保留读取器的序列、触顶方向和已有采样时刻', () => {
     const result = computeModuleValues({
       specs: [],
@@ -513,6 +555,7 @@ describe('派生槽', () => {
     })
   })
 
+  /** 验证读取器返回的派生失败与等待状态不被覆盖。 */
   it('读取器的派生失败和等待状态不被输入元数据改成成功', () => {
     const result = computeModuleValues({
       specs: [],
@@ -542,9 +585,14 @@ describe('派生槽', () => {
     expect(result.values).toEqual({ source: 1 })
   })
 
+  /** 验证派生槽求值时可读取同节点已求值的兄弟槽。 */
   it('拿得到同节点内已求值的兄弟槽', () => {
-    // ⚠ 兄弟袋是同一个对象，逐次求值就地填；要比对每次调用时的样子只能当场复制一份
     const seen: Array<Record<string, unknown>> = []
+    /**
+     * 记录每次求值时已可见兄弟槽值的测试读取器。
+     * @param binding 当前求值的绑定
+     * @param siblings 同节点已求值的兄弟槽值
+     */
     const read: BindingValueReader = (binding, siblings) => {
       seen.push({ ...siblings })
       return arithmeticReader(binding, siblings)
@@ -572,10 +620,17 @@ describe('派生槽', () => {
     expect(seen).toEqual([{}, { a: 3 }])
   })
 
+  /** 验证派生槽求值时向读取器传递兄弟槽状态元信息。 */
   it('求派生槽时向读取器传入已求值兄弟槽的状态元信息', () => {
     const seenSlots: Array<
       Readonly<Record<string, ModuleSlotMeta>> | undefined
     > = []
+    /**
+     * 记录派生槽求值时接收到的兄弟槽元信息。
+     * @param binding 当前求值的绑定
+     * @param _siblings 同节点已求值的兄弟槽值
+     * @param siblingSlots 同节点已求值的兄弟槽元信息
+     */
     const read: BindingValueReader = (binding, _siblings, siblingSlots) => {
       if (binding.fieldKey === 'a')
         return { state: 'error', message: '点位已断开' }
@@ -607,6 +662,7 @@ describe('派生槽', () => {
     ])
   })
 
+  /** 验证多层派生槽按依赖顺序迭代求解且不受声明顺序影响。 */
   it('派生引用派生时按依赖迭代求解，声明顺序不影响结果', () => {
     const result = computeModuleValues({
       specs: [],
@@ -636,6 +692,7 @@ describe('派生槽', () => {
     expect(result.values).toEqual({ a: 3, double: 9, total: 12 })
   })
 
+  /** 验证相互引用的成环派生槽返回 null 并记录错误。 */
   it('成环的一圈诚实给 null，并把原因写进逐槽错误', () => {
     const result = computeModuleValues({
       specs: [],
@@ -661,6 +718,7 @@ describe('派生槽', () => {
     expect(result.tally.error).toBe(2)
   })
 
+  /** 验证自引用派生槽判为成环并记录错误。 */
   it('引用自身的派生槽同样判为成环并报告逐槽错误', () => {
     const result = computeModuleValues({
       specs: [],
@@ -681,9 +739,10 @@ describe('派生槽', () => {
   })
 })
 
+/** 验证枚举映射表对字符串键与数值读数的兼容匹配。 */
 describe('enum 映射的键口径', () => {
+  /** 验证字符串键枚举映射可匹配数值型读数。 */
   it('⚠ 后端来的映射是字符串键，数值读数照样查得到', () => {
-    // enum_map 在 JSON 里的键永远是字符串，这里原样模拟收到的形状
     const spec: BindingSpec = {
       key: 'mode',
       label: '状态',
@@ -704,7 +763,7 @@ describe('enum 映射的键口径', () => {
   })
 })
 
-/** 时序槽用的行槽：行钉在实体上，子槽 `series` 是那一行的历史序列。 */
+// 测试用时序数组槽声明
 const SERIES_SPEC: BindingSpec = {
   key: 'seriesValues',
   label: '系列',
@@ -716,9 +775,13 @@ const SERIES_SPEC: BindingSpec = {
   ],
 }
 
-const SERIES_KEY = 'seriesValues[0].series'
+const SERIES_KEY = 'seriesValues[0].series' // 测试用时序子槽键
 
-/** 只配了一条时序绑定的模块，读取器给什么就求什么。 */
+/**
+ * 使用单条时序绑定执行模块值计算。
+ * @param slot 模拟读取器返回的槽结果
+ * @param transform 可选值变换配置
+ */
 function computeSeries(
   slot: BindingSlot,
   transform: Parameters<typeof fakeBinding>[0]['transformJson'] = null,
@@ -737,21 +800,27 @@ function computeSeries(
   })
 }
 
+/** 验证时序槽伴生序列键生成规则。 */
 describe('时序槽的伴生序列键', () => {
+  /** 验证数组子槽生成同行伴生序列键。 */
   it('数组行的子槽拿到同一行的伴生键', () => {
     expect(pointsFieldKeyOf(SERIES_KEY)).toBe('seriesValues[0].seriesPoints')
   })
 
+  /** 验证无子键数组行不生成伴生序列键。 */
   it('不带子键的数组行没有伴生键：序列要跟末值同住一行', () => {
     expect(pointsFieldKeyOf('seriesValues[0]')).toBeUndefined()
   })
 
+  /** 验证顶层槽不生成伴生序列键。 */
   it('顶层槽没有伴生键', () => {
     expect(pointsFieldKeyOf('power')).toBeUndefined()
   })
 })
 
+/** 验证时序槽数据点写入伴生键及变换口径一致性。 */
 describe('时序槽的序列注入', () => {
+  /** 验证序列数据点与末值写入同一行对象。 */
   it('序列落在同一行的伴生键上，与末值并排', () => {
     const result = computeSeries({
       state: 'ok',
@@ -775,6 +844,7 @@ describe('时序槽的序列注入', () => {
     })
   })
 
+  /** 验证数值变换同步应用于末值与序列数据点。 */
   it('⚠ 定值变换逐点跟着走：只换末值不换曲线会让 Y 轴与末值差三个数量级', () => {
     const result = computeSeries(
       {
@@ -801,6 +871,7 @@ describe('时序槽的序列注入', () => {
     })
   })
 
+  /** 验证序列中的非数值点保持原值不变。 */
   it('序列里的非数值点原样保留，与标量那条口径一致', () => {
     const result = computeSeries(
       { state: 'ok', value: 2, points: [{ t: 1, v: '12.345' }] },
@@ -812,6 +883,7 @@ describe('时序槽的序列注入', () => {
     })
   })
 
+  /** 验证顶层槽不注入伴生序列键。 */
   it('顶层槽的序列不注入：那会在模块目录扫描里变成一个暗键', () => {
     const result = computeModuleValues({
       specs: [],
@@ -826,6 +898,7 @@ describe('时序槽的序列注入', () => {
     expect(result.values).toEqual({ power: 3 })
   })
 
+  /** 验证无子键数组行不注入伴生序列键。 */
   it('不带子键的数组行同样不注入序列', () => {
     const result = computeModuleValues({
       specs: [SERIES_SPEC],
@@ -845,13 +918,16 @@ describe('时序槽的序列注入', () => {
   })
 })
 
+/** 验证时序槽缺失、失败、空数组与未绑定的区分。 */
 describe('序列的三种「没有」', () => {
+  /** 验证未返回序列时不写入空伴生键。 */
   it('没给序列的槽不写空数组：伴生键压根不出现', () => {
     const result = computeSeries({ state: 'ok', value: 3 })
 
     expect(result.values).toEqual({ seriesValues: [{ series: 3 }] })
   })
 
+  /** 验证获取失败时报错且不注入任何序列数据。 */
   it('取不到就落 error，一个点都不注入，整块折成取不到', () => {
     const result = computeSeries({ state: 'error', message: '这张表被删了' })
 
@@ -862,6 +938,7 @@ describe('序列的三种「没有」', () => {
     ).toBe('error')
   })
 
+  /** 验证窗内无数据时输出空序列与空标量并计为空态。 */
   it('取到了但窗内没数据：序列是空数组、末值是空，整块折成空态', () => {
     const result = computeSeries({ state: 'ok', value: null, points: [] })
 
@@ -876,6 +953,7 @@ describe('序列的三种「没有」', () => {
     ).toBe('empty')
   })
 
+  /** 验证未绑定的时序槽不产生空态记录。 */
   it('压根没绑的时序槽不是空态，是「这一格还没接数据源」', () => {
     const result = computeModuleValues({
       specs: [SERIES_SPEC],
@@ -890,7 +968,9 @@ describe('序列的三种「没有」', () => {
   })
 })
 
+/** 验证时序槽逐槽元信息字段传递规则。 */
 describe('时序槽的逐槽结论', () => {
+  /** 验证时序槽不计入 sampled 且不受连接断开影响。 */
   it('⚠ 序列槽不带采样时刻，因此不进 sampled：通道一抖不该把历史图表标成过期', () => {
     const result = computeSeries({
       state: 'ok',
@@ -910,6 +990,7 @@ describe('时序槽的逐槽结论', () => {
     ).toBe('connected')
   })
 
+  /** 验证截断与陈旧标记正确透传至逐槽元信息。 */
   it('触顶与降级两个标记真的到了模块读得到的那一份逐槽结论里', () => {
     const result = computeSeries({
       state: 'ok',
@@ -919,14 +1000,13 @@ describe('时序槽的逐槽结论', () => {
       isStale: true,
     })
 
-    // ⚠ 显式标成 `ModuleSlotMeta` 再逐个读：契约上少一个键时这两行 typecheck
-    //   当场红，而只比对运行期对象的话，写进去了但模块读不到照样全绿
     const meta: ModuleSlotMeta | undefined = result.slots[SERIES_KEY]
     expect(meta?.isTruncated).toBe(true)
     expect(meta?.isStale).toBe(true)
     expect(meta).toEqual({ state: 'ok', isTruncated: true, isStale: true })
   })
 
+  /** 验证截断方向标记正确透传至逐槽元信息。 */
   it('触顶砍掉的是哪一头也到得了模块，两个读侧砍的方向相反', () => {
     const result = computeSeries({
       state: 'ok',
@@ -945,6 +1025,7 @@ describe('时序槽的逐槽结论', () => {
     })
   })
 
+  /** 验证显式 false 标记原样保留在逐槽元信息中。 */
   it('明写的 false 照样带过去：「没触顶」与「不知道有没有触顶」不是一回事', () => {
     const result = computeSeries({
       state: 'ok',
@@ -961,6 +1042,7 @@ describe('时序槽的逐槽结论', () => {
     })
   })
 
+  /** 验证未提供标记时不补充默认 false。 */
   it('两个标记都没给时不编一个 false', () => {
     const result = computeSeries({ state: 'ok', value: 3, points: [] })
 
@@ -968,13 +1050,15 @@ describe('时序槽的逐槽结论', () => {
   })
 })
 
+/** 验证包出口导出的 applyEnumMap 行为。 */
 describe('applyEnumMap 公开出口', () => {
-  // 助手读数要与画布同一个口径：画布显示「运行」，报告里不许还是 1
+  /** 验证包出口导出的 applyEnumMap 按映射表转换数值。 */
   it('从包出口可取，数值按声明映射成语义值', async () => {
     const runtime = await import('../src/index')
     expect(runtime.applyEnumMap(1, MODE_SPEC)).toBe('运行')
   })
 
+  /** 验证未命中映射、非数值或无声明时原样返回。 */
   it('映射里没有的数值、非数值与没有声明的槽原样保留', async () => {
     const { applyEnumMap } = await import('../src/index')
     expect(applyEnumMap(7, MODE_SPEC)).toBe(7)

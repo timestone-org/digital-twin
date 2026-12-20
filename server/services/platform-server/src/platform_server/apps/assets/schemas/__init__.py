@@ -1,4 +1,4 @@
-"""素材面的入参与出参。ORM 模型绝不直接返给 HTTP 层。"""
+"""导出素材模块的请求与响应数据模型。"""
 
 from platform_server.apps.assets.schemas.asset import (
     AssetKindOut,

@@ -1,4 +1,4 @@
-/** @fileoverview 素材文件预检及模型导入批次，参见 ADR-0015。 */
+/** @fileoverview 素材文件预检与模型导入批次准备。 */
 import { contentTypeOf, type AssetKindSpec } from '@/api/assets'
 import { formatSize } from '@/utils/filesize'
 import {
@@ -7,10 +7,11 @@ import {
   type GltfPackage,
 } from './gltfPackaging'
 
-const BINARY_TYPE = 'application/octet-stream'
-const GLTF_TYPE = 'model/gltf+json'
-const GLB_TYPE = 'model/gltf-binary'
+const BINARY_TYPE = 'application/octet-stream' // 通用二进制 MIME 类型
+const GLTF_TYPE = 'model/gltf+json' // glTF 模型 MIME 类型
+const GLB_TYPE = 'model/gltf-binary' // GLB 模型 MIME 类型
 
+// 各 MIME 类型对应的合法文件扩展名列表
 const EXTENSIONS: Readonly<Record<string, readonly string[]>> = {
   [GLB_TYPE]: ['.glb'],
   [GLTF_TYPE]: ['.gltf'],
@@ -20,6 +21,7 @@ const EXTENSIONS: Readonly<Record<string, readonly string[]>> = {
   'image/svg+xml': ['.svg'],
 }
 
+/** 待上传或待打包的本地素材暂存项。 */
 export interface StagedAssetFile {
   id: number
   source: File
@@ -48,6 +50,7 @@ export function exceedsGltfPackagingLimit(entry: StagedAssetFile): boolean {
   )
 }
 
+/** 批次预检后的待上传文件与未就绪项汇总。 */
 interface PreparedUploads {
   files: File[]
   remaining: StagedAssetFile[]
@@ -56,6 +59,7 @@ interface PreparedUploads {
   images: number
 }
 
+/** glTF 批次打包后的引用与结果映射。 */
 interface PreparedGltf {
   referenced: Set<string>
   ready: Map<number, GltfPackage>
@@ -89,6 +93,11 @@ export function uploadFormats(spec: AssetKindSpec | null): string {
   )
 }
 
+/**
+ * 判定单个文件在当前素材类型下的上传角色。
+ * @param file 待检查文件
+ * @param spec 当前素材类型规范
+ */
 function assetRole(file: File, spec: AssetKindSpec): StagedAssetFile['role'] {
   if (!canImportGltf(spec)) return 'direct'
   const name = file.name.toLowerCase()
@@ -97,6 +106,11 @@ function assetRole(file: File, spec: AssetKindSpec): StagedAssetFile['role'] {
   return 'dependency'
 }
 
+/**
+ * 按扩展名补全通用二进制或 JSON 文件的媒体类型。
+ * @param file 待检查文件
+ * @param spec 当前素材类型规范
+ */
 function uploadFile(file: File, spec: AssetKindSpec): File {
   const supplied = contentTypeOf(file)
   const name = file.name.toLowerCase()
@@ -113,6 +127,11 @@ function uploadFile(file: File, spec: AssetKindSpec): File {
   })
 }
 
+/**
+ * 校验单个文件是否非空、未超限且格式受支持。
+ * @param file 待校验文件
+ * @param spec 当前素材类型规范
+ */
 function preflight(file: File, spec: AssetKindSpec): string {
   if (file.size === 0) return '文件为空，请重新导出后选择。'
   if (file.size > spec.maxBytes) {
@@ -124,7 +143,12 @@ function preflight(file: File, spec: AssetKindSpec): string {
   return ''
 }
 
-/** 记录原目录路径，并为直传文件补齐浏览器未识别的类型。 */
+/**
+ * 记录待上传文件并执行初始格式与体积预检。
+ * @param source 原始选择文件
+ * @param spec 当前素材类型规范
+ * @param id 暂存项标识
+ */
 export function stageAssetFile(
   source: File,
   spec: AssetKindSpec,
@@ -145,7 +169,12 @@ export function stageAssetFile(
   return entry
 }
 
-/** 把待入库的 glTF 按批次解析为可单独读取的文件。 */
+/**
+ * 将一批暂存素材整理为可上传文件列表与待处理余项。
+ * @param entries 暂存素材列表
+ * @param maxBytes 单文件体积上限
+ * @param signal 取消信号
+ */
 export async function prepareAssetUploads(
   entries: readonly StagedAssetFile[],
   maxBytes: number,
@@ -195,6 +224,12 @@ export async function prepareAssetUploads(
   return result
 }
 
+/**
+ * 解析并打包批次中的 glTF 源模型及其引用依赖。
+ * @param entries 暂存素材列表
+ * @param maxBytes 单文件体积上限
+ * @param signal 取消信号
+ */
 async function prepareGltf(
   entries: readonly StagedAssetFile[],
   maxBytes: number,
@@ -224,6 +259,13 @@ async function prepareGltf(
   return { referenced, ready, failed }
 }
 
+/**
+ * 将单项预检或打包结果归入上传列表或余项列表。
+ * @param result 汇总结果对象
+ * @param entry 暂存素材项
+ * @param packaged 打包成功产物
+ * @param failed 打包失败记录
+ */
 function appendUpload(
   result: PreparedUploads,
   entry: StagedAssetFile,

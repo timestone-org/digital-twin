@@ -15,9 +15,9 @@ pytestmark = [
     pytest.mark.requires_postgres,
     pytest.mark.usefixtures("clean_tables"),
 ]
-INSTANCES = f"{API_PREFIX}/instances"
+INSTANCES = f"{API_PREFIX}/instances"  # 实例资源路径
 Headers = Callable[..., dict[str, str]]
-INVALID_INITIALS = [
+INVALID_INITIALS = [  # 非法初值用例
     ("int32", 2**31),
     ("int32", 1.5),
     ("int32", "wrong"),
@@ -28,7 +28,7 @@ INVALID_INITIALS = [
     ("string", 1),
     ("byte_string", 1),
 ]
-VALID_INITIALS = [
+VALID_INITIALS = [  # 合法初值用例
     ("boolean", True, ua.VariantType.Boolean),
     ("int32", -(2**31), ua.VariantType.Int32),
     ("int64", 2**63 - 1, ua.VariantType.Int64),
@@ -42,6 +42,10 @@ VALID_INITIALS = [
 async def _instance(
     client: httpx.AsyncClient, headers: Headers
 ) -> dict[str, Any]:
+    """创建测试用实例并返回其数据。
+
+    Args: client, headers。
+    """
     response = await client.post(
         INSTANCES,
         headers=headers(PERM_MANAGE),
@@ -64,6 +68,10 @@ async def _node(
     should_omit_initial: bool = False,
     **overrides: Any,
 ) -> dict[str, Any]:
+    """在指定实例下创建测试节点并返回其数据。
+
+    Args: client, headers, instance_id, should_omit_initial, overrides。
+    """
     body: dict[str, Any] = {
         "identifier": "value",
         "browse_name": "Value",
@@ -86,6 +94,10 @@ async def _node(
 async def _start(
     client: httpx.AsyncClient, headers: Headers, instance_id: str
 ) -> None:
+    """通过管理接口启动指定实例。
+
+    Args: client, headers, instance_id。
+    """
     response = await client.post(
         f"{INSTANCES}/{instance_id}:start", headers=headers(PERM_OPERATE)
     )
@@ -93,6 +105,10 @@ async def _start(
 
 
 def _url(instance: dict[str, Any]) -> str:
+    """拼接实例本地端点 URL。
+
+    Args: instance。
+    """
     return f"opc.tcp://127.0.0.1:{instance['port']}{instance['endpoint_path']}"
 
 
@@ -100,6 +116,10 @@ def _url(instance: dict[str, Any]) -> str:
 async def test_invalid_initial_value_never_reaches_storage(
     client: httpx.AsyncClient, sign_headers: Headers, kind: str, value: object
 ) -> None:
+    """验证非法节点初值在入库前被拒绝。
+
+    Args: client, sign_headers, kind, value。
+    """
     instance = await _instance(client, sign_headers)
     response = await client.post(
         f"{INSTANCES}/{instance['id']}/nodes",
@@ -122,6 +142,10 @@ async def test_invalid_initial_value_never_reaches_storage(
 async def test_nonfinite_raw_json_is_rejected_before_storage(
     app: httpx.ASGITransport, sign_headers: Headers, literal: str
 ) -> None:
+    """验证原始 JSON 中的非有限数值在入库前被拒绝且不泄漏内部细节。
+
+    Args: app, sign_headers, literal。
+    """
     transport = httpx.ASGITransport(app=app.app, raise_app_exceptions=False)
     async with httpx.AsyncClient(
         transport=transport, base_url="http://test"
@@ -148,6 +172,10 @@ async def test_nonfinite_raw_json_is_rejected_before_storage(
 async def test_invalid_update_preserves_the_previous_definition(
     client: httpx.AsyncClient, sign_headers: Headers, kind: str, value: object
 ) -> None:
+    """验证非法初值更新失败时保留原有节点定义。
+
+    Args: client, sign_headers, kind, value。
+    """
     instance = await _instance(client, sign_headers)
     initial = (
         False
@@ -177,6 +205,10 @@ async def test_invalid_update_preserves_the_previous_definition(
 async def test_data_type_update_checks_the_retained_initial_value(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
+    """验证修改节点数据类型时会校验保留的初值兼容性。
+
+    Args: client, sign_headers。
+    """
     instance = await _instance(client, sign_headers)
     node = await _node(client, sign_headers, instance["id"])
     path = f"{INSTANCES}/{instance['id']}/nodes/{node['id']}"
@@ -198,6 +230,10 @@ async def test_data_type_update_checks_the_retained_initial_value(
 async def test_numeric_node_id_is_readable_at_startup_and_after_hot_addition(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
+    """验证数字标识节点在启动后与热新增后均可按数字 NodeId 读取。
+
+    Args: client, sign_headers。
+    """
     instance = await _instance(client, sign_headers)
     first = await _node(
         client,
@@ -228,6 +264,10 @@ async def test_numeric_node_id_is_readable_at_startup_and_after_hot_addition(
 async def test_numeric_identifier_requires_a_unique_uint32_decimal_form(
     client: httpx.AsyncClient, sign_headers: Headers, identifier: str
 ) -> None:
+    """验证数字标识仅接受规范无符号 32 位十进制正整数形式。
+
+    Args: client, sign_headers, identifier。
+    """
     instance = await _instance(client, sign_headers)
     response = await client.post(
         f"{INSTANCES}/{instance['id']}/nodes",
@@ -244,6 +284,10 @@ async def test_numeric_identifier_requires_a_unique_uint32_decimal_form(
 async def test_all_seven_types_and_omitted_defaults_reach_a_real_client(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
+    """验证七种受支持数据类型及其缺省初值对真实客户端可见。
+
+    Args: client, sign_headers。
+    """
     instance = await _instance(client, sign_headers)
     saved = []
     for index, (kind, value, variant) in enumerate(VALID_INITIALS):
@@ -296,6 +340,10 @@ async def test_all_seven_types_and_omitted_defaults_reach_a_real_client(
 async def test_live_float_write_is_rejected_and_keeps_the_previous_value(
     client: httpx.AsyncClient, sign_headers: Headers, literal: str
 ) -> None:
+    """验证在线写入越界或非有限浮点时被拒绝且保留原值。
+
+    Args: client, sign_headers, literal。
+    """
     instance = await _instance(client, sign_headers)
     node = await _node(
         client,
@@ -325,6 +373,10 @@ async def test_internal_write_rejects_only_the_invalid_item(
     settings: Settings,
     literal: str,
 ) -> None:
+    """验证内部批量写值仅拒绝非法条目而不影响合法条目。
+
+    Args: client, sign_headers, settings, literal。
+    """
     instance = await _instance(client, sign_headers)
     node = await _node(
         client,
@@ -362,6 +414,10 @@ async def test_internal_write_rejects_only_the_invalid_item(
 async def test_nested_nonfinite_initial_values_cannot_bypass_validation(
     client: httpx.AsyncClient, sign_headers: Headers, node_class: str
 ) -> None:
+    """验证嵌套非有限初值在各类节点创建时均被拒绝。
+
+    Args: client, sign_headers, node_class。
+    """
     instance = await _instance(client, sign_headers)
     body = json.dumps(
         {
@@ -398,6 +454,10 @@ async def test_nested_nonfinite_initial_values_cannot_bypass_validation(
 async def test_unsupported_runtime_types_are_rejected_before_storage(
     client: httpx.AsyncClient, sign_headers: Headers, kind: str
 ) -> None:
+    """验证不受支持的运行期数据类型在入库前被拒绝。
+
+    Args: client, sign_headers, kind。
+    """
     instance = await _instance(client, sign_headers)
     response = await client.post(
         f"{INSTANCES}/{instance['id']}/nodes",
@@ -410,6 +470,10 @@ async def test_unsupported_runtime_types_are_rejected_before_storage(
 async def test_null_update_retains_the_current_initial_configuration(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
+    """验证更新请求传入空值字段时保留当前初值与数据类型配置。
+
+    Args: client, sign_headers。
+    """
     instance = await _instance(client, sign_headers)
     node = await _node(client, sign_headers, instance["id"])
     response = await client.put(
@@ -425,7 +489,10 @@ async def test_null_update_retains_the_current_initial_configuration(
 async def test_non_utf8_byte_string_written_by_client_reads_without_500(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """上位机写入非 UTF-8 ByteString 后，管理面读值返回 200 而不是 500。"""
+    """验证上位机写入非 UTF-8 字节串后管理面读值返回 200。
+
+    Args: client, sign_headers。
+    """
     instance = await _instance(client, sign_headers)
     node = await _node(
         client,
@@ -452,7 +519,10 @@ async def test_non_utf8_byte_string_written_by_client_reads_without_500(
 async def test_duplicate_sibling_property_browse_name_is_rejected(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """同一父节点下的同名 property 在创建与修改时均返回 409。"""
+    """验证同一父节点下同名属性在创建与重命名时均返回 409。
+
+    Args: client, sign_headers。
+    """
     instance = await _instance(client, sign_headers)
     await _node(
         client,

@@ -1,15 +1,5 @@
 /**
- * @fileoverview bar-chart —— 对比柱图：把几路读数摆成共享一条值轴的柱，
- * 实时档比的是「谁高谁低」，历史档比的是「按桶怎么走」。行级可切成折线并挂右轴，
- * 于是同一块里画得出「产量柱 + 达标率线」这种双轴组合。
- * 见 docs/MODULE_BAR_CHART_DESIGN.md 与 docs/DASHBOARD_CHART_MODULES_DESIGN.md §3。
- *
- * ⚠ 类型 id 是 `bar-chart` 而不是 `bar`：守「零模块类型字面量」的那道闸按已注册的
- * type 逐个 grep 源码，短词会红在一堆与模块毫不相干的属性上。
- * ⚠ 这里绝不静态 import `Component.vue` / `option.ts`：注册用的 glob 是 `eager: true`，
- * 静态引一下就把渲染组件并进注册 chunk，并破坏组件的懒加载语义。
- * ⚠ 区间与档位一律取自 `./options`：面板的 min / max 与渲染侧的夹取一旦各写一份，
- * 面板上拖得到的那一格渲染时会被夹回去——「配了不生效」。
+ * @fileoverview 对比柱图模块清单，定义配置项、数据绑定槽、外观预设与联动能力。
  */
 import { defineModule } from '../../registry'
 import {
@@ -52,7 +42,7 @@ import {
 } from './options'
 import { BAR_CHART_PRESETS } from './presets'
 
-/** 参考线使用原始量纲，百分比模式不适用。 */
+// 支持参考线配置的图表样式条件
 const REF_LINE_STYLES = {
   key: 'chartStyle',
   in: BAR_STYLES.map((option) => option.value).filter(
@@ -60,7 +50,7 @@ const REF_LINE_STYLES = {
   ),
 }
 
-/** 固定百分比或对称量程时，数值轴自适应不生效。 */
+// 支持数值轴自适应的图表样式条件
 const AUTO_SCALE_STYLES = {
   key: 'chartStyle',
   in: BAR_STYLES.map((option) => option.value).filter(
@@ -91,8 +81,6 @@ export default defineModule({
   ],
   defaultSize: { width: 420, height: 300, minWidth: 200, minHeight: 160 },
   configPresets: BAR_CHART_PRESETS,
-  // ⚠ `valueSource` 是内容键：它决定这一块读哪一路绑定，一套「换个样子」把它从
-  //   历史档翻回实时档，整屏曲线会当场变成一排单值柱
   contentKeys: [
     'title',
     BAR_ITEMS_KEY,
@@ -114,8 +102,6 @@ export default defineModule({
       help: '每项对应一个绑定行。删除中间项会使后续绑定索引前移；删除后请核对绑定关系。',
       itemLabelKey: 'name',
       minItems: 1,
-      // ⚠ 出厂给一项：空列表时模块是一块什么都没有的白板，而属性面板上
-      //   「新增一行」不在最显眼的位置，看着像模块坏了
       default: [{ name: '数据组 1', color: '', unit: '', stack: '' }],
       span: 'full',
       itemSchema: [
@@ -137,17 +123,13 @@ export default defineModule({
           span: 'half',
           default: '',
           placeholder: '留空时使用模块设置',
-          // ⚠ 不去首尾空格：「° C」这类带空格是用户显式的排版意图
           help: '该组单位；留空时继承模块单位。首尾空格保持不变。',
         },
         {
           key: 'precision',
           group: '数据与格式',
           label: '小数位',
-          // ⚠ 是数字框不是滑杆：滑杆没有空态，没配时面板上显示 0 而渲染按整块那一档
-          //   走，两边对不上；而且拖过一次就再也回不到「跟随整块」
           type: 'number',
-          // ⚠ 刻意没有 default：留空 = 跟随整块的小数位
           min: 0,
           max: 6,
           step: 1,
@@ -232,8 +214,6 @@ export default defineModule({
       label: '柱宽上限（px）',
       type: 'number',
       group: GROUP.style,
-      // ⚠ 刻意没有 default：留空 = 交给 echarts 按类目数自适应；给个 0 会让
-      //   「没填」与「真的填了 0」再也分不开
       min: BAR_WIDTH_MIN,
       max: BAR_WIDTH_MAX,
       step: 1,
@@ -253,7 +233,6 @@ export default defineModule({
       help: '堆叠模式会对每段应用圆角，可能产生段间缝隙；建议设为 0。',
     },
     ...paletteOverrideField(),
-    // 柱体的渐变缺省整体不透明：那批工厂给的是折线面积的口径，0.18 摊在柱上几乎看不见
     ...gradientFields({
       prefix: 'bar',
       label: '柱体',
@@ -264,8 +243,6 @@ export default defineModule({
     ...cartesianAxisFields(),
     ...axisIntervalFields({ yScaleWhen: AUTO_SCALE_STYLES }),
     ...dataZoomFields(),
-    // ⚠ 缺省开着：图例是逐行四档唯一的承载面（`ownsStatusDisplay` 让整格浮层不出），
-    //   关着的话「取不到」与「等首帧」在屏上一个字都没有
     ...legendFields({ default: true }),
     ...tooltipFields(),
     ...dataLabelFields({ default: false }),
@@ -286,35 +263,23 @@ export default defineModule({
     {
       key: BAR_SLOT_KEY,
       label: '数据组读数',
-      // ⚠ 只影响 static 常量那一档的输入控件，不过滤可选点位
       dataType: 'number',
       isArray: true,
-      // 行钉在配置里的数据组上：组数由配置决定，绑一部分是常态，空出来的
-      // 不许让其后整体移位（DASHBOARD_DESIGN §4.2）
       isEntityPinned: true,
-      // ⚠ 一个子槽都不给 isRequired：配了 6 组先接 2 组是常态，
-      //   给了会让整块被判 unbound 并盖上状态浮层，逐行四档白画
       arrayFields: [
         { key: BAR_VALUE_FIELD, label: '数值', dataType: 'number' },
         {
           key: BAR_SERIES_FIELD,
           label: '历史序列',
           dataType: 'number',
-          // 取数窗口与桶宽住在绑定上，模块既读不到也改不了
           isTimeSeries: true,
         },
       ],
     },
   ],
-  // 六组里坏掉一组不该让另外五组一起被浮层盖住，四档由模块自己在图例上交代
   ownsStatusDisplay: true,
-  // 点某一根柱上抛它那一组的名字
   emitsInteractions: true,
-  // ⚠ 不开 hostClickable：这一族摆得出缩放条，整块可点会把拖动滑块吞成一次点击
   bindingRowLabels: barRowLabels,
-  // ⚠ 数据组不是用户在绑点面板上随手加的：行号就是它的文档序。不声明行数的话，
-  //   面板会摆出「新增一行」，加出来的那一行永远喂不到任何东西。
-  //   ⚠ 一组都没有时也要给 0，别把键漏掉
   bindingRowCounts: barRowCounts,
   preview: {
     config: {

@@ -6,6 +6,7 @@ import type { EffectAnchorPreset, StageCoordTransform } from '@dt/three-core'
 import { DtButton, DtDisclosure, DtNumberInput } from '@dt/ui'
 import { computed } from 'vue'
 
+// 锚点预设按钮列表
 const ANCHOR_ITEMS: readonly { key: EffectAnchorPreset; label: string }[] = [
   { key: 'bottom', label: '底部' },
   { key: 'center', label: '居中' },
@@ -37,12 +38,21 @@ const current = computed<StageCoordTransform>(
     },
 )
 
+/**
+ * 更新指定坐标轴的位置偏移值。
+ * @param axis 坐标轴下标
+ * @param val 新的偏移值
+ */
 function setPos(axis: 0 | 1 | 2, val: number | undefined): void {
   const pos: [number, number, number] = [...current.value.position]
   pos[axis] = val ?? 0
   emit('update:coordTransform', { ...current.value, position: pos })
 }
 
+/**
+ * 更新整体缩放比例。
+ * @param val 新的缩放比例
+ */
 function setScale(val: number | undefined): void {
   emit('update:coordTransform', { ...current.value, scale: val ?? 1 })
 }

@@ -13,9 +13,9 @@ import type { TwinEntityKind } from '../scripts/types'
 const props = defineProps<{
   kind: TwinEntityKind
   title: string
-  /** 标题的高亮切片；null = 没命中。 */
+  /** 标题的高亮匹配切片。 */
   slices: TwinTextSlices | null
-  /** 计数文案：总数，搜索态是「命中/总数」。 */
+  /** 类别计数展示文案。 */
   countText: string
   collapsed: boolean
 }>()
@@ -29,6 +29,10 @@ const emit = defineEmits<{
 
 const menu = computed(() => outlineSectionMenu(props.kind, props.title))
 
+/**
+ * 分发类别段更多操作菜单选择。
+ * @param item 选中的菜单项
+ */
 function onMenu(item: DtMenuItem): void {
   if (item.value === 'add') emit('add')
   else if (item.value === 'bulk-add') emit('bulkAdd')
@@ -37,7 +41,6 @@ function onMenu(item: DtMenuItem): void {
 </script>
 
 <template>
-  <!-- ⚠ 不透明底 bg-surface-base：surface-raised 是半透明的，sticky 时会透出下面的行 -->
   <div
     class="group sticky top-10 z-10 flex items-center gap-1 bg-surface-base px-1"
     data-test="outline-section"

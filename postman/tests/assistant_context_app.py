@@ -17,7 +17,7 @@ class ValidationSettings(Settings):
 
 
 def _is_local_http_url(value: str) -> bool:
-    """只接受无身份信息且带显式端口的回环 HTTP；Args: value。"""
+    """只接受无身份信息且带显式端口的回环 HTTP。Args: value。"""
     try:
         parts = urlsplit(value)
         port = parts.port

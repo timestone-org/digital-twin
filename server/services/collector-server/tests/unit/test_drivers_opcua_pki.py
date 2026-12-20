@@ -25,6 +25,7 @@ from collectwire.opcua import ClientCertificateIssue
 
 
 def _request(expected: str | None = None) -> ClientCertificateIssue:
+    """构造客户端证书签发或轮换请求。Args: expected。"""
     return ClientCertificateIssue(
         actor_id=UUID(int=1),
         expected_sha256=expected,
@@ -35,6 +36,7 @@ def _request(expected: str | None = None) -> ClientCertificateIssue:
 def test_empty_generated_directory_allows_startup_read_and_creation(
     tmp_path: Path,
 ) -> None:
+    """验证空 generated 目录可读取、签发与轮换。Args: tmp_path。"""
     generated = tmp_path / "generated"
     generated.mkdir()
     assert existing_identity_directory(tmp_path) is None
@@ -59,6 +61,10 @@ def test_empty_generated_directory_allows_startup_read_and_creation(
 def test_empty_generated_directory_rejects_stale_rotation_and_readonly(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证空目录拒绝过期轮换与只读签发。
+
+    Args: tmp_path, monkeypatch。
+    """
     generated = tmp_path / "generated"
     generated.mkdir()
     with pytest.raises(CertificateChanged):
@@ -71,6 +77,7 @@ def test_empty_generated_directory_rejects_stale_rotation_and_readonly(
 def test_empty_version_subdir_is_ignored_until_identity_files_exist(
     tmp_path: Path,
 ) -> None:
+    """验证空版本子目录在缺少身份文件时被忽略。Args: tmp_path。"""
     generated = tmp_path / "generated"
     (generated / "v-00000001").mkdir(parents=True)
     assert existing_identity_directory(tmp_path) is None
@@ -80,6 +87,7 @@ def test_empty_version_subdir_is_ignored_until_identity_files_exist(
 def test_incomplete_generated_identity_keeps_protection_and_wraps_read_error(
     tmp_path: Path,
 ) -> None:
+    """验证残缺身份目录保持保护并包装读取异常。Args: tmp_path。"""
     generated = tmp_path / "generated"
     generated.mkdir()
     (generated / "client.key.pem").write_bytes(b"preserve")

@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""TS/Vue 风格闸：code-style-typescript.md §3、§5、§6.3、§8、§10。
+"""前端组件与脚本风格检查闸。
 
-这一节的缺陷大部分**不会报错**，只会表现为「偶尔不更新」或「越用越卡」：
-卸载不清理的定时器让大屏开几天就吃满内存，索引做 key 让删中间一项后
-其余整体错位，而硬编码色值在换肤时第一个露馅。
+校验组件与组合式函数规模、属性数量、模板嵌套、列表键、资源释放、竞态防护、格式化与色值。
 """
 
 from __future__ import annotations
@@ -24,60 +22,59 @@ from _report import (
     web_sources,
 )
 
-MAX_SFC_LINES = 700
-MAX_COMPOSABLE_LINES = 350
-# 组合式函数的另一种拆法：`useX.ts` 只是薄壳，状态与逻辑住在 `*State.ts`。
-# 不认它的话，上限恰好放过了最大的那几份有状态文件
-COMPOSABLE_STATE_SUFFIX = "State.ts"
-VUE_IMPORT = re.compile(r"""from\s+['"]vue['"]""")
-# 已超限的存量 `*State.ts`：当前已全部归零，不许新增
-OVERSIZED_STATE_DEBT: frozenset[str] = frozenset()
-MAX_PROPS = 12
-# ⚠ 8 层给 `AppShell/DtModal > 网格布局 > 分区卡片 > 表单项` 留足余量，
-# 同时仍拦得住深层 div 汤。
-MAX_TEMPLATE_DEPTH = 8
+MAX_SFC_LINES = 700  # 单文件组件行数上限。
+MAX_COMPOSABLE_LINES = 350  # 组合式函数与状态模块行数上限。
+COMPOSABLE_STATE_SUFFIX = "State.ts"  # 有状态组合式辅助文件后缀。
+VUE_IMPORT = re.compile(r"""from\s+['"]vue['"]""")  # 依赖核心视图库的导入模式。
+OVERSIZED_STATE_DEBT: frozenset[str] = frozenset()  # 存量超限状态文件豁免集。
+MAX_PROPS = 12  # 单组件允许声明的最大属性数。
+MAX_TEMPLATE_DEPTH = 8  # 模板元素允许的最大嵌套层数。
 
-TOKENS_PACKAGE = "tokens"
-# 手搓的序号法竞态防护。⚠ 认的是「领号 + 拿自己的号跟当前号比」这一对：
-# 单独出现的 `sequence` 只是个普通变量，配上比较才是在自己实现竞态防护
+TOKENS_PACKAGE = "tokens"  # 设计令牌包目录名。
+# 手工请求序号领号匹配模式。
 SEQUENCE_CLAIM = re.compile(
     r"(?:const|let)\s+(?P<own>\w*[Mm]ine\w*|\w*[Ss]eq\w*)\s*="
     r"\s*(?:\+\+\s*)?(?P<counter>\w+)"
 )
+# 手工请求序号比较匹配模式。
 SEQUENCE_COMPARE = re.compile(r"\b(\w*[Mm]ine\w*)\s*[!=]==\s*(\w+)")
-RACED_FETCH = "useRacedFetch"
-# 生命周期长于渲染的东西，都必须在卸载时清理
+RACED_FETCH = "useRacedFetch"  # 统一竞态防护工具函数名。
+# 需要显式释放的长生命周期资源创建模式。
 LONG_LIVED = re.compile(
     r"\bsetInterval\s*\(|\bsetTimeout\s*\(|addEventListener\s*\("
     r"|new\s+(?:Resize|Intersection|Mutation)Observer|echarts\.init"
     r"|new\s+WebSocket"
 )
+# 资源清理生命周期或工具调用匹配模式。
 CLEANUP = re.compile(
     r"onUnmounted|onBeforeUnmount|onScopeDispose|useEventListener"
 )
-# 用索引做 key 会让「删除中间一项」变成「最后一项消失、其余全部错位」
+# 使用数组索引作为列表键的匹配模式。
 INDEX_KEY = re.compile(r""":key\s*=\s*["'](?:index|idx|i)["']""")
-# 时区与格式会散落成十几种，格式化必须集中在一处
+# 组件内就地时间格式化匹配模式。
 INLINE_FORMAT = re.compile(
     r"toLocaleString\s*\(|toLocaleDateString\s*\(|new Date\s*\("
 )
-# 主题切换时硬编码色是第一个出问题的地方
+# 样式中的硬编码颜色值匹配模式。
 HARDCODED_COLOR = re.compile(
     r"#[0-9a-fA-F]{3,8}\b|\brgba?\s*\(\s*\d|\bhsla?\s*\(\s*\d"
 )
+# 组件属性声明块匹配模式。
 DEFINE_PROPS = re.compile(r"defineProps<\{(?P<body>[\s\S]*?)\}>")
+# 单文件组件样式块匹配模式。
 STYLE_BLOCK = re.compile(r"<style[^>]*>(?P<body>[\s\S]*?)</style>")
+# 模板块匹配模式。
 TEMPLATE_BLOCK = re.compile(
     r"<template>(?P<body>[\s\S]*?)</template>\s*(?=<script|<style|$)"
 )
+# 模板起始标签匹配模式。
 OPEN_TAG = re.compile(
     r"<(?P<name>[A-Za-z][\w.-]*)(?P<attrs>[^>]*?)(?P<self>/?)>"
 )
-CLOSE_TAG = re.compile(r"</(?P<name>[A-Za-z][\w.-]*)>")
+CLOSE_TAG = re.compile(r"</(?P<name>[A-Za-z][\w.-]*)>")  # 模板闭合标签模式。
+# 无需闭合的空元素标签集合。
 VOID_TAGS = frozenset({"br", "hr", "img", "input", "source", "use", "path"})
-# ⚠ 这些不是 DOM 层级：`<template>` 只是插槽与 v-if 的载体，`<slot>` 是内容
-# 的占位、自己不落节点，Teleport / Transition 也不渲染自己的节点。
-# 把它们算进嵌套会让「拆子组件」变成无解。
+# 不计入嵌套层数的透明结构标签集合。
 TRANSPARENT_TAGS = frozenset(
     {
         "template",
@@ -91,16 +88,22 @@ TRANSPARENT_TAGS = frozenset(
 
 
 def _components() -> list[Path]:
+    """收集全部单文件组件路径。"""
     return [path for path in web_sources() if path.suffix == ".vue"]
 
 
 def _is_composable_state(path: Path) -> bool:
+    """判断文件是否为有状态组合式辅助模块。
+
+    Args: path。
+    """
     return path.name.endswith(COMPOSABLE_STATE_SUFFIX) and bool(
         VUE_IMPORT.search(read(path))
     )
 
 
 def _composables() -> list[Path]:
+    """收集全部组合式函数与有状态辅助模块路径。"""
     return [
         path
         for path in web_sources()
@@ -110,15 +113,15 @@ def _composables() -> list[Path]:
 
 
 def _lines(path: Path) -> int:
+    """统计指定文件的总行数。
+
+    Args: path。
+    """
     return len(read(path).splitlines())
 
 
 def check_component_size() -> list[Violation]:
-    """单文件组件 ≤700 行，组合式函数 ≤350 行。
-
-    ⚠ 超了几乎总是因为逻辑写在了组件里——组合式函数能被独立单元测试，
-    组件只能被挂载测试。
-    """
+    """检查单文件组件与组合式函数是否超过行数上限。"""
     found: list[Violation] = []
     limits = (
         (_components(), MAX_SFC_LINES),
@@ -141,7 +144,7 @@ def check_component_size() -> list[Violation]:
 
 
 def check_state_debt_is_current() -> list[Violation]:
-    """欠账表里的文件必须仍然存在且仍然超限——还清了就删掉那一条。"""
+    """检查存量超限豁免表中的条目是否仍然有效。"""
     found: list[Violation] = []
     for entry in sorted(OVERSIZED_STATE_DEBT):
         path = _report.ROOT / entry
@@ -158,7 +161,7 @@ def check_state_debt_is_current() -> list[Violation]:
 
 
 def check_props_count() -> list[Violation]:
-    """props ≤12 个，相关的聚成一个对象 prop。"""
+    """检查单组件声明的属性数量是否超过上限。"""
     found: list[Violation] = []
     for path in _components():
         match = DEFINE_PROPS.search(read(path))
@@ -183,6 +186,10 @@ def check_props_count() -> list[Violation]:
 
 
 def _template_depth(body: str) -> int:
+    """计算模板正文中的最大标签嵌套层数。
+
+    Args: body。
+    """
     depth = 0
     deepest = 0
     for token in re.finditer(r"<[^>]+>", body):
@@ -204,7 +211,7 @@ def _template_depth(body: str) -> int:
 
 
 def check_template_nesting() -> list[Violation]:
-    """模板嵌套 ≤8 层，超了拆子组件。"""
+    """检查组件模板嵌套深度是否超过上限。"""
     found: list[Violation] = []
     for path in _components():
         match = TEMPLATE_BLOCK.search(read(path))
@@ -223,7 +230,7 @@ def check_template_nesting() -> list[Violation]:
 
 
 def check_v_for_key_is_stable() -> list[Violation]:
-    """`v-for` 的 key 用业务 id，不用数组索引。"""
+    """检查列表渲染键是否使用数组索引。"""
     found: list[Violation] = []
     for path in _components():
         for number, line in enumerate(read(path).splitlines(), start=1):
@@ -238,14 +245,17 @@ def check_v_for_key_is_stable() -> list[Violation]:
     return found
 
 
+# 组合式函数导出体匹配模式。
 COMPOSABLE_BODY = re.compile(
     r"export\s+(?:function\s+use[A-Z]\w*(?:<[^>{]*>)?\s*\("
     r"|const\s+use[A-Z]\w*\s*=)[\s\S]*"
 )
+# 状态模块清理函数导出匹配模式。
 STATE_DISPOSE_EXPORT = re.compile(
     r"\bexport\s+(?:function|const)\s+"
     r"(?:stop|clear|dispose|cleanup|destroy)\w*\b"
 )
+# 长生命周期资源释放调用匹配模式。
 STATE_RELEASE = re.compile(
     r"\bclearTimeout\s*\(|\bclearInterval\s*\(|removeEventListener\s*\("
     r"|\.disconnect\s*\(|\.dispose\s*\(|\.close\s*\("
@@ -253,10 +263,9 @@ STATE_RELEASE = re.compile(
 
 
 def _owned_scope(path: Path) -> str:
-    """组件/组合式函数**自己**创建资源的那段代码。
+    """提取组件或组合式函数自身持有资源的代码范围。
 
-    ⚠ 模块级单例（toast 队列这类）不在此列：它有自己的显式 clear()，
-    不是每个组件各持一份，按组件卸载去清反而会把别人的消息一起清掉。
+    Args: path。
     """
     text = strip_ts_comments(read(path))
     if path.suffix == ".vue" or _is_composable_state(path):
@@ -266,6 +275,10 @@ def _owned_scope(path: Path) -> str:
 
 
 def _has_cleanup(path: Path, text: str) -> bool:
+    """判断指定代码范围是否包含配套的资源释放逻辑。
+
+    Args: path, text。
+    """
     if CLEANUP.search(text):
         return True
     if _is_composable_state(path):
@@ -276,7 +289,7 @@ def _has_cleanup(path: Path, text: str) -> bool:
 
 
 def check_unmount_cleans_up() -> list[Violation]:
-    """⚠ 大屏一开就是几天，一次泄漏会持续累积。"""
+    """检查创建长生命周期资源的组件与组合式函数是否配套清理逻辑。"""
     found: list[Violation] = []
     for path in [*_components(), *_composables()]:
         text = _owned_scope(path)
@@ -292,15 +305,7 @@ def check_unmount_cleans_up() -> list[Violation]:
 
 
 def check_race_guards_come_from_one_place() -> list[Violation]:
-    """⚠ 手搓的竞态防护每份都可能漏一条路径，而漏了不会报错。
-
-    只会表现为「界面偶尔显示上一次的结果」，且没有任何报错——所以口径必须
-    只有 `useRacedFetch` 一份。要作废在飞的那一次，用它的 `cancel()`。
-
-    ⚠ 只扫应用壳：`useRacedFetch` 住在 `app/`，而 `packages/*` 不许依赖 `app/`
-    （web/CONTEXT.md §2 的四条铁律之一），包里够不到它。第三个包侧消费方出现
-    时就该把它下沉成一个零依赖包，那时这条闸再放开扫描范围。
-    """
+    """检查应用壳中是否存在自定义序号法竞态防护代码。"""
     found: list[Violation] = []
     for path in web_sources():
         if "app" not in path.parts:
@@ -322,7 +327,7 @@ def check_race_guards_come_from_one_place() -> list[Violation]:
 
 
 def check_formatting_is_centralised() -> list[Violation]:
-    """时间与数字的格式化集中在一处，组件只调用。"""
+    """检查组件内是否存在就地时间格式化或日期构造调用。"""
     found: list[Violation] = []
     for path in _components():
         text = strip_ts_comments(read(path))
@@ -339,6 +344,10 @@ def check_formatting_is_centralised() -> list[Violation]:
 
 
 def _style_bodies(path: Path) -> list[str]:
+    """提取样式文件或单文件组件中的全部样式块正文。
+
+    Args: path。
+    """
     text = read(path)
     if path.suffix in STYLE:
         return [text]
@@ -346,7 +355,7 @@ def _style_bodies(path: Path) -> list[str]:
 
 
 def check_no_hardcoded_colors() -> list[Violation]:
-    """设计值一律来自 `@dt/tokens`，组件内不写硬编码色值。"""
+    """检查非令牌包样式中是否存在硬编码色值。"""
     found: list[Violation] = []
     for path in _styled_files():
         if TOKENS_PACKAGE in path.parts:
@@ -365,13 +374,14 @@ def check_no_hardcoded_colors() -> list[Violation]:
 
 
 def _styled_files() -> list[Path]:
+    """收集全部单文件组件与前端样式文件路径。"""
     found = list(_components())
     for member in web_members():
         found.extend(iter_files(member / "src", STYLE))
     return found
 
 
-CHECKS = (
+CHECKS = (  # 本闸执行的全部检查项。
     check_component_size,
     check_state_debt_is_current,
     check_props_count,

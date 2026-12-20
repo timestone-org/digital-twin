@@ -15,12 +15,17 @@ import PageDialog from '@/pages/Reports/Editor/components/PageDialog.vue'
 import CreateTemplateDialog from '@/pages/Reports/Templates/components/CreateTemplateDialog.vue'
 
 afterEach(() => vi.restoreAllMocks())
+/**
+ * 点击添加指标按钮以展开指标表单。
+ * @param wrapper 已挂载的指标面板包装器。
+ */
 async function openMetricForm(wrapper: VueWrapper): Promise<void> {
   await wrapper
     .findAllComponents(DtButton)
     .find((button) => button.text() === '添加指标')
     ?.trigger('click')
 }
+/** 验证指标表单默认收起并在点击添加后展开。 */
 it('指标表单默认收起，点击添加才展开', async () => {
   vi.spyOn(dataset, 'listDatasetTables').mockResolvedValue({
     items: [],
@@ -44,7 +49,9 @@ it('指标表单默认收起，点击添加才展开', async () => {
   ).toBe(true)
   wrapper.unmount()
 })
+/** 报告配置交互测试集。 */
 describe('报告配置交互', () => {
+  /** 验证派生指标可添加并触发更新事件。 */
   it('派生指标可添加并插入正文', async () => {
     vi.spyOn(dataset, 'listDatasetTables').mockResolvedValue({
       items: [],
@@ -73,6 +80,7 @@ describe('报告配置交互', () => {
     ])
     wrapper.unmount()
   })
+  /** 验证纸张设置以厘米保存并保留页眉页脚与水印。 */
   it('纸张设置使用厘米并保留页眉页脚', async () => {
     const wrapper = mount(PageDialog, {
       props: {
@@ -110,6 +118,7 @@ describe('报告配置交互', () => {
   })
 })
 
+/** 验证页面设置弹窗中全部字段均可修改并提交。 */
 it('页面设置的每个字段都能实际修改', async () => {
   const wrapper = mount(PageDialog, {
     props: { modelValue: false, page: {} },
@@ -162,6 +171,7 @@ it('页面设置的每个字段都能实际修改', async () => {
   wrapper.unmount()
 })
 
+/** 验证已有指标支持编辑并保留引用名称。 */
 it('已有指标可编辑并保留正文引用名称', async () => {
   vi.spyOn(dataset, 'listDatasetTables').mockResolvedValue({
     items: [],
@@ -191,6 +201,7 @@ it('已有指标可编辑并保留正文引用名称', async () => {
   wrapper.unmount()
 })
 
+/** 验证文本类型接口字段默认使用最新值并隐藏数值聚合。 */
 it('API 文本字段自动使用最新值并隐藏数值聚合', async () => {
   vi.spyOn(dataset, 'listDatasetTables').mockResolvedValue({
     items: [],
@@ -242,6 +253,12 @@ it('API 文本字段自动使用最新值并隐藏数值聚合', async () => {
   wrapper.unmount()
 })
 
+/**
+ * 设置指标表单中指定标签的下拉选项值。
+ * @param wrapper 已挂载的指标面板包装器。
+ * @param label 下拉框标签文案。
+ * @param value 待选中的选项值。
+ */
 function setMetricSelect(
   wrapper: VueWrapper,
   label: string,
@@ -252,6 +269,12 @@ function setMetricSelect(
     .find((select) => select.props('label') === label)
     ?.vm.$emit('update:modelValue', value)
 }
+/**
+ * 设置指标表单中指定标签的输入框值。
+ * @param wrapper 已挂载的指标面板包装器。
+ * @param label 输入框标签文案。
+ * @param value 待填写的文本值。
+ */
 function setMetricInput(
   wrapper: VueWrapper,
   label: string,
@@ -262,6 +285,7 @@ function setMetricInput(
     .find((input) => input.props('label') === label)
     ?.vm.$emit('update:modelValue', value)
 }
+/** 验证数值型接口指标保存聚合口径并支持取消编辑、插入与移除。 */
 it('API 数值指标保存聚合口径，支持取消编辑和删除', async () => {
   vi.spyOn(dataset, 'listDatasetTables').mockResolvedValue({
     items: [],
@@ -339,12 +363,17 @@ it('API 数值指标保存聚合口径，支持取消编辑和删除', async () 
   wrapper.unmount()
 })
 
+/** 验证页面设置输入非法数字时在弹窗内拦截提交。 */
 it('⚠ 页面设置的数字不合法时拦在弹窗里，不发出去', async () => {
   const wrapper = mount(PageDialog, {
     props: { modelValue: false, page: {} },
     global: { stubs: { teleport: true } },
   })
   await wrapper.setProps({ modelValue: true })
+  /**
+   * 按标签查找页面设置弹窗中的输入框。
+   * @param label 输入框标签文案。
+   */
   const field = (label: string) =>
     wrapper
       .findAllComponents(DtInput)
@@ -363,12 +392,17 @@ it('⚠ 页面设置的数字不合法时拦在弹窗里，不发出去', async 
   wrapper.unmount()
 })
 
+/** 验证字号与边距超出服务端允许范围时在弹窗内拦截提交。 */
 it('⚠ 字号与边距按服务端的范围拦：超出的值存模板时只会换来一句参数校验失败', async () => {
   const wrapper = mount(PageDialog, {
     props: { modelValue: false, page: {} },
     global: { stubs: { teleport: true } },
   })
   await wrapper.setProps({ modelValue: true })
+  /**
+   * 按标签查找页面设置弹窗中的输入框。
+   * @param label 输入框标签文案。
+   */
   const field = (label: string) =>
     wrapper
       .findAllComponents(DtInput)
@@ -386,6 +420,7 @@ it('⚠ 字号与边距按服务端的范围拦：超出的值存模板时只会
   wrapper.unmount()
 })
 
+/** 验证自定义纸张在弹窗纸张选项中如实回显。 */
 it('工具栏设过自定义纸张时，纸张一栏照实显示「自定义」', async () => {
   const wrapper = mount(PageDialog, {
     props: { modelValue: false, page: { size: 'custom' } },
@@ -402,6 +437,7 @@ it('工具栏设过自定义纸张时，纸张一栏照实显示「自定义」'
   wrapper.unmount()
 })
 
+/** 指标面板复位与列表说明测试集。 */
 describe('指标面板的复位与说明', () => {
   const apiSource = {
     code: 'energy',
@@ -421,6 +457,7 @@ describe('指标面板的复位与说明', () => {
     expr: '{a}-{b}',
   }
 
+  /** 验证取消编辑后再点添加指标时表单字段恢复初始值。 */
   it('⚠ 编辑过一条再点「添加指标」，来源、字段、方式、偏移都回到初值', async () => {
     vi.spyOn(dataset, 'listDatasetTables').mockResolvedValue({
       items: [],
@@ -454,6 +491,10 @@ describe('指标面板的复位与说明', () => {
       ?.trigger('click')
     await openMetricForm(wrapper)
     await flushPromises()
+    /**
+     * 按标签查找指标面板中的下拉框。
+     * @param label 下拉框标签文案。
+     */
     const select = (label: string) =>
       wrapper
         .findAllComponents(DtSelect)
@@ -470,6 +511,7 @@ describe('指标面板的复位与说明', () => {
     wrapper.unmount()
   })
 
+  /** 验证指标列表展示报告期偏移与单位信息。 */
   it('列表里说出报告期偏移与单位，本期与上期不再读成同一条', async () => {
     vi.spyOn(dataset, 'listDatasetTables').mockResolvedValue({
       items: [],
@@ -500,6 +542,7 @@ describe('指标面板的复位与说明', () => {
   })
 })
 
+/** 验证自定义纸张、动态占位符、清空水印及边距溢出拦截。 */
 it('页面设置支持自定义纸张、页眉页脚动态占位符、清空水印与边距溢出拦截', async () => {
   const wrapper = mount(PageDialog, {
     props: {
@@ -510,6 +553,10 @@ it('页面设置支持自定义纸张、页眉页脚动态占位符、清空水�
   })
   await wrapper.setProps({ modelValue: true })
   await flushPromises()
+  /**
+   * 按标签查找页面设置弹窗中的输入框。
+   * @param label 输入框标签文案。
+   */
   const field = (label: string) =>
     wrapper
       .findAllComponents(DtInput)
@@ -557,6 +604,7 @@ it('页面设置支持自定义纸张、页眉页脚动态占位符、清空水�
   wrapper.unmount()
 })
 
+/** 验证采集数据源选择以及台账取数窗口与锚点校验。 */
 it('指标表单支持采集数据源及台账取数窗口与锚点校验', async () => {
   vi.spyOn(dataset, 'listDatasetTables').mockResolvedValue({
     items: [
@@ -664,6 +712,7 @@ it('指标表单支持采集数据源及台账取数窗口与锚点校验', asyn
   wrapper.unmount()
 })
 
+/** 验证新建报告模板弹窗点击取消后发出关闭事件。 */
 it('新建报告模板弹窗提供取消按钮并关闭弹窗', async () => {
   const wrapper = mount(CreateTemplateDialog, {
     props: { modelValue: true },

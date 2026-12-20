@@ -20,14 +20,14 @@ from platform_server.apps.modeling.services.run_executor import execute_graph
 from platform_server.apps.modeling.services.serving import compile_model
 from unit.modeling_fakes import DirectRunner, edge, execution_of, node
 
-ZONE = "America/New_York"
-SPRING = (
+ZONE = "America/New_York"  # 含夏令时切换的测试时区
+SPRING = (  # 春季 23 小时日测试样本
     ("2026-03-08T04:30+00:00", 2.0),
     ("2026-03-08T05:30+00:00", 10.0),
     ("2026-03-08T07:30+00:00", 30.0),
     ("2026-03-09T04:30+00:00", 100.0),
 )
-AUTUMN = (
+AUTUMN = (  # 秋季 25 小时日测试样本
     ("2026-11-01T04:30+00:00", 5.0),
     ("2026-11-01T05:30+00:00", 10.0),
     ("2026-11-01T06:30+00:00", 20.0),
@@ -36,10 +36,12 @@ AUTUMN = (
 
 
 def _ms(value: str) -> int:
+    """将 ISO 时间文本转为毫秒时间戳。Args: value。"""
     return int(datetime.fromisoformat(value).timestamp() * 1000)
 
 
 def _frame(samples: tuple[tuple[str, float], ...]) -> Frame:
+    """按时间与数值样本构造单列数据帧。Args: samples。"""
     return Frame(
         columns=(FrameColumn(key="x", name="用量", dtype="number"),),
         rows=tuple((value,) for _, value in samples),
@@ -53,6 +55,7 @@ def _run(
     config: dict[str, Any],
     zone: str | None = ZONE,
 ) -> NodeResult:
+    """以指定业务时区执行单节点算子。Args: operator, frame, config, zone。"""
     return run_node_payload(
         NodePayload(
             operator=operator,
@@ -79,6 +82,10 @@ def test_complete_days_use_their_actual_historical_bounds(
     until: str,
     expected: float,
 ) -> None:
+    """验证完整日桶按夏令时实际边界聚合。
+
+    Args: samples, since, until, expected。
+    """
     base = _frame(samples)
     frame = Frame(
         columns=base.columns,
@@ -102,6 +109,7 @@ def test_complete_days_use_their_actual_historical_bounds(
 
 
 def test_repeated_autumn_hours_are_separate_real_time_buckets() -> None:
+    """验证秋季回拨重复小时被切分为独立的实际时间桶。"""
     out = _run(
         "resample", _frame(AUTUMN), {"bucket": "1h", "agg": "sum"}
     ).outputs["frame"]
@@ -112,6 +120,7 @@ def test_repeated_autumn_hours_are_separate_real_time_buckets() -> None:
 
 
 def test_utc_buckets_keep_their_previous_rows_and_period() -> None:
+    """验证 UTC 命名时区与缺省时区的日桶输出和周期一致。"""
     args = ("resample", _frame(SPRING), {"bucket": "1d", "agg": "sum"})
     named = _run(*args, zone="UTC")
     legacy = _run(*args, zone=None)
@@ -120,12 +129,14 @@ def test_utc_buckets_keep_their_previous_rows_and_period() -> None:
 
 
 def test_time_feature_freezes_the_zone_and_uses_each_historical_hour() -> None:
+    """验证时间特征算子冻结业务时区并按历史当地小时提取特征。"""
     result = _run("time_feature", _frame(SPRING), {"parts": ["hour"]})
     assert result.fitted == {"timezone": ZONE}
     assert result.outputs["frame"].values_of("ts_hour") == [23.0, 0.0, 3.0, 0.0]
 
 
 def _training_graph() -> PipelineGraph:
+    """构造含时间特征与线性回归节点的训练流水线。"""
     return PipelineGraph(
         nodes=[
             node("source", "ledger_source", table_code="energy"),
@@ -145,6 +156,7 @@ def _training_graph() -> PipelineGraph:
 async def test_training_and_publication_replay_the_same_named_timezone() -> (
     None
 ):
+    """验证训练与发布推理复用相同的命名时区提取时间特征。"""
     input_frame = _frame(SPRING + AUTUMN)
     hours = (23, 0, 3, 0, 0, 1, 1, 2)
     frame = replace(
@@ -186,6 +198,7 @@ async def test_training_and_publication_replay_the_same_named_timezone() -> (
 
 
 def test_a_24_hour_window_does_not_cover_the_entire_autumn_day() -> None:
+    """验证 24 小时窗口不满足秋季 25 小时完整日桶条件。"""
     frame = replace(
         _frame(AUTUMN),
         provenance=Provenance(

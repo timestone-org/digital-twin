@@ -1,8 +1,5 @@
 /**
- * @fileoverview 工作台的行为契约。最要紧的三条不是渲染对不对：
- * 没有 `dashboard:view` 时必须一个请求都不发、只给空态（这一页是路由守卫的
- * 兜底目的地，落成错误态会让只管账号的角色一进系统就撞上一片红）；
- * 切项目必须防竞态；选中的项目要跨挂载记得住。
+ * @fileoverview 验证工作台首页的权限门禁、数据加载与竞态保护、缩略图更新、搜索筛选及弹窗和卡片动作联动。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
@@ -71,12 +68,17 @@ vi.mock('@dt/ui', async () => {
   }
 })
 
+// 完整大屏权限码集合
 const ALL_CODES = [
   PERMISSION_CODES.dashboardView,
   PERMISSION_CODES.dashboardEdit,
   PERMISSION_CODES.dashboardManage,
 ]
 
+/**
+ * 构造项目摘要数据。
+ * @param over 需要覆盖的字段
+ */
 function project(over: Partial<ProjectSummary> = {}): ProjectSummary {
   return {
     id: 'p-1',
@@ -91,6 +93,10 @@ function project(over: Partial<ProjectSummary> = {}): ProjectSummary {
   }
 }
 
+/**
+ * 构造大屏摘要数据。
+ * @param over 需要覆盖的字段
+ */
 function dashboard(over: Partial<DashboardSummary> = {}): DashboardSummary {
   return {
     id: 'd-1',
@@ -109,15 +115,16 @@ function dashboard(over: Partial<DashboardSummary> = {}): DashboardSummary {
   }
 }
 
+/**
+ * 构造分页响应对象。
+ * @param items 当前页数据项
+ * @param total 总条数
+ */
 function pageOf<T>(items: T[], total = items.length): Page<T> {
   return { items, page: 1, size: 60, total }
 }
 
-/**
- * ⚠ 出参必须每条用例重新给：`vi.restoreAllMocks()` 会把工厂里 `vi.fn()` 的实现
- * 一起清掉，只在工厂里写 `mockResolvedValue` 的话，第二条用例起这两个接口就回
- * `undefined`，弹窗里 `rows.find(...)` 当场炸，而用例本身照样绿。
- */
+/** 重置弹窗模板列表接口的默认空响应。 */
 function stubDialogApis(): void {
   vi.mocked(listDashboardTemplates).mockResolvedValue({
     items: [],
@@ -127,6 +134,10 @@ function stubDialogApis(): void {
   })
 }
 
+/**
+ * 设置当前登录用户与权限码。
+ * @param permissions 授权权限码列表
+ */
 function signIn(permissions: string[]): void {
   const auth = useAuthStore()
   auth.user = {
@@ -139,11 +150,17 @@ function signIn(permissions: string[]): void {
   auth.accessToken = 'token'
 }
 
+// 示例项目列表
 const PROJECTS = [
   project(),
   project({ id: 'p-2', name: '二号厂区', dashboardCount: 1 }),
 ]
 
+/**
+ * 设置项目与大屏列表接口的默认返回值。
+ * @param projects 项目列表
+ * @param dashboards 大屏列表
+ */
 function stubList(
   projects: ProjectSummary[] = PROJECTS,
   dashboards: DashboardSummary[] = [dashboard()],
@@ -152,12 +169,17 @@ function stubList(
   vi.spyOn(dashboardApi, 'listDashboards').mockResolvedValue(pageOf(dashboards))
 }
 
+/** 挂载工作台首页并等待异步渲染完成。 */
 async function render(): Promise<VueWrapper> {
   const wrapper = mount(HomePage, { attachTo: document.body })
   await flushPromises()
   return wrapper
 }
 
+/**
+ * 获取侧栏中的所有项目行节点。
+ * @param wrapper 组件挂载封装
+ */
 function projectRows(wrapper: VueWrapper) {
   return wrapper.findAll('[data-test="project-row"]')
 }
@@ -178,7 +200,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 工作台首屏取数与状态渲染契约。 */
 describe('取数与渲染', () => {
+  /** 验证同时展示项目列表与当前项目的大屏列表。 */
   it('左边列项目、右边列当前项目的大屏', async () => {
     stubList()
     const wrapper = await render()
@@ -187,6 +211,7 @@ describe('取数与渲染', () => {
     expect(wrapper.text()).toContain('产线总览')
   })
 
+  /** 验证大屏查询仅限定当前选中项目。 */
   it('大屏只按当前项目拉', async () => {
     stubList()
     await render()
@@ -195,6 +220,7 @@ describe('取数与渲染', () => {
     )
   })
 
+  /** 验证分页未完全展示时显示已列出数量提示。 */
   it('列表被截断时把「还有多少没列出来」说出来', async () => {
     vi.spyOn(dashboardApi, 'listProjects').mockResolvedValue(pageOf(PROJECTS))
     vi.spyOn(dashboardApi, 'listDashboards').mockResolvedValue(
@@ -203,6 +229,7 @@ describe('取数与渲染', () => {
     expect((await render()).text()).toContain('已列出前 1 个')
   })
 
+  /** 验证项目列表请求失败时展示错误态并支持重试恢复。 */
   it('取数失败给错误态与重试入口', async () => {
     vi.spyOn(dashboardApi, 'listProjects').mockRejectedValue(
       new Error('后端挂了'),
@@ -220,6 +247,7 @@ describe('取数与渲染', () => {
     expect(wrapper.text()).toContain('一号厂区')
   })
 
+  /** 验证无项目时展示空态和新建项目入口。 */
   it('一个项目都没有时给空态与新建项目入口', async () => {
     stubList([], [])
     const wrapper = await render()
@@ -231,12 +259,14 @@ describe('取数与渲染', () => {
     )
   })
 
+  /** 验证项目下无大屏时展示空态。 */
   it('项目下没有大屏时给空态', async () => {
     stubList(PROJECTS, [])
     expect((await render()).text()).toContain('暂无大屏')
   })
 })
 
+/** 缩略图保存后的界面更新契约。 */
 describe('缩略图保存回执', () => {
   const saved = {
     dashboardId: 'thumbnail-receipt',
@@ -254,10 +284,12 @@ describe('缩略图保存回执', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
+  /** 验证不同上传时机下返回工作台均展示最新缩略图。 */
   it.each(['卡片挂载前', '卡片挂载后'])(
     '首次上传在%s完成，返回工作台就显示新图',
     async (timing) => {
       stubList()
+      /** 结束挂起的大屏列表请求。 */
       let finish = (): void => undefined
       vi.mocked(dashboardApi.listDashboards).mockImplementationOnce(
         () =>
@@ -288,8 +320,10 @@ describe('缩略图保存回执', () => {
     },
   )
 
+  /** 验证较早开始的缩略图读取不会覆盖新上传结果。 */
   it('旧图读取晚于新图上传完成，卡片仍显示新图', async () => {
     stubList(PROJECTS, [dashboard({ id: saved.dashboardId })])
+    /** 结束挂起的缩略图读取请求。 */
     let finish = (): void => undefined
     vi.mocked(getDashboardThumbnail).mockImplementationOnce(
       () =>
@@ -309,6 +343,7 @@ describe('缩略图保存回执', () => {
     wrapper.unmount()
   })
 
+  /** 验证首次上传失败时保持占位展示且不请求缺失缩略图。 */
   it('首次上传失败时继续显示占位，不请求缺失的缩略图', async () => {
     stubList(PROJECTS, [
       dashboard({ id: saved.dashboardId, hasThumbnail: false }),
@@ -325,7 +360,9 @@ describe('缩略图保存回执', () => {
   })
 })
 
+/** 缺少大屏查看权限时的访问控制契约。 */
 describe('没有查看权限', () => {
+  /** 验证无查看权限时不发起项目和大屏请求。 */
   it('一个请求都不发', async () => {
     signIn([])
     stubList()
@@ -334,6 +371,7 @@ describe('没有查看权限', () => {
     expect(dashboardApi.listDashboards).not.toHaveBeenCalled()
   })
 
+  /** 验证无查看权限时展示空态提示而非错误态。 */
   it('给的是空态不是错误态', async () => {
     signIn([])
     stubList()
@@ -344,6 +382,7 @@ describe('没有查看权限', () => {
     expect(wrapper.text()).not.toContain('加载失败')
   })
 
+  /** 验证无查看权限时不渲染侧栏项目列表。 */
   it('连项目栏都不画', async () => {
     signIn([])
     stubList()
@@ -351,7 +390,9 @@ describe('没有查看权限', () => {
   })
 })
 
+/** 项目切换与选择持久化契约。 */
 describe('切项目', () => {
+  /** 验证先发后回的旧项目请求不会覆盖新项目结果。 */
   it('慢的那次后返回也不许盖掉快的那次', async () => {
     vi.spyOn(dashboardApi, 'listProjects').mockResolvedValue(pageOf(PROJECTS))
     const settlers: Array<(page: Page<DashboardSummary>) => void> = []
@@ -367,7 +408,6 @@ describe('切项目', () => {
     await projectRows(wrapper)[1]?.trigger('click')
     await flushPromises()
 
-    // 后发的先回，先发的后回：界面上必须留着后发那次的结果
     settlers[1]?.(pageOf([dashboard({ id: 'd-2', name: '二号屏' })]))
     await flushPromises()
     settlers[0]?.(pageOf([dashboard({ id: 'd-1', name: '一号屏' })]))
@@ -377,6 +417,7 @@ describe('切项目', () => {
     expect(wrapper.text()).not.toContain('一号屏')
   })
 
+  /** 验证切换项目后持久化选中项目标识。 */
   it('选中的项目写进 localStorage', async () => {
     stubList()
     const wrapper = await render()
@@ -385,6 +426,7 @@ describe('切项目', () => {
     expect(localStorage.getItem(STORAGE_KEYS.lastProject)).toBe('p-2')
   })
 
+  /** 验证重新挂载时恢复上次选中的项目。 */
   it('重新挂载沿用上次选中的项目', async () => {
     localStorage.setItem(STORAGE_KEYS.lastProject, 'p-2')
     stubList()
@@ -394,6 +436,7 @@ describe('切项目', () => {
     )
   })
 
+  /** 验证记录的项目不存在时回退至首个项目。 */
   it('记着的项目已经不在了就回落到第一个', async () => {
     localStorage.setItem(STORAGE_KEYS.lastProject, 'p-gone')
     stubList()
@@ -404,7 +447,9 @@ describe('切项目', () => {
   })
 })
 
+/** 大屏搜索过滤契约。 */
 describe('搜索', () => {
+  /** 验证按关键字仅显示名称匹配的大屏。 */
   it('只留名字匹配的大屏', async () => {
     stubList(PROJECTS, [
       dashboard({ id: 'd-1', name: '产线总览' }),
@@ -417,6 +462,7 @@ describe('搜索', () => {
     expect(wrapper.text()).not.toContain('产线总览')
   })
 
+  /** 验证无匹配结果时显示搜索未命中提示。 */
   it('搜不到时说清是搜索没命中，不是这个项目空了', async () => {
     stubList()
     const wrapper = await render()
@@ -426,6 +472,7 @@ describe('搜索', () => {
   })
 })
 
+/** 顶栏与工具条入口可见性及交互契约。 */
 describe('顶栏与工具条入口', () => {
   const ENTRIES = [
     'open-template-library',
@@ -434,6 +481,7 @@ describe('顶栏与工具条入口', () => {
     'open-new-dashboard',
   ] as const
 
+  /** 验证展示四个核心操作入口并隐藏独立的运行参数入口。 */
   it('四个入口都在，且不再展示独立的运行参数入口', async () => {
     stubList()
     const wrapper = await render()
@@ -445,6 +493,7 @@ describe('顶栏与工具条入口', () => {
     )
   })
 
+  /** 验证点击模板库入口后切换展开状态。 */
   it('点模板库把弹窗开关翻过去', async () => {
     stubList()
     const wrapper = await render()
@@ -454,7 +503,7 @@ describe('顶栏与工具条入口', () => {
     expect(button.attributes('aria-expanded')).toBe('true')
   })
 
-  // ⚠ 点了之后弹窗要真的在 DOM 里：入口按钮与弹窗之间断一环，两道闸都不会响
+  /** 验证点击模板库入口后打开模板库弹窗。 */
   it('点模板库，模板库弹窗真的开了', async () => {
     stubList()
     const wrapper = await render()
@@ -463,6 +512,7 @@ describe('顶栏与工具条入口', () => {
     expect(wrapper.getComponent(TemplateLibraryDialog).props('open')).toBe(true)
   })
 
+  /** 验证点击侧栏新建项目按钮后打开新建项目弹窗。 */
   it('点侧栏的新建项目，新建项目弹窗真的开了', async () => {
     stubList()
     const wrapper = await render()
@@ -471,6 +521,7 @@ describe('顶栏与工具条入口', () => {
     expect(wrapper.getComponent(NewProjectDialog).props('open')).toBe(true)
   })
 
+  /** 验证仅有查看权限时隐藏新建大屏与导入入口。 */
   it('只有读权限时建屏与导入的入口都不画', async () => {
     signIn([PERMISSION_CODES.dashboardView])
     stubList()
@@ -485,7 +536,9 @@ describe('顶栏与工具条入口', () => {
   })
 })
 
+/** 项目行内重命名契约。 */
 describe('项目重命名', () => {
+  /** 验证提交重命名后更新项目并刷新项目列表。 */
   it('提交后写库并重拉项目列表', async () => {
     stubList()
     const update = vi
@@ -505,6 +558,7 @@ describe('项目重命名', () => {
     expect(dashboardApi.listProjects).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证重命名失败时向用户给出错误提示。 */
   it('写库失败时报错，不静默吞掉', async () => {
     stubList()
     vi.spyOn(dashboardApi, 'updateProject').mockRejectedValue(
@@ -522,7 +576,9 @@ describe('项目重命名', () => {
   })
 })
 
+/** 工作台弹窗回传事件处理契约。 */
 describe('弹窗回来的三条信号', () => {
+  /** 验证大屏变更事件同时刷新大屏与项目列表。 */
   it('改了大屏连项目一起重拉——侧栏的大屏计数要跟着变', async () => {
     stubList()
     const wrapper = await render()
@@ -534,6 +590,7 @@ describe('弹窗回来的三条信号', () => {
     expect(dashboardApi.listProjects).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证大屏变更后项目刷新失败时保持错误态。 */
   it('改了大屏后项目重拉失败要停在错误态，不能被大屏的成功盖掉', async () => {
     stubList()
     const wrapper = await render()
@@ -548,6 +605,7 @@ describe('弹窗回来的三条信号', () => {
     expect(dashboardApi.listDashboards).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证项目变更事件同时刷新项目与大屏列表。 */
   it('改了项目连大屏一起重拉——删掉当前项目后网格不能还留着它的屏', async () => {
     stubList()
     const wrapper = await render()
@@ -559,6 +617,7 @@ describe('弹窗回来的三条信号', () => {
     expect(dashboardApi.listDashboards).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证选中项目事件切换当前项目并加载其大屏。 */
   it('select-project 切到新项目并拉它的大屏', async () => {
     stubList()
     const wrapper = await render()
@@ -571,6 +630,7 @@ describe('弹窗回来的三条信号', () => {
     )
   })
 
+  /** 验证关闭事件关闭当前打开的弹窗。 */
   it('close 把开着的弹窗关掉', async () => {
     stubList()
     const wrapper = await render()
@@ -585,10 +645,12 @@ describe('弹窗回来的三条信号', () => {
   })
 })
 
+/** 大屏卡片操作联动契约。 */
 describe('卡片动作接线', () => {
   /**
-   * ⚠ 触发器必须在卡片里找：顶栏的主题切换器也是 `aria-haspopup="menu"`，
-   * 在整页范围内取第一个会开错那个浮层，而两边都不报错。
+   * 打开卡片更多操作菜单并点击指定菜单项。
+   * @param wrapper 组件挂载封装
+   * @param label 目标菜单项文案
    */
   async function pickMenu(wrapper: VueWrapper, label: string): Promise<void> {
     const trigger = wrapper
@@ -603,6 +665,7 @@ describe('卡片动作接线', () => {
     await flushPromises()
   }
 
+  /** 验证点击预览跳转到对应大屏运行页。 */
   it('预览跳到大屏运行页', async () => {
     stubList()
     const wrapper = await render()
@@ -613,6 +676,7 @@ describe('卡片动作接线', () => {
     })
   })
 
+  /** 验证点击编辑跳转到对应大屏编辑器。 */
   it('编辑跳到编辑器', async () => {
     stubList()
     const wrapper = await render()
@@ -623,6 +687,7 @@ describe('卡片动作接线', () => {
     })
   })
 
+  /** 验证确认创建副本后调用复制接口并刷新大屏与项目列表。 */
   it('创建副本调复制端点并重拉列表', async () => {
     stubList()
     const duplicate = vi
@@ -637,10 +702,10 @@ describe('卡片动作接线', () => {
       includePointBindings: true,
     })
     expect(dashboardApi.listDashboards).toHaveBeenCalledTimes(2)
-    // 多出一张屏，侧栏那一行的计数也要重拉
     expect(dashboardApi.listProjects).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证取消复制或导出选项弹窗时不发送写请求或导出请求。 */
   it.each(['创建副本', '导出 JSON'])('取消%s不发送请求', async (label) => {
     stubList()
     const duplicate = vi.spyOn(transferApi, 'duplicateDashboard')
@@ -658,6 +723,7 @@ describe('卡片动作接线', () => {
     )
   })
 
+  /** 验证确认删除大屏后调用删除接口并刷新项目列表。 */
   it('删除先二次确认再落库', async () => {
     stubList()
     const remove = vi
@@ -671,6 +737,7 @@ describe('卡片动作接线', () => {
     expect(dashboardApi.listProjects).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证取消删除确认时不调用删除接口。 */
   it('确认框点了取消就不删', async () => {
     stubList()
     confirmSpy.mockResolvedValue(false)
@@ -682,6 +749,7 @@ describe('卡片动作接线', () => {
     expect(remove).not.toHaveBeenCalled()
   })
 
+  /** 验证卡片行内重命名提交后调用更新接口。 */
   it('卡片重命名写库', async () => {
     stubList()
     const update = vi
@@ -696,6 +764,7 @@ describe('卡片动作接线', () => {
     expect(update).toHaveBeenCalledWith('d-1', { name: '新屏名' })
   })
 
+  /** 验证导出 JSON 文件采用约定的下划线字段格式。 */
   it('导出存盘的是线形 snake_case，不是内存里的 camelCase', async () => {
     stubList()
     vi.spyOn(transferApi, 'exportDashboard').mockResolvedValue({
@@ -713,8 +782,6 @@ describe('卡片动作接线', () => {
     wrapper.getComponent(PointBindingChoiceDialog).vm.$emit('submit', false)
     await flushPromises()
 
-    // ⚠ 存 camelCase 的包导回来会被 parseExportPackage 判成形状不对，
-    // 而那时候用户手里已经只剩这一份文件了
     const [data] = downloadJson.mock.calls[0] ?? []
     expect(data).toMatchObject({
       schema_version: 1,
@@ -724,6 +791,7 @@ describe('卡片动作接线', () => {
     expect(data).not.toHaveProperty('designWidth')
   })
 
+  /** 验证导出失败时弹出错误提示。 */
   it('导出失败时报错而不是静默无事发生', async () => {
     stubList()
     vi.spyOn(transferApi, 'exportDashboard').mockRejectedValue(
@@ -737,6 +805,7 @@ describe('卡片动作接线', () => {
   })
 })
 
+/** 验证跨页搜索、清除条件与翻页至末页的完整流程。 */
 it('跨页搜索并清除条件后可走到末页', async () => {
   stubList([project({ dashboardCount: 61 })])
   const list = vi.mocked(dashboardApi.listDashboards)
@@ -766,6 +835,7 @@ it('跨页搜索并清除条件后可走到末页', async () => {
   wrapper.unmount()
 })
 
+/** 验证搜索途中切换项目时取消旧请求并忽略过期响应。 */
 it('搜索尚未返回时切换项目，取消旧请求并拒绝迟到的结果', async () => {
   stubList()
   const list = vi.mocked(dashboardApi.listDashboards)
@@ -798,6 +868,7 @@ it('搜索尚未返回时切换项目，取消旧请求并拒绝迟到的结果'
   wrapper.unmount()
 })
 
+/** 验证项目列表请求失败时保持错误态而非空列表。 */
 it('项目请求失败时不把未知数量渲染为空列表或零个大屏', async () => {
   vi.spyOn(dashboardApi, 'listProjects').mockRejectedValue(new Error('离线'))
   const wrapper = await render()
@@ -807,6 +878,7 @@ it('项目请求失败时不把未知数量渲染为空列表或零个大屏', a
   wrapper.unmount()
 })
 
+/** 验证清除搜索筛选后复用已加载的同版本缩略图。 */
 it('清除筛选后复用同版本缩略图', async () => {
   vi.stubGlobal('IntersectionObserver', undefined)
   try {
@@ -828,8 +900,10 @@ it('清除筛选后复用同版本缩略图', async () => {
   }
 })
 
+/** 验证预览跳转未完成期间卡片展示打开中反馈。 */
 it('预览路由尚未完成时卡片立即反馈', async () => {
   stubList()
+  /** 结束挂起的路由跳转。 */
   let finish = () => {}
   push.mockReturnValueOnce(
     new Promise<void>((resolve) => {

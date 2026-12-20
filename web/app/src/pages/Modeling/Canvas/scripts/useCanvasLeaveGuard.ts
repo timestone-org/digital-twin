@@ -4,7 +4,10 @@ import { useWorkspaceGuard } from '@/features/workspace/useWorkspaceGuard'
 
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 
-/** 未保存的图只在内存中；取消离开时保留当前画布和撤销栈。 */
+/**
+ * 注册画布未保存变更的站内切换与关闭页面保护。
+ * @param isDirty 判断画布是否存在未保存修改的函数
+ */
 export function useCanvasLeaveGuard(isDirty: () => boolean): void {
   const confirm = useConfirm()
   useUnsavedGuard(isDirty)

@@ -1,4 +1,4 @@
-/** @fileoverview 批量建点与 CSV 更新：切批、独立幂等键、逐批反馈结果。 */
+/** @fileoverview 批量建点与 CSV 点位导入的分批提交与结果汇总。 */
 import type {
   CollectPointItemInput,
   CollectPointImportItemInput,
@@ -9,33 +9,41 @@ import * as collect from '@/api/collect'
 import { newIdempotencyKey } from '@/api/idempotency'
 import { describeError } from '@/composables/useAsyncList'
 
+/** 导入提交进度。 */
 export interface ImportProgress {
-  /** 已经提交完的条数（含失败批）。 */
+  /** 已提交完成的条数（含失败批）。 */
   done: number
   total: number
 }
 
+/** 单批导入失败信息。 */
 export interface ImportFailure {
-  /** 这一批在整份文件里的序号，从 1 开始。 */
+  /** 失败批在整份文件中的序号（从 1 开始）。 */
   batch: number
-  /** 这一批里的点位编码，供用户回文件里找。 */
+  /** 该批涉及的点位编码列表。 */
   codes: string[]
   message: string
 }
 
+/** 批量建点结果统计。 */
 export interface ImportOutcome {
   created: number
   failures: ImportFailure[]
-  /** 现场没确认过的寻址串条数。⚠ 它不是失败，但也绝不是「校过没问题」。 */
+  /** 未经现场确认的寻址串数量。 */
   unverified: number
 }
 
+/** CSV 增量导入结果统计。 */
 export interface CsvImportOutcome extends ImportOutcome {
   updated: number
   unchanged: number
 }
 
-/** 把一串点位按后端上限切批。 */
+/**
+ * 按指定大小将列表切分为多个批次。
+ * @param items 待分批的列表
+ * @param size 单批最大条数
+ */
 export function chunk<T>(
   items: readonly T[],
   size: number = COLLECT_POINT_BATCH_MAX,
@@ -48,10 +56,10 @@ export function chunk<T>(
 }
 
 /**
- * 逐批提交。
- * @param sourceId 数据源
- * @param items 全部要建的点位
- * @param onProgress 每批结束回调一次，供界面走进度条
+ * 分批提交新增点位并汇总成功数与失败批。
+ * @param sourceId 目标数据源 ID
+ * @param items 待创建的点位列表
+ * @param onProgress 每批完成后的进度回调
  */
 export async function importPoints(
   sourceId: string,
@@ -84,7 +92,13 @@ export async function importPoints(
   return outcome
 }
 
-/** CSV 按编码新增或更新，逐批报告结果。 */
+/**
+ * 分批提交 CSV 点位新增或更新并汇总结果。
+ * @param sourceId 目标数据源 ID
+ * @param items 待导入的点位列表
+ * @param onProgress 每批完成后的进度回调
+ * @param isSkippingExisting 是否跳过已存在的点位编码
+ */
 export async function importCsvPoints(
   sourceId: string,
   items: readonly CollectPointImportItemInput[],

@@ -14,6 +14,7 @@ from platform_server.apps.modeling.services.artifact_store import (
 
 
 def test_defaultdict_round_trips_but_unknown_collections_are_refused() -> None:
+    """验证 defaultdict 可往返序列化而未授权容器类型被拒绝。"""
     sealed = seal(defaultdict(list, {"training": [1, 2]}))
     restored: object = load(
         sealed.payload,
@@ -34,11 +35,13 @@ def test_defaultdict_round_trips_but_unknown_collections_are_refused() -> None:
 
 
 def test_plain_artifact_omits_unrelated_booster_versions() -> None:
+    """验证普通模型制品仅记录基础运行库版本。"""
     assert set(runtime_versions()) == {"numpy", "sklearn"}
     assert set(seal({"training": [1, 2]}).runtime) == {"numpy", "sklearn"}
 
 
 def test_native_ordered_dictionary_preserves_key_order() -> None:
+    """验证 OrderedDict 反序列化后保留原有键顺序。"""
     sealed = seal(OrderedDict([("second", 2), ("first", 1)]))
     restored: object = load(
         sealed.payload,

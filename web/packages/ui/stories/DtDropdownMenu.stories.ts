@@ -1,6 +1,5 @@
 /**
- * @fileoverview DtDropdownMenu 的展示：图标项、危险项、禁用项、对齐方式、
- * 自定义触发器与「表格行尾的更多操作」这个最常见的用法。
+ * @fileoverview 动作菜单组件（DtDropdownMenu）的展示场景，涵盖菜单项形态、对齐方式、尺寸、自定义触发器、表格行尾操作与禁用状态。
  */
 import { ref } from 'vue'
 import { DT_SIZES } from '@dt/contracts'
@@ -8,6 +7,7 @@ import type { DtMenuItem } from '@dt/contracts'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { DtButton, DtDropdownMenu, DtNotice, DtTag } from '../src'
 
+// 包含图标、禁用项与危险项的示例菜单数据
 const ITEMS: DtMenuItem[] = [
   { value: 'edit', label: '编辑', icon: 'pencil' },
   { value: 'export', label: '导出点位表', icon: 'upload' },
@@ -21,6 +21,7 @@ const ITEMS: DtMenuItem[] = [
   { value: 'delete', label: '删除', icon: 'trash', danger: true },
 ]
 
+// 纯文字示例菜单数据
 const PLAIN_ITEMS: DtMenuItem[] = [
   { value: 'a', label: '复制通道 ID' },
   { value: 'b', label: '复制点位路径' },
@@ -59,11 +60,13 @@ const meta = {
 } satisfies Meta<typeof DtDropdownMenu>
 
 export default meta
+/** 动作菜单组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtDropdownMenu, DtNotice },
+    /** 初始化演练场最近选择的菜单项文案。 */
     setup() {
       const picked = ref('')
       return { args, picked }
@@ -171,6 +174,7 @@ export const 自定义触发器: Story = {
 export const 表格行尾: Story = {
   render: (args) => ({
     components: { DtButton, DtDropdownMenu, DtNotice, DtTag },
+    /** 初始化表格行尾示例行数据与操作日志。 */
     setup() {
       const log = ref('')
       const rows = [

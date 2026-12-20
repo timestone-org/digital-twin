@@ -1,12 +1,5 @@
 <script setup lang="ts" generic="TRow extends { id: string }">
-/**
- * @fileoverview DtDataView —— 同一份数据的表格 / 卡片两种呈现，可就地切换。
- * `columns` 是表格的唯一真源；`cell-<key>` 插槽默认同时喂两种视图，而 `card`
- * 插槽给了就整张卡改由调用方渲染。
- * ⚠ 用 `card` 的页面等于把同一份数据的标记写了两份，「表格里改了、卡片里忘了
- * 改」这份漂移风险就落在页面上——两种视图不同屏，评审也看不出来。凡两种视图
- * 都要出现、且不止一个元素的片段，页面必须抽成子组件供两处共用。
- */
+/** @fileoverview 数据视图组件，支持表格与卡片两种展示模式及切换、选择和分页。 */
 import { computed, h } from 'vue'
 import type { FunctionalComponent } from 'vue'
 import type {
@@ -26,35 +19,26 @@ import DtSegmented from '../DtSegmented/DtSegmented.vue'
 import DtTable from '../DtTable/DtTable.vue'
 import type { DtDataViewSelection } from './selection'
 
+/** 数据视图的布局与展示配置。 */
 export interface DtDataViewLayout {
   minWidth?: string | undefined
-  /**
-   * 表格视图按 `column.width` 严格排布。列数多、又有一列长文本时必须开——
-   * 不开的话浏览器按内容重排，写好的列宽形同虚设（细节见 DtTable）。
-   */
+  /** 是否严格按列配置宽度排布表格。 */
   fixedLayout?: boolean | undefined
-  /** 外层已有卡片时，关闭表格面板的背景与描边。 */
+  /** 是否为表格视图包裹卡片外观。 */
   tableCard?: boolean | undefined
-  /** 关掉内置切换器：多块数据共用页面上一个切换器时用。 */
+  /** 是否显示内置的视图切换器。 */
   toggle?: boolean | undefined
-  /** 卡片视图每行**最多**几张。够宽才铺满，窄了自己降列；`'auto'` 按最小宽度铺满容器。 */
+  /** 卡片视图每行最多展示的列数。 */
   cardColumns?: 1 | 2 | 3 | 4 | 'auto' | undefined
-  /**
-   * 一张卡还读得下去的最小宽度。轨道窄到这个值就少铺一列，
-   * 所以它决定的是「什么时候降列」，不是卡片的实际宽度。
-   */
+  /** 单张卡片的最小可读宽度。 */
   cardMinWidth?: string | undefined
-  /**
-   * 吃满外层给的高度、超出部分在内部滚动，工具条与分页器不跟着滚。
-   * 关掉它按内容高度渲染——一页里若干个分组各一张小表时要的是后者。
-   */
+  /** 是否填满父容器高度并在内部滚动。 */
   fill?: boolean | undefined
 }
 
 /**
- * 卡片外壳：可选时包一层留出复选框位，否则卡片直接铺进网格，卡片本体因此只写一份。
- * ⚠ 包装层的留位样式是 scoped 的，靠函数组件根节点继承父级 scoped id 才落得上。
- * @param selectable 是否带复选框位
+ * 为可选卡片包裹选择态布局容器。
+ * @param shellProps 外壳属性
  */
 const CardShell: FunctionalComponent<{ selectable: boolean }> = (
   shellProps,
@@ -73,11 +57,11 @@ const props = withDefaults(
     loading?: boolean | undefined
     error?: string | null | undefined
     sort?: DtTableSort | null | undefined
-    /** 空态文案。三态里只有「空」需要业务措辞，加载与出错是通用的。 */
+    /** 空态展示文案与图标配置。 */
     empty?: DtDataViewEmpty | undefined
-    /** 呈现方式：这四项都是「怎么摆」，不是「摆什么」。 */
+    /** 视图布局与呈现选项。 */
     layout?: DtDataViewLayout | undefined
-    /** 给了才渲染分页器；不分页的用法不能凭空多出一条。 */
+    /** 分页配置；未提供时不显示分页器。 */
     pagination?: DtPaginationState | null | undefined
     selection?: DtDataViewSelection<TRow> | undefined
   }>(),
@@ -92,13 +76,7 @@ const props = withDefaults(
   },
 )
 
-/**
- * 只有「还没有东西可显示」时才让加载态盖住整块。
- *
- * ⚠ 手里已经有行还盖，一次后台轮询就会把整张表闪掉换成转圈：会话表、模型表
- * 这类每几秒刷一次的页面会一直在闪，而闪的那一下既读不到也点不着。刷新是不是
- * 在进行中，由各页工具条上自己的刷新键去说。
- */
+/** 仅在无现有数据时显示整块首次加载态。 */
 const isFirstLoad = computed(() => props.loading && props.rows.length === 0)
 
 const empty = computed(() => ({
@@ -108,10 +86,9 @@ const empty = computed(() => ({
 }))
 
 /**
- * 取调用方给的值，没给就用缺省。抽成函数不是为了短，是为了每加一项 layout
- * 都不必再往这个 computed 里塞一个分支——它已经顶到复杂度上限了。
- * @param given 调用方传的值
- * @param fallback 缺省值
+ * 返回给定值或缺失时的回退默认值。
+ * @param given 传入的值
+ * @param fallback 默认回退值
  */
 function orDefault<T>(given: T | undefined, fallback: T): T {
   return given ?? fallback
@@ -139,12 +116,16 @@ const emit = defineEmits<{
   'update:selectedIds': [value: string[]]
 }>()
 
+// 内置多选列定义
 const SELECTION_COLUMN: DtDataColumn = {
   key: '__selection',
   label: '选择',
   width: '3rem',
 }
-/** 操作列没说贴不贴时缺省贴右：窄屏横向滚动时行内操作不许被挤出视口。 */
+/**
+ * 为未指定固定方向的操作列设置右侧固定。
+ * @param column 数据列定义
+ */
 function withActionsSticky(column: DtDataColumn): DtDataColumn {
   if (column.card !== 'actions' || column.sticky !== undefined) return column
   return { ...column, sticky: 'end' }
@@ -168,6 +149,11 @@ const pageSelection = computed(() => {
   }
 })
 
+/**
+ * 批量更新当前页指定记录的选中状态。
+ * @param ids 待更新的记录标识集合
+ * @param isSelected 目标选中状态
+ */
 function updateSelection(ids: readonly string[], isSelected: boolean): void {
   const selection = props.selection
   if (selection === undefined || selectionLocked.value) return
@@ -183,10 +169,18 @@ function updateSelection(ids: readonly string[], isSelected: boolean): void {
   if (changed) emit('update:selectedIds', [...next])
 }
 
+/**
+ * 切换当前页全部记录的选中状态。
+ * @param isSelected 目标选中状态
+ */
 function selectPage(isSelected: boolean): void {
   updateSelection(pageIds.value, isSelected)
 }
 
+/**
+ * 生成指定数据行选择框的可访问名称。
+ * @param row 目标数据行
+ */
 function selectionLabel(row: TRow): string {
   return `选择 ${props.selection?.rowLabel?.(row) ?? row.id}`
 }
@@ -195,26 +189,29 @@ defineSlots<{
   toolbar?: () => unknown
   summary?: () => unknown
   pagination?: () => unknown
-  /** 卡片视图里的一张卡。给了就整张卡由调用方渲染，不给走内置 DtDataCard。 */
+  /** 自定义卡片视图的单卡内容插槽。 */
   card?: (props: { row: TRow; index: number }) => unknown
   [key: `cell-${string}`]: (props: { row: TRow; index: number }) => unknown
 }>()
 
+// 视图切换分段选项
 const VIEW_OPTIONS: readonly DtSegmentedOption[] = [
   { value: 'table', label: '表格视图', icon: 'table', iconOnly: true },
   { value: 'card', label: '卡片视图', icon: 'layout-grid', iconOnly: true },
 ]
 
 /**
- * 插槽名要在 `v-for` 里现算，而动态插槽名写在属性名位置、不能带反引号，
- * 只能走函数。
+ * 生成指定列对应的单元格插槽名称。
  * @param key 列标识
  */
 function cellSlot(key: string): `cell-${string}` {
   return `cell-${key}`
 }
 
-/** DtSegmented 抛的是 string，用窄化收口而不是 `as` 断言。 */
+/**
+ * 校验并派发视图切换模式。
+ * @param value 切换后的视图标识
+ */
 function onView(value: string): void {
   if (value === 'table' || value === 'card') emit('update:view', value)
 }
@@ -228,7 +225,7 @@ const metaColumns = computed(() =>
 const actionsColumn = computed(() =>
   props.columns.find((column) => column.card === 'actions'),
 )
-/** 卡片正文里逐行铺开的字段。没标 card 的列默认落到这里。 */
+/** 筛选展示在卡片正文中的字段列。 */
 const fieldColumns = computed(() =>
   props.columns.filter(
     (column) => column.card === undefined || column.card === 'field',
@@ -278,7 +275,6 @@ const fieldColumns = computed(() =>
       </div>
     </div>
 
-    <!-- 三态统一由 DtPageState 给；空态从 rows 推导，不另开会和数据打架的 prop -->
     <component
       :is="layout.tableCard ? DtCard : 'div'"
       v-if="view === 'table'"
@@ -348,7 +344,6 @@ const fieldColumns = computed(() =>
         :class="`is-cols-${layout.cardColumns}`"
         :style="{ '--dt-card-min': layout.cardMinWidth }"
       >
-        <!-- 走插槽的后备内容而不是双分支：两条路径不会同时存在 -->
         <template v-for="(row, index) in rows" :key="row.id">
           <CardShell :selectable="selection !== undefined">
             <div

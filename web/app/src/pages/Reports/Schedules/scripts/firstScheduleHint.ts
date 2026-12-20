@@ -1,8 +1,16 @@
-/** @fileoverview 定时规则首次调度的最近完整报告期，与服务端 due_period 对齐。 */
+/** @fileoverview 计算定时规则首次调度将生成的最近完整报告期提示文案。 */
 import type { ReportTemplateSummary } from '@dt/contracts'
 import { validateScheduleFields } from './scheduleForm'
 
+/** 报告周期粒度类型。 */
 type Grain = ReportTemplateSummary['granularity']
+/**
+ * 计算参考日期对应的上一完整报告期标识。
+ * @param grain 报告周期粒度
+ * @param year 参考年份
+ * @param month 参考月份
+ * @param day 参考日期
+ */
 function previous(
   grain: Grain,
   year: number,
@@ -20,11 +28,12 @@ function previous(
   return date.toISOString().slice(0, grain === 'day' ? 10 : 7)
 }
 
-/** 不虚构执行时刻，首次调度补最近已经到期的一期。
- * @param grain 周期
- * @param delay 期末延迟小时数
- * @param timezone 服务业务时区
- * @param now 当前时间
+/**
+ * 根据周期、延迟与时区生成首次调度目标报告期提示文案。
+ * @param grain 报告周期粒度
+ * @param delay 期末延迟小时数文本
+ * @param timezone 业务时区标识
+ * @param now 参考时间戳（毫秒）
  */
 export function firstScheduleHint(
   grain: Grain,
@@ -41,6 +50,10 @@ export function firstScheduleHint(
     month: 'numeric',
     day: 'numeric',
   }).formatToParts(now - hours * 3600000)
+  /**
+   * 读取格式化日期部件中的指定数值字段。
+   * @param key 日期部件键名
+   */
   const read = (key: string) => Number(local.find((p) => p.type === key)?.value)
   const period = previous(grain, read('year'), read('month'), read('day'))
   return (

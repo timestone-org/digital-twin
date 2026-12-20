@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 路由规则的卡片形态。
- * ⚠ 顺序即语义（首条命中即终局），而卡片按宽度铺成多列后，「排在哪」这件事
- * 网格本身已经表达不了了——判定序**只由**左上角的 `#n` 承载，它不是装饰。
- * 卡上因此有两个不同的数字：`#n` 是「第几个被检查」，priority 是「凭什么排在这」。
+ * @fileoverview 路由规则卡片组件，展示判定顺序、匹配信息、所需权限及操作入口。
  */
 import { computed } from 'vue'
 import type { RouteRule } from '@dt/contracts'
@@ -24,7 +21,6 @@ const emit = defineEmits<{
   remove: [rule: RouteRule]
 }>()
 
-// 停用的规则整卡下沉，与用户页的停用账号共用同一套变量
 const cardVars = computed<Readonly<Record<string, string>>>(() =>
   props.rule.is_enabled ? {} : INACTIVE_CARD_VARS,
 )
@@ -56,15 +52,12 @@ const cardVars = computed<Readonly<Record<string, string>>>(() =>
         <h2 class="m-0 mt-1 min-w-0 text-sm font-semibold">
           <RulePattern :rule="rule" wrap />
         </h2>
-        <!-- 副标识缺席也占一行：与用户卡、角色卡同一句式，链节间距才均匀 -->
         <p class="m-0 mt-1 truncate text-2xs text-text-disabled">
           {{ rule.description || '未填写描述' }}
         </p>
       </div>
     </template>
 
-    <!-- 两条事实同一种排法：标签靠左、取值靠右。码多会换行，靠右对齐让它们
-         始终贴着取值列，不会在标签下方铺开把两行读成一行 -->
     <div class="flex flex-1 flex-col gap-2">
       <div class="flex items-baseline justify-between gap-3">
         <span class="shrink-0 text-3xs text-text-disabled">需要权限</span>
@@ -107,7 +100,6 @@ const cardVars = computed<Readonly<Record<string, string>>>(() =>
     background: var(--surface-sunken);
   }
 
-  // 虚线节点 = 这一站被跳过；形状通道，不依赖颜色
   &--off &__step {
     border-style: dashed;
     color: var(--text-disabled);

@@ -1,7 +1,5 @@
 /**
- * @fileoverview 画布拖动的算术与监听装配：8 向缩放、多选整体位移、吸附与参考线、
- * 换父时的坐标换算。一律按**本层**设计像素算，屏幕位移由调用方先除掉生效倍率。
- * ⚠ 吸附阈值也要除倍率：不除的话缩到 25% 时吸附圈在屏幕上只剩四分之一，基本吸不上。
+ * @fileoverview 画布拖动几何计算与指针监听管理，覆盖缩放、多选位移、吸附参考线及跨容器换父换算。
  */
 
 import type { Ref } from 'vue'
@@ -25,9 +23,9 @@ import {
   type SnapConfig,
 } from '@/features/dashboard/canvasSnap'
 
-/** 起手时认定「真的在拖」的位移下限（设计像素）：原地单击不算拖动。 */
-const MOVED_EPS_PX = 0.5
+const MOVED_EPS_PX = 0.5 // 判定为有效拖动的最小位移阈值（设计像素）
 
+/** 画布拖动操作类型。 */
 export type DragKind = 'move' | 'resize'
 
 /** 一个被拖的节点：几何是**本层**局部值，原点与边界用来做绝对坐标换算与夹边。 */
@@ -98,6 +96,7 @@ export interface DragInput {
   threshold: number
 }
 
+/** 拖动交互的配置选项。 */
 export interface CanvasDragOptions {
   /** 当前生效倍率：屏幕位移与吸附阈值都要除它。 */
   scale: () => number
@@ -142,6 +141,7 @@ export interface DragReadout {
   top: number
 }
 
+/** 拖动会话的运行时容器与状态引用。 */
 export interface CanvasDrag {
   isDragging: Ref<boolean>
   guides: Ref<GuideLine[]>
@@ -154,11 +154,21 @@ export interface CanvasDrag {
   stop: () => void
 }
 
+/**
+ * 将数值钳制到指定闭区间内。
+ * @param value 待限制的数值
+ * @param low 下界
+ * @param high 上界
+ */
 function clamp(value: number, low: number, high: number): number {
   return Math.min(Math.max(value, low), Math.max(low, high))
 }
 
-/** 本层局部几何 → 画布绝对矩形。 */
+/**
+ * 将节点局部几何转换为画布绝对矩形。
+ * @param item 拖动节点项
+ * @param box 局部几何矩形
+ */
 function absRect(item: DragItem, box: NodeBox): ModuleRect {
   return {
     left: item.originX + box.x,
@@ -168,12 +178,20 @@ function absRect(item: DragItem, box: NodeBox): ModuleRect {
   }
 }
 
-/** 位移是否已经大到该算「拖动」而不是「单击」。 */
+/**
+ * 判断位移是否超过单击阈值并构成有效拖动。
+ * @param dx 横向位移（设计像素）
+ * @param dy 纵向位移（设计像素）
+ */
 export function hasMoved(dx: number, dy: number): boolean {
   return Math.abs(dx) > MOVED_EPS_PX || Math.abs(dy) > MOVED_EPS_PX
 }
 
-/** 一帧的新几何。 */
+/**
+ * 计算单帧拖动后的各节点几何与参考线。
+ * @param session 当前拖动会话
+ * @param input 本帧指针位移与修饰键输入
+ */
 export function computeDrag(
   session: DragSession,
   input: DragInput,
@@ -184,7 +202,12 @@ export function computeDrag(
     : resizeDrag(session, input)
 }
 
-/** 一根轴吸附后的落点：参考线命中优先，未命中退回步进吸附。 */
+/**
+ * 返回单轴吸附后的最终坐标值。
+ * @param raw 原始坐标值
+ * @param hitDelta 参考线命中的偏移量，未命中为 null
+ * @param stepped 步进吸附后的坐标值
+ */
 function snappedAxis(
   raw: number,
   hitDelta: number | null,
@@ -194,9 +217,9 @@ function snappedAxis(
 }
 
 /**
- * 位移一帧：参考线命中的轴优先吸边线，未命中的轴退回步进吸附；
- * 锚点吸完的净位移原样施加到其余项，各自再夹回自己那一层。
- * Shift 锁主轴：位移绝对值大的轴生效，另一轴回起点（起点值原样保留，绕过吸附）。
+ * 计算位移模式下单帧的新节点几何与参考线。
+ * @param session 当前拖动会话
+ * @param input 本帧指针位移与修饰键输入
  */
 function moveDrag(session: DragSession, input: DragInput): DragResult {
   const anchor = session.anchor
@@ -240,7 +263,11 @@ function moveDrag(session: DragSession, input: DragInput): DragResult {
   }
 }
 
-/** 锚点的净位移摊到每个同行项上，各自夹回自己那一层。 */
+/**
+ * 将锚点净位移同步应用到其余拖动项并限制在各自容器边界内。
+ * @param session 当前拖动会话
+ * @param placed 锚点吸附夹边后的几何
+ */
 function spreadDelta(
   session: DragSession,
   placed: NodeBox,
@@ -270,7 +297,11 @@ function spreadDelta(
   return rects
 }
 
-/** 缩放一帧：只有正在动的那条边参与吸附，参考线同样只比对那条边。 */
+/**
+ * 计算缩放模式下单帧的新节点几何与参考线。
+ * @param session 当前拖动会话
+ * @param input 本帧指针位移与修饰键输入
+ */
 function resizeDrag(session: DragSession, input: DragInput): DragResult {
   const anchor = session.anchor
   const base = {
@@ -318,9 +349,9 @@ function resizeDrag(session: DragSession, input: DragInput): DragResult {
 }
 
 /**
- * 钉位节点横向铺满、纵向只留一条边能动：钉顶的 y 恒 0，钉底的下沿恒贴本层底边。
- * ⚠ 高度改了 y 必须跟着算：只写 h 的话页脚被拉高时是向下长的，下沿掉出画布，
- * 而画布上只看得见「页脚变矮了一截」。
+ * 将钉位节点约束为横向铺满且纵向贴合对应边缘。
+ * @param anchor 被拖动节点项
+ * @param rect 计算后的几何矩形
  */
 function pinnedBox(anchor: DragItem, rect: NodeBox): NodeBox {
   if (anchor.pinnedEdge === null) return rect
@@ -334,8 +365,11 @@ function pinnedBox(anchor: DragItem, rect: NodeBox): NodeBox {
 }
 
 /**
- * 主导维先定，另一维按起手宽高比导出；最小边先等比放大兜底，
- * 再按被钉住的对边等比缩回本层边界。位置：动起始边的把结束边钉在原处。
+ * 按起始宽高比与容器边界约束缩放后的几何矩形。
+ * @param anchor 被拖动节点项
+ * @param dir 缩放方向向量
+ * @param raw 未约束的原始几何矩形
+ * @param xLed 是否以水平方向作为主导轴
  */
 function ratioBox(
   anchor: DragItem,
@@ -364,8 +398,9 @@ function ratioBox(
 }
 
 /**
- * Shift 缩放一帧：按**起手时**的宽高比锁定。主导轴 = 边手柄所在的轴，
- * 角手柄取相对位移（|d|/边长）更大的轴；吸附与参考线整套让位——吸完的边凑不出精确比例。
+ * 计算等比锁定缩放模式下单帧的新节点几何。
+ * @param session 当前拖动会话
+ * @param input 本帧指针位移与修饰键输入
  */
 function ratioResize(session: DragSession, input: DragInput): DragResult {
   const anchor = session.anchor
@@ -395,7 +430,14 @@ function ratioResize(session: DragSession, input: DragInput): DragResult {
   return { rects: new Map([[anchor.nodeId, placed]]), guides: [] }
 }
 
-/** 参考线命中时改写正在动的那条边，优先级高于步进吸附。 */
+/**
+ * 按参考线吸附命中结果调整缩放中的活动边。
+ * @param anchor 被拖动节点项
+ * @param dir 缩放方向向量
+ * @param raw 未吸附的原始几何矩形
+ * @param hit 智能吸附命中偏移
+ * @param rect 步进吸附后的候选几何矩形
+ */
 function smartEdges(
   anchor: DragItem,
   dir: ResizeDir,
@@ -466,7 +508,10 @@ export interface DragRuntime {
   listeners: AbortController | null
 }
 
-/** 收掉这一次拖动：监听、会话与几处提示状态一起清干净。 */
+/**
+ * 释放当前拖动会话的监听、会话引用及提示状态。
+ * @param runtime 拖动运行时状态
+ */
 export function stopDrag(runtime: DragRuntime): void {
   runtime.listeners?.abort()
   runtime.listeners = null
@@ -477,7 +522,12 @@ export function stopDrag(runtime: DragRuntime): void {
   runtime.hoverContainerId.value = null
 }
 
-/** 这一帧的新几何：屏幕位移与吸附阈值都先除掉生效倍率。 */
+/**
+ * 根据指针事件计算当前拖动帧的几何与参考线。
+ * @param runtime 拖动运行时状态
+ * @param current 当前拖动会话
+ * @param event 指针事件
+ */
 function dragFrame(
   runtime: DragRuntime,
   current: DragSession,
@@ -497,7 +547,11 @@ function dragFrame(
   })
 }
 
-/** 这一帧的浮标数据；锚点矩形不在结果里（不该发生）时为 null。 */
+/**
+ * 根据当前帧结果生成拖动几何浮标数据。
+ * @param session 当前拖动会话
+ * @param result 本帧拖动计算结果
+ */
 function readoutOf(
   session: DragSession,
   result: DragResult,
@@ -515,6 +569,13 @@ function readoutOf(
   }
 }
 
+/**
+ * 向外部回调上报本帧或最终的节点几何变更。
+ * @param runtime 拖动运行时状态
+ * @param current 当前拖动会话
+ * @param rects 各节点的新几何映射
+ * @param isContinuous 是否为拖动过程中的连续更新
+ */
 function reportDrag(
   runtime: DragRuntime,
   current: DragSession,
@@ -531,7 +592,12 @@ function reportDrag(
   }
 }
 
-/** 落点命中的新父层；不换父时为 null。批量拖动与钉位节点一律不换父。 */
+/**
+ * 判断当前指针位置是否命中可换父的新容器层。
+ * @param runtime 拖动运行时状态
+ * @param current 当前拖动会话
+ * @param event 指针事件
+ */
 function dropOf(
   runtime: DragRuntime,
   current: DragSession,
@@ -546,18 +612,28 @@ function dropOf(
   return target
 }
 
+/**
+ * 处理拖动过程中的指针移动事件并更新提示与几何。
+ * @param runtime 拖动运行时状态
+ * @param event 指针移动事件
+ */
 function onDragMove(runtime: DragRuntime, event: PointerEvent): void {
   const current = runtime.session
   if (current === null) return
   const result = dragFrame(runtime, current, event)
   runtime.guides.value = result.guides
-  // 原地未动不出浮标：单击不该闪一下读数
   runtime.readout.value = current.moved ? readoutOf(current, result) : null
   runtime.hoverContainerId.value =
     dropOf(runtime, current, event)?.parentId ?? null
   reportDrag(runtime, current, result.rects, true)
 }
 
+/**
+ * 处理拖动结束或取消事件并提交最终结果。
+ * @param runtime 拖动运行时状态
+ * @param event 指针抬起或取消事件
+ * @param isCancelled 是否因系统中断取消
+ */
 function onDragFinish(
   runtime: DragRuntime,
   event: PointerEvent,
@@ -566,7 +642,6 @@ function onDragFinish(
   const current = runtime.session
   if (current === null) return
   const result = dragFrame(runtime, current, event)
-  // 原地单击：什么都没动，别记一笔撤销
   if (current.kind === 'move' && !current.moved) {
     if (current.wasMulti) runtime.options.onCollapse(current.anchor.nodeId)
     else if (
@@ -595,7 +670,11 @@ function onDragFinish(
   stopDrag(runtime)
 }
 
-/** 起一次拖动：先收掉上一次，再把这一次的监听挂上。 */
+/**
+ * 结束旧会话并启动新的拖动会话与全局指针监听。
+ * @param runtime 拖动运行时状态
+ * @param next 新的拖动会话配置
+ */
 export function startDrag(runtime: DragRuntime, next: DragSession): void {
   stopDrag(runtime)
   const controller = new AbortController()
@@ -608,7 +687,11 @@ export function startDrag(runtime: DragRuntime, next: DragSession): void {
   })
 }
 
-/** 一次拖动的三个 window 监听，生死全交给传进来的 controller。 */
+/**
+ * 注册拖动过程所需的全局指针移动、抬起与取消监听。
+ * @param controller 用于统一注销监听的控制器
+ * @param handlers 移动与结束回调集合
+ */
 export function listenDrag(
   controller: AbortController,
   handlers: {
@@ -623,7 +706,6 @@ export function listenDrag(
     (event: PointerEvent) => handlers.finish(event, false),
     { signal },
   )
-  // ⚠ pointercancel 也要收尾：系统抢走指针时不会再发 pointerup
   window.addEventListener(
     'pointercancel',
     (event: PointerEvent) => handlers.finish(event, true),

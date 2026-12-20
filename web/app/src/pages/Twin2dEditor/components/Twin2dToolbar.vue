@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 2D 孪生编辑器的顶栏动作：撤销重做、适应画布、尺寸对齐、诊断计数与保存。
- * 挂在 `AppShell` 的 actions 插槽里，使用 DtToolbar 按宽度自动收纳低优项。
+ * @fileoverview 2D 孪生编辑器顶栏工具条，提供撤销重做、画布适配、尺寸对齐、诊断计数与保存操作。
  */
 import type { DtToolbarItem } from '@dt/contracts'
 import { DtButton, DtIconButton, DtToolbar } from '@dt/ui'
@@ -15,10 +14,7 @@ const props = defineProps<{
   canUndo: boolean
   canRedo: boolean
   issueCount: number
-  /**
-   * 当前上屏的倍率读数；空串 = 还不知道这块在大屏上占多大，那一档整个不摆。
-   * ⚠ 只收算好的一句话，不收尺寸自己算：倍率的算法归 `stageFit` 一份。
-   */
+  /** 当前倍率与大屏尺寸对比文案；为空时隐藏对齐按钮。 */
   parityText: string
   /** 已经是 1:1；对齐那一下没有可做的事。 */
   parityExact: boolean
@@ -97,6 +93,10 @@ const toolbarItems = computed<DtToolbarItem[]>(() => [
   },
 ])
 
+/**
+ * 处理溢出菜单中的工具项点击。
+ * @param item 选中的工具项
+ */
 function onOverflowSelect(item: DtToolbarItem): void {
   if (item.id === 'alignCell') emit('alignCell')
   else if (item.id === 'cropContent') emit('cropToContent')

@@ -1,13 +1,4 @@
-"""长期记忆这一路来源：记一条、查最像的几条（ADR-0030）。
-
-⚠ 单独一路 provider 而不是塞进 `server.py`：它依赖的是仓储与嵌入档，不是
-platform 的业务面；而且 `server.py` 已经贴着模块行数闸。加一路来源 = 加一个
-文件 + 注册表一行，这正是层 5 那道接缝的用途（ADR-0029）。
-
-⚠ **归属者从签名身份头取，绝不从模型的入参取。** 模型自报一个别人的 owner_id
-就能读到别人记的东西——那正是本模块唯一的安全条款要防的（ADR-0030 决策四）。
-头是边缘注入并签名的，进到这里之前已经验过。
-"""
+"""长期记忆工具：保存与检索当前用户的长期记忆条目。"""
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -26,20 +17,14 @@ from llmcore.tools.shapes import (
     string_schema,
 )
 
-# 一个工具的实现：收一袋参数，给一份结果
-ToolHandler = Callable[[dict[str, Any]], Awaitable[Any]]
+ToolHandler = Callable[[dict[str, Any]], Awaitable[Any]]  # 工具异步处理函数类型
 
-MAX_TITLE_CHARS = 200
-MAX_BODY_CHARS = 2000
-DEFAULT_LIMIT = 5
-MAX_LIMIT = 20
+MAX_TITLE_CHARS = 200  # 标题最大字符数
+MAX_BODY_CHARS = 2000  # 正文最大字符数
+DEFAULT_LIMIT = 5  # 默认检索条数
+MAX_LIMIT = 20  # 单次检索条数上限
 
-# ⚠ 本期只写 `user` 档。`project` 在库里与 `Scope` 里都留着，但工具不收它：
-# 助手是纯消费方，项目 id 只能问 platform 要，而模型自报的那个不可信
-# （上游也没有「按 id 读一个大屏」的端点，翻第一页清单碰运气不算可信来源）。
-# 放开它要先补一次 platform 侧的授权校验——在那之前，宁可少一档也不写错归属。
-
-MEMORY_SPECS: tuple[ToolSpec, ...] = (
+MEMORY_SPECS: tuple[ToolSpec, ...] = (  # 长期记忆工具规格
     ToolSpec(
         name="memory.remember",
         description=(
@@ -87,47 +72,33 @@ MEMORY_SPECS: tuple[ToolSpec, ...] = (
 
 @dataclass(frozen=True)
 class MemoryTools:
-    """长期记忆这一路来源：规格与实现收在同一个对象上。
+    """长期记忆工具提供方。"""
 
-    按请求造——它握着这一次的签名身份头，而归属者从那里取。
-    """
-
-    # ⚠ 依赖 port 而不是具体仓储：换实现（将来的 pgvector）不动这里，
-    # 用例也注得进假件。没接上时是 `None`——规格照样进表（见 `tools/registry.py`
-    # 的理由），由 `run` 抛一句点名的错，而不是让两份清单漂开
     store: LongTermStore | None = None
     headers: dict[str, str] = field(default_factory=dict[str, str])
 
-    # 这一路在注册表里的名字。⚠ 不加类型标注：加了它就成了 dataclass 字段，
-    # 出现在构造签名里，而调用点没有任何理由去改它
-    name = "memory"
+    name = "memory"  # 注册表中的来源名
 
     def specs(self) -> tuple[ToolSpec, ...]:
-        """这一路提供哪些工具。"""
+        """返回长期记忆工具规格。"""
         return MEMORY_SPECS
 
     async def run(self, name: str, arguments: dict[str, Any]) -> Any:
-        """按名字跑一个。认不出就抛。
-
-        Args: name, arguments。
-        """
+        """按工具名执行长期记忆工具。Args: name, arguments。"""
         run = self._handlers().get(name)
         if run is None:
             raise UnknownTool(f"没有这个工具：{name}")
         return await run(arguments)
 
     def _handlers(self) -> dict[str, ToolHandler]:
-        """工具名 → 实现。
-
-        ⚠ 查表而不是一串 `if`，与 `server.py` 同一口径：契约闸逐路读这张表来
-        回答「规格里有而没人实现的是哪个」，`if` 串它读不出来。
-        """
+        """返回工具名到处理函数的映射。"""
         return {
             "memory.remember": self._remember,
             "memory.search": self._search,
         }
 
     async def _remember(self, arguments: dict[str, Any]) -> Any:
+        """保存当前用户的长期记忆条目。Args: arguments。"""
         store = self._store()
         owner = self._owner()
         title = _text(arguments, "title")[:MAX_TITLE_CHARS]
@@ -149,6 +120,7 @@ class MemoryTools:
         }
 
     async def _search(self, arguments: dict[str, Any]) -> Any:
+        """检索当前用户的长期记忆。Args: arguments。"""
         store = self._store()
         owner = self._owner()
         query = _text(arguments, "query")
@@ -176,6 +148,7 @@ class MemoryTools:
         }
 
     def _store(self) -> LongTermStore:
+        """返回已配置的长期记忆存储。"""
         if self.store is None:
             raise UnknownTool(
                 "长期记忆还没接上仓储：`build_registry` 没拿到 `sessions`"
@@ -183,11 +156,7 @@ class MemoryTools:
         return self.store
 
     def _owner(self) -> str:
-        """这一次的归属者，取自边缘签名的身份头。
-
-        ⚠ 取不到就抛而不是回落成一个空串或「匿名」：那样一来所有取不到身份的
-        请求会共用同一格记忆，互相读得到对方记的东西。
-        """
+        """从身份头提取当前归属用户标识。"""
         wanted = HEADER_USER_ID.lower()
         for name, value in self.headers.items():
             if name.lower() == wanted and value.strip():
@@ -196,6 +165,7 @@ class MemoryTools:
 
 
 def _text(arguments: dict[str, Any], name: str) -> str:
+    """读取并校验非空字符串参数。Args: arguments, name。"""
     given = arguments.get(name)
     if not isinstance(given, str) or not given.strip():
         raise UnknownTool(f"少了参数 {name}")
@@ -203,6 +173,7 @@ def _text(arguments: dict[str, Any], name: str) -> str:
 
 
 def _limit(given: object) -> int:
+    """规范化检索条数上限。Args: given。"""
     if not isinstance(given, int) or given < 1:
         return DEFAULT_LIMIT
     return min(given, MAX_LIMIT)

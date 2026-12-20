@@ -19,23 +19,31 @@ from platform_server.apps.assets.services.initial_publication import (
     publish_original,
 )
 
-ASSET_ID = uuid.UUID("0192f0aa-0000-7000-8000-000000000004")
-REQUEST = asset_service.FinalizeRequest(name="pump", actor="tester")
-GLB = glb_bytes("asset finalization")
+ASSET_ID = uuid.UUID("0192f0aa-0000-7000-8000-000000000004")  # 测试素材 ID
+REQUEST = asset_service.FinalizeRequest(name="pump", actor="tester")  # 确认请求
+GLB = glb_bytes("asset finalization")  # 示例模型字节
 
 
 @dataclass
 class FakeSession:
+    """数据库会话替身。"""
+
     info: dict[str, object] = field(default_factory=dict[str, object])
 
     async def flush(self) -> None:
-        return None
+        """空操作刷新会话。"""
+        return None  # noqa: RET501
 
     async def rollback(self) -> None:
-        return None
+        """空操作回滚会话。"""
+        return None  # noqa: RET501
 
 
 def model_row(*, size_bytes: int = 1) -> Asset:
+    """构造测试用模型素材记录。
+
+    Args: size_bytes。
+    """
     return Asset(
         id=ASSET_ID,
         kind="model",
@@ -62,25 +70,50 @@ class FakeTables:
     effect_count: int = 0
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """将替身查询与写入方法挂载到素材数据访问层。
+
+        Args: monkeypatch。
+        """
+
         async def get(_session: object, _asset_id: uuid.UUID) -> Asset | None:
+            """返回预置素材记录。
+
+            Args: _session, _asset_id。
+            """
             return self.asset
 
         async def list_for_asset(
             _session: object, _asset_id: uuid.UUID
         ) -> list[AssetModelVariant]:
+            """返回预置模型档位列表。
+
+            Args: _session, _asset_id。
+            """
             return self.rows
 
         async def count_for_asset(
             _session: object, _asset_id: uuid.UUID
         ) -> int:
+            """返回预置特效数量。
+
+            Args: _session, _asset_id。
+            """
             return self.effect_count
 
         async def seed_pending(*_args: object) -> None:
-            return None
+            """跳过待处理档位初始化。
+
+            Args: _args。
+            """
+            return None  # noqa: RET501
 
         async def insert_if_absent(
             _session: object, write: crud.AssetWrite
         ) -> None:
+            """记录新增素材并更新预置记录。
+
+            Args: _session, write。
+            """
             self.written.append(write)
             self.asset = model_row(size_bytes=write.size_bytes)
 
@@ -95,6 +128,10 @@ class FakeTables:
 
 
 async def finalize(store: FakeObjectStore) -> AssetOut:
+    """执行测试素材的直传确认。
+
+    Args: store。
+    """
     return await asset_service.finalize_upload(
         cast(Any, FakeSession()), store, ASSET_ID, REQUEST
     )
@@ -103,6 +140,10 @@ async def finalize(store: FakeObjectStore) -> AssetOut:
 async def test_finalizing_again_reports_the_real_variants(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证重复确认返回真实的模型档位状态与特效数。
+
+    Args: monkeypatch。
+    """
     done = AssetModelVariant(
         asset_id=ASSET_ID,
         variant="high",
@@ -117,7 +158,6 @@ async def test_finalizing_again_reports_the_real_variants(
 
     again = await finalize(FakeObjectStore())
 
-    # ⚠ 一律报成 pending 的话，界面把压好的模型退回「压缩中」
     high = next(item for item in again.variants if item.variant == "high")
     assert (high.status, high.size_bytes) == ("ready", 7)
     assert again.effect_count == 2
@@ -126,6 +166,10 @@ async def test_finalizing_again_reports_the_real_variants(
 async def test_a_retry_after_a_lost_commit_adopts_the_promoted_bytes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证事务未提交但字节已转正时重试可补齐素材记录。
+
+    Args: monkeypatch。
+    """
     tables = FakeTables()
     tables.install(monkeypatch)
     store = FakeObjectStore()
@@ -137,7 +181,6 @@ async def test_a_retry_after_a_lost_commit_adopts_the_promoted_bytes(
 
     saved = await finalize(store)
 
-    # 暂存件已被上一次搬走、库里的行随事务回滚：字节在正式前缀，补上这一行就好
     assert saved.id == ASSET_ID
     assert [write.size_bytes for write in tables.written] == [len(GLB)]
     assert tables.written[0].kind == "model"
@@ -146,6 +189,10 @@ async def test_a_retry_after_a_lost_commit_adopts_the_promoted_bytes(
 async def test_finalizing_with_no_bytes_anywhere_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证暂存与正式前缀均无字节时确认被拒绝。
+
+    Args: monkeypatch。
+    """
     FakeTables().install(monkeypatch)
 
     with pytest.raises(AssetUploadMissing):
@@ -155,6 +202,10 @@ async def test_finalizing_with_no_bytes_anywhere_is_refused(
 async def test_a_missing_claimed_copy_does_not_select_a_new_upload(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证已认领副本缺失时不会改用后续新上传的暂存文件。
+
+    Args: monkeypatch。
+    """
     FakeTables().install(monkeypatch)
     store = FakeObjectStore()
     staging = keys.staging_key("model", ASSET_ID)
@@ -173,6 +224,7 @@ async def test_a_missing_claimed_copy_does_not_select_a_new_upload(
 
 
 async def test_two_valid_candidates_reuse_the_same_publication() -> None:
+    """验证两次认领候选复用同一份已认领发布副本。"""
     store = FakeObjectStore()
     staging = keys.staging_key("model", ASSET_ID)
     await store.put_bytes(staging, GLB, content_type="model/gltf-binary")
@@ -203,6 +255,7 @@ class LedgerSession(FakeSession):
     ledger: list[str] = field(default_factory=list[str])
 
     async def rollback(self) -> None:
+        """记录回滚事件。"""
         self.ledger.append("rollback")
 
 
@@ -210,16 +263,28 @@ class LedgerStore(FakeObjectStore):
     """每次碰存储都记一笔，用来断言「事务放掉之后才做外部 IO」。"""
 
     def __init__(self, ledger: list[str]) -> None:
+        """初始化记录外部 IO 顺序的存储替身。
+
+        Args: ledger。
+        """
         super().__init__()
         self.ledger = ledger
 
     async def stat(self, key: str) -> Any:
+        """记录一次对象元数据查询。
+
+        Args: key。
+        """
         self.ledger.append("io")
         return await super().stat(key)
 
     async def read_prefix(
         self, key: str, *, max_bytes: int, expected_etag: str
     ) -> bytes:
+        """记录一次对象前缀读取。
+
+        Args: key, max_bytes, expected_etag。
+        """
         self.ledger.append("io")
         return await super().read_prefix(
             key, max_bytes=max_bytes, expected_etag=expected_etag
@@ -232,10 +297,18 @@ class LedgerStore(FakeObjectStore):
         *,
         expected_etag: str | None = None,
     ) -> None:
+        """记录一次对象复制操作。
+
+        Args: source_key, target_key, expected_etag。
+        """
         self.ledger.append("io")
         await super().copy(source_key, target_key, expected_etag=expected_etag)
 
     async def delete_prefix(self, prefix: str) -> int:
+        """记录一次按前缀删除操作。
+
+        Args: prefix。
+        """
         self.ledger.append("io")
         return await super().delete_prefix(prefix)
 
@@ -243,7 +316,10 @@ class LedgerStore(FakeObjectStore):
 async def test_finalizing_lets_go_of_the_transaction_before_moving_bytes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # ⚠ 搬一个 GB 级模型要几十秒：事务不放，连接就一直 idle in transaction
+    """验证确认上传在执行对象搬运前先释放事务。
+
+    Args: monkeypatch。
+    """
     FakeTables().install(monkeypatch)
     ledger: list[str] = []
     store = LedgerStore(ledger=ledger)
@@ -265,11 +341,19 @@ async def test_finalizing_lets_go_of_the_transaction_before_moving_bytes(
 async def test_deleting_lets_go_of_the_transaction_before_deleting_bytes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证删除素材在清理对象存储前先释放事务。
+
+    Args: monkeypatch。
+    """
     tables = FakeTables(asset=model_row())
     tables.install(monkeypatch)
     removed: list[uuid.UUID] = []
 
     async def remove(_session: object, asset_id: uuid.UUID) -> None:
+        """记录被删除的素材 ID。
+
+        Args: _session, asset_id。
+        """
         removed.append(asset_id)
 
     monkeypatch.setattr(crud, "remove", remove)

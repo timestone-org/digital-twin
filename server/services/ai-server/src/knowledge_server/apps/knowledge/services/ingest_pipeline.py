@@ -1,33 +1,4 @@
-"""摄取管线：一份文档从 pending 走到 ready 的那几段。
-
-```
-pending → parsing → chunking → embedding → indexing → ready
-   └──────────┴──────────┴──────────┴──────────┴────────→ failed
-```
-
-⚠ 状态**落在文档行上**，不留内存：worker 是多副本、可重启的；留内存的话一次
-重启就把「它卡在哪一步」全丢了，而界面上表现为「一直在处理中」。
-
-⚠ **每一段自己一个事务**（与模型压缩那条链同源）。整条管线一个事务的话，
-中间那几次 `mark_status` 在提交之前谁都看不见——于是「界面上看得见它停在哪」
-这句话是假的：外面只看得到 pending 与终态两种。
-
-⚠ 队列是 at-least-once，所以判幂等看的是**那一行的状态**——已经 `ready` 的
-直接跳过。「先查再插」不是幂等（两次并发会双双查空、双双插入）。
-
-⚠ 解析有两条口径，分成两支而不是一个函数（ADR-0043）：本地库解那一路是纯
-CPU 且阻塞的，扔进**进程池**——放进事件循环会把整条消费循环连同健康探针一起
-冻住，而现象是「服务好好的，队列不动了」；外部解析服务那一路是**网络 IO**，
-必须带自己的超时，且**不自动重试**（重试只由人按「重新解析」那一层负责）。
-
-⚠ **嵌入是这条链路的必经段**，没接就判 failed 并说清楚缺什么（ADR-0045）：
-检索只有向量与关键词两路，而其中一路缺席的库在界面上与「建好了」长得一模一样，
-只是永远召不回意思相近的那几段。
-
-⚠ 判「接没接」之前先刷一次模型目录：worker 进程里没有别的地方刷它，而
-`can_embed` 问的是手上那份快照——不刷的话它恒假，于是每一份文档都跳过嵌入
-走到 ready，而界面上的能力面（api 进程刷过）说的是「已接」。
-"""
+"""编排文档从认领、解析、切块、向量化到发布或失败的完整摄取流程。"""
 
 import asyncio
 import uuid
@@ -84,58 +55,39 @@ _logger = get_logger("knowledge.ingest")
 
 __all__ = ["IngestDeps", "IngestFailed", "Sessions", "ingest", "mark_failed"]
 
-# 开一个新事务的口子。⚠ 定义在 `ingest_figures` 里而不是这里：那一份不 import
-# 这一份，所以由它持有别名不会成环
+# 异步会话工厂类型
 Sessions = ingest_figures.Sessions
 
-# 让模型目录刷新一次的口子。⚠ 收成一个口子而不是直接认 `CatalogCache`：
-# 管线在 apps 层，认了它就把领域逻辑钉死在某一路目录实现上
+# 模型目录刷新回调类型
 Refresh = Callable[[], Awaitable[object]]
 
 
 async def _no_refresh() -> None:
-    """不刷目录。用例里那些自己塞了假嵌入档的用不着它。"""
+    """跳过模型目录刷新的空操作回调。"""
 
 
 @dataclass(frozen=True)
 class IngestDeps:
-    """跑一次摄取要的那几样。
-
-    ⚠ 打成一包而不是逐个形参：调用面的形参上限是 5，而这里天然要五样以上。
-    """
+    """文档摄取流程所需的依赖与运行参数。"""
 
     sources: tuple[KnowledgeSource, ...]
     embedder: Embedder
     indexes: IndexPair
     pool: Executor
-    # 图的字节落在这。⚠ 缺省 None 是给用例用的：不接对象存储时图整个跳过，
-    # 而那与「这份文档没有图」在库里长得一样
     store: ObjectStore | None
     parse_timeout_s: float
     batch_size: int = 16
-    # 切块的下限与重叠。⚠ 上限不在这里：它由嵌入档的窗口折算而来
-    # （`limits_for`），给它单独一格就等于允许两者漂开
     chunk_min_tokens: int = DEFAULT_CHUNK_MIN_TOKENS
     chunk_overlap_chars: int = DEFAULT_CHUNK_OVERLAP_CHARS
-    # 判「接没接嵌入档」之前先让目录刷新一次。⚠ 缺省不刷是给用例用的：
-    # 生产的 worker 必须把它接上，理由见模块头
     refresh: Refresh = _no_refresh
-    # 接了哪几路外部解析后端。⚠ 一期恒空——没接就是诚实缺席（ADR-0043）
     external_parsers: Callable[[], tuple[ExternalParserBackend, ...]] = tuple
-    # 外部那一路一次调用最多等多久
     external_parse_timeout_s: float = 180.0
-    # DOCX 的显示派生物；None 即明确走浏览器兼容预览
     previewer: docx_preview.DocumentPreviewer | None = None
 
 
 @dataclass(frozen=True)
 class _Pending:
-    """一份待摄取文档里，管线真正要用的那几格。
-
-    ⚠ 只带走这几格而不是整个 ORM 行：行绑在某一个会话上，而管线跨好几个事务——
-    出了那个会话再读它的属性会触发一次惰性加载，在 asyncio 会话里那是
-    `MissingGreenlet`，且只在「刚好没预加载」的路径上才炸。
-    """
+    """摄取流程流转使用的待处理文档摘要。"""
 
     document_id: uuid.UUID
     base_id: uuid.UUID
@@ -149,13 +101,7 @@ class _Pending:
 async def _raw_of(
     sessions: Sessions, deps: IngestDeps, document: _Pending
 ) -> RawItem:
-    """按这份文档所属的那一路来源，把原件取回来。
-
-    ⚠ 取原件是一次**外部 IO**，所以先把来源配置读出来、关掉事务，再去取：
-    事务里做外部 IO 会让一次上游超时把连接占住几十秒（database-standard）。
-
-    Args: sessions, deps, document。
-    """
+    """按文档所属来源获取原始文档内容。Args: sessions, deps, document。"""
     async with sessions() as session:
         source = await crud.source.get_source(
             session, document.source_id, should_include_detached=True
@@ -181,7 +127,7 @@ async def _raw_of(
 
 
 async def _snapshot_of(deps: IngestDeps, document: _Pending) -> RawItem:
-    """读取同步登记的原件快照，不再次代表用户调用平台。Args: deps, document。"""
+    """读取同步登记的平台来源原件快照。Args: deps, document。"""
     if not document.object_key:
         raise IngestFailed("平台来源的原件快照未登记")
     raw = await source_for(UPLOAD_KIND, deps.sources).fetch(
@@ -193,24 +139,16 @@ async def _snapshot_of(deps: IngestDeps, document: _Pending) -> RawItem:
 
 
 async def _parsed_locally(deps: IngestDeps, raw: RawItem) -> ParsedDocument:
-    """在进程池里解析，超时就当这一份解不动。
-
-    ⚠ 超时必须有：没有超时的解析会把这条消费循环永久占住，而现象是
-    「队列不动了」，看不出是哪一份文档导致的。
-
-    Args: deps, raw。
-    """
+    """在本地执行器中解析文档并处理超时与中断。Args: deps, raw。"""
     loop = asyncio.get_running_loop()
     try:
         async with asyncio.timeout(deps.parse_timeout_s):
             return await loop.run_in_executor(deps.pool, parse_local, raw)
     except TimeoutError as error:
-        # ⚠ 不换池的话子进程仍在跑这一份，排在后面的每一份都会跟着超时
         if isinstance(deps.pool, RecyclingPool):
             deps.pool.recycle()
         raise IngestFailed("解析超时，这份文档可能过大") from error
     except BrokenProcessPool as error:
-        # ⚠ 子进程被 OOM/信号击杀后进程池永久损坏，必须立即换新避免拖死后续文档
         if isinstance(deps.pool, RecyclingPool):
             deps.pool.recycle()
         raise IngestFailed("文档解析进程异常中断，请检查文档格式") from error
@@ -225,16 +163,7 @@ async def _parsed_locally(deps: IngestDeps, raw: RawItem) -> ParsedDocument:
 async def _parsed_remotely(
     backend: ExternalParserBackend, deps: IngestDeps, raw: RawItem
 ) -> ParsedDocument:
-    """交给外部解析服务，超时或它报错都当这一份解不动。
-
-    ⚠ 外面这一层 `timeout` 是兜底：端口要求实现自己守住 `timeout_s`，而一个
-    不守约的实现会把整条消费循环占死——现象仍是「队列不动了」。
-
-    ⚠ **不重试**：失败即写 `failed`，由人在界面上按「重新解析」。
-    runtime-resilience §4——一条链路只有一层负责重试，而那一层是人按的那一下。
-
-    Args: backend, deps, raw。
-    """
+    """调用外部解析后端解析文档。Args: backend, deps, raw。"""
     try:
         async with asyncio.timeout(deps.external_parse_timeout_s):
             return await backend.parse_remote(
@@ -249,13 +178,7 @@ async def _parsed_remotely(
 
 
 async def _parsed(deps: IngestDeps, raw: RawItem) -> ParsedDocument:
-    """挑一路后端把这份原件解开。
-
-    ⚠ 两支不合成一个函数：本地那一路阻塞且吃 CPU，必须进进程池；外部那一路是
-    网络 IO，要带自己的超时。合成一个的话，那两条口径就只剩注释在维持了。
-
-    Args: deps, raw。
-    """
+    """分派原始文档至对应的解析后端。Args: deps, raw。"""
     backend = external_for(raw, deps.external_parsers())
     if backend is None:
         return await _parsed_locally(deps, raw)
@@ -265,10 +188,7 @@ async def _parsed(deps: IngestDeps, raw: RawItem) -> ParsedDocument:
 async def _previewed(
     deps: IngestDeps, document: _Pending, raw: RawItem
 ) -> None:
-    """尽力存 DOCX 的 PDF 派生物，不改变摄取终态。
-
-    Args: deps, document, raw。
-    """
+    """尽力生成并保存文档预览派生物。Args: deps, document, raw。"""
     await docx_preview.generate_preview(
         deps.previewer,
         deps.store,
@@ -278,10 +198,7 @@ async def _previewed(
 
 
 def _limits(deps: IngestDeps) -> ChunkLimits:
-    """这一次的切块两条边，上限由嵌入档的窗口折算而来。
-
-    Args: deps。
-    """
+    """计算本次摄取的分块长度限制。Args: deps。"""
     return limits_for(
         deps.embedder.max_input_tokens,
         deps.chunk_min_tokens,
@@ -292,18 +209,9 @@ def _limits(deps: IngestDeps) -> ChunkLimits:
 def _chunked(
     document: ParsedDocument, chunker: str, limits: ChunkLimits
 ) -> tuple[Chunk, ...]:
-    """按库上配的切法切块，切完当场验一遍有没有超窗的。
-
-    ⚠ 验这一道不是多余：超窗的块**不会有任何一处报错**——嵌入端点把超出的那
-    一截静默丢掉，文档照样走到 ready，而那一块的后半段从此对向量检索不存在。
-    判 failed 而不是凑合收下，与「算不出向量就判 failed」同源（ADR-0045）。
-
-    Args: document, chunker, limits。
-    """
+    """切分解析结果并校验分块非空且不超限。Args: document, chunker, limits。"""
     made = chunker_for(chunker).split(document, limits)
     if not made:
-        # ⚠ 本地那几路解析器解不出字时不抛，而放它到 ready 的样子是「传上去了、
-        # 状态是绿的、检索却永远查不到」
         raise IngestFailed(
             "没有从这份原件里解出任何文字：可能是空白文件、纯图片或扫描件"
         )
@@ -323,10 +231,7 @@ async def _claimed(
     document_id: uuid.UUID,
     generation: uuid.UUID | None,
 ) -> _Pending | None:
-    """把这份文档推进 parsing 并带走要用的那几格；不该跑就给 `None`。
-
-    ⚠ generation 是旧消息的栅栏，ready / failed 是终态。旧 generation 或终态
-    直接跳过，避免 ACK 抖动把毒文档自动重跑，或覆盖一次新的人工重排。
+    """认领待摄取文档并返回流转摘要。
 
     Args: sessions, document_id, generation。
     """
@@ -352,12 +257,9 @@ async def _claimed(
 async def _embeddable(
     sessions: Sessions, deps: IngestDeps, base_id: uuid.UUID
 ) -> None:
-    """先刷一次目录，再确认这套部署此刻算得出向量；算不出就别往下走。
+    """刷新目录并校验当前是否具备可用嵌入能力。
 
-    ⚠ 排在取原件之前：一份 200 MB 的文档解完再说「这套部署没配嵌入模型」，
-    是把一次必然的失败拖到最贵的那一步之后。
-
-    Args: deps。
+    Args: sessions, deps, base_id。
     """
     await deps.refresh()
     if deps.embedder.can_embed:
@@ -378,10 +280,7 @@ async def ingest(
     document_id: uuid.UUID,
     generation: uuid.UUID | None = None,
 ) -> str:
-    """把一份文档从 pending 走到 ready，回它的终态。
-
-    ⚠ 每一段自己一个事务：整条一个事务的话，中间那几次状态在提交之前谁都
-    看不见——而「界面上看得见它停在哪」这句话就是假的。
+    """执行文档摄取流程并返回终态。
 
     Args: sessions, deps, document_id, generation。
     """
@@ -404,7 +303,6 @@ async def ingest(
         return await publisher.rebuild(source, document.saved_chunk_count)
     await _embeddable(sessions, deps, document.base_id)
     raw = await _raw_of(sessions, deps, document)
-    # ⚠ 先落派生物再解析，避免 PDF 与带图的 ParsedDocument 同时占住内存
     await _previewed(deps, document, raw)
     parsed = await _parsed(deps, raw)
     async with sessions() as session:
@@ -429,12 +327,7 @@ async def mark_failed(
     reason: str,
     generation: uuid.UUID | None = None,
 ) -> None:
-    """把一份文档记成失败，原因写成一句人话。
-
-    ⚠ 原因**会原样上界面**：不许带表名、SQL 与内网地址。
-
-    ⚠ 自己一个事务：调用它的时候管线那几个事务早已各自了结，而失败这件事
-    必须落下去——挂在别人的事务上，一次回滚就把它一起抹了。
+    """将文档标记为失败并记录对外可读原因。
 
     Args: sessions, document_id, reason, generation。
     """

@@ -1,4 +1,4 @@
-"""按开机前的 EMS 分钟历史计算室内外温湿度，训练与预测共用。"""
+"""开机前分钟历史室内外温湿度窗口统计特征计算服务。"""
 
 import math
 from collections.abc import Sequence
@@ -18,16 +18,16 @@ from platform_server.apps.hvac.services.ac_startup_frames import (
     to_finite_float,
 )
 
-MAX_HUMIDITY = 100
-PERIODS = (5, 15, 30)
-SIGNALS = (
+MAX_HUMIDITY = 100  # 湿度上限（百分比）
+PERIODS = (5, 15, 30)  # 统计窗口时长集合（分钟）
+SIGNALS = (  # 参与统计的温湿度信号名
     METRIC_WORKSHOP_TEMP,
     METRIC_WORKSHOP_HUMIDITY,
     "outdoor_temp",
     "outdoor_humidity",
 )
-STATS = ("mean", "slope", "range", "count")
-WINDOW_COLUMNS = tuple(
+STATS = ("mean", "slope", "range", "count")  # 窗口聚合统计量名
+WINDOW_COLUMNS = tuple(  # 展开后的全部窗口特征列名
     f"pre_{period}m_{signal}_{stat}"
     for period in PERIODS
     for signal in SIGNALS
@@ -36,6 +36,7 @@ WINDOW_COLUMNS = tuple(
 
 
 def _value(row: SourceRow, key: str) -> float | None:
+    """提取并校验单行中指定信号的有效数值。Args: row, key。"""
     value = to_finite_float(row.values.get(key))
     if value is None:
         return None
@@ -53,6 +54,7 @@ def _value(row: SourceRow, key: str) -> float | None:
 
 
 def _buckets(at: datetime, rows: Sequence[SourceRow]) -> dict[int, SourceRow]:
+    """按目标时刻前的分钟偏移归档样本行。Args: at, rows。"""
     latest: dict[int, SourceRow] = {}
     for row in rows:
         age = (at - row.ts).total_seconds()
@@ -66,6 +68,7 @@ def _buckets(at: datetime, rows: Sequence[SourceRow]) -> dict[int, SourceRow]:
 def _stats(
     points: list[tuple[int, float]],
 ) -> tuple[float, float, float, float]:
+    """计算序列的均值、斜率、极差与样本数。Args: points。"""
     if not points:
         return math.nan, math.nan, math.nan, 0.0
     count = len(points)
@@ -83,7 +86,7 @@ def _stats(
 def summarize(
     at: datetime, histories: Sequence[Sequence[SourceRow]]
 ) -> dict[str, float]:
-    """室内按全房间同一分钟求均值，室外按同站一个测点。Args: at, histories。"""
+    """汇总开机前各时段室内外温湿度统计特征。Args: at, histories。"""
     units = [_buckets(at, rows) for rows in histories]
     summary: dict[str, float] = {}
     for signal in SIGNALS:
@@ -118,7 +121,10 @@ async def startup_windows(
     units: Sequence[BoundUnit],
     moments: Sequence[datetime],
 ) -> dict[datetime, dict[str, float]]:
-    """按批读取严格早于预测时刻的窗口。Args: reader, units, moments。"""
+    """批量读取并计算多个时刻的开机前窗口统计特征。
+
+    Args: reader, units, moments。
+    """
     objects = sorted(units, key=lambda bound: bound.unit.serial)
     columns: dict[str, tuple[str, ...]] = {}
     for bound in objects:

@@ -1,14 +1,11 @@
-"""目录里三种记录的形状：权限码、角色、路由规则各一个冻结数据类。
-
-形状集中在这里，`permissions` / `roles` / `rules_*` 各模块只装数据。
-"""
+"""定义权限目录、内置角色、路由规则与权限分组的数据规格。"""
 
 from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
 class PermissionSpec:
-    """目录里的一条权限码。`kind` 四档见 CONTEXT.md。"""
+    """表示单条权限码规格（`kind` 分档见 CONTEXT.md）。"""
 
     code: str
     name: str
@@ -21,7 +18,7 @@ class PermissionSpec:
 
 @dataclass(frozen=True)
 class RoleSpec:
-    """一个内置角色。权限集从目录机械推导，不手抄清单。"""
+    """表示内置角色及其权限码集合规格。"""
 
     name: str
     description: str
@@ -30,7 +27,7 @@ class RoleSpec:
 
 @dataclass(frozen=True)
 class RouteRuleSpec:
-    """一条内置路由规则。空 `codes` = 任意已登录用户放行。"""
+    """表示单条内置路由鉴权规则规格（空 `codes` 允许任意已登录用户）。"""
 
     path_pattern: str
     http_method: str
@@ -42,7 +39,7 @@ class RouteRuleSpec:
 
 @dataclass(frozen=True)
 class PermissionGroup:
-    """界面上的一个权限分组。"""
+    """表示权限分组及其下属权限码规格。"""
 
     code: str
     label: str

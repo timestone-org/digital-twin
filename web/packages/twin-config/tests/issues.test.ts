@@ -1,14 +1,12 @@
-/**
- * @fileoverview 锁住「归一化不吞、由这里响亮报出」的三类错误：重复 id、悬空引用、
- * 画不出来的元素。三样都不会让渲染报错——一个让实时值被同名实体盖掉，一个让牌
- * 悄悄退回原点，一个让配好的流在画面上根本不出现。
- */
+/** @fileoverview 孪生配置问题收集（重复标识、悬空引用、无效几何与区间）测试。 */
 import { describe, expect, it } from 'vitest'
 
 import { collectTwinConfigIssues } from '../src/issues'
 import { normalizeTwinConfig } from '../src/normalize'
 
+/** 验证重复标识、悬空引用与几何异常的诊断输出。 */
 describe('collectTwinConfigIssues', () => {
+  /** 验证信息牌视点列表去重及悬空引用路径报告。 */
   it('信息牌显示视点去重，失配引用指出字段位置', () => {
     const config = normalizeTwinConfig({
       panels: [{ id: 'p', cameraIds: [' gone ', 'gone'] }],
@@ -22,6 +20,7 @@ describe('collectTwinConfigIssues', () => {
     )
   })
 
+  /** 验证锚点直达部件详情的悬空引用诊断。 */
   it('锚点可直达部件详情；悬空目标保留身份并报出配置路径', () => {
     const config = normalizeTwinConfig({
       parts: [{ id: 'pump', detail: { fields: [{ key: 'p' }] } }],
@@ -35,6 +34,7 @@ describe('collectTwinConfigIssues', () => {
     expect(issues[0]?.path).toBe('anchors[1].detailPartId')
   })
 
+  /** 验证合法配置不产出任何诊断问题。 */
   it('干净的配置没有问题', () => {
     const config = normalizeTwinConfig({
       parts: [{ id: 'p1', nodes: ['a'] }],
@@ -43,6 +43,7 @@ describe('collectTwinConfigIssues', () => {
     expect(collectTwinConfigIssues(config)).toEqual([])
   })
 
+  /** 验证重复部件标识按后出现项逐条报出。 */
   it('重复的部件 id 逐条报出，只报后出现的那个', () => {
     const config = normalizeTwinConfig({
       parts: [{ id: 'p1' }, { id: 'p1' }, { id: 'p1' }],
@@ -63,7 +64,7 @@ describe('collectTwinConfigIssues', () => {
     ])
   })
 
-  // ⚠ 实时值按「牌 id::字段 key」缝：key 重复的两个字段显示同一个读数，重映射还会把绑定叠到一起
+  /** 验证信息牌与部件详情中重复字段键的诊断。 */
   it('同一张牌或同一份部件详情里字段 key 重复时报出来', () => {
     const config = normalizeTwinConfig({
       panels: [{ id: 'm1', fields: [{ key: 'f1' }, { key: 'f1' }] }],
@@ -84,6 +85,7 @@ describe('collectTwinConfigIssues', () => {
     ])
   })
 
+  /** 验证视点切换列表中的悬空视点诊断。 */
   it('视点切换条列到一个不存在的视点时报出来', () => {
     const config = normalizeTwinConfig({
       cameras: [{ id: 'c1' }],
@@ -99,11 +101,13 @@ describe('collectTwinConfigIssues', () => {
     ])
   })
 
+  /** 验证空视点切换列表不触发悬空引用诊断。 */
   it('切换条为空表示按文档序全显示，不是悬空', () => {
     const config = normalizeTwinConfig({ cameras: [{ id: 'c1' }] })
     expect(collectTwinConfigIssues(config)).toEqual([])
   })
 
+  /** 验证信息牌指向不存在锚点的悬空诊断。 */
   it('信息牌指到不存在的锚点时报出来，并说明它会退回自己的坐标', () => {
     const config = normalizeTwinConfig({
       anchors: [{ id: 'a1' }],
@@ -119,6 +123,7 @@ describe('collectTwinConfigIssues', () => {
     ])
   })
 
+  /** 验证未设置锚点的信息牌不触发悬空诊断。 */
   it('没填锚点的牌不算悬空——它用的是自己的坐标', () => {
     const config = normalizeTwinConfig({ panels: [{ id: 'p1' }] })
     expect(
@@ -128,6 +133,7 @@ describe('collectTwinConfigIssues', () => {
     ).toEqual([])
   })
 
+  /** 验证能量流路径中的悬空锚点报告具体槽位路径。 */
   it('能量流路径上的悬空点带上具体槽位', () => {
     const config = normalizeTwinConfig({
       anchors: [{ id: 'a1' }, { id: 'a2' }],
@@ -137,7 +143,7 @@ describe('collectTwinConfigIssues', () => {
     expect(paths).toEqual(['flows[0].pathAnchors[1]'])
   })
 
-  // ⚠ 一条线至少要两点：不报的话用户看到的是「配了一条流但画面上什么都没有」
+  /** 验证有效路径点不足两个的能量流诊断。 */
   it('可解析点不足两个的流单独报一条', () => {
     const config = normalizeTwinConfig({
       anchors: [{ id: 'a1' }],
@@ -148,7 +154,7 @@ describe('collectTwinConfigIssues', () => {
     ])
   })
 
-  // ⚠ 路径允许重复锚点（往返、回环），但紧挨着的同一站只算一个点，画出来仍是一个点
+  /** 验证相邻重复锚点合并计为单个路径点。 */
   it('紧挨着重复的同一个锚点只算一个点', () => {
     const config = normalizeTwinConfig({
       anchors: [{ id: 'a1' }],
@@ -159,6 +165,7 @@ describe('collectTwinConfigIssues', () => {
     ])
   })
 
+  /** 验证往返路径能量流不触发过短诊断。 */
   it('往返的流不报太短', () => {
     const config = normalizeTwinConfig({
       anchors: [{ id: 'a1' }, { id: 'a2' }],
@@ -167,6 +174,7 @@ describe('collectTwinConfigIssues', () => {
     expect(collectTwinConfigIssues(config)).toEqual([])
   })
 
+  /** 验证含两个有效锚点的能量流不触发过短诊断。 */
   it('两个点都在时不报太短', () => {
     const config = normalizeTwinConfig({
       anchors: [{ id: 'a1' }, { id: 'a2' }],
@@ -175,6 +183,7 @@ describe('collectTwinConfigIssues', () => {
     expect(collectTwinConfigIssues(config)).toEqual([])
   })
 
+  /** 验证锚点重复标识诊断排在部件诊断之后。 */
   it('锚点的重复 id 同样报出，且排在部件之后', () => {
     const config = normalizeTwinConfig({
       parts: [{ id: 'p1' }, { id: 'p1' }],
@@ -187,9 +196,9 @@ describe('collectTwinConfigIssues', () => {
   })
 })
 
+/** 验证状态染色与图形字段量程相关的诊断规则。 */
 describe('状态染色的两条', () => {
-  // ⚠ 不报的话，用户看到的是「绑了点位、值也在变，颜色却一动不动」，
-  //   而那与点位根本没通表现完全一样
+  /** 验证分档取色模式未配置档位时的诊断。 */
   it('开了分档取色却一档都没配，单独报一条', () => {
     const config = normalizeTwinConfig({
       parts: [{ id: 'p1', tint: { mode: 'stops', stops: [] } }],
@@ -205,6 +214,7 @@ describe('状态染色的两条', () => {
     ])
   })
 
+  /** 验证渐变染色模式不要求档位配置。 */
   it('渐变模式不要求档位，不误报', () => {
     const config = normalizeTwinConfig({
       parts: [{ id: 'p1', tint: { mode: 'gradient' } }],
@@ -213,13 +223,14 @@ describe('状态染色的两条', () => {
     expect(collectTwinConfigIssues(config)).toEqual([])
   })
 
+  /** 验证未配置染色的部件不触发染色诊断。 */
   it('没配染色的部件当然也不报', () => {
     expect(
       collectTwinConfigIssues(normalizeTwinConfig({ parts: [{}] })),
     ).toEqual([])
   })
 
-  // ⚠ 上界不含，所以 from === to 也是空区间——两个数字并排摆着看不出问题
+  /** 验证区间染色档位上下界倒置或相等时的诊断。 */
   it('上界不大于下界的那一档报出来，指到具体是第几档', () => {
     const config = normalizeTwinConfig({
       parts: [
@@ -240,6 +251,7 @@ describe('状态染色的两条', () => {
     ])
   })
 
+  /** 验证单端区间与等值档不触发空区间诊断。 */
   it('只设一端的区间不算空，等值档也不进这条判定', () => {
     const config = normalizeTwinConfig({
       parts: [
@@ -259,8 +271,7 @@ describe('状态染色的两条', () => {
     expect(collectTwinConfigIssues(config)).toEqual([])
   })
 
-  // ⚠ 渲染层遇到颠倒的量程退回纯文本：图形安静地不见了，而配置里明明配着，
-  //   不报出来用户只会以为是画法没生效
+  /** 验证图形字段量程上限不大于下限时的诊断。 */
   it('图形字段的量程上限不大于下限时报出来，指到具体是第几个字段', () => {
     const config = normalizeTwinConfig({
       panels: [
@@ -284,7 +295,7 @@ describe('状态染色的两条', () => {
     ])
   })
 
-  // ⚠ 不吃量程的画法配着颠倒的量程也无所谓：报出来只会变成一堆噪音
+  /** 验证不使用量程的字段类型不触发空量程诊断。 */
   it('不吃量程的画法不进这条判定', () => {
     const config = normalizeTwinConfig({
       panels: [

@@ -1,6 +1,5 @@
 /**
- * @fileoverview 契约：页面级设置面的「全屏卡片外观缺省」是**大屏级**面板——
- * 不构造模块级适配输入，一个键都不许被隐藏或禁用；那里配的键对整套 card 模块生效。
+ * @fileoverview 验证大屏级外观设置面板的字段编辑、主题背景切换、网格吸附配置与全量卡片外观透传。
  */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -10,6 +9,10 @@ import { listThemes } from '@dt/tokens'
 import CardStyleFields from '@/components/chrome/CardStyleFields.vue'
 import ChromePanel from '@/pages/DashboardEditor/components/ChromePanel.vue'
 
+/**
+ * 挂载大屏级外观面板测试实例。
+ * @param themeJson 初始主题配置对象
+ */
 function mountPanel(themeJson: Record<string, unknown> = {}) {
   return mount(ChromePanel, {
     props: {
@@ -29,8 +32,9 @@ function mountPanel(themeJson: Record<string, unknown> = {}) {
   })
 }
 
+/** 验证大屏级外观设置面板的输入域与配置交互。 */
 describe('大屏级外观面板', () => {
-  // ⚠ 服务端只收 320–20000：面板放得过去的值会在保存时变成一句笼统的 422
+  /** 验证设计宽高输入范围与服务端约束一致。 */
   it('设计宽高的取值域与服务端一致', () => {
     const wrapper = mountPanel()
     const inputs = wrapper
@@ -46,6 +50,7 @@ describe('大屏级外观面板', () => {
     wrapper.unmount()
   })
 
+  /** 验证编辑名称、说明与设计尺寸时上抛对应字段事件。 */
   it('编辑名称、说明、设计尺寸时写入对应页面字段', async () => {
     const wrapper = mountPanel()
     await wrapper.get('[data-test="chrome-name"]').setValue('园区看板')
@@ -61,6 +66,7 @@ describe('大屏级外观面板', () => {
     wrapper.unmount()
   })
 
+  /** 验证切换吸附开关、栅格参数与像素步进上抛对应更新。 */
   it('切换吸附开关、编辑栅格和像素步进会更新相应设置', async () => {
     const wrapper = mountPanel()
     await wrapper.get('[data-test="chrome-snap-enabled"]').trigger('click')
@@ -93,6 +99,7 @@ describe('大屏级外观面板', () => {
     wrapper.unmount()
   })
 
+  /** 验证主题默认值为跟随系统并列出全部内置主题。 */
   it('主题缺省显示跟随系统，选项包含全部内置主题', () => {
     const wrapper = mountPanel()
     const select = wrapper.getComponent(DtSelect)
@@ -107,6 +114,7 @@ describe('大屏级外观面板', () => {
     wrapper.unmount()
   })
 
+  /** 验证主题与画布背景处于同组且吸附开关具备无障碍名称。 */
   it('大屏主题及画布背景同组，吸附开关具有名称', () => {
     const wrapper = mountPanel()
     const group = wrapper
@@ -121,6 +129,7 @@ describe('大屏级外观面板', () => {
     wrapper.unmount()
   })
 
+  /** 验证网格参数区域采用自适应列宽布局。 */
   it('网格参数按可用宽度排布，不强制三列挤压数值输入', () => {
     const wrapper = mountPanel()
     const fields = wrapper.get('[data-test="chrome-grid-fields"]')
@@ -131,6 +140,7 @@ describe('大屏级外观面板', () => {
     wrapper.unmount()
   })
 
+  /** 验证选择主题与恢复跟随系统分别抛出标识与空值。 */
   it('主题选择与恢复跟随系统分别抛预设 id 和 null', () => {
     const wrapper = mountPanel({ __base: 'light' })
     const select = wrapper.getComponent(DtSelect)
@@ -143,6 +153,7 @@ describe('大屏级外观面板', () => {
     wrapper.unmount()
   })
 
+  /** 验证设置和清除画布背景仅更新主题袋中的背景键。 */
   it('设置和清除画布背景只修改主题袋中的底纹', () => {
     const theme = { __base: 'cockpit-glass', branding: 'demo' }
     const wrapper = mountPanel({ ...theme, __background: 'solid' })
@@ -159,12 +170,14 @@ describe('大屏级外观面板', () => {
     wrapper.unmount()
   })
 
+  /** 验证未登记主题回退显示为跟随系统。 */
   it('未登记的主题回落为跟随系统', () => {
     const wrapper = mountPanel({ __base: 'retired-theme' })
     expect(wrapper.getComponent(DtSelect).props('modelValue')).toBe('')
     wrapper.unmount()
   })
 
+  /** 验证大屏级卡片外观面板不传入模块级禁用上下文。 */
   it('不传模块级适配输入——即使缺省里关了显示标题也不禁任何组', () => {
     const fields = mountPanel().getComponent(CardStyleFields)
 
@@ -172,6 +185,7 @@ describe('大屏级外观面板', () => {
     expect(fields.find('[data-test^="card-group-off-"]').exists()).toBe(false)
   })
 
+  /** 验证大屏默认卡片外观对象原样传入字段组组件。 */
   it('缺省袋原样喂给外观字段组', () => {
     const fields = mountPanel().getComponent(CardStyleFields)
 

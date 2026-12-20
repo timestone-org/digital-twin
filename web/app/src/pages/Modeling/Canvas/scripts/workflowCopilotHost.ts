@@ -5,6 +5,7 @@ import type { useCanvasPage } from './useCanvasPage'
 import type { useCanvasSaving } from './useCanvasSaving'
 import type { WorkflowCopilotContext } from './workflowCopilotView'
 
+/** 工作流助手交互所需的画布宿主能力与状态接口。 */
 export interface WorkflowCopilotHost {
   page: Pick<
     ReturnType<typeof useCanvasPage>,
@@ -17,12 +18,17 @@ export interface WorkflowCopilotHost {
   openNodeResult?: ((nodeId: string) => Promise<void>) | undefined
 }
 
+// 终态运行状态对应的展示标签
 const TERMINAL_LABELS = new Map<ModelingRunSummary['status'], string>([
   ['succeeded', '成功'],
   ['failed', '失败'],
   ['cancelled', '已取消'],
 ])
 
+/**
+ * 获取当前流水线最近一次可用于助手反馈的终态运行。
+ * @param host 工作流助手宿主状态
+ */
 export function feedbackRun(
   host: WorkflowCopilotHost,
 ): ModelingRunSummary | undefined {
@@ -37,6 +43,11 @@ export function feedbackRun(
   )
 }
 
+/**
+ * 生成助手上下文栏中展示的运行反馈摘要。
+ * @param host 工作流助手宿主状态
+ * @param run 待展示的终态运行记录
+ */
 export function feedbackView(
   host: WorkflowCopilotHost,
   run: ModelingRunSummary | undefined,
@@ -53,6 +64,11 @@ export function feedbackView(
   }
 }
 
+/**
+ * 从当前已加载的节点预览中提取最多两条结果摘要。
+ * @param host 工作流助手宿主状态
+ * @param runId 目标运行标识
+ */
 function loadedSummaries(host: WorkflowCopilotHost, runId: string): string[] {
   if (host.page.runner.run.value?.id !== runId) return []
   const lines: string[] = []

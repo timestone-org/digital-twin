@@ -1,10 +1,5 @@
 /**
- * @fileoverview 编辑器的动作集：把界面上的一次操作翻成一次文档改动 + 一个合并键。
- * 改动本身全是 `features/dashboard/editorDoc.ts` 的纯函数，这里只决定
- * 「这一笔算不算连续输入」。
- *
- * ⚠ 合并键是 `(节点, 字段)`：少了节点这一段，在 A 上输入完切到 B 再输入会并成一笔，
- * 一次撤销把两个节点的改动一起撤掉。
+ * @fileoverview 编辑器节点与数据绑定动作集，将用户操作转换为文档更新与撤销合并键。
  */
 import type { BindingPayload, ModuleManifest } from '@dt/contracts'
 import type { DesignSize, GetModuleManifest } from '@dt/runtime'
@@ -25,6 +20,7 @@ import {
   type PinnedEdge,
 } from '@/features/dashboard/moduleLibrary'
 
+/** 编辑器动作集所需的依赖项。 */
 export interface EditorActionDeps {
   editor: DashboardEditor
   /** 当前大屏 id；还没加载出来时给 null。 */
@@ -34,25 +30,22 @@ export interface EditorActionDeps {
   design: () => DesignSize
 }
 
+/** 节点增删、显隐、几何与配置修改动作集合。 */
 export interface NodeActions {
-  /**
-   * 添加模块；钉位模块（页头/页脚）每屏最多一个，撞单例时不加并返回 false，
-   * 由调用方提示——静默不加的表现是「点了没反应」。
-   */
+  /** 添加模块；钉位模块已存在时返回 false。 */
   addModule: (manifest: ModuleManifest) => boolean
-  /** 拖到画布某个落点添加；`parentId` 是命中的容器，顶层给 null。 */
+  /** 拖到画布指定落点添加模块；`parentId` 为命中的容器，顶层为 null。 */
   addModuleAt: (
     manifest: ModuleManifest,
     at: { parentId: string | null; x: number; y: number },
   ) => boolean
   removeNode: (nodeId: string) => void
   toggleVisible: (nodeId: string, isVisible: boolean) => void
-  /** 批量改显隐：一次 apply 一步撤销。 */
+  /** 批量设置节点显隐状态。 */
   setVisibleBatch: (ids: readonly string[], isVisible: boolean) => void
   /**
-   * 改几何。
-   * @param dimension 面板单维输入时给出改的是哪一维，合并键按它细分——
-   * 改 X 再改 W 各成一笔；不给（拖拽路径）时用整体键，一次拖动仍并成一笔
+   * 修改节点几何属性。
+   * @param dimension 面板单维输入时指定修改维度；省略时按整体几何处理
    */
   changeGeometry: (
     nodeId: string,
@@ -60,7 +53,7 @@ export interface NodeActions {
     isContinuous: boolean,
     dimension?: doc.GeometryDimension,
   ) => void
-  /** 改配置；多选且全同类型时写到全部选中节点，单选只写主选中。 */
+  /** 修改节点配置；多选同类型节点时同步写入全部选中项。 */
   changeConfig: (
     path: ConfigPath,
     value: unknown,
@@ -68,26 +61,32 @@ export interface NodeActions {
   ) => void
 }
 
+/** 节点数据绑定相关动作集合。 */
 export interface BindingActions {
   writeBinding: (binding: BindingPayload) => void
   bindSlot: (fieldKey: string) => void
   dropSlot: (fieldKey: string) => void
   addBindingRow: (slotKey: string) => void
   removeBindingRow: (slotKey: string, rowIndex: number) => void
-  /** 把挑到的点位写进某条绑定。 */
+  /** 将选中的点位写入指定绑定字段。 */
   applyPickedPoint: (fieldKey: string, pointKey: string) => void
 }
 
+/** 编辑器完整动作集合。 */
 export type EditorActions = NodeActions & BindingActions
 
-/** 连续输入的合并键。 */
+/**
+ * 生成按节点与字段区分的连续输入合并键。
+ * @param nodeId 目标节点 id
+ * @param field 字段标识
+ */
 function mergeKeyOf(nodeId: string, field: string): string {
   return `${nodeId}:${field}`
 }
 
 /**
- * 批量写配置的目标：多选且全同类型时给全部选中 id，否则 null（走主选中）。
- * 选中集一变 select/toggleSelect/setSelection 都会 flush，合并窗口自动关。
+ * 获取批量写配置的目标节点 id 列表；不满足同类型多选时返回 null。
+ * @param editor 大屏编辑器实例
  */
 function batchConfigIds(editor: DashboardEditor): readonly string[] | null {
   const nodes = editor.selectedNodes.value
@@ -95,7 +94,10 @@ function batchConfigIds(editor: DashboardEditor): readonly string[] | null {
   return editor.selectedIds.value
 }
 
-/** 新节点的落点：选中的是容器就进它，否则落到顶层。 */
+/**
+ * 解析新增节点的默认父容器 id；当前选中项非容器时返回 null。
+ * @param deps 编辑器动作依赖项
+ */
 function hostOf(deps: EditorActionDeps): string | null {
   const host = deps.editor.selected.value
   if (host === null) return null
@@ -103,10 +105,10 @@ function hostOf(deps: EditorActionDeps): string | null {
 }
 
 /**
- * 钉位模块的几何：横向铺满、页头钉顶、页脚钉底，只留高度可调。
- * ⚠ 每一条改几何的路都要过它——面板输入、拖手柄、助手的 set_geometry。
- * 漏一条的表现是页脚被拉高之后下沿掉出画布，而画布上只看得见「页脚变矮了」。
- * @param edge 被钉住的那条边；null 原样返回
+ * 对钉位模块施加横向铺满与上下贴边约束，非钉位模块原样返回。
+ * @param edge 被钉住的边；null 表示不钉位
+ * @param design 顶层设计尺寸
+ * @param geometry 待约束的几何信息
  */
 function pinGeometry(
   edge: PinnedEdge,
@@ -123,7 +125,11 @@ function pinGeometry(
   }
 }
 
-/** 新钉位节点的落位几何：高度取清单缺省，其余由钉边算出来。 */
+/**
+ * 计算新钉位节点的初始落位几何。
+ * @param manifest 模块清单
+ * @param design 顶层设计尺寸
+ */
 function pinnedGeometry(
   manifest: ModuleManifest,
   design: DesignSize,
@@ -137,7 +143,12 @@ function pinnedGeometry(
   })
 }
 
-/** 插入一个新节点；钉位撞单例时不插并返回 false。 */
+/**
+ * 插入一个新节点并在成功后选中；钉位单例冲突时返回 false。
+ * @param deps 编辑器动作依赖项
+ * @param manifest 待添加的模块清单
+ * @param at 可选的投放父容器与局部坐标
+ */
 function insertModule(
   deps: EditorActionDeps,
   manifest: ModuleManifest,
@@ -154,7 +165,6 @@ function insertModule(
   ) {
     return false
   }
-  // 钉位模块永远落顶层：钉进容器既没有「顶」也没有「底」可言
   const parentId = pinned ? null : (at?.parentId ?? hostOf(deps))
   let createdId: string | null = null
   deps.editor.apply((nodes) => {
@@ -177,11 +187,14 @@ function insertModule(
       geometry ?? { x: created.x, y: created.y, w: created.w, h: created.h },
     )
   })
-  // 新增节点立刻选中，让右侧检查器直接切到该节点配置。
   if (createdId !== null) deps.editor.select(createdId)
   return true
 }
 
+/**
+ * 创建节点编辑动作集合。
+ * @param deps 编辑器动作依赖项
+ */
 function createNodeActions(deps: EditorActionDeps): NodeActions {
   const { editor } = deps
   return {
@@ -197,8 +210,6 @@ function createNodeActions(deps: EditorActionDeps): NodeActions {
     setVisibleBatch: (ids, isVisible) => {
       editor.apply((nodes) => doc.setVisibleBatch(nodes, ids, isVisible))
     },
-    // ⚠ 松手那一下也并进同一笔再关窗口：把它当成独立的一笔会让一次拖动留下
-    // 两条历史，第一次撤销只退回松手前那一帧，看着就像「撤销没反应」
     changeGeometry: (nodeId, geometry, isContinuous, dimension) => {
       const field =
         dimension === undefined ? 'geometry' : `geometry.${dimension}`
@@ -220,7 +231,13 @@ function createNodeActions(deps: EditorActionDeps): NodeActions {
   }
 }
 
-/** 按路径批量写入或修改主选中，连续输入按叶子路径合并撤销。 */
+/**
+ * 按配置路径写入当前主选中节点或同类型多选节点。
+ * @param deps 编辑器动作依赖项
+ * @param path 配置路径
+ * @param value 新配置值
+ * @param isContinuous 是否处于连续输入中
+ */
 function writeConfigIn(
   deps: EditorActionDeps,
   path: ConfigPath,
@@ -245,7 +262,11 @@ function writeConfigIn(
   )
 }
 
-/** 写一条绑定；同一个槽的连续输入并成一笔。 */
+/**
+ * 写入或更新当前选中节点的单条数据绑定。
+ * @param deps 编辑器动作依赖项
+ * @param binding 绑定载荷
+ */
 function writeBindingIn(deps: EditorActionDeps, binding: BindingPayload): void {
   const nodeId = deps.editor.selectedId.value
   if (nodeId === null) return
@@ -255,7 +276,12 @@ function writeBindingIn(deps: EditorActionDeps, binding: BindingPayload): void {
   )
 }
 
-/** 把挑到的点位写进某条绑定：历史序列写 `detailJson` 并保留分桶参数，其余写 `nodeKey`。 */
+/**
+ * 将选中点位写入当前节点的指定绑定字段。
+ * @param deps 编辑器动作依赖项
+ * @param fieldKey 绑定字段键
+ * @param pointKey 点位键
+ */
 function applyPickedPointIn(
   deps: EditorActionDeps,
   fieldKey: string,
@@ -268,9 +294,9 @@ function applyPickedPointIn(
 }
 
 /**
- * 数组槽加一行：把这一行的全部子槽一次建出来，行号紧接现有行。
- * ⚠ 一次建全：只建一个子槽的话，这一行在面板上只出来半行，
- * 而缺的那半行在保存时会被服务端按「索引不连续」整批拒掉。
+ * 为数组绑定槽位追加一整行子槽绑定。
+ * @param deps 编辑器动作依赖项
+ * @param slotKey 数组槽位键
  */
 function addBindingRowIn(deps: EditorActionDeps, slotKey: string): void {
   const node = deps.editor.selected.value
@@ -293,6 +319,10 @@ function addBindingRowIn(deps: EditorActionDeps, slotKey: string): void {
   )
 }
 
+/**
+ * 创建数据绑定动作集合。
+ * @param deps 编辑器动作依赖项
+ */
 function createBindingActions(deps: EditorActionDeps): BindingActions {
   const { editor } = deps
   return {
@@ -326,6 +356,10 @@ function createBindingActions(deps: EditorActionDeps): BindingActions {
   }
 }
 
+/**
+ * 组装完整的编辑器节点与绑定动作集。
+ * @param deps 编辑器动作依赖项
+ */
 export function createEditorActions(deps: EditorActionDeps): EditorActions {
   return { ...createNodeActions(deps), ...createBindingActions(deps) }
 }

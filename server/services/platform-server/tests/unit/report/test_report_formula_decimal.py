@@ -19,10 +19,11 @@ from platform_server.apps.dataset.services.report_formula_math import (
     truthy,
 )
 
-OVERSIZED_INTEGER = int("9" * 401)
+OVERSIZED_INTEGER = int("9" * 401)  # 超出十进制范围的整数样例
 
 
 def test_decimal_evaluator_covers_all_registered_scalar_functions() -> None:
+    """验证求值器覆盖全部已注册的标量函数。"""
     covered = set(_LAZY_HANDLERS) | set(DECIMAL_SCALAR_FUNCS) | set(SCALAR_IMPL)
     assert set(SCALAR_FUNCS) <= covered
 
@@ -56,6 +57,10 @@ def test_decimal_evaluator_covers_all_registered_scalar_functions() -> None:
 def test_decimal_arithmetic_operators_keep_exact_semantics(
     expression: str, values: dict[str, object], expected: object
 ) -> None:
+    """验证十进制算术运算符保持精确语义与空值传播。
+
+    Args: expression, values, expected。
+    """
     assert evaluate_metrics(expression, values) == expected
 
 
@@ -98,6 +103,10 @@ def test_decimal_arithmetic_operators_keep_exact_semantics(
 def test_out_of_domain_and_overflow_expressions_yield_none(
     expression: str, values: dict[str, object]
 ) -> None:
+    """验证越界或溢出表达式返回空值。
+
+    Args: expression, values。
+    """
     assert evaluate_metrics(expression, values) is None
 
 
@@ -141,6 +150,10 @@ def test_out_of_domain_and_overflow_expressions_yield_none(
 def test_decimal_math_functions_preserve_precision(
     expression: str, values: dict[str, object], expected: object
 ) -> None:
+    """验证十进制数学函数保持预期精度与空值语义。
+
+    Args: expression, values, expected。
+    """
     assert evaluate_metrics(expression, values) == expected
 
 
@@ -175,10 +188,15 @@ def test_decimal_math_functions_preserve_precision(
 def test_decimal_scalar_aggregates_skip_blanks_and_stay_exact(
     expression: str, values: dict[str, object], expected: object
 ) -> None:
+    """验证标量聚合函数跳过空值并保持精确计算。
+
+    Args: expression, values, expected。
+    """
     assert evaluate_metrics(expression, values) == expected
 
 
 def test_trig_and_constants_return_finite_decimals() -> None:
+    """验证三角函数与数学常量返回有限十进制数或空值。"""
     assert evaluate_metrics("SIN(RADIANS(90))", {}) == Decimal("1")
     assert evaluate_metrics("COS(0)", {}) == Decimal("1")
     assert evaluate_metrics("SIN(0)", {}) == Decimal("0")
@@ -228,6 +246,10 @@ def test_trig_and_constants_return_finite_decimals() -> None:
 def test_logic_and_lazy_branches_follow_three_valued_semantics(
     expression: str, values: dict[str, object], expected: object
 ) -> None:
+    """验证逻辑运算与条件分支遵循三值语义并按需惰性求值。
+
+    Args: expression, values, expected。
+    """
     assert evaluate_metrics(expression, values) == expected
 
 
@@ -250,10 +272,15 @@ def test_logic_and_lazy_branches_follow_three_valued_semantics(
 def test_comparisons_support_chained_decimal_and_string_order(
     expression: str, values: dict[str, object], expected: object
 ) -> None:
+    """验证比较运算支持链式十进制比较与字符串序。
+
+    Args: expression, values, expected。
+    """
     assert evaluate_metrics(expression, values) == expected
 
 
 def test_value_conversion_and_truthy_cover_all_input_types() -> None:
+    """验证数值转换、常量校验与真值判定覆盖各类输入与边界。"""
     assert to_decimal(True) == Decimal(1)
     assert to_decimal(False) == Decimal(0)
     assert to_decimal(3) == Decimal(3)

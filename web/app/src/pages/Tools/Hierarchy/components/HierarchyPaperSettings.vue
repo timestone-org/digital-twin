@@ -17,6 +17,10 @@ const preset = computed(() => {
   const width = String(document.value?.paper.width)
   return widths.some((option) => option.value === width) ? width : ''
 })
+/**
+ * 更新图纸宽度并限制在有效范围内。
+ * @param width 目标图纸宽度
+ */
 function paper(width: number | undefined) {
   const value = document.value
   if (width !== undefined && Number.isFinite(width) && value)
@@ -25,7 +29,6 @@ function paper(width: number | undefined) {
       paper: { width: Math.max(360, Math.min(12000, Math.round(width))) },
     })
 }
-/** 输入框自己的草稿：文档里只存去掉首尾空格后的非空名称，自动保存才不会删掉输入中的空格。 */
 const titleDraft = ref(document.value?.title ?? '')
 watch(
   () => document.value?.title,
@@ -34,6 +37,10 @@ watch(
       titleDraft.value = next
   },
 )
+/**
+ * 更新项目名称输入草稿并在有效变更时同步到文档。
+ * @param value 输入的项目名称
+ */
 function title(value: string) {
   titleDraft.value = value
   const current = document.value,

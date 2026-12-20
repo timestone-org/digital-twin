@@ -14,6 +14,7 @@ const blank: ReportDocument = {
     },
   ],
 }
+// 测试环境中允许忽略的预期控制台告警片段。
 const EXPECTED_WARNINGS = [
   "KaTeX doesn't work in quirks mode",
   'The `textContent` prop on <button>',
@@ -29,7 +30,6 @@ afterEach(async () => {
   try {
     document.body.replaceChildren()
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-    // Tiptap 的浮动菜单销毁后仍可能留有延迟更新，须在 DOM 环境内结清。
     await vi.runAllTimersAsync()
   } finally {
     vi.useRealTimers()
@@ -37,6 +37,7 @@ afterEach(async () => {
   }
 })
 
+/** 验证配置含旋转角水印时编辑器可正常挂载、编辑且不遗留离开页拦截。 */
 it('含 Word 水印旋转角时真实 Umo 仍能挂载正文页', async () => {
   if (document.doctype === null) {
     document.insertBefore(
@@ -93,7 +94,6 @@ it('含 Word 水印旋转角时真实 Umo 仍能挂载正文页', async () => {
     await wrapper.setProps({ disabled: true })
     await wrapper.setProps({ disabled: false })
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
-    // BUG-310: 禁用态切换与正文编辑后，Umo 不得留下常驻 window beforeunload 拦截
     const beforeUnloadAfterToggle = new Event('beforeunload', {
       cancelable: true,
     })

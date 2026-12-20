@@ -20,16 +20,19 @@ from knowledge_server.apps.knowledge.models import (
 from knowledge_server.settings import WIDE_EMBEDDING_DIMENSIONS
 from lib.utils.ids import uuid7
 
-ACTIVE = ("pending", "running")
+ACTIVE = ("pending", "running")  # 在途任务状态集合
 
 
 @dataclass(frozen=True)
 class Corpus:
+    """知识库文档数、块数与未就绪文档数统计。"""
+
     documents: int
     chunks: int
     unready: int
 
 
+# 统计库文档与块数的 SQL 语句
 _COUNTS = text("""
     SELECT count(*) AS documents, coalesce(sum(rows.n), 0) AS chunks,
            count(*) FILTER (WHERE (d.status != 'ready' AND NOT
@@ -45,6 +48,7 @@ _COUNTS = text("""
 """)
 
 
+# 查询向量列共同物理维数的 SQL 语句
 _VECTOR_WIDTH = text("""
     SELECT CASE WHEN count(*) = 3 AND min(a.atttypmod) = max(a.atttypmod)
                 AND min(a.atttypmod) > 0 THEN min(a.atttypmod) END
@@ -60,7 +64,7 @@ _VECTOR_WIDTH = text("""
 async def index_dimensions(
     session: AsyncSession, dimensions: int = 0
 ) -> int | None:
-    """读取行向量、代次和摄取暂存的共同物理维数。Args: session。"""
+    """读取行向量、代次和摄取暂存的共同物理维数。Args: session, dimensions。"""
     value = await session.scalar(vector_statement(_VECTOR_WIDTH, dimensions))
     return value if isinstance(value, int) else None
 
@@ -146,6 +150,8 @@ async def list_jobs(
 
 @dataclass(frozen=True)
 class AuditActor:
+    """重嵌管理审计操作者信息。"""
+
     identity: uuid.UUID
     source_ip: str | None
     trace: str

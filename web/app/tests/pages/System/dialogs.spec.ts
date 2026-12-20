@@ -20,6 +20,7 @@ import RolePermissionsDialog from '@/pages/System/Roles/components/RolePermissio
 import RuleFormDialog from '@/pages/System/RouteRules/components/RuleFormDialog.vue'
 import UserFormDialog from '@/pages/System/Users/components/UserFormDialog.vue'
 
+// 测试用权限目录数据。
 const CATALOG: PermissionCatalog = {
   items: [],
   groups: [
@@ -54,6 +55,10 @@ const CATALOG: PermissionCatalog = {
   ],
 }
 
+/**
+ * 构造角色摘要测试数据。
+ * @param over 需要覆盖的字段。
+ */
 function role(over: Partial<RoleSummary> = {}): RoleSummary {
   return {
     id: 'r1',
@@ -68,12 +73,18 @@ function role(over: Partial<RoleSummary> = {}): RoleSummary {
   }
 }
 
-/** 编辑形态的表单任务。 */
+/**
+ * 构造编辑形态的角色表单任务。
+ * @param over 需要覆盖的角色字段。
+ */
 function editTask(over: Partial<RoleSummary> = {}): RoleFormTask {
   return { mode: 'edit', role: role(over) }
 }
 
-/** 新建形态的表单任务，`codes` 非空即克隆。 */
+/**
+ * 构造新建形态的角色表单任务。
+ * @param over 需要覆盖的任务字段。
+ */
 function createTask(
   over: Partial<Extract<RoleFormTask, { mode: 'create' }>> = {},
 ): RoleFormTask {
@@ -81,8 +92,8 @@ function createTask(
 }
 
 /**
- * 列表项假件：**没有**权限码数组，只有直权条数——`GET /users` 就是这个形状。
- * 弹窗的入参一律是它，需要码的弹窗自己去拉详情。
+ * 构造用户列表项测试数据。
+ * @param over 需要覆盖的字段。
  */
 function listItem(over: Record<string, unknown> = {}) {
   return {
@@ -98,7 +109,10 @@ function listItem(over: Record<string, unknown> = {}) {
   } as never
 }
 
-/** 详情假件：三组权限码只有详情端点会给。 */
+/**
+ * 构造包含三组权限码的用户详情测试数据。
+ * @param over 需要覆盖的字段。
+ */
 function user(over: Record<string, unknown> = {}) {
   return listItem({
     role_permissions: ['user:view'],
@@ -108,7 +122,7 @@ function user(over: Record<string, unknown> = {}) {
   })
 }
 
-/** 弹窗 Teleport 到 body，断言要看整个 document。 */
+/** 获取文档正文文本。 */
 function bodyText(): string {
   return document.body.textContent ?? ''
 }
@@ -116,7 +130,6 @@ function bodyText(): string {
 beforeEach(() => {
   setActivePinia(createPinia())
   document.body.innerHTML = ''
-  // 目录缓存是模块级的，不清就会跨用例串——用例必须能任意乱序执行
   __resetPermissionCatalog()
   vi.spyOn(authApi, 'fetchPermissionCatalog').mockResolvedValue(CATALOG)
 })
@@ -125,7 +138,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 用户表单弹窗行为。 */
 describe('UserFormDialog', () => {
+  /** 验证新建表单提交前不会在输入过程中提前发请求。 */
   it('新建时提交完整载荷', async () => {
     const create = vi.spyOn(admin, 'createUser').mockResolvedValue(user())
     const wrapper = mount(UserFormDialog, {
@@ -141,6 +156,7 @@ describe('UserFormDialog', () => {
     wrapper.unmount()
   })
 
+  /** 验证编辑态隐藏用户名、初始密码与角色字段。 */
   it('编辑态不出现用户名、密码与角色字段', async () => {
     mount(UserFormDialog, {
       props: { modelValue: true, user: user(), roles: [role()] },
@@ -150,6 +166,7 @@ describe('UserFormDialog', () => {
     expect(bodyText()).toContain('邮箱')
   })
 
+  /** 验证编辑态保存仅提交用户资料字段。 */
   it('编辑时只提交资料字段', async () => {
     const update = vi.spyOn(admin, 'updateUser').mockResolvedValue(user())
     const wrapper = mount(UserFormDialog, {
@@ -170,7 +187,9 @@ describe('UserFormDialog', () => {
   })
 })
 
+/** 改派角色弹窗行为。 */
 describe('AssignRoleDialog', () => {
+  /** 验证确认后提交所选角色 ID。 */
   it('提交所选角色', async () => {
     const assign = vi.spyOn(admin, 'assignRole').mockResolvedValue(user())
     mount(AssignRoleDialog, { props: { user: user(), roles: [role()] } })
@@ -183,6 +202,7 @@ describe('AssignRoleDialog', () => {
     expect(assign).toHaveBeenCalledWith('u1', 'r1')
   })
 
+  /** 验证改派请求被拒时展示后端错误原因。 */
   it('后端拒绝时显示原因', async () => {
     vi.spyOn(admin, 'assignRole').mockRejectedValue(
       new BizError(40107, '不能授予自己不具备的权限：role:manage', 403, 't'),
@@ -198,13 +218,16 @@ describe('AssignRoleDialog', () => {
   })
 })
 
+/** 设置直权弹窗行为。 */
 describe('DirectPermissionsDialog', () => {
+  /** 查找弹窗中的保存按钮。 */
   function saveButton(): HTMLButtonElement | undefined {
     return [...document.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('保存'),
     )
   }
 
+  /** 验证角色已含且非重复直权的权限码保持只读展示。 */
   it('角色已含的码只读展示，不能被当成直权勾掉', async () => {
     vi.spyOn(admin, 'getUser').mockResolvedValue(user())
     mount(DirectPermissionsDialog, { props: { user: listItem() } })
@@ -216,6 +239,7 @@ describe('DirectPermissionsDialog', () => {
     expect(disabled.length).toBe(1)
   })
 
+  /** 验证可取消角色已含的重复直权同时保留其他直权。 */
   it('可撤销角色已含的重复直权，保留其他直权', async () => {
     vi.spyOn(admin, 'getUser').mockResolvedValue(
       user({ direct_permissions: ['user:view', 'user:grant'] }),
@@ -240,9 +264,8 @@ describe('DirectPermissionsDialog', () => {
     expect(save).toHaveBeenCalledWith('u1', ['user:grant'])
   })
 
+  /** 验证弹窗通过用户详情读取现有直权并用于提交。 */
   it('现有直权来自详情，不是入参的列表项', async () => {
-    // 入参只说「有 1 条直权」，码要靠 getUser 拿。照列表项预填会是空集，
-    // 而覆盖式提交空集 = 把这个人的直权清光。
     const detail = vi
       .spyOn(admin, 'getUser')
       .mockResolvedValue(user({ direct_permissions: ['user:grant'] }))
@@ -259,6 +282,7 @@ describe('DirectPermissionsDialog', () => {
     expect(save).toHaveBeenCalledWith('u1', ['user:grant'])
   })
 
+  /** 验证用户详情加载失败时禁用保存并阻止覆盖提交。 */
   it('详情没拉到时保存禁用——否则一提交就是拿空集覆盖', async () => {
     vi.spyOn(admin, 'getUser').mockRejectedValue(
       new BizError(40003, '用户不存在', 404, 't'),
@@ -275,7 +299,9 @@ describe('DirectPermissionsDialog', () => {
   })
 })
 
+/** 重置密码弹窗行为。 */
 describe('ResetPasswordDialog', () => {
+  /** 验证确认后提交输入的新密码。 */
   it('提交新密码', async () => {
     const reset = vi.spyOn(admin, 'resetUserPassword').mockResolvedValue()
     mount(ResetPasswordDialog, { props: { user: user() } })
@@ -295,18 +321,21 @@ describe('ResetPasswordDialog', () => {
   })
 })
 
+/** 角色表单弹窗新建、编辑与克隆行为。 */
 describe('RoleFormDialog', () => {
+  /** 查找弹窗中的保存按钮。 */
   function save(): HTMLButtonElement | undefined {
     return [...document.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('保存'),
     )
   }
 
-  /** 权限码复选框；第 0 个是 user:view，第 1 个是 user:grant。 */
+  /** 获取全部权限码复选框元素。 */
   function codeBoxes(): NodeListOf<HTMLInputElement> {
     return document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')
   }
 
+  /** 验证内置角色编辑时禁用名称输入框。 */
   it('内置角色的名称输入框被禁用', async () => {
     mount(RoleFormDialog, { props: { task: editTask() } })
     await flushPromises()
@@ -314,6 +343,7 @@ describe('RoleFormDialog', () => {
     expect(bodyText()).toContain('内置角色的名称和权限集由系统维护')
   })
 
+  /** 验证内置角色编辑仅提交描述字段。 */
   it('内置角色只提交描述，不下发必被拒的 name', async () => {
     const update = vi.spyOn(admin, 'updateRole').mockResolvedValue(role())
     mount(RoleFormDialog, { props: { task: editTask() } })
@@ -323,6 +353,7 @@ describe('RoleFormDialog', () => {
     expect(update).toHaveBeenCalledWith('r1', { description: '只读' })
   })
 
+  /** 验证自建角色编辑时提交名称与描述字段。 */
   it('自建角色可以改名', async () => {
     const update = vi.spyOn(admin, 'updateRole').mockResolvedValue(role())
     mount(RoleFormDialog, {
@@ -337,6 +368,7 @@ describe('RoleFormDialog', () => {
     })
   })
 
+  /** 验证弹窗挂载即处于打开态时正确回填角色名称。 */
   it('挂载时就是打开态也要填好表单——只监听变化的 watch 一次都不跑', async () => {
     mount(RoleFormDialog, {
       props: { task: editTask({ is_builtin: false, name: 'ops' }) },
@@ -346,12 +378,12 @@ describe('RoleFormDialog', () => {
     expect(name.value).toBe('ops')
   })
 
+  /** 验证新建角色时已勾选权限码按排序结果提交。 */
   it('新建形态渲染权限码选择段，勾上的码排序后进载荷', async () => {
     const create = vi.spyOn(admin, 'createRole').mockResolvedValue(role())
     mount(RoleFormDialog, { props: { task: createTask({ name: 'ops' }) } })
     await flushPromises()
     expect(bodyText()).toContain('权限码')
-    // 先勾 user:grant 再勾 user:view：不排序的话载荷会是插入序
     codeBoxes()[1]?.click()
     await flushPromises()
     codeBoxes()[0]?.click()
@@ -365,9 +397,11 @@ describe('RoleFormDialog', () => {
     })
   })
 
+  /** 验证全不选按钮的禁用状态与清空已选项行为。 */
   it('「全不选」把已勾的码清空，且勾之前它是禁用的', async () => {
     mount(RoleFormDialog, { props: { task: createTask({ name: 'ops' }) } })
     await flushPromises()
+    /** 查找全不选按钮。 */
     const clear = (): HTMLButtonElement | undefined =>
       [...document.querySelectorAll('button')].find(
         (node) => node.textContent?.trim() === '全不选',
@@ -382,6 +416,7 @@ describe('RoleFormDialog', () => {
     expect([...codeBoxes()].every((box) => !box.checked)).toBe(true)
   })
 
+  /** 验证编辑角色时不渲染权限码且提交载荷不含权限码。 */
   it('编辑形态一个码都不渲染，载荷里也没有 codes', async () => {
     const update = vi.spyOn(admin, 'updateRole').mockResolvedValue(role())
     mount(RoleFormDialog, {
@@ -398,6 +433,7 @@ describe('RoleFormDialog', () => {
     })
   })
 
+  /** 验证克隆形态预填源角色权限且不修改源权限数组。 */
   it('克隆形态预填好勾选，且不与源角色共用同一个数组', async () => {
     const source = role({ permissions: ['user:view'] })
     mount(RoleFormDialog, {
@@ -412,12 +448,12 @@ describe('RoleFormDialog', () => {
     await flushPromises()
     expect(bodyText()).toContain('已预填 1 个来自「viewer」的权限码')
     expect(codeBoxes()[0]?.checked).toBe(true)
-    // 取消勾选不许反写回列表数据
     codeBoxes()[0]?.click()
     await flushPromises()
     expect(source.permissions).toEqual(['user:view'])
   })
 
+  /** 验证授权被拒时保留弹窗与已勾选状态并展示原因。 */
   it('授予被拒时原样显示原因，弹窗不关、已勾的码还在', async () => {
     vi.spyOn(admin, 'createRole').mockRejectedValue(
       new BizError(40107, '不能授予自己不具备的权限：role:manage', 403, 't'),
@@ -433,6 +469,7 @@ describe('RoleFormDialog', () => {
     expect(codeBoxes()[0]?.checked).toBe(true)
   })
 
+  /** 验证角色名冲突错误原样展示。 */
   it('角色名已被占用照样原样显示——本地的 _copy 后缀不是校验', async () => {
     vi.spyOn(admin, 'createRole').mockRejectedValue(
       new BizError(40004, '角色名已被占用', 409, 't'),
@@ -446,6 +483,7 @@ describe('RoleFormDialog', () => {
     expect(bodyText()).toContain('角色名已被占用')
   })
 
+  /** 验证权限目录加载失败时新建形态禁用保存并阻止请求。 */
   it('目录取不到时新建禁用保存，点了也不发请求', async () => {
     __resetPermissionCatalog()
     vi.spyOn(authApi, 'fetchPermissionCatalog').mockRejectedValue(
@@ -460,6 +498,7 @@ describe('RoleFormDialog', () => {
     expect(create).not.toHaveBeenCalled()
   })
 
+  /** 验证权限目录加载中时新建形态禁用保存。 */
   it('等待权限目录时不能新建角色', async () => {
     vi.mocked(authApi.fetchPermissionCatalog).mockReturnValue(
       new Promise<PermissionCatalog>(() => {}),
@@ -472,6 +511,7 @@ describe('RoleFormDialog', () => {
     expect(create).not.toHaveBeenCalled()
   })
 
+  /** 验证权限目录加载失败不影响编辑角色保存。 */
   it('目录取不到不影响编辑形态', async () => {
     __resetPermissionCatalog()
     vi.spyOn(authApi, 'fetchPermissionCatalog').mockRejectedValue(
@@ -486,6 +526,7 @@ describe('RoleFormDialog', () => {
     expect(update).toHaveBeenCalled()
   })
 
+  /** 验证新建角色成功提示包含已授予的权限码数量。 */
   it('成功文案随实际授予的码数变，不无脑催人再配一次', async () => {
     vi.spyOn(admin, 'createRole').mockResolvedValue(role())
     const wrapper = mount(RoleFormDialog, {
@@ -500,9 +541,12 @@ describe('RoleFormDialog', () => {
   })
 })
 
+/** 路由规则表单弹窗新建行为。 */
 describe('RuleFormDialog', () => {
+  /** 验证权限目录加载期间禁用保存并在加载成功后启用。 */
   it('目录加载期间禁用保存，成功后才开放', async () => {
     const save = vi.spyOn(admin, 'createRouteRule')
+    /** 结束模拟的权限目录加载状态。 */
     let finishLoading = (): void => {
       throw new Error('权限目录请求尚未建立')
     }
@@ -525,6 +569,7 @@ describe('RuleFormDialog', () => {
     expect(button?.disabled).toBe(false)
   })
 
+  /** 验证权限目录加载失败时展示原因并禁用保存。 */
   it('目录加载失败时显示原因，禁止保存', async () => {
     const save = vi.spyOn(admin, 'createRouteRule')
     vi.mocked(authApi.fetchPermissionCatalog).mockRejectedValue(
@@ -542,12 +587,14 @@ describe('RuleFormDialog', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
+  /** 验证空权限码规则在界面上说明允许已登录用户通过。 */
   it('把空码的语义写在界面上，而不是留给人猜', async () => {
     mount(RuleFormDialog, { props: { modelValue: true, rule: null } })
     await flushPromises()
     expect(bodyText()).toContain('所有已登录用户均可通过此规则')
   })
 
+  /** 验证优先级字段以数字类型提交。 */
   it('优先级以数字提交，不是输入框里的字符串', async () => {
     const create = vi.spyOn(admin, 'createRouteRule').mockResolvedValue({
       id: 'x',
@@ -565,7 +612,9 @@ describe('RuleFormDialog', () => {
   })
 })
 
+/** 路由规则表单弹窗编辑行为。 */
 describe('RuleFormDialog 编辑', () => {
+  /** 验证清空描述时向服务端提交空字符串。 */
   it('清空描述时把空串发出去，后端才会真的清掉', async () => {
     const update = vi.spyOn(admin, 'updateRouteRule').mockResolvedValue({
       id: 'x',
@@ -607,7 +656,12 @@ describe('RuleFormDialog 编辑', () => {
   })
 })
 
+/** 各弹窗取消与提交失败路径。 */
 describe('弹窗的取消与失败路径', () => {
+  /**
+   * 点击文本完全匹配的按钮。
+   * @param text 目标按钮文案。
+   */
   function clickButton(text: string): void {
     const button = [...document.querySelectorAll('button')].find(
       (node) => node.textContent?.trim() === text,
@@ -615,6 +669,7 @@ describe('弹窗的取消与失败路径', () => {
     button?.click()
   }
 
+  /** 验证用户表单取消时关闭弹窗且不发起创建请求。 */
   it('UserFormDialog：点取消关掉，不发请求', async () => {
     const create = vi.spyOn(admin, 'createUser').mockResolvedValue(user())
     const wrapper = mount(UserFormDialog, {
@@ -627,6 +682,7 @@ describe('弹窗的取消与失败路径', () => {
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
   })
 
+  /** 验证新建用户失败时展示错误原因。 */
   it('UserFormDialog：建号被拒时把原因显示出来', async () => {
     vi.spyOn(admin, 'createUser').mockRejectedValue(
       new BizError(40004, '用户名已存在', 409, 't'),
@@ -640,6 +696,7 @@ describe('弹窗的取消与失败路径', () => {
     expect(bodyText()).toContain('用户名已存在')
   })
 
+  /** 验证编辑用户资料失败时展示错误原因。 */
   it('UserFormDialog：改资料被拒时同样显示原因', async () => {
     vi.spyOn(admin, 'updateUser').mockRejectedValue(
       new BizError(40004, '该邮箱已被占用', 409, 't'),
@@ -653,6 +710,7 @@ describe('弹窗的取消与失败路径', () => {
     expect(bodyText()).toContain('该邮箱已被占用')
   })
 
+  /** 验证新建无权限码角色成功后提示继续配置权限。 */
   it('RoleFormDialog：新建成功后提示接着去配权限', async () => {
     const create = vi.spyOn(admin, 'createRole').mockResolvedValue(role())
     const wrapper = mount(RoleFormDialog, {
@@ -673,6 +731,7 @@ describe('弹窗的取消与失败路径', () => {
     expect(wrapper.emitted('saved')?.[0]?.[0]).toContain('请继续配置权限')
   })
 
+  /** 验证编辑角色被拒时展示原因且取消不发请求。 */
   it('RoleFormDialog：被拒时显示原因，且点取消不发请求', async () => {
     const update = vi
       .spyOn(admin, 'updateRole')
@@ -688,6 +747,7 @@ describe('弹窗的取消与失败路径', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
+  /** 验证新建路由规则时提交默认完整载荷。 */
   it('RuleFormDialog：新建时提交整份载荷', async () => {
     const create = vi.spyOn(admin, 'createRouteRule').mockResolvedValue({
       id: 'n1',
@@ -708,6 +768,7 @@ describe('弹窗的取消与失败路径', () => {
     )
   })
 
+  /** 验证新建路由规则被拒时展示错误原因。 */
   it('RuleFormDialog：被拒时显示原因', async () => {
     vi.spyOn(admin, 'createRouteRule').mockRejectedValue(
       new BizError(40001, '路径模式必须以 / 开头', 400, 't'),
@@ -719,6 +780,7 @@ describe('弹窗的取消与失败路径', () => {
     expect(bodyText()).toContain('路径模式必须以 / 开头')
   })
 
+  /** 验证编辑路由规则时调用更新接口。 */
   it('RuleFormDialog：编辑时走更新而不是新建', async () => {
     const update = vi
       .spyOn(admin, 'updateRouteRule')
@@ -753,6 +815,7 @@ describe('弹窗的取消与失败路径', () => {
     )
   })
 
+  /** 验证改派角色弹窗取消时仅触发关闭事件。 */
   it('AssignRoleDialog：点取消只关窗，不改派', async () => {
     const assign = vi.spyOn(admin, 'assignRole').mockResolvedValue(user())
     const wrapper = mount(AssignRoleDialog, {
@@ -765,6 +828,7 @@ describe('弹窗的取消与失败路径', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
+  /** 验证重置密码失败时展示错误原因。 */
   it('ResetPasswordDialog：被拒时显示原因', async () => {
     vi.spyOn(admin, 'resetUserPassword').mockRejectedValue(
       new BizError(40108, '目标账号的权限高于你', 403, 't'),
@@ -776,6 +840,7 @@ describe('弹窗的取消与失败路径', () => {
     expect(bodyText()).toContain('目标账号的权限高于你')
   })
 
+  /** 验证角色权限弹窗取消时不写入并触发关闭事件。 */
   it('RolePermissionsDialog：点取消不写入', async () => {
     const save = vi.spyOn(admin, 'setRolePermissions').mockResolvedValue(role())
     const wrapper = mount(RolePermissionsDialog, { props: { role: role() } })
@@ -786,6 +851,7 @@ describe('弹窗的取消与失败路径', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
+  /** 验证权限目录不可用时角色权限弹窗禁用保存。 */
   it('RolePermissionsDialog：权限目录不可用时禁止覆盖现有权限', async () => {
     vi.mocked(authApi.fetchPermissionCatalog).mockRejectedValue(
       new BizError(50000, '权限目录不可用', 500, 't'),
@@ -802,6 +868,7 @@ describe('弹窗的取消与失败路径', () => {
     expect(write).not.toHaveBeenCalled()
   })
 
+  /** 验证角色权限保存被拒时展示错误原因。 */
   it('RolePermissionsDialog：被拒时显示原因', async () => {
     vi.spyOn(admin, 'setRolePermissions').mockRejectedValue(
       new BizError(40107, '不能授予自己不具备的权限', 403, 't'),
@@ -813,6 +880,7 @@ describe('弹窗的取消与失败路径', () => {
     expect(bodyText()).toContain('不能授予自己不具备的权限')
   })
 
+  /** 验证直权弹窗取消时不写入并触发关闭事件。 */
   it('DirectPermissionsDialog：点取消不写入', async () => {
     vi.spyOn(admin, 'getUser').mockResolvedValue(user())
     const save = vi
@@ -828,6 +896,7 @@ describe('弹窗的取消与失败路径', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
+  /** 验证直权保存被拒时展示错误原因。 */
   it('DirectPermissionsDialog：写入被拒时显示原因', async () => {
     vi.spyOn(admin, 'getUser').mockResolvedValue(user())
     vi.spyOn(admin, 'setDirectPermissions').mockRejectedValue(
@@ -841,7 +910,12 @@ describe('弹窗的取消与失败路径', () => {
   })
 })
 
+/** 各弹窗字段编辑与载荷组装行为。 */
 describe('弹窗的字段编辑', () => {
+  /**
+   * 点击文本完全匹配的按钮。
+   * @param text 目标按钮文案。
+   */
   function clickButton(text: string): void {
     const button = [...document.querySelectorAll('button')].find(
       (node) => node.textContent?.trim() === text,
@@ -849,12 +923,22 @@ describe('弹窗的字段编辑', () => {
     button?.click()
   }
 
+  /**
+   * 为指定索引的输入框填充文本并触发输入事件。
+   * @param index 输入框索引。
+   * @param value 待填充的文本值。
+   */
   function fill(index: number, value: string): void {
     const input = document.querySelectorAll('input')[index] as HTMLInputElement
     input.value = value
     input.dispatchEvent(new Event('input', { bubbles: true }))
   }
 
+  /**
+   * 在指定索引的下拉框中选择目标文案对应的选项。
+   * @param index 下拉触发器索引。
+   * @param label 目标选项文案。
+   */
   async function pickInSelect(index: number, label: string): Promise<void> {
     const trigger = document.querySelectorAll<HTMLButtonElement>(
       '.dt-select__trigger',
@@ -868,6 +952,7 @@ describe('弹窗的字段编辑', () => {
     await flushPromises()
   }
 
+  /** 验证新建用户时全部修改字段均写入请求载荷。 */
   it('UserFormDialog：改过的每个字段都进了载荷', async () => {
     const create = vi.spyOn(admin, 'createUser').mockResolvedValue(user())
     mount(UserFormDialog, {
@@ -892,6 +977,7 @@ describe('弹窗的字段编辑', () => {
     })
   })
 
+  /** 验证新建路由规则时全部修改字段均写入请求载荷。 */
   it('RuleFormDialog：改过的每个字段都进了载荷', async () => {
     const create = vi
       .spyOn(admin, 'createRouteRule')
@@ -921,6 +1007,7 @@ describe('弹窗的字段编辑', () => {
     })
   })
 
+  /** 验证新建路由规则时已勾选权限码写入请求载荷。 */
   it('RuleFormDialog：勾上的权限码进载荷', async () => {
     vi.spyOn(authApi, 'fetchPermissionCatalog').mockResolvedValue(CATALOG)
     __resetPermissionCatalog()
@@ -932,7 +1019,6 @@ describe('弹窗的字段编辑', () => {
     const boxes = document.querySelectorAll<HTMLInputElement>(
       'input[type="checkbox"]',
     )
-    // 第一个是「启用这条规则」，其后才是权限码
     boxes[1]?.click()
     await flushPromises()
     clickButton('保存')

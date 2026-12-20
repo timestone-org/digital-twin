@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 登录页的外框：氛围底 + 两栏卡片。
- * 左侧品牌 HUD 见 LoginBrandPanel.vue，右侧表单见 LoginForm.vue。
- */
+/** @fileoverview 登录页容器布局，组合品牌面板与登录表单。 */
 import { DtCard } from '@dt/ui'
 
 import LoginBrandPanel from './components/LoginBrandPanel.vue'
@@ -14,7 +11,6 @@ import LoginForm from './components/LoginForm.vue'
     <div class="login__glow login__glow--top" aria-hidden="true" />
     <div class="login__glow login__glow--bottom" aria-hidden="true" />
 
-    <!-- 四角括号在这里给不了：卡片自身 overflow:hidden，贴在 -1px 的角标会被裁掉 -->
     <DtCard padding="none" class="login__card dt-scanlines dt-animate-rise-in">
       <LoginBrandPanel />
 

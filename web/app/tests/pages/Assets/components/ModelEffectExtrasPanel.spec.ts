@@ -19,6 +19,7 @@ import {
 } from '@/pages/Assets/scripts/modelEffectComposer'
 import { createModelWorkspaceExtras } from '@/pages/Assets/scripts/modelEffectExtras'
 
+// 含特效三维模型测试夹具
 const MODEL_ASSET: Asset = {
   id: '0192f0aa-0000-7000-8000-000000000001',
   ref: 'asset:0192f0aa-0000-7000-8000-000000000001',
@@ -33,7 +34,9 @@ const MODEL_ASSET: Asset = {
   effectCount: 2,
 }
 
+/** 验证素材徽章与 v2 扩展配置往返行为。 */
 describe('素材徽章与 v2 扩展配置往返', () => {
+  /** 验证仅含特效的三维模型卡片显示特效数量徽章。 */
   it('AssetGalleryCard 仅为含特效的三维模型渲染「含 N 套特效」徽章', () => {
     const modelWrap = mount(AssetGalleryCard, { props: { asset: MODEL_ASSET } })
     expect(modelWrap.text()).toContain('含 2 套特效')
@@ -43,6 +46,7 @@ describe('素材徽章与 v2 扩展配置往返', () => {
     expect(imgWrap.text()).not.toContain('套特效')
   })
 
+  /** 验证 v2 草稿解析与构建保留透视、工况、视角与主题配置。 */
   it('parseV2Draft 与 buildV2Definition 完整保留外壳透视、工况预设、推荐视角与主题', () => {
     const plugin: EffectPlugin = {
       id: 'p1',
@@ -120,6 +124,7 @@ describe('素材徽章与 v2 扩展配置往返', () => {
     expect(parsed.extras.themes).toHaveLength(1)
   })
 
+  /** 验证工况条件、图层覆盖与自动匹配标志在往返转换中保持一致。 */
   it('parseV2Draft 与 buildV2Definition 往返保留工况的 all、any、layerOverrides 与 autoMatch', () => {
     const raw: Record<string, unknown> = {
       schemaVersion: 2,
@@ -183,6 +188,7 @@ describe('素材徽章与 v2 扩展配置往返', () => {
     expect(scenarios[1]?.autoMatch).toBe(false)
   })
 
+  /** 验证扩展配置面板支持透视开关、工况保存与视角记录。 */
   it('ModelEffectExtrasPanel 支持切换外壳透视、存当前模拟值为工况与记录视角', async () => {
     const emitted: ReturnType<typeof defaultSchemeExtras>[] = []
     const captureSpy = vi.fn()
@@ -216,6 +222,7 @@ describe('素材徽章与 v2 扩展配置往返', () => {
     expect(captureSpy).toHaveBeenCalledOnce()
   })
 
+  /** 验证工作台扩展控制器处理透视变更、工况应用与视角采集预览。 */
   it('createModelWorkspaceExtras 处理外壳透视变更、工况应用与相机视角采集预览', () => {
     const extras = ref<DraftSchemeExtras>(defaultSchemeExtras())
     const simVars = ref<Record<string, number>>({ fanFrequency: 20 })

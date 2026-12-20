@@ -1,30 +1,19 @@
-/**
- * @fileoverview 闸 1 判定语义的前端复刻，只用于「试一条路径」的预演。
- *
- * ⚠ 这是**预演不是判定**：真正的判定在 auth-server 的 `/verify` 里。
- * 两份实现必然有漂移风险，所以这里逐条对齐后端 `matching.py` 的语义，
- * 并由契约测试用同一批用例钉住：
- *   · 全序 = priority 降 → 模式长度降 → 模式升 → 方法升
- *   · 首条命中即终局（命中但权限不足不再找更宽的）
- *   · `*` **跨斜杠**匹配，`?` 单字符，`[seq]` / `[!seq]` 字符类
- *   · 无规则一律拒绝
- */
+/** @fileoverview 路由规则前端匹配预演逻辑，按启用规则顺序计算请求路径与方法的访问判定结果。 */
 
 import type { RouteRule } from '@dt/contracts'
 
+/** 路由规则匹配预演的结果分类。 */
 export type MatchOutcome = 'granted' | 'insufficient' | 'no_rule'
 
+/** 路由规则匹配预演的判定结果。 */
 export interface MatchResult {
   outcome: MatchOutcome
   rule: RouteRule | null
 }
 
 /**
- * 把 glob 编译成正则，逐字对齐 Python 的 `fnmatch.fnmatchcase`。
- *
- * ⚠ `[seq]` / `[!seq]` 是**字符类**，不是字面量方括号：早先把 `[` `]` 一并转义，
- * 于是规则 `/api/v1/u[0-9]` 对路径 `/api/v1/u5` 在预演里判「无规则命中」、
- * 在服务端却放行。运维会照着这个假结果去「修」一条本来就对的规则。
+ * 将路径匹配模式编译为正则表达式。
+ * @param pattern 路由路径匹配模式
  */
 function toRegExp(pattern: string): RegExp {
   let source = ''
@@ -39,7 +28,6 @@ function toRegExp(pattern: string): RegExp {
     } else if (char === '[') {
       const closing = findClassEnd(pattern, index)
       if (closing === -1) {
-        // 没有配对的 ']'，fnmatch 把这个 '[' 当字面量
         source += '\\['
       } else {
         source += compileCharClass(pattern.slice(index, closing))
@@ -53,9 +41,9 @@ function toRegExp(pattern: string): RegExp {
 }
 
 /**
- * 找字符类的收尾 `]`。紧跟在 `[` 或 `[!` 后面的 `]` 是字面量，不算收尾。
- * @param pattern 整个模式
- * @param start `[` 之后的下标
+ * 查找字符类表达式的结束位置。
+ * @param pattern 完整路径模式
+ * @param start 字符类起始下标
  */
 function findClassEnd(pattern: string, start: number): number {
   let cursor = start
@@ -66,20 +54,22 @@ function findClassEnd(pattern: string, start: number): number {
 }
 
 /**
- * 编译字符类的内容。
- * @param body `[` 与 `]` 之间的原文，可能以 `!` 开头表示取反
+ * 编译字符类表达式内容。
+ * @param body 字符类内部文本
  */
 function compileCharClass(body: string): string {
   const negated = body.startsWith('!')
   const inner = (negated ? body.slice(1) : body)
-    // 类内只有这三个字符对正则有特殊含义
     .replace(/\\/g, '\\\\')
     .replace(/\^/g, '\\^')
     .replace(/\]/g, '\\]')
   return `[${negated ? '^' : ''}${inner}]`
 }
 
-/** 去掉 query 与末尾斜杠；根路径保留 `/`。 */
+/**
+ * 规范化请求路径，去除查询参数、哈希及多余末尾斜杠。
+ * @param raw 原始请求路径
+ */
 export function normalizePath(raw: string): string {
   const path = raw.split('?')[0]?.split('#')[0] ?? ''
   if (path.length > 1 && path.endsWith('/'))
@@ -87,7 +77,10 @@ export function normalizePath(raw: string): string {
   return path || '/'
 }
 
-/** 全序键，与后端 `sort_key` 同构。 */
+/**
+ * 生成路由规则的判定顺序比较键。
+ * @param rule 待排序的路由规则
+ */
 function sortKey(rule: RouteRule): [number, number, string, string] {
   return [
     -rule.priority,
@@ -97,6 +90,11 @@ function sortKey(rule: RouteRule): [number, number, string, string] {
   ]
 }
 
+/**
+ * 按判定优先级比较两条路由规则。
+ * @param a 左侧路由规则
+ * @param b 右侧路由规则
+ */
 function compare(a: RouteRule, b: RouteRule): number {
   const left = sortKey(a)
   const right = sortKey(b)
@@ -109,7 +107,12 @@ function compare(a: RouteRule, b: RouteRule): number {
   return 0
 }
 
-/** 找首条命中的规则；没有返回 null。只看启用中的规则。 */
+/**
+ * 在启用规则中查找首条匹配目标路径与方法的规则。
+ * @param rules 待匹配的路由规则集合
+ * @param path 请求路径
+ * @param method HTTP 请求方法
+ */
 export function findRule(
   rules: readonly RouteRule[],
   path: string,
@@ -129,7 +132,13 @@ export function findRule(
   )
 }
 
-/** 完整判定。`held` 是调用者持有的权限码。 */
+/**
+ * 根据路由规则与持有权限码预演访问判定结果。
+ * @param rules 待匹配的路由规则集合
+ * @param path 请求路径
+ * @param method HTTP 请求方法
+ * @param held 调用方持有的权限码集合
+ */
 export function decide(
   rules: readonly RouteRule[],
   path: string,
@@ -138,7 +147,6 @@ export function decide(
 ): MatchResult {
   const rule = findRule(rules, path, method)
   if (!rule) return { outcome: 'no_rule', rule: null }
-  // 空码 = 任意已登录用户放行，不是匿名放行
   if (rule.permission_codes.length === 0) return { outcome: 'granted', rule }
   const satisfied =
     rule.match_mode === 'any'

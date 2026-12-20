@@ -12,6 +12,7 @@ import * as datasetApi from '@/api/dataset'
 import RecordFormDialog from '@/pages/Dataset/TableDetail/components/RecordFormDialog.vue'
 import ResetPasswordDialog from '@/pages/System/Users/components/ResetPasswordDialog.vue'
 
+// 测试用数据台账列定义
 const SAMPLE_COLUMN: DatasetColumn = {
   id: 'c1',
   table_id: 't1',
@@ -32,6 +33,7 @@ const SAMPLE_COLUMN: DatasetColumn = {
   updated_at: '2026-01-01T00:00:00Z',
 }
 
+// 测试用用户信息夹具
 const SAMPLE_USER: UserBase = {
   id: 'u1',
   username: 'alice',
@@ -46,6 +48,7 @@ const SAMPLE_USER: UserBase = {
   updated_at: '2026-01-01T00:00:00Z',
 }
 
+// 测试用数据台账写入结果夹具
 const SAMPLE_WRITE: DatasetRecordWrite = {
   record: {
     row_id: 'rec-1',
@@ -72,7 +75,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证写操作请求进行中的防重复提交与防关闭守卫。 */
 describe('写操作在途防重复提交与防关闭守卫', () => {
+  /** 验证记录表单弹窗提交期间忽略重复提交并禁止关闭。 */
   it('RecordFormDialog 在途期间忽略重复 submit 并阻止关闭弹窗', async () => {
     const gate: { release: (() => void) | null } = { release: null }
     const createSpy = vi
@@ -133,6 +138,7 @@ describe('写操作在途防重复提交与防关闭守卫', () => {
     wrapper.unmount()
   })
 
+  /** 验证重置密码弹窗提交期间忽略关闭事件并禁用取消按钮。 */
   it('ResetPasswordDialog 在途期间忽略关闭事件且禁用取消按钮', async () => {
     const gate: { release: (() => void) | null } = { release: null }
     const resetSpy = vi.spyOn(adminApi, 'resetUserPassword').mockImplementation(

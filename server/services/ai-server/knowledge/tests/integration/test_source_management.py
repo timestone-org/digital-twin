@@ -17,13 +17,14 @@ from knowledge_server.settings import API_PREFIX
 from lib.errors import ValidationFailed
 
 pytestmark = pytest.mark.requires_postgres
-BASES = f"{API_PREFIX}/knowledge-bases"
-SOURCES = f"{API_PREFIX}/sources"
+BASES = f"{API_PREFIX}/knowledge-bases"  # 知识库接口前缀
+SOURCES = f"{API_PREFIX}/sources"  # 来源接口前缀
 
 
 async def _created(
     client: httpx.AsyncClient,
 ) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
+    """创建知识库及其平台来源并返回相关标识。Args: client。"""
     made = (await client.post(BASES, json={"name": "管理验收库"})).json()[
         "data"
     ]
@@ -48,6 +49,7 @@ async def _created(
 async def _material(
     stack: DbStack, base: uuid.UUID, source: uuid.UUID
 ) -> tuple[uuid.UUID, uuid.UUID]:
+    """插入历史文档与引用分块测试数据。Args: stack, base, source。"""
     async with stack.sessions() as session:
         doc = KnowledgeDocument(
             base_id=base,
@@ -74,6 +76,10 @@ async def _material(
 async def test_imported_source_can_edit_display_and_paging(
     db_stack: DbStack,
 ) -> None:
+    """验证已导入数据的来源可修改显示与分页配置且禁止修改标识映射。
+
+    Args: db_stack。
+    """
     client = db_stack.client
     base, source, _ = await _created(client)
     path = f"{SOURCES}/{source}"
@@ -122,6 +128,7 @@ async def test_imported_source_can_edit_display_and_paging(
 async def test_detaching_stops_sync_and_keeps_documents_and_citations(
     db_stack: DbStack,
 ) -> None:
+    """验证解绑来源后停止同步并保留已有文档与引用。Args: db_stack。"""
     client = db_stack.client
     base, source, _ = await _created(client)
     doc, chunk = await _material(db_stack, base, source)
@@ -156,6 +163,7 @@ async def test_detaching_stops_sync_and_keeps_documents_and_citations(
 async def test_only_admins_manage_platform_sources(
     db_client: httpx.AsyncClient, sign: HeaderFactory
 ) -> None:
+    """验证仅管理员可管理平台来源配置。Args: db_client, sign。"""
     _, source, upload = await _created(db_client)
     for codes in (["knowledge:use"], ["knowledge:write"]):
         headers = sign(codes)
@@ -185,6 +193,7 @@ async def test_only_admins_manage_platform_sources(
 async def test_legacy_source_adapter_stops_before_any_upstream_request(
     db_stack: DbStack,
 ) -> None:
+    """验证已解绑来源适配器在发起上游请求前即拒绝执行。Args: db_stack。"""
     _, source, _ = await _created(db_stack.client)
     assert (
         await db_stack.client.delete(f"{SOURCES}/{source}")
@@ -196,6 +205,7 @@ async def test_legacy_source_adapter_stops_before_any_upstream_request(
     calls: list[str] = []
 
     def upstream(request: httpx.Request) -> httpx.Response:
+        """记录被调用的上游请求路径并返回空列表。Args: request。"""
         calls.append(request.url.path)
         return httpx.Response(200, json={"data": {"items": []}})
 

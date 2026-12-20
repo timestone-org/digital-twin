@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 开机事件的工具条：车间 / 房间 / 结果 / 运行组合四个筛选器。
- *
- * ⚠ 「运行组合」是全页唯一的组合筛选器——左栏点选也写回这里。它与左栏各记一份
- * 的话，两边迟早对不上，而对不上时看着都很正常。
- */
+/** @fileoverview 开机事件页面的车间、房间、结果与运行组合筛选栏。 */
 import { computed } from 'vue'
 import type { CombinationCoverage, DtSelectOption } from '@dt/contracts'
 import { DtSelect } from '@dt/ui'

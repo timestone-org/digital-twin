@@ -1,12 +1,4 @@
-/**
- * @fileoverview 把 `@dt/contracts` 的台账出参类型钉在 platform-server 的
- * openapi.json 上。
- *
- * 手写的类型比真接口**宽松**时，typecheck、lint 与单测全绿——编译器无从知道
- * 后端把那个字段叫什么。做法：每个类型用 `Record<keyof T, true>` 在**类型层**
- * 枚举一遍键（漏一个或多一个都过不了 typecheck），再和 openapi 的 properties
- * 比对，两头都锁住。
- */
+/** @fileoverview 校验台账相关契约类型与取值集合同平台 OpenAPI 契约保持一致。 */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -61,11 +53,12 @@ import {
   DATASET_RECORD_SOURCES,
 } from '@dt/contracts'
 
+/** OpenAPI Schema 字段定义。 */
 interface OpenApiSchema {
   properties?: Record<string, unknown>
 }
 
-// ⚠ 用 process.cwd()（= web/）而不是 import.meta.url：happy-dom 下后者不是 file URL
+// 平台服务 OpenAPI 契约文件路径
 const SPEC_PATH = join(
   process.cwd(),
   '..',
@@ -81,9 +74,10 @@ const schemas = (
   }
 ).components.schemas
 
-/** 键集的类型层枚举。少写一个键、或写了接口上没有的键，vue-tsc 直接红。 */
+/** 类型键集完整性校验辅助类型。 */
 type Keys<T> = Record<keyof T, true>
 
+// 台账表摘要字段键集
 const SUMMARY_KEYS = {
   id: true,
   code: true,
@@ -99,11 +93,13 @@ const SUMMARY_KEYS = {
   updated_at: true,
 } satisfies Keys<DatasetTableSummary>
 
+// 台账表详情字段键集
 const TABLE_KEYS = {
   ...SUMMARY_KEYS,
   columns: true,
 } satisfies Keys<DatasetTable>
 
+// 台账列定义字段键集
 const COLUMN_KEYS = {
   id: true,
   table_id: true,
@@ -124,27 +120,32 @@ const COLUMN_KEYS = {
   updated_at: true,
 } satisfies Keys<DatasetColumn>
 
+// 前置依赖字段键集
 const PREV_DEP_KEYS = {
   key: true,
   steps: true,
 } satisfies Keys<DatasetPrevDep>
 
+// 窗口依赖字段键集
 const WINDOW_DEP_KEYS = {
   func: true,
   key: true,
   window: true,
 } satisfies Keys<DatasetWindowDep>
 
+// 全表聚合依赖字段键集
 const WHOLE_DEP_KEYS = {
   func: true,
   key: true,
 } satisfies Keys<DatasetWholeDep>
 
+// 跨表依赖字段键集
 const EXTERNAL_DEP_KEYS = {
   table: true,
   key: true,
 } satisfies Keys<DatasetExternalDep>
 
+// 公式依赖集合字段键集
 const DEPS_KEYS = {
   same_row: true,
   prev: true,
@@ -155,11 +156,13 @@ const DEPS_KEYS = {
   referenced_keys: true,
 } satisfies Keys<DatasetFormulaDeps>
 
+// 目录可选项字段键集
 const CHOICE_KEYS = {
   value: true,
   label: true,
 } satisfies Keys<DatasetCatalogChoice>
 
+// 公式目录函数字段键集
 const CATALOG_FUNCTION_KEYS = {
   name: true,
   category: true,
@@ -171,6 +174,7 @@ const CATALOG_FUNCTION_KEYS = {
   max_args: true,
 } satisfies Keys<DatasetCatalogFunction>
 
+// 公式可选列字段键集
 const FORMULA_COLUMN_KEYS = {
   key: true,
   name: true,
@@ -179,11 +183,13 @@ const FORMULA_COLUMN_KEYS = {
   source: true,
 } satisfies Keys<DatasetFormulaColumn>
 
+// 公式可选表字段键集
 const FORMULA_TABLE_KEYS = {
   code: true,
   name: true,
 } satisfies Keys<DatasetFormulaTable>
 
+// 公式目录总览字段键集
 const CATALOG_KEYS = {
   categories: true,
   functions: true,
@@ -195,6 +201,7 @@ const CATALOG_KEYS = {
   library: true,
 } satisfies Keys<DatasetFormulaCatalog>
 
+// 公式校验结果字段键集
 const VALIDATION_KEYS = {
   is_ok: true,
   error: true,
@@ -203,6 +210,7 @@ const VALIDATION_KEYS = {
   notation_text: true,
 } satisfies Keys<DatasetFormulaValidation>
 
+// 公式预览结果字段键集
 const PREVIEW_KEYS = {
   is_ok: true,
   value: true,
@@ -212,6 +220,7 @@ const PREVIEW_KEYS = {
   history_refs: true,
 } satisfies Keys<DatasetFormulaPreview>
 
+// 单元格修正信息字段键集
 const OVERRIDE_KEYS = {
   value: true,
   by: true,
@@ -220,6 +229,7 @@ const OVERRIDE_KEYS = {
   reason: true,
 } satisfies Keys<DatasetOverride>
 
+// 台账记录字段键集
 const RECORD_KEYS = {
   row_id: true,
   ts: true,
@@ -235,21 +245,25 @@ const RECORD_KEYS = {
   updated_at: true,
 } satisfies Keys<DatasetRecord>
 
+// 台账记录写入结果字段键集
 const RECORD_WRITE_KEYS = {
   record: true,
   has_stale_downstream: true,
 } satisfies Keys<DatasetRecordWrite>
 
+// 台账记录删除结果字段键集
 const RECORD_DELETE_KEYS = {
   deleted_row_id: true,
   has_stale_downstream: true,
 } satisfies Keys<DatasetRecordDelete>
 
+// 修正写入结果字段键集
 const OVERRIDE_WRITE_KEYS = {
   ...RECORD_WRITE_KEYS,
   cleared: true,
 } satisfies Keys<DatasetOverrideWrite>
 
+// 批量清除修正结果字段键集
 const BULK_CLEAR_KEYS = {
   cleared_rows: true,
   cleared_cells: true,
@@ -259,23 +273,27 @@ const BULK_CLEAR_KEYS = {
   limit: true,
 } satisfies Keys<DatasetOverrideBulkClear>
 
+// 最新值响应字段键集
 const LATEST_KEYS = {
   ts: true,
   values: true,
   computed: true,
 } satisfies Keys<DatasetLatest>
 
+// 时序数据点字段键集
 const SERIES_POINT_KEYS = {
   ts: true,
   value: true,
 } satisfies Keys<DatasetSeriesPoint>
 
+// 时序数据响应字段键集
 const SERIES_KEYS = {
   series: true,
   is_truncated: true,
   limit: true,
 } satisfies Keys<DatasetSeries>
 
+// 库公式参数定义字段键集
 const FORMULA_PARAM_KEYS = {
   name: true,
   kind: true,
@@ -284,6 +302,7 @@ const FORMULA_PARAM_KEYS = {
   default: true,
 } satisfies Keys<DatasetFormulaParam>
 
+// 库公式定义字段键集
 const FORMULA_DEF_KEYS = {
   id: true,
   code: true,
@@ -299,6 +318,7 @@ const FORMULA_DEF_KEYS = {
   updated_at: true,
 } satisfies Keys<DatasetFormulaDef>
 
+// 库公式引用明细字段键集
 const FORMULA_USAGE_KEYS = {
   table_id: true,
   table_code: true,
@@ -310,11 +330,13 @@ const FORMULA_USAGE_KEYS = {
   is_direct: true,
 } satisfies Keys<DatasetFormulaUsage>
 
+// 含引用明细的库公式定义字段键集
 const FORMULA_DEF_WITH_USAGES_KEYS = {
   ...FORMULA_DEF_KEYS,
   usages: true,
 } satisfies Keys<DatasetFormulaDefWithUsages>
 
+// 重算任务状态字段键集
 const RECOMPUTE_JOB_KEYS = {
   table_id: true,
   table_code: true,
@@ -332,6 +354,7 @@ const RECOMPUTE_JOB_KEYS = {
   message: true,
 } satisfies Keys<DatasetRecomputeJob>
 
+// 回填任务状态字段键集
 const BACKFILL_JOB_KEYS = {
   table_id: true,
   table_code: true,
@@ -358,6 +381,7 @@ const BACKFILL_JOB_KEYS = {
   notes: true,
 } satisfies Keys<DatasetBackfillJob>
 
+// 契约名与前端键集映射表
 const SHAPES: Record<string, Record<string, true>> = {
   TableSummaryOut: { ...SUMMARY_KEYS },
   TableOut: { ...TABLE_KEYS },
@@ -381,12 +405,9 @@ const SHAPES: Record<string, Record<string, true>> = {
   OverrideWriteOut: { ...OVERRIDE_WRITE_KEYS },
   OverrideBulkClearOut: { ...BULK_CLEAR_KEYS },
   LatestOut: { ...LATEST_KEYS },
-  // ⚠ 类名带 `Dataset` 前缀是被迫的：空调面已有一个 `SeriesPointOut`，
-  // 同名会让 FastAPI 把**两边**的形状名都改成带模块路径的长名
   DatasetSeriesPointOut: { ...SERIES_POINT_KEYS },
   SeriesOut: { ...SERIES_KEYS },
   FormulaParamSpec: { ...FORMULA_PARAM_KEYS },
-  // 入参与出参是两个组件（入参拒收多余字段），键集必须相同
   FormulaParamIn: { ...FORMULA_PARAM_KEYS },
   FormulaDefOut: { ...FORMULA_DEF_KEYS },
   FormulaUsageOut: { ...FORMULA_USAGE_KEYS },
@@ -398,7 +419,9 @@ const SHAPES: Record<string, Record<string, true>> = {
   },
 }
 
+/** 验证台账线形类型及取值集合与 OpenAPI 契约一致。 */
 describe('台账线形与 openapi 一致', () => {
+  /** 验证各契约模型的键集与前端类型一致。 */
   it.each(Object.keys(SHAPES))('%s 的键与手写类型逐字相等', (name) => {
     const schema = schemas[name]
     expect(schema).toBeDefined()
@@ -406,8 +429,8 @@ describe('台账线形与 openapi 一致', () => {
     expect(Object.keys(SHAPES[name] ?? {}).sort()).toEqual(declared)
   })
 
+  /** 验证采集模式、列来源、数据类型、聚合函数与记录来源取值集合一致。 */
   it('列的三组闭合取值与后端 CHECK 约束同集合', () => {
-    // ⚠ 前端多一档就是一个永远存不进库的选项，少一档就是一列显示成空白
     const enums: Record<string, readonly string[]> = {
       DatasetCollectMode: DATASET_COLLECT_MODES,
       DatasetColumnSource: DATASET_COLUMN_SOURCES,
@@ -424,18 +447,15 @@ describe('台账线形与 openapi 一致', () => {
     ])
   })
 
+  /** 验证库公式参数类型取值集合完整。 */
   it('库公式的形参种类是两档闭合取值', () => {
-    // ⚠ 两档差在**实参能是什么**：`column` 只收裸列引用，`value` 收任意
-    // 表达式。前端多一档就是一个永远存不进库的选项
     const kind: DatasetFormulaParamKind = 'value'
     expect([...DATASET_FORMULA_PARAM_KINDS].sort()).toEqual(['column', 'value'])
     expect(DATASET_FORMULA_PARAM_KINDS).toContain(kind)
   })
 
+  /** 验证库公式定义同时包含内置标记与启用状态字段。 */
   it('停用与删除在类型上是两件事，但破坏力相同', () => {
-    // ⚠ 停用不是「藏起来」：引用它的台账列会在解析期报错，那张表的录入、
-    // 导入、修正与重算一起失败——界面必须把这句话说出来，故 `is_enabled`
-    // 与 `is_builtin` 都要在类型里（docs/DATASET_DESIGN.md §5.11）
     const def: DatasetFormulaDef = {
       id: 'f-1',
       code: '占比',
@@ -456,9 +476,8 @@ describe('台账线形与 openapi 一致', () => {
     expect([def.is_builtin, def.is_enabled]).toEqual([true, false])
   })
 
+  /** 验证库公式引用明细可区分直接与间接引用。 */
   it('间接引用在类型上分得出来', () => {
-    // ⚠ `is_direct: false` 表示这一列是被**别的库公式**带进来的：改这一列
-    // 救不了，要去改那条库公式
     const usage: DatasetFormulaUsage = {
       table_id: 't-1',
       table_code: 'shift',
@@ -472,17 +491,14 @@ describe('台账线形与 openapi 一致', () => {
     expect(usage.is_direct).toBe(false)
   })
 
+  /** 验证记录来源包含预期枚举值。 */
   it('一行的来源是三档闭合取值', () => {
-    // ⚠ 采集写出来的行与人填的行在界面上的处置不同（能不能改、撤销的措辞），
-    // 前端多一档就是一个永远不会出现的分支，少一档就是一行显示不出来源
     const source: DatasetRecordSource = 'collect'
     expect(DATASET_RECORD_SOURCES).toContain(source)
   })
 
+  /** 验证记录字段结构中生效值与修正记录分离表达。 */
   it('一行的取值口径已经生效，前端不再叠一次修正', () => {
-    // ⚠ `values` 出参已经是 effective（docs/DATASET_DESIGN.md D4）：类型上
-    // `overrides[].value` 与 `values[key]` 是两个不相干的字段，谁也不是谁的
-    // 补丁。写成「原值 + 补丁」的形状，前端迟早会去叠第二遍
     const record: DatasetRecord = {
       row_id: 'r-1',
       ts: '2026-08-23T10:00:00.000Z',
@@ -507,9 +523,8 @@ describe('台账线形与 openapi 一致', () => {
     expect(record.values['温度']).toBe(record.overrides?.['温度']?.value)
   })
 
+  /** 验证时序响应包含截断标志与上限字段。 */
   it('序列的截断标记与行数上限都在类型里', () => {
-    // ⚠ 只有 series 的话，界面分不清「这段时间就这么多数据」与「数据太多被
-    // 砍了」，用户看到的是一段看不出不完整的曲线（§6.2）
     const series: DatasetSeries = {
       series: { 产量: [{ ts: '2026-08-23T10:00:00.000Z', value: 1 }] },
       is_truncated: true,
@@ -518,9 +533,8 @@ describe('台账线形与 openapi 一致', () => {
     expect([series.is_truncated, series.limit]).toEqual([true, 20000])
   })
 
+  /** 验证回填任务状态集合包含四档取值。 */
   it('回填的四档状态与后端字面量同集合', () => {
-    // ⚠ `cancelled` 与 `failed` 分成两档是刻意的：前者是人按的「不用跑了」，
-    // 后者要有人去看日志。合成一档，界面只能给出一句谁也不知道该不该管的话
     const status: DatasetBackfillStatus = 'cancelled'
     expect([...DATASET_BACKFILL_STATUSES].sort()).toEqual([
       'cancelled',
@@ -531,9 +545,8 @@ describe('台账线形与 openapi 一致', () => {
     expect(DATASET_BACKFILL_STATUSES).toContain(status)
   })
 
+  /** 验证回填任务对象同时包含请求区间与实际执行区间。 */
   it('回填回执同时带请求区间与实际区间', () => {
-    // ⚠ 只给实际区间的话，被 clamp 掉的那一段在界面上无从对比，用户看到的
-    // 只是「它补的比我要的少」，而少在哪一头看不出来（§14.3）
     const job: DatasetBackfillJob = {
       table_id: 't-1',
       table_code: 'shift',
@@ -560,13 +573,11 @@ describe('台账线形与 openapi 一致', () => {
       notes: ['起点早于点位历史的保留期（30 天）'],
     }
     expect(job.requested_since < job.since).toBe(true)
-    // ⚠ 本仓的点位历史没有连续聚合视图，界面不要按「有快路可选」渲染
     expect([job.fast_path, job.notes.length]).toEqual(['raw', 1])
   })
 
+  /** 验证点位来源列的枚举组合与协议无关。 */
   it('中间那档列来源是 point 而不是协议名', () => {
-    // ⚠ 写死协议名会让「同一张台账里既有 OPC UA 点位又有 Modbus 点位」
-    // 这件本来天然成立的事看起来像是没做（ADR-0011）
     const source: DatasetColumnSource = 'point'
     const mode: DatasetCollectMode = 'aggregate'
     const kind: DatasetColumnType = 'number'

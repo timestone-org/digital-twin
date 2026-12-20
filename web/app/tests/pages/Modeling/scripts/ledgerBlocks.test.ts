@@ -1,11 +1,4 @@
-/**
- * @fileoverview 三种账的算料：漏斗按单位分组、逐列归因、那一行文字结论，以及
- * 退化分支（空 payload / 空数组 / 全零 / 全 null / 触到上限 / 只有一项）。
- *
- * ⚠ 夹具照抄后端真实产出（`operators/source.py`、`cleaning_report.py`、
- * `fitreport.py`、`featureblocks.py`、`windowblocks.py` 跑出来的 payload），
- * 手编一份形状的话用例会全绿而界面全错。
- */
+/** @fileoverview 验证报告分块的数据解析、汇总文案、占比对照与告警提取口径。 */
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -34,7 +27,7 @@ import {
   rowsOf,
 } from '@/pages/Modeling/Canvas/scripts/reportBlocks'
 
-// `ledger_source` 真实产出：六级里前三级数的是列、后三级数的是行
+// 数据源行数报告夹具
 const SOURCE_ROWS = {
   before: 5,
   after: 5,
@@ -58,7 +51,7 @@ const SOURCE_ROWS = {
   by_column: [],
 }
 
-// `drop_missing` 真实产出：丢了 3 行，其中 1 行是判据列全空，两列各摊上 2 行
+// 缺失值剔除报告夹具
 const HOLED_ROWS = {
   before: 5,
   after: 2,
@@ -82,7 +75,7 @@ const HOLED_ROWS = {
   ],
 }
 
-// `split_dataset` 真实产出：配的 5% 与实际达成的 10% 是两个数
+// 数据集切分报告夹具
 const SPLIT_ROWS = {
   before: 10,
   after: 10,
@@ -99,7 +92,7 @@ const SPLIT_ROWS = {
   notes: ['两路来自同一次取数，切分不改出处：下面两个端口的出处一字不差'],
 }
 
-// `one_hot` 真实产出
+// 独热编码列变更夹具
 const ONE_HOT_COLUMNS = {
   added: ['机组=甲', '机组=丙', '机组=乙'],
   removed: ['机组'],
@@ -108,7 +101,7 @@ const ONE_HOT_COLUMNS = {
   reason: '1 列编成 3 个 0/1 列',
 }
 
-// `cast_type` 真实产出：列没有增减，只有一列换了类型
+// 类型转换列变更夹具
 const CAST_COLUMNS = {
   added: [],
   removed: [],
@@ -117,33 +110,47 @@ const CAST_COLUMNS = {
   reason: '1 列转成数值，转不动的当成空值放过',
 }
 
-// `cast_type` 真实产出：转不动的两格连原值一起带回来
+// 类型转换单元格变更夹具
 const CAST_CELLS = {
   by_column: [
     { key: '湿度', changed: 2, low: null, high: null, samples: ['--', 'n/a'] },
   ],
 }
 
-// `clip_outlier` 真实产出：夹它的那两个数在 low/high 上
+// 离群值裁剪单元格变更夹具
 const CLIP_CELLS = {
   by_column: [
     { key: '露点', changed: 1, low: -10.25, high: 21.25, samples: [100.0] },
   ],
 }
 
+/**
+ * 将原始数据解析为行数统计结构。
+ * @param payload 原始报告数据
+ */
 function counts(payload: Record<string, unknown>): RowCounts {
   return rowsOf(payload)
 }
 
+/**
+ * 将原始数据解析为列变更结构。
+ * @param payload 原始报告数据
+ */
 function change(payload: Record<string, unknown>): ColumnChange {
   return columnsOf(payload)
 }
 
+/**
+ * 将原始数据解析为单元格变更列表。
+ * @param payload 原始报告数据
+ */
 function cells(payload: Record<string, unknown>): CellChange[] {
   return cellsOf(payload)
 }
 
+/** 验证漏斗阶段解析与按单位分组行为。 */
 describe('漏斗按单位分组', () => {
+  /** 验证不同单位的漏斗阶段分别归组。 */
   it('列的三级与行的三级各占一条轴', () => {
     const groups = groupStages(stagesOf(counts(SOURCE_ROWS).funnel))
 
@@ -156,6 +163,7 @@ describe('漏斗按单位分组', () => {
     expect(groups[1]?.stages.map((one) => one.value)).toEqual([5, 50000, 5])
   })
 
+  /** 验证缺失数值的阶段保留空值与自身说明。 */
   it('拿不到的那一级留成 null 并带着它自己的说明', () => {
     const [first] = stagesOf(counts(SOURCE_ROWS).funnel)
 
@@ -163,6 +171,7 @@ describe('漏斗按单位分组', () => {
     expect(first?.note).toContain('台账当前一共几列这里看不到')
   })
 
+  /** 验证缺少名称的阶段项会被过滤。 */
   it('名字读不出来的那一级丢掉，不画一条没有名字的条', () => {
     const stages = stagesOf([
       { value: 3, unit: '行' },
@@ -174,10 +183,12 @@ describe('漏斗按单位分组', () => {
     expect(stages[0]?.unit).toBe('')
   })
 
+  /** 验证空阶段列表返回空分组。 */
   it('一级都没有时分不出组，不是分出一个空组', () => {
     expect(groupStages(stagesOf([]))).toEqual([])
   })
 
+  /** 验证非连续出现的相同单位合并至同一分组。 */
   it('同一个单位隔着别的单位再出现时仍归回原来那一组', () => {
     const groups = groupStages(
       stagesOf([
@@ -192,7 +203,9 @@ describe('漏斗按单位分组', () => {
   })
 })
 
+/** 验证按列归因项的解析与缺省处理。 */
 describe('按列归因', () => {
+  /** 验证归因项保留列名、计数与占比。 */
   it('列名与行数照搬，占比留成后端算的那个', () => {
     const blame = blameOf(counts(HOLED_ROWS).byColumn)
 
@@ -200,18 +213,22 @@ describe('按列归因', () => {
     expect(blame[0]).toEqual({ key: '湿度', count: 2, ratio: 0.666667 })
   })
 
+  /** 验证缺少列名时丢弃该项，缺少计数时默认按零处理。 */
   it('列名读不出来的那一项丢掉，个数读不出来的按零算', () => {
     const blame = blameOf([{ count: 4 }, { key: '露点' }])
 
     expect(blame).toEqual([{ key: '露点', count: 0, ratio: null }])
   })
 
+  /** 验证无归因数据时返回空列表。 */
   it('一列都没归因时是空清单', () => {
     expect(blameOf(counts(SOURCE_ROWS).byColumn)).toEqual([])
   })
 })
 
+/** 验证行数变化汇总文案的生成规则。 */
 describe('行数的那一行结论', () => {
+  /** 验证丢行场景包含前后行数、丢弃占比、空值占比与最大归因列。 */
   it('丢了多少、其中多少是空值、谁摊得最多，四个数都在', () => {
     const found = rowsSummary(
       counts(HOLED_ROWS),
@@ -224,22 +241,26 @@ describe('行数的那一行结论', () => {
     )
   })
 
+  /** 验证行数变化但无丢弃时不表述为丢行。 */
   it('行数变了但一行都没丢时不说「丢」——折进桶里的行不是丢掉的行', () => {
     const found = rowsSummary(counts({ before: 100, after: 10 }), [])
 
     expect(found).toBe('100 行 → 10 行，行数变了，但这一步没有丢行')
   })
 
+  /** 验证输入行数为零时省略百分比括号。 */
   it('一行都没进来时占比写不出来，那就一个括号都不写', () => {
     const found = rowsSummary(counts({ before: 0, after: 0, dropped: 2 }), [])
 
     expect(found).toBe('0 行 → 0 行，丢了 2 行')
   })
 
+  /** 验证空报告数据安全退化为零行汇总文案。 */
   it('payload 整个读不出来时退化成 0 行 → 0 行，不是抛错', () => {
     expect(rowsSummary(counts({}), [])).toBe('0 行 → 0 行，一行都没丢')
   })
 
+  /** 验证无丢弃时归因列仅显示行数而不附带占比。 */
   it('一行都没丢时归因只报行数，不编一个占比出来', () => {
     const found = rowsSummary(counts({ before: 5, after: 5 }), [
       { key: '露点@lag2', count: 2, ratio: 0.4 },
@@ -250,6 +271,7 @@ describe('行数的那一行结论', () => {
     )
   })
 
+  /** 验证大行数采用千分位格式展示。 */
   it('上万行按千分位写，读得出量级', () => {
     const found = rowsSummary(counts({ before: 12480, after: 8336 }), [])
 
@@ -257,23 +279,28 @@ describe('行数的那一行结论', () => {
   })
 })
 
+/** 验证配置比例与实际比例的对照格式化。 */
 describe('配的比例与实际达成的比例', () => {
+  /** 验证配置与实际比例不同时同时展示并标记差异。 */
   it('两个数都印，且明说它们不一样', () => {
     const pair = ratioPairOf(counts(SPLIT_ROWS))
 
     expect(pair).toEqual({ configured: '5%', actual: '10%', isApart: true })
   })
 
+  /** 验证仅存在实际比例时配置比例以占位符显示。 */
   it('只有实际达成时另一个印成「—」，不是不印', () => {
     const pair = ratioPairOf(counts(HOLED_ROWS))
 
     expect(pair).toEqual({ configured: '—', actual: '40%', isApart: false })
   })
 
+  /** 验证两项比例均缺失时返回空值。 */
   it('两个都没有时整行不出现', () => {
     expect(ratioPairOf(counts(SOURCE_ROWS))).toBeNull()
   })
 
+  /** 验证配置与实际比例一致时不标记差异。 */
   it('两个数一样时不摆那句提醒', () => {
     const pair = ratioPairOf(
       counts({ ratio_configured: 0.2, ratio_actual: 0.2 }),
@@ -283,7 +310,9 @@ describe('配的比例与实际达成的比例', () => {
   })
 })
 
+/** 验证列变更汇总与类型转换明细解析。 */
 describe('列的账', () => {
+  /** 验证汇总文案包含结果列数、新增数与移除数。 */
   it('结果列数、新增与移除三个数都在', () => {
     const found = change(ONE_HOT_COLUMNS)
 
@@ -292,6 +321,7 @@ describe('列的账', () => {
     )
   })
 
+  /** 验证仅发生类型转换时文案说明换类型列数。 */
   it('只换了类型时说的是换类型，不是新增或移除', () => {
     const found = change(CAST_COLUMNS)
 
@@ -300,12 +330,14 @@ describe('列的账', () => {
     )
   })
 
+  /** 验证无列变更时返回明确未改动文案。 */
   it('一列都没动时照实说没动，不留一个半句', () => {
     expect(columnsSummary(change({}), [])).toBe(
       '这一步之后一共 0 列：这一步一列都没动',
     )
   })
 
+  /** 验证缺少源或目标类型的记录会被过滤。 */
   it('类型对照缺了哪一头都整行丢掉：半行读不出换了什么', () => {
     const found = dtypesOf([
       { key: '湿度', before: 'string' },
@@ -323,19 +355,23 @@ describe('列的账', () => {
   })
 })
 
+/** 验证单元格变更汇总、区间文本、重名消歧与样例格式化。 */
 describe('格子的账', () => {
+  /** 验证汇总文案包含变更列数、总格数、未变行数说明及最多变更列。 */
   it('列数、总格数与摊得最多的那一列都在，并说清行数没变', () => {
     expect(cellsSummary(cells(CAST_CELLS))).toBe(
       '1 列上一共改了 2 个格子，行数一行都没变；最多的是「湿度」：2 格',
     )
   })
 
+  /** 验证无单元格变更时返回明确空变更文案。 */
   it('一列都没有时说「一个格子都没被改」，不是一片空白', () => {
     expect(cellsSummary(cells({ by_column: [] }))).toBe(
       '一个格子都没有被改，行数也没变',
     )
   })
 
+  /** 验证最多变更列按变更格数而非输入顺序选择。 */
   it('最多的那一列按格数挑，不是按后端给的顺序挑第一个', () => {
     const found = cellsSummary([
       { key: '露点', changed: 1, low: null, high: null, samples: [] },
@@ -345,6 +381,7 @@ describe('格子的账', () => {
     expect(found).toContain('最多的是「湿度」：9 格')
   })
 
+  /** 验证上下界均存在时格式化为完整区间文本。 */
   it('夹它的那两个数照数写', () => {
     const [only] = cells(CLIP_CELLS)
 
@@ -353,14 +390,17 @@ describe('格子的账', () => {
     )
   })
 
+  /** 验证上下界均为空时返回非数值列说明。 */
   it('两端都没有时说清是因为这一列不是数值，不印一段空区间', () => {
     expect(rangeText(null, null)).toBe('非数值列无取值区间')
   })
 
+  /** 验证仅有一端边界时另一端以占位符表示。 */
   it('只有一端时另一端印成「—」', () => {
     expect(rangeText(3, null)).toBe('3 ~ —')
   })
 
+  /** 验证重复列名追加序号避免标识冲突。 */
   it('同一个列名讲两遍时后一个排号，两行不会撞成一行', () => {
     expect(keyedNames(['露点', '湿度', '露点'])).toEqual([
       '露点',
@@ -369,6 +409,7 @@ describe('格子的账', () => {
     ])
   })
 
+  /** 验证文本、数值与空值样例的格式化规则。 */
   it('原值样例：文本一个字不改、数走统一写法、空值明说是空', () => {
     expect(sampleText('--')).toBe('--')
     expect(sampleText('n/a')).toBe('n/a')
@@ -378,9 +419,9 @@ describe('格子的账', () => {
   })
 })
 
+/** 验证提示说明、告警及退化原因的提取逻辑。 */
 describe('块上挂的话', () => {
-  // ⚠ 两档并在同一个 `notes` 键里、逐句带 `level`（规格 §4.3）：照「两个键」读
-  // 的话两档双双读成空，而界面上「没有话要说」与「话被读丢了」长得一模一样
+  /** 验证提示与告警按级别拆分输出。 */
   it('口径说明与告警分成两档搬出来', () => {
     const found = noticesOf({
       notes: [
@@ -393,7 +434,7 @@ describe('块上挂的话', () => {
     expect(found.alerts).toEqual(['这一步让整条流水线不可上线'])
   })
 
-  // ⚠ 档次读不出来的按口径说明收，不是丢掉：后端早期那一版发的是纯字符串
+  /** 验证纯字符串提示归入普通说明列表。 */
   it('没写档次的那一句按口径说明收下，不当没说过', () => {
     const found = noticesOf({ notes: ['开头那几行是空值不是 0'] })
 
@@ -401,12 +442,14 @@ describe('块上挂的话', () => {
     expect(found.alerts).toEqual([])
   })
 
+  /** 验证缺失或非法格式的提示字段返回空列表。 */
   it('没挂话、或挂的不是一串文字时都是空清单', () => {
     expect(noticesOf({}).notes).toEqual([])
     expect(noticesOf({ alerts: '一句话' }).alerts).toEqual([])
     expect(noticesOf({ notes: ['', 7] }).notes).toEqual([])
   })
 
+  /** 验证仅在标记为退化时返回退化原因文本。 */
   it('退化的那一句只在后端说退化了时才出现', () => {
     const degraded = {
       degraded: true,

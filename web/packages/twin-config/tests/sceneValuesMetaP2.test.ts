@@ -1,6 +1,4 @@
-/**
- * @fileoverview twinSceneValues 透传逐槽元数据给动画、模型特效与部件效果的单元测试。
- */
+/** @fileoverview 场景数值在动画、模型特效与部件效果上的元数据过滤测试。 */
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -14,6 +12,7 @@ import {
   twinSceneValues,
 } from '../src'
 
+/** 构造包含动画、模型特效与部件效果的测试配置。 */
 function sampleConfig() {
   return normalizeTwinConfig({
     model: {
@@ -49,7 +48,9 @@ function sampleConfig() {
   })
 }
 
+/** 场景动画、模型特效与部件效果元数据过滤测试。 */
 describe('twinSceneValues 动画/模型特效/部件效果元数据过滤', () => {
+  /** 验证在线状态仅保留正常且未过期的槽位读数。 */
   it('在线状态下丢弃过期或异常槽，保留正常槽', () => {
     const config = sampleConfig()
     const out = twinSceneValues(
@@ -77,6 +78,7 @@ describe('twinSceneValues 动画/模型特效/部件效果元数据过滤', () =
     expect(out.effectParts).toEqual({ p2: { value: 1 } })
   })
 
+  /** 验证断线状态过滤实时槽并保留非实时槽读数。 */
   it('通道断线时丢弃实时槽，但保留 dependsOnRealtime=false 的台账/常量槽', () => {
     const config = sampleConfig()
     const out = twinSceneValues(

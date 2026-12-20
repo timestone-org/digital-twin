@@ -41,6 +41,7 @@ vi.mock('@/utils/downloadJson', () => ({
   downloadCsv: vi.fn(),
 }))
 
+// 测试用画布节点载荷
 const NODE: DashboardNodePayload = {
   id: 'node1',
   dashboardId: 'screen1',
@@ -58,6 +59,7 @@ const NODE: DashboardNodePayload = {
   createdAt: '',
   updatedAt: '',
 }
+// 测试用大屏载荷
 const SCREEN: DashboardPayload = {
   id: 'screen1',
   projectId: 'p1',
@@ -74,6 +76,7 @@ const SCREEN: DashboardPayload = {
   updatedAt: '',
   nodes: [NODE],
 }
+// 测试用模块清单
 const MANIFEST: ModuleManifest = {
   type: 'reading-card',
   displayName: '读数卡片',
@@ -87,9 +90,10 @@ const MANIFEST: ModuleManifest = {
   ],
   component: () => Promise.resolve({ default: {} }),
 }
-const POINT_KEY = '01a2371a-0000-7000-8000-000000000001:outlet_temp'
-const DATASET_KEY = 'ds:air_energy:efficiency'
-const CSV = new File([], '点位回填.csv')
+const POINT_KEY = '01a2371a-0000-7000-8000-000000000001:outlet_temp' // 测试点位键
+const DATASET_KEY = 'ds:air_energy:efficiency' // 测试台账列键
+const CSV = new File([], '点位回填.csv') // 测试用导入文件
+// 测试用点位回填行
 const POINT_ROW: OfflineBindingRow = {
   dashboardId: 'screen1',
   dashboardVersion: 3,
@@ -100,6 +104,7 @@ const POINT_ROW: OfflineBindingRow = {
   targetPointCode: 'outlet_temp',
   rowNumber: 2,
 }
+// 测试用台账列回填行
 const DATASET_ROW: OfflineBindingRow = {
   ...POINT_ROW,
   fieldKey: 'calculated',
@@ -110,6 +115,11 @@ const DATASET_ROW: OfflineBindingRow = {
   rowNumber: 3,
 }
 
+/**
+ * 挂载离线绑定组合式函数测试上下文。
+ *
+ * @param access 当前测试账号的数据访问权限
+ */
 function setup(
   access: OfflineBindingAccess = { collect: true, dataset: true },
 ) {
@@ -132,6 +142,7 @@ function setup(
   const onSaved = vi.fn()
   const wrapper = mount(
     defineComponent({
+      /** 初始化宿主组件并绑定离线绑定特性。 */
       setup() {
         const editor = useDashboardEditor(() => MANIFEST)
         editor.reset(SCREEN.nodes)
@@ -191,7 +202,9 @@ beforeEach(() => {
   ])
 })
 
+/** 离线绑定预览、权限校验与带版本保存行为。 */
 describe('离线绑定保存', () => {
+  /** 验证预览阶段只读并在确认保存后更新编辑器基线。 */
   it('预览时只读，确认后提交预览版本，并刷新编辑器基线', async () => {
     const { feature, editor, file, onSaved, wrapper } = setup()
     try {
@@ -224,6 +237,7 @@ describe('离线绑定保存', () => {
     }
   })
 
+  /** 验证单份回填表可同时预览并保存实时、归档和台账绑定。 */
   it('同一份回填表预览并保存实时、归档和台账最新值', async () => {
     vi.mocked(readOfflineBindingFile).mockResolvedValue([
       POINT_ROW,
@@ -269,6 +283,7 @@ describe('离线绑定保存', () => {
     }
   })
 
+  /** 验证仅具台账权限账号可导入公式列而不加载采集目录。 */
   it('台账专用账号可导入公式列，无需读取采集目录', async () => {
     vi.mocked(readOfflineBindingFile).mockResolvedValue([DATASET_ROW])
     const { feature, wrapper } = setup({ collect: false, dataset: true })
@@ -281,6 +296,7 @@ describe('离线绑定保存', () => {
     }
   })
 
+  /** 验证仅具台账权限账号导出的模板只含台账列目录。 */
   it('台账专用账号的 Excel 模板只添加台账列目录', async () => {
     const workbook = new Blob()
     vi.mocked(exportOfflineBindingWorkbook).mockResolvedValue(workbook)
@@ -302,6 +318,7 @@ describe('离线绑定保存', () => {
     }
   })
 
+  /** 验证无台账权限时拒绝台账列回填且不触发保存。 */
   it('缺少台账查看权限时明确拒绝台账回填', async () => {
     vi.mocked(readOfflineBindingFile).mockResolvedValue([DATASET_ROW])
     const { feature, file, wrapper } = setup({ collect: true, dataset: false })
@@ -316,6 +333,7 @@ describe('离线绑定保存', () => {
     }
   })
 
+  /** 验证服务端版本已变更时阻止提交保存。 */
   it('服务器大屏版本变化时不提供提交', async () => {
     vi.mocked(getDashboard).mockResolvedValue({ ...SCREEN, rowVersion: 4 })
     const { feature, file, wrapper } = setup()
@@ -329,6 +347,7 @@ describe('离线绑定保存', () => {
     }
   })
 
+  /** 验证存在未保存草稿时阻止回填覆盖当前编辑内容。 */
   it('已有草稿或预览期间新增的草稿均不能被回填覆盖', async () => {
     const { feature, editor, file, wrapper } = setup()
     try {

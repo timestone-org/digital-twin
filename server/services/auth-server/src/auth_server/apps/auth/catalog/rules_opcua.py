@@ -1,8 +1,4 @@
-"""闸 1 对 `/api/v1/opcua` 的规则。
-
-⚠ 顺序即语义：首条命中即终局，且 `*` 跨斜杠。动作端点必须排在前缀兜底
-之前，否则 `:start` 会先命中 `instances*` 的读规则而被拒。
-"""
+"""定义 OPC UA 服务接口的路由鉴权规则。"""
 
 from auth_server.apps.auth.catalog.permissions import (
     OPCUA_MANAGE,
@@ -11,9 +7,9 @@ from auth_server.apps.auth.catalog.permissions import (
 )
 from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 
-_O = "/api/v1/opcua"
+_O = "/api/v1/opcua"  # OPC UA 服务路由前缀
 
-OPCUA_RULES: tuple[RouteRuleSpec, ...] = (
+OPCUA_RULES: tuple[RouteRuleSpec, ...] = (  # OPC UA 路由规则
     RouteRuleSpec(
         f"{_O}/runtime-params*",
         "GET",

@@ -42,7 +42,6 @@ import EffectPluginDeleteDialog from './EffectPluginDeleteDialog.vue'
 import EffectPluginImportDialog from './EffectPluginImportDialog.vue'
 import EffectPluginRefsPopover from './EffectPluginRefsPopover.vue'
 
-// ⚠ 异步加载配置台以隔离 @dt/three-core 桶文件，避免把 three 打进首屏 chunk
 const EffectPluginStudioDialog = defineAsyncComponent(
   () => import('./EffectPluginStudioDialog.vue'),
 )
@@ -59,6 +58,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{ openModel: [modelId: string] }>()
 
+// 列表视图列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '特效名称' },
   { key: 'category', label: '场景分类', width: '7rem' },
@@ -75,6 +75,7 @@ const COLUMNS: readonly DtDataColumn[] = [
   },
 ]
 
+// 分类筛选下拉选项
 const CATEGORY_OPTIONS = [
   { value: '', label: '全部分类' },
   ...EFFECT_PLUGIN_CATEGORIES.map((c) => ({
@@ -83,12 +84,14 @@ const CATEGORY_OPTIONS = [
   })),
 ]
 
+// 来源筛选下拉选项
 const SOURCE_OPTIONS = [
   { value: '', label: '全部来源' },
   { value: 'builtin', label: '系统内置' },
   { value: 'uploaded', label: '自定义导入' },
 ]
 
+// 状态筛选下拉选项
 const STATUS_OPTIONS = [
   { value: '', label: '全部状态' },
   ...EFFECT_PLUGIN_STATUSES.map((s) => ({
@@ -97,7 +100,7 @@ const STATUS_OPTIONS = [
   })),
 ]
 
-const SEARCH_DEBOUNCE_MS = 300
+const SEARCH_DEBOUNCE_MS = 300 // 搜索输入延迟触发毫秒数
 const route = inject(routeLocationKey, null)
 const router = inject(routerKey, null)
 const view = useViewMode('effect-plugins', 'card')
@@ -109,6 +112,7 @@ const studioSecurityWarnings = ref<string[]>([])
 const deleteTarget = ref<EffectPlugin | null>(null)
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 
+/** 打开导入特效包弹窗。 */
 function openImport(): void {
   importOpen.value = true
 }
@@ -150,27 +154,47 @@ const emptyState = computed<DtDataViewEmpty>(() =>
       },
 )
 
+/**
+ * 打开指定特效插件的预览与配置台。
+ * @param plugin 目标特效插件
+ */
 function openStudio(plugin: EffectPlugin): void {
   studioSecurityWarnings.value = []
   studioPluginId.value = plugin.id
 }
 
+/**
+ * 响应配置台开关状态变化，关闭时清理当前状态。
+ * @param open 配置台是否打开
+ */
 function onStudioToggle(open: boolean): void {
   if (open) return
   studioPluginId.value = null
   studioSecurityWarnings.value = []
 }
 
+/**
+ * 生成删除按钮的无障碍提示文案。
+ * @param plugin 目标特效插件
+ */
 function deleteButtonLabel(plugin: EffectPlugin): string {
   return plugin.referenceCount > 0
     ? `删除特效（正被 ${plugin.referenceCount} 个模型使用）`
     : `删除特效 ${plugin.name}`
 }
 
+/**
+ * 打开删除确认弹窗。
+ * @param plugin 待删除的特效插件
+ */
 function openDeleteDialog(plugin: EffectPlugin): void {
   deleteTarget.value = plugin
 }
 
+/**
+ * 插件删除完成后刷新列表并按需关闭配置台。
+ * @param pluginId 已删除的插件 ID
+ */
 function onPluginDeleted(pluginId: string): void {
   if (studioPluginId.value === pluginId) {
     studioPluginId.value = null
@@ -179,6 +203,10 @@ function onPluginDeleted(pluginId: string): void {
   void catalog.reload()
 }
 
+/**
+ * 导入成功后刷新列表，无安全提示时自动打开配置台。
+ * @param result 导入结果
+ */
 function onImported(result: EffectPluginImportResult): void {
   void catalog.resetPageAndReload()
   if (result.securityWarnings.length === 0) {
@@ -187,6 +215,10 @@ function onImported(result: EffectPluginImportResult): void {
   }
 }
 
+/**
+ * 携带安全提示打开刚导入插件的配置台。
+ * @param payload 插件 ID 与安全提示列表
+ */
 function onOpenImportedStudio(payload: {
   pluginId: string
   warnings: readonly string[]
@@ -195,10 +227,19 @@ function onOpenImportedStudio(payload: {
   studioPluginId.value = payload.pluginId
 }
 
+/**
+ * 更新列表中指定插件的封面地址。
+ * @param pluginId 插件 ID
+ * @param thumbnailUrl 新的封面地址
+ */
 function onCoverUpdated(pluginId: string, thumbnailUrl: string): void {
   catalog.updateThumbnail(pluginId, thumbnailUrl)
 }
 
+/**
+ * 关闭子弹窗并通知父级打开目标模型。
+ * @param modelId 目标模型 ID
+ */
 function onChildOpenModel(modelId: string): void {
   studioPluginId.value = null
   studioSecurityWarnings.value = []
@@ -206,6 +247,10 @@ function onChildOpenModel(modelId: string): void {
   emit('openModel', modelId)
 }
 
+/**
+ * 更新路由查询参数并跳转至目标模型。
+ * @param modelId 目标模型 ID
+ */
 function navigateToModel(modelId: string): void {
   if (router !== null && route !== null) {
     void router.replace({
@@ -215,6 +260,7 @@ function navigateToModel(modelId: string): void {
   onChildOpenModel(modelId)
 }
 
+/** 取消待执行的延迟搜索。 */
 function cancelSearchDebounce(): void {
   if (searchTimer !== null) {
     clearTimeout(searchTimer)
@@ -222,6 +268,10 @@ function cancelSearchDebounce(): void {
   }
 }
 
+/**
+ * 响应搜索关键词输入并延迟触发查询。
+ * @param text 输入的搜索关键词
+ */
 function onKeywordInput(text: string): void {
   catalog.keyword.value = text
   cancelSearchDebounce()
@@ -231,28 +281,42 @@ function onKeywordInput(text: string): void {
   }, SEARCH_DEBOUNCE_MS)
 }
 
+/** 立即按当前关键词执行搜索。 */
 function onSearchNow(): void {
   cancelSearchDebounce()
   void catalog.resetPageAndReload()
 }
 
+/** 清空全部筛选条件并重新加载列表。 */
 function onClearFilters(): void {
   cancelSearchDebounce()
   catalog.clearFilters()
 }
 
+/**
+ * 按场景分类筛选列表。
+ * @param val 选中的分类值
+ */
 function onSelectCategory(val: string): void {
   catalog.category.value =
     EFFECT_PLUGIN_CATEGORIES.find((item) => item === val) ?? ''
   void catalog.resetPageAndReload()
 }
 
+/**
+ * 按插件来源筛选列表。
+ * @param val 选中的来源值
+ */
 function onSelectSource(val: string): void {
   catalog.source.value =
     EFFECT_PLUGIN_SOURCES.find((item) => item === val) ?? ''
   void catalog.resetPageAndReload()
 }
 
+/**
+ * 按插件状态筛选列表。
+ * @param val 选中的状态值
+ */
 function onSelectStatus(val: string): void {
   catalog.status.value =
     EFFECT_PLUGIN_STATUSES.find((item) => item === val) ?? ''

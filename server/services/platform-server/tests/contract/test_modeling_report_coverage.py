@@ -1,10 +1,4 @@
-"""规格 §10.2 契约 #2：24 个算子跑完都真的讲得出东西。
-
-从**算子花名册**反向遍历，逐个造一份最小可跑输入、真跑一遍 `report()`。
-⚠ 只断言 `hasattr(cls, "report")` 是恒真的：基类给了「一块都不讲」的默认实现，
-任何一个算子把 `report()` 退回空元组都不会红，而失败形态是那一步的结果面永远
-只剩一副裸骨架，全闸却是绿的（docs/MODELING_RESULT_VIEW_DESIGN.md §10.2）。
-"""
+"""验证全目录算子在最小输入下的报告块覆盖与预算契约。"""
 
 from typing import Any
 
@@ -40,40 +34,29 @@ from platform_server.apps.modeling.operators.payloads import ModelPayload
 from platform_server.apps.modeling.services import report_budget
 from platform_server.apps.modeling.services.preview import REPORT_MAX_BYTES
 
-HOUR_MS = 3_600_000
-ROWS = 48
-TARGET = "能耗"
-WARM = "温度"
-LOAD = "负荷"
-SHIFT = "班次"
-# 目标列的真实关系：能耗 = 2×温度 + 3×负荷 + 5
-SLOPE_WARM = 2.0
-SLOPE_LOAD = 3.0
-INTERCEPT = 5.0
-# 分类那一路的判据：温度过了这条线算超标
-HOT = 24.0
-# 造不出最小输入、只好放过的算子。⚠ 这份名单必须一直是空的：往里加一个名字
-# 等于把那个算子的结果面移出这道闸
-UNREACHABLE: tuple[str, ...] = ()
+HOUR_MS = 3_600_000  # 单小时毫秒数
+ROWS = 48  # 最小测试帧行数
+TARGET = "能耗"  # 目标列名称
+WARM = "温度"  # 温度特征列名称
+LOAD = "负荷"  # 负荷特征列名称
+SHIFT = "班次"  # 文本特征列名称
+SLOPE_WARM = 2.0  # 温度列线性系数
+SLOPE_LOAD = 3.0  # 负荷列线性系数
+INTERCEPT = 5.0  # 线性关系截距
+HOT = 24.0  # 二分类温度阈值
+UNREACHABLE: tuple[str, ...] = ()  # 无法构造最小输入的豁免名单
 
 #: 一份最小可跑输入 = `(端口负载, 算子参数)`
 type Case = tuple[dict[str, Any], dict[str, Any]]
 
 
 def number(key: str, role: str = ROLE_FEATURE) -> FrameColumn:
-    """一列数值列。
-
-    Args: key, role。
-    """
+    """创建数值型数据帧列定义。Args: key, role。"""
     return FrameColumn(key=key, name=key, dtype=DTYPE_NUMBER, role=role)
 
 
 def frame() -> Frame:
-    """三列数值 + 一列文本 + 一列目标，带逐时时刻。
-
-    ⚠ 文本列与时刻两样都得有：独热与时间特征少了它们当场抛，而抛出来的那一步
-    一块都不讲——那正是这道闸要分辨的两种情形之一。
-    """
+    """构造含数值、文本、目标与时间戳的最小基础数据帧。"""
     return Frame(
         columns=(
             number(WARM),
@@ -97,7 +80,7 @@ def frame() -> Frame:
 
 
 def labelled() -> Frame:
-    """目标列是 0/1 的那一份，逻辑回归拿它训。"""
+    """构造包含二分类目标列的最小数据帧。"""
     return Frame(
         columns=(number(WARM), number(LOAD), number("是否超标", ROLE_TARGET)),
         rows=tuple(
@@ -113,10 +96,7 @@ def labelled() -> Frame:
 
 
 def scored(*, is_binary: bool = False) -> Frame:
-    """一份打分帧：真实值一列、预测值一列，带时刻。
-
-    Args: is_binary（真实值与预测值取 0/1）。
-    """
+    """构造评估用打分数据帧。Args: is_binary。"""
     rows = (
         tuple((float(seat % 2), float((seat // 3) % 2)) for seat in range(40))
         if is_binary
@@ -133,10 +113,7 @@ def scored(*, is_binary: bool = False) -> Frame:
 
 
 def model_of(trained: Frame) -> ModelPayload:
-    """在给定帧上训一个线性回归，回它的模型描述。
-
-    Args: trained。
-    """
+    """基于给定数据帧训练回归模型并返回模型负载。Args: trained。"""
     operator, _ = registry.build("linear_regression", {})
     operator.bind_runtime(tz_offset_minutes=0, split_plan=None)
     payload = operator.run({"train": trained, "test": trained})["model"]
@@ -145,10 +122,7 @@ def model_of(trained: Frame) -> ModelPayload:
 
 
 def frame_cases(source: Frame) -> dict[str, Case]:
-    """吃一路帧、吐一路帧的那些算子各自的最小输入。
-
-    Args: source。
-    """
+    """返回单帧输入算子的最小测试输入映射。Args: source。"""
     one: dict[str, Any] = {"frame": source}
     return {
         "cyclic_time": (one, {}),
@@ -176,10 +150,7 @@ def frame_cases(source: Frame) -> dict[str, Case]:
 
 
 def other_cases(source: Frame) -> dict[str, Case]:
-    """取数、对齐、建模与评估那些算子各自的最小输入。
-
-    Args: source。
-    """
+    """返回取数、对齐、建模与评估算子的最小测试输入映射。Args: source。"""
     roled = with_roles(source, target_key=TARGET)
     pair: dict[str, Any] = {"train": roled, "test": roled}
     trained = model_of(roled)
@@ -246,10 +217,7 @@ def cases() -> dict[str, Case]:
 
 
 def ran(code: str) -> OperatorBase:
-    """按最小输入跑一遍这个算子，回它自己（`report()` 要问它）。
-
-    Args: code。
-    """
+    """按最小输入执行指定算子并返回算子实例。Args: code。"""
     inputs, config = cases()[code]
     operator, _ = registry.build(code, config)
     operator.bind_runtime(tz_offset_minutes=480, split_plan=None)
@@ -258,18 +226,15 @@ def ran(code: str) -> OperatorBase:
 
 
 def blocks_of(code: str) -> tuple[ReportBlock, ...]:
-    """这个算子在最小输入上讲出来的那几块。
-
-    Args: code。
-    """
+    """获取指定算子在最小输入下产出的报告块。Args: code。"""
     return ran(code).report()
 
 
-CODES = registry.codes()
+CODES = registry.codes()  # 已登记算子标识列表
 
 
 def test_every_registered_operator_has_a_minimal_input_here() -> None:
-    """反向遍历的入口：花名册上多一个算子，这张表就得跟着多一行。"""
+    """验证每个已登记算子均已提供最小测试输入。"""
     assert set(cases()) == set(CODES) - set(UNREACHABLE)
     assert UNREACHABLE == ()
     assert len(CODES) == 59
@@ -279,11 +244,7 @@ def test_every_registered_operator_has_a_minimal_input_here() -> None:
 def test_every_operator_says_something_about_the_step_it_just_ran(
     code: str,
 ) -> None:
-    """每个算子都至少讲一块第一区的话。
-
-    ⚠ 只查 `hasattr` 的话这条恒绿：基类的缺省实现就是空元组，某个算子的
-    `report()` 退回空之后，它的结果面只剩裸骨架而全闸不响。
-    """
+    """验证每个算子执行后至少输出一个步骤说明报告块。Args: code。"""
     blocks = blocks_of(code)
     assert [block.title for block in blocks if block.zone == "step"] != []
 
@@ -292,7 +253,7 @@ def test_every_operator_says_something_about_the_step_it_just_ran(
 def test_every_block_lands_in_a_kind_and_a_zone_the_front_end_knows(
     code: str,
 ) -> None:
-    """块的种类与区都在花名册里——写错一个字母前端就派发到未知块上。"""
+    """验证报告块的类型与分区均在约定名单内。Args: code。"""
     for block in blocks_of(code):
         assert block.kind in BLOCK_KINDS
         assert block.zone in ZONES
@@ -302,7 +263,7 @@ def test_every_block_lands_in_a_kind_and_a_zone_the_front_end_knows(
 def test_every_report_fits_the_single_node_budget_without_dropping_a_block(
     code: str,
 ) -> None:
-    """最小输入上一块都不该被降档丢掉，整份讲解也远在单节点上限之内。"""
+    """验证最小输入报告无块丢弃且符合单节点字节上限。Args: code。"""
     report = report_budget.fit_report(blocks_of(code))
     assert report is not None
     assert report["dropped"] == []
@@ -311,11 +272,7 @@ def test_every_report_fits_the_single_node_budget_without_dropping_a_block(
 
 @pytest.mark.parametrize("code", CODES)
 def test_every_chart_says_whether_it_is_the_main_picture(code: str) -> None:
-    """图区的每一块都显式标了主次。
-
-    ⚠ 降档梯子第 2 档只丢辅图（规格 §4.6）：漏标的那一块按「主体图」留到最后，
-    于是同一档梯子在不同算子上行为不同，而漏标在运行期一声不吭。
-    """
+    """验证每个图表报告块均显式声明主次标识。Args: code。"""
     for block in blocks_of(code):
         if block.zone != "charts":
             continue
@@ -324,6 +281,6 @@ def test_every_chart_says_whether_it_is_the_main_picture(code: str) -> None:
 
 @pytest.mark.parametrize("code", CODES)
 def test_a_step_that_never_ran_keeps_its_mouth_shut(code: str) -> None:
-    """没跑过就一块都不讲：空壳会让界面摆出一片空白的分区。"""
+    """验证未执行的算子返回空报告块集合。Args: code。"""
     operator, _ = registry.build(code, cases()[code][1])
     assert operator.report() == ()

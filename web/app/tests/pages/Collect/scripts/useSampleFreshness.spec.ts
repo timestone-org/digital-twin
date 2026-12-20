@@ -7,6 +7,7 @@ import { harness } from '@/testing/hierarchyHarness'
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
+/** 验证定时刷新期间陈旧集合成员未变化时保持引用不变。 */
 it('每秒走一下表但成员没变时，staleKeys 还是同一个集合', async () => {
   const { state, wrapper } = harness(() => useSampleFreshness(ref(true)))
   state.mark(['a'])

@@ -1,25 +1,18 @@
 /**
- * @fileoverview 悬浮卡避让的 DOM 一侧：进入节点那一刻量出「hover 才显形」的卡片，越出舞台
- * 且翻到另一侧更好时，用独立的 `translate` / `scale` 两条属性把卡片与贴边的箭头镜像过去。
- * 几何判断全在 `../popupFlip`。口径见 docs/MODULE_TWIN_2D_DESIGN.md §9.3。
+ * @fileoverview 悬浮卡边界避让的 DOM 操作：进入节点时检测越出舞台的悬浮卡并翻转至另一侧。
  */
 import { mirroredChildOffset, popupFlipOffset } from '../popupFlip'
 import type { Twin2dSpan } from '../popupFlip'
 
-/** 被本模块挪过的元素打的标记，下次进入前凭它复原 */
-const FLIP_ATTR = 'data-t2-flipped'
-/** 舞台根：它的 `overflow: hidden` 就是卡片看得见的边界 */
-const STAGE_SELECTOR = '.t2-stage'
-/** 视口：设计坐标系整块缩放在它身上 */
-const VIEWPORT_SELECTOR = '.t2-stage__viewport'
-/** 静止态透明度为 0 = 只在 hover 时显形的卡片 */
-const HIDDEN_OPACITY = '0'
-/** 竖向镜像箭头这类矢量件 */
-const MIRROR_Y = '1 -1'
+const FLIP_ATTR = 'data-t2-flipped' // 已翻转元素标记属性
+const STAGE_SELECTOR = '.t2-stage' // 舞台边界容器选择器
+const VIEWPORT_SELECTOR = '.t2-stage__viewport' // 视口缩放容器选择器
+const HIDDEN_OPACITY = '0' // 悬停前隐藏状态的不透明度
+const MIRROR_Y = '1 -1' // 竖向镜像缩放值
 
 /**
- * 元素的竖向屏幕区间。
- * @param el 元素
+ * 获取元素的竖向屏幕区间。
+ * @param el 目标元素
  */
 function spanOf(el: Element): Twin2dSpan {
   const rect = el.getBoundingClientRect()
@@ -27,11 +20,8 @@ function spanOf(el: Element): Twin2dSpan {
 }
 
 /**
- * 是不是「只在 hover 时显形、不吃指针、脱离文档流」的悬浮卡。
- * ⚠ 读内联样式而不是计算样式：进入那一刻变体还没重绘，内联值就是静止态；
- * 计算样式在淡出过渡里会读到半透明的中间值，于是快速移回时卡片不再被认出来。
- * ⚠ 传感器药丸这类常显的 `pointerEvents: 'none'` 图元透明度是 1，不会被误挪。
- * @param el 节点根下的一个图元元素
+ * 判断元素是否为悬停时显形的悬浮卡。
+ * @param el 待检查的子图元元素
  */
 function isHoverPopup(el: HTMLElement): boolean {
   return (
@@ -41,9 +31,12 @@ function isHoverPopup(el: HTMLElement): boolean {
   )
 }
 
-const ZERO_EPSILON = 1e-6
+const ZERO_EPSILON = 1e-6 // 浮点归零判定阈值
 
-/** 解析节点根元素的线性变换矩阵分量 `[a, b, c, d]`（列主序：`x' = a*x + c*y, y' = b*x + d*y`）。 */
+/**
+ * 解析节点根元素的线性变换矩阵分量。
+ * @param root 节点根元素
+ */
 function linearMatrixOf(
   root: HTMLElement,
 ): readonly [number, number, number, number] {
@@ -83,11 +76,14 @@ function linearMatrixOf(
   const rad = (deg * Math.PI) / 180
   const cos = Math.cos(rad)
   const sin = Math.sin(rad)
-  // rotate(deg) * scale(sx, sy)
   return [sx * cos, sx * sin, -sy * sin, sy * cos]
 }
 
-/** 把设计坐标系里的竖向位移 `(0, dy)` 映回旋转/镜像后节点根的局部坐标系。 */
+/**
+ * 将竖向位移转换到节点根元素的局部坐标系。
+ * @param root 节点根元素
+ * @param dy 竖向位移
+ */
 function verticalDeltaToLocal(
   root: HTMLElement,
   dy: number,
@@ -105,17 +101,20 @@ function verticalDeltaToLocal(
   }
 }
 
+/**
+ * 将像素数值格式化为 CSS 坐标串。
+ * @param value 像素值
+ */
 function pxCoord(value: number): string {
   return value === 0 ? '0' : `${value}px`
 }
 
 /**
- * 记下一次挪动：独立的 `translate` 叠在图元自己的 `transform` 之外，Vue 不写这一项，
- * 故重绘不会把它冲掉，复原也只摘这一项。
- * @param el 被挪的元素
- * @param dx 横向位移（元素父级坐标系的像素）
- * @param dy 竖向位移（元素父级坐标系的像素）
- * @param mirror 是否同时竖向镜像
+ * 对元素应用位移与可选的竖向镜像并记录翻转标记。
+ * @param el 目标元素
+ * @param dx 局部横向位移
+ * @param dy 局部竖向位移
+ * @param mirror 是否竖向镜像
  */
 function shift(
   el: HTMLElement | SVGElement,
@@ -129,11 +128,10 @@ function shift(
 }
 
 /**
- * 卡片里贴边的子图元（箭头）以卡片中线对折；矢量件同时竖向镜像，让尖朝向节点。
- * ⚠ 文字与流内子图元不动：镜像文字会倒过来，流内的行由卡片自己排。
- * @param root 节点根元素（用于将屏幕位移逆变换到局部坐标）
- * @param popup 已翻转的卡片
- * @param popupSpan 卡片翻转前的屏幕区间
+ * 将悬浮卡内绝对定位的子元素沿中线镜像对折。
+ * @param root 节点根元素
+ * @param popup 已翻转的悬浮卡元素
+ * @param popupSpan 悬浮卡翻转前的屏幕区间
  */
 function mirrorEdgeChildren(
   root: HTMLElement,
@@ -141,7 +139,6 @@ function mirrorEdgeChildren(
   popupSpan: Twin2dSpan,
 ): void {
   const height = popupSpan.end - popupSpan.start
-  // 卡片内部坐标 → 屏幕的倍率，含舞台缩放与卡片静止态的那一点缩放
   const scale = popup.offsetHeight > 0 ? height / popup.offsetHeight : 0
   if (scale <= 0) return
   for (const child of Array.from(popup.children)) {
@@ -159,7 +156,7 @@ function mirrorEdgeChildren(
 }
 
 /**
- * 摘掉上一次挪动，回到样式给的原位。
+ * 清除节点下所有悬浮卡及其子元素的翻转位移与标记。
  * @param root 节点根元素
  */
 export function resetHoverPopups(root: HTMLElement): void {
@@ -172,10 +169,7 @@ export function resetHoverPopups(root: HTMLElement): void {
 }
 
 /**
- * 进入节点时调用：先复原，再把会越出舞台的悬浮卡翻到节点另一侧。
- * ⚠ 必须在 hover 变体重绘**之前**调：卡片此刻透明，挪动不可见；等它显形后再挪，
- * 用户会看见卡片先朝下弹、再跳到上面。
- * ⚠ 不在舞台里（编辑画布的拖拽预览等）就什么都不做。
+ * 在节点进入时将越出舞台边界的悬浮卡翻转至另一侧。
  * @param root 节点根元素
  */
 export function flipHoverPopups(root: HTMLElement): void {
@@ -186,7 +180,6 @@ export function flipHoverPopups(root: HTMLElement): void {
   const viewportSpan = spanOf(viewport)
   const offsetHeight = viewport.offsetHeight
   if (offsetHeight <= 0) return
-  // 设计像素 → 屏幕像素的竖向倍率
   const stageScale = (viewportSpan.end - viewportSpan.start) / offsetHeight
   if (stageScale <= 0) return
   const bounds = spanOf(stage)

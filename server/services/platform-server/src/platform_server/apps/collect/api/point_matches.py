@@ -1,4 +1,4 @@
-"""采集点位语义候选只读面，沿用 collect:view。"""
+"""采集点位语义候选只读 HTTP 路由。"""
 
 import uuid
 from typing import Annotated
@@ -25,7 +25,7 @@ def point_search(
         bool, Query(description="允许使用已部署的语义检索")
     ] = True,
 ) -> PointSearch:
-    """调用方只能关闭语义通道。Args: container, semantic。"""
+    """创建点位搜索服务，支持关闭语义检索。Args: container, semantic。"""
     return PointSearch(container.database, container.ai if semantic else None)
 
 

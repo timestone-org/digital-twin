@@ -1,8 +1,5 @@
 /**
- * @fileoverview 两个不成族的预置节点样式：板式换热器（`square`：方块 + 居中图标 +
- * 下方外侧标签）与文字标注（`text`：一条竖色条 + 一段文字，无边框无底色）。
- * 取值出自参考项目 topology-view 的 `.tnv-square` / `.tnv-text` 两段样式块与
- * `builtinLibrary`；口径见 docs/MODULE_TWIN_2D_DESIGN.md §7.6、§7.7。
+ * @fileoverview 板式换热器与文字标注两个预置节点样式。
  */
 import { TWIN_2D_DEFAULT_PLACEHOLDER } from '../constants'
 import { TWIN_2D_LABEL_NATURAL_WHEN, twin2dWithChrome } from './chrome'
@@ -37,24 +34,18 @@ import type {
   Twin2dTxtPrim,
 } from '../typesPrim'
 
-/** `--radius-md`（8px）的取值 */
-const RADIUS_MD = 8
-/** 方块的下方标签比显示名小 1px，参考项目写的是 `calc(--topo-node-name-size - 1px)` */
-const TILE_LABEL_SIZE = 17
-/**
- * 方块 hover 那一层落影的底色。
- * ⚠ 这一档是 `.22`，`box` 一形是 `.24`——参考项目逐值不同，不许统一。
- */
-const HOVER_SCRIM = 'rgba(0, 0, 0, 0.22)'
+const RADIUS_MD = 8 // 方块圆角半径
+const TILE_LABEL_SIZE = 17 // 方块下方标签字号
+const HOVER_SCRIM = 'rgba(0, 0, 0, 0.22)' // 悬停落影底色
 
-/** 参考项目 `.tnv-square__tile` 那三属性的过渡 */
+// 方块属性过渡配置
 const TILE_TRANSITION: Twin2dTransition = {
   props: ['border-color', 'box-shadow', 'transform'],
   durationMs: TRANSITION_MS,
   easing: 'ease',
 }
 
-/** hover 那一条向下的落影。 */
+/** 构建悬停时的向下落影。 */
 function scrimShadow(): Twin2dShadow {
   return {
     id: 'scrim',
@@ -67,16 +58,12 @@ function scrimShadow(): Twin2dShadow {
   }
 }
 
-/** 报警时状态点脉冲；`box` 与 `square` 另加外壳呼吸，这一条是两者共有的部分。 */
+/** 构建报警时的状态点脉冲补丁。 */
 function dotPulsePatch(): Twin2dVariant['patch'] {
   return { 'status-dot': { anim: { kind: 'pulse', durationMs: ALARM_MS } } }
 }
 
-/**
- * 方块本体：1.5px 描边、150° 渐变底、内发光加外发光，套一枚半宽半高的图标（§7.6 #41）。
- * ⚠ id 叫 `frame` 而不是按形状叫 `tile`：图元 id 是跨样式的公共词表，承载
- * 边框 / 圆角 / 选中态的那一枚一律叫 `frame`——这一形的那三样全在这里。
- */
+/** 构建板式换热器的方块本体图元。 */
 function tileFrame(): Twin2dBoxPrim {
   const glyph = spriteOf(
     primBase('glyph', IN_FLOW, { w: '50%', h: '50%' }),
@@ -97,11 +84,7 @@ function tileFrame(): Twin2dBoxPrim {
   }
 }
 
-/**
- * 方块的显示名：在节点盒**下方外侧**（§7.6 #42）。
- * ⚠ `bottom: -2` 配 `ty: '100%'` 才是「贴着底边往外整体推出去一个自己」，
- * 只给 `bottom` 会让它压在方块身上。
- */
+/** 构建位于方块下方外侧的显示名图元。 */
 function tileLabel(): Twin2dTxtPrim {
   const at: Twin2dPlacement = {
     kind: 'abs',
@@ -128,10 +111,7 @@ function tileLabel(): Twin2dTxtPrim {
   }
 }
 
-/**
- * 方块的 hover：根上抬 3px 并放大到 **1.04**（`box` 一形是 1.025、罐形是 1.02，三档逐值不同）。
- * ⚠ 这一形**不追加**径向高光——那一层只有 `box` 有（§7.2 #9 与 #12 的差别）。
- */
+/** 构建方块悬停状态变体。 */
 function tileHoverVariant(): Twin2dVariant {
   return {
     id: 'hover',
@@ -150,15 +130,7 @@ function tileHoverVariant(): Twin2dVariant {
   }
 }
 
-/**
- * 方块的选中：一圈 2px 实色 + 一层外发光（§7.7 #48）。
- * ⚠ 补丁落在 `frame` 而不是 `rootPatch.shadows`：参考项目那条 `box-shadow` 挂在有圆角的
- * 那一层（`.tnv-box` / `.tnv-tank` / `.tnv-square__tile`）上，而本模型的节点根
- * `.t2-node` **没有 border-radius**——`spread: 2` 的实边落在根上会在圆角盒**外**画出
- * 一个直角框，取值全对、只是形状不对，没有一处会报错。
- * ⚠ 整组替换而不是追加：参考项目那条 `box-shadow` 是一个属性，选中时它把常态的内外
- * 发光整条顶掉。
- */
+/** 构建方块选中状态变体。 */
 function tileSelectedVariant(): Twin2dVariant {
   return {
     id: 'selected',
@@ -183,11 +155,7 @@ function tileSelectedVariant(): Twin2dVariant {
   }
 }
 
-/**
- * 方块的报警：描边转危险色，本体呼吸、状态点脉冲（§7.7 #49、#53）。
- * ⚠ 参考项目动的是 box-shadow 的浓度，本模型的 keyframes 是固定四档，`breathe` 动的是
- * 整枝不透明度——观感同族但不逐帧相同。
- */
+/** 构建方块报警状态变体。 */
 function tileAlarmVariant(): Twin2dVariant {
   return {
     id: 'alarm',
@@ -203,7 +171,10 @@ function tileAlarmVariant(): Twin2dVariant {
   }
 }
 
-/** 一个换热器槽位。 */
+/**
+ * 构建换热器数值槽位。
+ * @param spec 槽位配置（键名、显示标签、单位与是否主显）
+ */
 function hxSlot(spec: {
   key: string
   label: string
@@ -225,11 +196,7 @@ function hxSlot(spec: {
   }
 }
 
-/**
- * 换热器的四个字段，文档序即 `nodeValues` 的行序。
- * ⚠ `status` 一档**不给 `enumMap`**：状态归一走 `toDeviceStatus`，在这里再写一张
- * 数值→文案的表就是给同一件事开第二份真源（§10.2）。
- */
+/** 构建换热器的全部槽位定义。 */
 function hxSlots(): readonly Twin2dSlot[] {
   return [
     hxSlot({
@@ -256,11 +223,7 @@ function hxSlots(): readonly Twin2dSlot[] {
   ]
 }
 
-/**
- * 板式换热器：`shell` 只做居中，观感全在里面那块方砖上。
- * ⚠ `shell` 不填色、不描边、不圆角，一格观感都不承载，所以它**不叫** `frame`：
- * 边框 / 圆角 / 选中态在里面那一枚 `frame` 上，跨样式抄来的补丁认的是后者。
- */
+/** 构建板式换热器预置节点样式。 */
 function heatExchangerStyle(): Twin2dNodeStyle {
   const shell = boxOf(
     primBase('shell', FILL_PARENT, AUTO_SIZE),
@@ -281,7 +244,7 @@ function heatExchangerStyle(): Twin2dNodeStyle {
   })
 }
 
-/** 竖色条：3px 宽、一个字高，实心强调色加一圈同色发光（§7.6 #43）。 */
+/** 构建文字标注左侧的竖色条图元。 */
 function labelBar(): Twin2dBoxPrim {
   return {
     ...boxOf(
@@ -304,7 +267,7 @@ function labelBar(): Twin2dBoxPrim {
   }
 }
 
-/** 标注文字：显示名一段，不省略也不挂 `title`（§7.6 #44）。 */
+/** 构建文字标注的显示名文本图元。 */
 function labelText(): Twin2dTxtPrim {
   return {
     ...txtOf(primBase('label-natural', IN_FLOW, AUTO_SIZE), { kind: 'label' }),
@@ -317,7 +280,7 @@ function labelText(): Twin2dTxtPrim {
   }
 }
 
-/** 报警时只让状态点脉冲：参考项目那三条 hover / 选中 / 报警规则都不落在这一形上。 */
+/** 构建文字标注的报警状态变体。 */
 function labelAlarmVariant(): Twin2dVariant {
   return {
     id: 'alarm',
@@ -327,12 +290,7 @@ function labelAlarmVariant(): Twin2dVariant {
   }
 }
 
-/**
- * 文字标注：一条竖色条加一段文字，**无边框、无底色、无 hover**。
- * ⚠ `defaultStatus: 'hidden'` 是这一件的关键一格：参考项目里 `category === 'label'`
- * 且未声明状态时 `statusColor` 回 null，也就是整个状态点不画（§7.7 #55）。
- * 分类在新模型里只用于调色板分栏，一处都不参与渲染判断，所以那条语义只能落在这里。
- */
+/** 构建文字标注预置节点样式（无边框、无底色、默认隐藏状态点）。 */
 function labelStyle(): Twin2dNodeStyle {
   const frame = boxOf(
     primBase('frame', FILL_PARENT, AUTO_SIZE),
@@ -359,11 +317,7 @@ function labelStyle(): Twin2dNodeStyle {
   })
 }
 
-/**
- * 换热器与文字标注两个预置样式，文档序即调色板里的摆放序。
- * ⚠ 文字标注的强调色取 `var(--accent-primary)` 而不是调色板里的某个字面值：参考项目
- * 这一件的 `colorVar` 本来就是这个语义 token，于是它是唯一一件跟随换肤的预置样式。
- */
+// 板式换热器与文字标注预置样式列表
 export const TWIN_2D_MISC_STYLES: readonly Twin2dNodeStyle[] = [
   heatExchangerStyle(),
   labelStyle(),

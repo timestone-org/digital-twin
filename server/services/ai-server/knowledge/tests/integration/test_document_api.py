@@ -1,4 +1,4 @@
-"""文档的读写面，打真库。直传两步与摄取排队都在这里验。"""
+"""验证文档上传登记、查询、重解析、删除、预览与原件读取接口契约。"""
 
 import hashlib
 import uuid
@@ -16,13 +16,13 @@ from lib.objectstore import ObjectNotFound
 
 pytestmark = pytest.mark.requires_postgres
 
-BASES = f"{API_PREFIX}/knowledge-bases"
-DOCS = f"{API_PREFIX}/documents"
-# 假对象存储在「浏览器传上去了」那一步落下的字节（见 integration/conftest.py）
-FAKE_UPLOAD_BYTES = "# 标题\n正文".encode()
+BASES = f"{API_PREFIX}/knowledge-bases"  # 知识库接口路径
+DOCS = f"{API_PREFIX}/documents"  # 文档接口路径
+FAKE_UPLOAD_BYTES = "# 标题\n正文".encode()  # 替身存储预置的上传内容
 
 
 async def _base(client: httpx.AsyncClient) -> str:
+    """创建测试知识库并返回其标识。Args: client。"""
     response = await client.post(BASES, json={"name": "手册库"})
     return str(response.json()["data"]["id"])
 
@@ -30,6 +30,7 @@ async def _base(client: httpx.AsyncClient) -> str:
 async def _uploaded(
     client: httpx.AsyncClient, base_id: str, filename: str = "手册.md"
 ) -> dict:
+    """申请上传凭证并登记文档返回其数据。Args: client, base_id, filename。"""
     ticket = await client.post(
         f"{DOCS}:upload-ticket",
         params={"base_id": base_id},
@@ -49,8 +50,7 @@ async def _uploaded(
 async def test_a_ticket_pins_the_key_before_any_row_exists(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 签凭证那一步**不落行**：没传成的文档不会在库里留下半条记录，
-    界面上也就不会出现一份永远停在 pending 的鬼影。"""
+    """验证申请上传凭证不会提前写入文档记录。Args: db_client。"""
     base_id = await _base(db_client)
     ticket = await db_client.post(
         f"{DOCS}:upload-ticket",
@@ -66,8 +66,7 @@ async def test_a_ticket_pins_the_key_before_any_row_exists(
 async def test_an_unsupported_format_is_refused_before_the_upload(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 让用户传完 200 MB 再说「不收这种格式」是两次浪费，
-    而第二次那句错还夹在异步管线里。"""
+    """验证不支持的文件格式在申请上传凭证时即被拒绝。Args: db_client。"""
     base_id = await _base(db_client)
     response = await db_client.post(
         f"{DOCS}:upload-ticket",
@@ -81,6 +80,7 @@ async def test_an_unsupported_format_is_refused_before_the_upload(
 async def test_registering_starts_the_document_at_pending(
     db_client: httpx.AsyncClient,
 ) -> None:
+    """验证新登记文档初始状态为待处理且包含基础元数据。Args: db_client。"""
     base_id = await _base(db_client)
     made = await _uploaded(db_client, base_id)
     assert made["status"] == "pending"
@@ -91,8 +91,7 @@ async def test_registering_starts_the_document_at_pending(
 async def test_the_same_content_twice_is_refused(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 判据是内容哈希而不是文件名：文件名一改就当成新文档，是最常见的
-    重复来源，而重复的表现是同一段话在检索里出现两次。"""
+    """验证相同内容的文档重复登记会被冲突拒绝。Args: db_client。"""
     base_id = await _base(db_client)
     await _uploaded(db_client, base_id, "甲.md")
     ticket = await db_client.post(
@@ -115,8 +114,10 @@ async def test_the_same_content_twice_is_refused(
 async def test_registering_queues_an_ingest_job(
     db_stack: object, db_client: httpx.AsyncClient
 ) -> None:
-    """⚠ 投递必须在事务**提交之后**：提交前投出去的话，worker 可能先于提交
-    读到，那时文档行还不存在。"""
+    """验证登记文档后会投递携带链路追踪上下文的摄取任务。
+
+    Args: db_stack, db_client。
+    """
     base_id = await _base(db_client)
     await _uploaded(db_client, base_id)
     stream = (
@@ -129,6 +130,7 @@ async def test_registering_queues_an_ingest_job(
 async def test_listing_can_filter_by_status(
     db_client: httpx.AsyncClient,
 ) -> None:
+    """验证文档列表支持按状态筛选。Args: db_client。"""
     base_id = await _base(db_client)
     await _uploaded(db_client, base_id)
     hit = await db_client.get(
@@ -144,8 +146,7 @@ async def test_listing_can_filter_by_status(
 async def test_an_unknown_status_filter_is_refused(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 当成「不筛」的表现是「筛了跟没筛一样」，而用户会以为这个库里
-    所有文档都是这个状态。"""
+    """验证非法状态筛选参数会被拒绝。Args: db_client。"""
     base_id = await _base(db_client)
     response = await db_client.get(
         DOCS, params={"base_id": base_id, "status": "乱写的"}
@@ -157,7 +158,7 @@ async def test_an_unknown_status_filter_is_refused(
 async def test_reparse_puts_it_back_in_the_queue(
     db_stack: object, db_client: httpx.AsyncClient
 ) -> None:
-    """⚠ 这是这条链路上唯一的重试入口，而且它由人按。"""
+    """验证启用期次写入时重解析会投递新期次任务。Args: db_stack, db_client。"""
     container = (
         db_stack.app.state.container
     )  # pyright: ignore[reportAttributeAccessIssue]
@@ -184,7 +185,7 @@ async def test_reparse_puts_it_back_in_the_queue(
 async def test_reader_first_rollout_keeps_the_existing_generation(
     db_stack: object, db_client: httpx.AsyncClient
 ) -> None:
-    """开关默认关，让所有旧 worker 先滚完再由生产者写新 generation。"""
+    """验证默认开关下重解析不写入新的摄取期次。Args: db_stack, db_client。"""
     base_id = await _base(db_client)
     made = await _uploaded(db_client, base_id)
     response = await db_client.post(f"{DOCS}/{made['id']}:reparse")
@@ -199,7 +200,7 @@ async def test_reader_first_rollout_keeps_the_existing_generation(
 async def test_a_reader_first_replica_cannot_republish_a_new_generation(
     db_stack: object, db_client: httpx.AsyncClient
 ) -> None:
-    """第二次滚动的 false 副本只拒绝，不能复制 true 副本刚开的期次。"""
+    """验证未开启写入的副本会拒绝重发新期次任务。Args: db_stack, db_client。"""
     container = (
         db_stack.app.state.container
     )  # pyright: ignore[reportAttributeAccessIssue]
@@ -235,7 +236,7 @@ async def test_a_reader_first_replica_cannot_republish_a_new_generation(
 async def test_reparse_cannot_interrupt_an_inflight_generation(
     db_stack: object, db_client: httpx.AsyncClient
 ) -> None:
-    """处理中换 generation 会让旧任务覆盖新终态，必须当场拒绝。"""
+    """验证解析中的文档拒绝触发重解析。Args: db_stack, db_client。"""
     base_id = await _base(db_client)
     made = await _uploaded(db_client, base_id)
     async with (
@@ -259,8 +260,7 @@ async def test_reparse_cannot_interrupt_an_inflight_generation(
 async def test_deleting_removes_the_row_then_the_bytes(
     db_stack: object, db_client: httpx.AsyncClient
 ) -> None:
-    """⚠ 顺序不能反：先清对象再删行的话，删行失败会留下一行指着不存在的
-    原件，而它看起来是一份正常文档。"""
+    """验证删除文档会清理记录及原件与派生对象。Args: db_stack, db_client。"""
     base_id = await _base(db_client)
     made = await _uploaded(db_client, base_id)
     store = (
@@ -279,6 +279,7 @@ async def test_deleting_removes_the_row_then_the_bytes(
 async def test_a_missing_document_is_404(
     db_client: httpx.AsyncClient,
 ) -> None:
+    """验证查询不存在的文档返回 404 及业务错误码。Args: db_client。"""
     response = await db_client.get(f"{DOCS}/{uuid.uuid4()}")
     assert response.status_code == httpx.codes.NOT_FOUND
     assert response.json()["code"] == 42303
@@ -287,8 +288,7 @@ async def test_a_missing_document_is_404(
 async def test_counting_documents_groups_by_base_in_one_query(
     db_client: httpx.AsyncClient, db_sessions: Callable[[], Any]
 ) -> None:
-    """⚠ 一次查完再按库分组，不逐个库查：库清单一页十来个，逐个查就是十来个
-    往返，而这一格只是列表上的一行字。"""
+    """验证文档计数按知识库批量聚合返回。Args: db_client, db_sessions。"""
     base_id = await _base(db_client)
     await _uploaded(db_client, base_id)
 
@@ -301,7 +301,7 @@ async def test_counting_documents_groups_by_base_in_one_query(
 async def test_counting_nothing_asks_the_database_nothing(
     db_sessions: Callable[[], Any],
 ) -> None:
-    """⚠ 空清单直接回空表：一页库都没有时还去打一次库是白费的往返。"""
+    """验证空知识库清单计数返回空字典。Args: db_sessions。"""
     async with db_sessions() as session:
         assert await crud.document.counts_by_base(session, []) == {}
 
@@ -309,8 +309,7 @@ async def test_counting_nothing_asks_the_database_nothing(
 async def test_reading_the_original_streams_it_with_a_content_etag(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 流字节而不是发预签名 URL，与图那条同源：预签名一旦生成就是一条
-    「谁拿到谁能看」的链接，而知识库里可能有涉密图纸。"""
+    """验证读取原件会流式返回内容、摘要校验头与私有缓存头。Args: db_client。"""
     base_id = await _base(db_client)
     made = await _uploaded(db_client, base_id)
 
@@ -319,11 +318,8 @@ async def test_reading_the_original_streams_it_with_a_content_etag(
     assert response.status_code == httpx.codes.OK
     assert response.content == FAKE_UPLOAD_BYTES
     assert response.headers["content-type"] == "text/markdown; charset=utf-8"
-    # ⚠ ETag 是**内容哈希**而不是时间戳：重新解析之后哈希不变，浏览器那份
-    # 缓存因此仍然有效；按时间戳的话每次重新解析都要把原件重下一遍
     digest = hashlib.sha256(FAKE_UPLOAD_BYTES).hexdigest()
     assert response.headers["etag"] == f'"{digest}"'
-    # ⚠ 只能是 private：原件是某个库里的内容，不许被共享缓存留下来
     assert response.headers["cache-control"].startswith("private")
     assert response.headers["content-disposition"].startswith("inline")
 
@@ -331,6 +327,10 @@ async def test_reading_the_original_streams_it_with_a_content_etag(
 async def test_docx_preview_prefers_the_private_pdf_derivative(
     db_stack: Any, db_client: httpx.AsyncClient
 ) -> None:
+    """验证 Word 预览优先返回已生成的私有 PDF 派生件。
+
+    Args: db_stack, db_client。
+    """
     base_id = await _base(db_client)
     made = await _uploaded(db_client, base_id, "系统图.docx")
     pdf = b"%PDF-1.7\nword-shapes"
@@ -349,6 +349,10 @@ async def test_docx_preview_prefers_the_private_pdf_derivative(
 async def test_native_pdf_preview_returns_the_original_inline(
     db_stack: Any, db_client: httpx.AsyncClient
 ) -> None:
+    """验证原生 PDF 预览以内联方式返回原件及安全响应头。
+
+    Args: db_stack, db_client。
+    """
     built = db_stack.app.state.container
     db_stack.app.state.container = replace(
         built,
@@ -391,6 +395,7 @@ async def test_native_pdf_preview_returns_the_original_inline(
 async def test_docx_preview_falls_back_without_caching_before_worker_finishes(
     db_client: httpx.AsyncClient,
 ) -> None:
+    """验证 Word 派生预览未就绪时返回原件且禁止缓存。Args: db_client。"""
     base_id = await _base(db_client)
     made = await _uploaded(db_client, base_id, "系统图.docx")
 
@@ -406,6 +411,7 @@ async def test_docx_preview_falls_back_without_caching_before_worker_finishes(
 async def test_page_preview_rejects_an_unsupported_original(
     db_client: httpx.AsyncClient,
 ) -> None:
+    """验证不支持页面预览的原件格式会被拒绝。Args: db_client。"""
     base_id = await _base(db_client)
     made = await _uploaded(db_client, base_id, "规程.md")
 
@@ -418,8 +424,7 @@ async def test_page_preview_rejects_an_unsupported_original(
 async def test_the_original_carries_the_two_guard_headers(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 两条都不能省：`nosniff` 挡住「声明成文本、浏览器嗅成 HTML 去执行」，
-    `sandbox` 让万一真被当成文档渲染的那一份跑在不透明源上、脚本不执行。"""
+    """验证原件响应携带防嗅探与沙箱安全头。Args: db_client。"""
     base_id = await _base(db_client)
     made = await _uploaded(db_client, base_id)
 
@@ -432,8 +437,7 @@ async def test_the_original_carries_the_two_guard_headers(
 async def test_an_html_original_is_never_served_inline(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 安全边界：把用户传上来的 HTML 以 inline 摊在本站域名下，那份 HTML
-    里的脚本就跑在本站源上，能读这个源的存储、能替用户调接口。"""
+    """验证 HTML 原件以附件方式下发而不内联渲染。Args: db_client。"""
     base_id = await _base(db_client)
     made = await _uploaded(db_client, base_id, "坏页面.html")
 
@@ -446,8 +450,7 @@ async def test_an_html_original_is_never_served_inline(
 async def test_a_chinese_filename_survives_the_response_header(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 响应头按 latin-1 编码，一个中文名会让整条响应在编码那一步炸掉，
-    而炸的地方离「文件名」三个字很远。"""
+    """验证包含中文的文件名能正确编码到响应头。Args: db_client。"""
     base_id = await _base(db_client)
     made = await _uploaded(db_client, base_id, "冷却水系统手册.md")
 
@@ -462,8 +465,7 @@ async def test_a_chinese_filename_survives_the_response_header(
 async def test_a_document_without_an_original_is_reported_apart(
     db_client: httpx.AsyncClient, db_sessions: Callable[[], Any]
 ) -> None:
-    """⚠ 外部系统那一路的一行压根没有过原件，而它明明就在那张表里列着——
-    混成「没有这份文档」的话，用户只会觉得界面在自相矛盾。"""
+    """验证无原件文档返回专用错误码并标记状态。Args: db_client, db_sessions。"""
     base_id = await _base(db_client)
     document_id = uuid.uuid4()
     async with db_sessions() as session:
@@ -497,8 +499,7 @@ async def test_a_document_without_an_original_is_reported_apart(
 async def test_an_uploaded_document_says_it_has_an_original(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 前端靠这一格决定摆不摆预览入口。让它去推「有没有 media_type」的话，
-    上传那一路登记时留的是空串，推出来的结论会是「一份原件都没有」。"""
+    """验证上传登记的文档标记存在原件。Args: db_client。"""
     base_id = await _base(db_client)
     made = await _uploaded(db_client, base_id)
     assert made["has_raw"] is True
@@ -507,12 +508,15 @@ async def test_an_uploaded_document_says_it_has_an_original(
 async def test_an_original_whose_bytes_are_gone_is_reported_apart(
     db_stack: Any, db_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """⚠ 与「没有原件」分开报：行还在而字节没了意味着桶被清过，
-    那是运维要知道的事。"""
+    """验证原件记录存在但对象缺失时返回 410 及专用错误码。
+
+    Args: db_stack, db_client, monkeypatch。
+    """
     base_id = await _base(db_client)
     made = await _uploaded(db_client, base_id)
 
     async def _gone(key: str) -> bytes:
+        """模拟对象存储中目标键不存在。Args: key。"""
         raise ObjectNotFound(f"没有 {key}")
 
     monkeypatch.setattr(

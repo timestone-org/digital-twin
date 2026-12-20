@@ -1,12 +1,4 @@
-"""全局 fixture。
-
-L2/L3 打真实 Postgres（SQLite 上全绿的迁移与查询可以在生产直接失败）。
-
-⚠ 隔离方式与 auth-server 不同。那边把请求级的 `get_session` 依赖换成一个包在
-外层事务里的会话，用完整体回滚；本服务**没有**请求级 session 依赖——起停实例
-是外部 IO，事务边界因此归 service 层自己持有（见 `apps/instance/deps.py`）。
-覆盖不到那些自持的会话，所以每条用例结束后删除实例及其从属配置。
-"""
+"""提供 opcua-server 集成与契约测试共用的全局 fixture。"""
 
 import os
 import secrets
@@ -34,15 +26,13 @@ from opcua_server.app import build_app
 from opcua_server.container import Container
 from opcua_server.settings import Settings
 
-# 身份头的有效期。测试里只要不是 0 就行，取值本身不参与断言
-HEADER_TTL_S = 300
+HEADER_TTL_S = 300  # 测试签名身份头有效期（秒）
 
-# ⚠ 用例里不要 `from tests.conftest import ...`：workspace 里每个服务都有一个
-# 顶层 `tests` 包，那条 import 会解析到别的服务的 conftest。
 HeaderFactory = Callable[..., dict[str, str]]
 
 
 def _reachable(host: str, port: int) -> bool:
+    """探测目标主机和端口是否可达。Args: host, port。"""
     try:
         with socket.create_connection((host, port), timeout=2):
             return True
@@ -50,29 +40,15 @@ def _reachable(host: str, port: int) -> bool:
         return False
 
 
-# 一次探测里最多换多少个起点。探不到就说明这台机器上没有连续空窗。
-_WINDOW_ATTEMPTS = 200
-# 选窗的地带。⚠ 起点不许拿 `bind(port=0)` 要：那给的是**临时端口**，而实例
-# 要一直占着窗口里的号——本进程随后连库、连缓存开出去的任何一条连接都可能
-# 被内核分到窗口里，等实例去 bind 就是 EADDRINUSE，现象是「实例没起来」，
-# 与真缺陷长得一模一样。这一段在 Linux（32768 起）与 macOS（49152 起）的
-# 临时端口段之下，也避开了本项目自己那几段固定端口。
-_WINDOW_LOW = 20000
-_WINDOW_HIGH = 29999
+_WINDOW_ATTEMPTS = 200  # 空闲端口窗口最大探测次数
+_WINDOW_LOW = 20000  # 测试端口窗口下界
+_WINDOW_HIGH = 29999  # 测试端口窗口上界
 
 
 def _free_window(size: int) -> str:
-    """找一段连续空闲的端口，返回 `<起>-<止>`。
-
-    ⚠ 起实例的用例不许用配置里的默认池：那个池是给部署用的固定端口段，
-    机器上任何别的东西占着其中一个（另一份用例、本地跑起来的服务），
-    表现就是「实例起不来」——与真缺陷长得一模一样。
-
-    Args: size。
-    """
+    """查找并返回一段连续空闲端口范围字符串。Args: size。"""
     span = _WINDOW_HIGH - _WINDOW_LOW + 1 - size
     for _ in range(_WINDOW_ATTEMPTS):
-        # 随机起点：同一台机器上并发的几份用例各挑各的窗，不互相踩
         low = _WINDOW_LOW + secrets.randbelow(span)
         if all(_is_free(low + step) for step in range(size)):
             return f"{low}-{low + size - 1}"
@@ -80,10 +56,7 @@ def _free_window(size: int) -> str:
 
 
 def _is_free(port: int) -> bool:
-    """这个端口当前没人占。
-
-    Args: port。
-    """
+    """判断本机指定端口当前是否可用。Args: port。"""
     with socket.socket() as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
@@ -95,10 +68,7 @@ def _is_free(port: int) -> bool:
 
 @pytest.fixture(scope="session")
 def settings() -> Settings:
-    """从 .env / 环境变量装载配置；缺配置直接跳过依赖真库的层。
-
-    端口池换成本次运行探到的空闲窗口——见 `_free_window` 的理由。
-    """
+    """加载测试服务配置并分配连续空闲端口池。"""
     try:
         loaded = load_settings(Settings)
     except Exception as error:
@@ -110,6 +80,7 @@ def settings() -> Settings:
 
 @pytest.fixture(scope="session", autouse=True)
 def _logging() -> None:
+    """配置测试会话的结构化日志输出级别。"""
     configure_logging(
         service="opcua-server",
         role="test",
@@ -121,7 +92,7 @@ def _logging() -> None:
 
 @pytest.fixture(scope="session")
 def postgres_available(settings: Settings) -> bool:
-    """本机能否连到测试用的 Postgres。"""
+    """检查当前环境是否可连接测试数据库。Args: settings。"""
     if os.getenv("OPCUA_TEST_SKIP_DB") == "true":
         return False
     return _reachable(settings.postgres_host, settings.postgres_port)
@@ -131,7 +102,7 @@ def postgres_available(settings: Settings) -> bool:
 async def app(
     settings: Settings, postgres_available: bool
 ) -> AsyncIterator[httpx.ASGITransport]:
-    """整装应用。缓存换成进程内假件——幂等键的语义由假件同样满足。
+    """构建可供 HTTP 测试调用的服务应用传输层。
 
     Args: settings, postgres_available。
     """
@@ -147,14 +118,7 @@ async def app(
 
 
 def _with_stubbed_hub(built: Container) -> Container:
-    """把 realtime-hub 的调用接到假传输上。
-
-    ⚠ 不这么做的话，每条建实例的用例都会真去解析 `realtime-hub` 这个名字：
-    慢、吵，而且把「hub 可达与否」混进了与它无关的断言里。降级路径本身由
-    `tests/unit/test_realtime_client.py` 单独守。
-
-    Args: built。
-    """
+    """为容器中的实时推送客户端注入模拟响应传输。Args: built。"""
     built.realtime._transport = httpx.MockTransport(  # type: ignore[attr-defined]  # 测试注入
         lambda _request: httpx.Response(200, json={"data": {"seq": 1}})
     )
@@ -162,10 +126,7 @@ def _with_stubbed_hub(built: Container) -> Container:
 
 
 def _with_fake_cache(built: Container) -> Container:
-    """把 Redis 换成进程内假件，其余原样。
-
-    Args: built。
-    """
+    """用测试缓存替换容器中的缓存依赖。Args: built。"""
     cache = InMemoryCache()
     return Container(
         settings=built.settings,
@@ -187,10 +148,7 @@ def _with_fake_cache(built: Container) -> Container:
 async def client(
     app: httpx.ASGITransport,
 ) -> AsyncIterator[httpx.AsyncClient]:
-    """打整装应用的客户端。默认不带身份头——要带的用例自己加。
-
-    Args: app。
-    """
+    """提供指向测试应用且默认不带身份头的异步 HTTP 客户端。Args: app。"""
     async with httpx.AsyncClient(
         transport=app, base_url="http://opcua-test", timeout=30
     ) as http_client:
@@ -201,10 +159,7 @@ async def client(
 async def database(
     settings: Settings, postgres_available: bool
 ) -> AsyncIterator[Database]:
-    """直连测试库的数据库句柄，给不走 HTTP 面的集成用例用。
-
-    Args: settings, postgres_available。
-    """
+    """提供直连测试库的数据库句柄。Args: settings, postgres_available。"""
     if not postgres_available:
         pytest.skip("本机连不到 Postgres")
     opened = Database(
@@ -221,8 +176,8 @@ def clear_instances(database: Database) -> Callable[[], Awaitable[None]]:
     """提供清理已提交实例配置的操作。Args: database。"""
 
     async def clear() -> None:
+        """删除全部已提交的测试实例记录。"""
         async with database.session() as session:
-            # 外键级联删除从属配置，同时允许并发读事务持有表锁。
             await session.execute(text("DELETE FROM opcua_instances"))
 
     return clear
@@ -239,15 +194,10 @@ async def clean_tables(
 
 @pytest.fixture
 def sign_headers(settings: Settings) -> HeaderFactory:
-    """造一份边缘会下发的签名身份头。
-
-    ⚠ 这不是「绕过鉴权」：它复用 auth-server 用的同一套编解码与同一个密钥，
-    伪造签名的用例照样会被拒——那正是要测的。
-
-    Args: settings。
-    """
+    """提供生成合法签名身份头的工厂函数。Args: settings。"""
 
     def factory(*codes: str, user_id: UUID | None = None) -> dict[str, str]:
+        """构造包含指定权限码和主体标识的签名身份头。Args: codes, user_id。"""
         subject = str(user_id or uuid4())
         role = encode_identity("tester")
         permissions = encode_permissions(codes)
@@ -275,11 +225,7 @@ def sign_headers(settings: Settings) -> HeaderFactory:
 
 @pytest.fixture
 def free_port() -> Iterator[int]:
-    """取一个当前空闲的端口，用完即弃。
-
-    ⚠ 不许硬编码端口：并行跑用例时会撞车，而撞车的表现是「实例起不来」，
-    与真缺陷长得一模一样。
-    """
+    """分配一个当前空闲的本机端口号。"""
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         yield int(probe.getsockname()[1])

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 缩略图与放大图共用的无状态 SVG 绘图区。 */
+/** @fileoverview 缩略图与放大视图共用的观察图绘图区。 */
 import { DtSelect } from '@dt/ui'
 import { computed, ref } from 'vue'
 

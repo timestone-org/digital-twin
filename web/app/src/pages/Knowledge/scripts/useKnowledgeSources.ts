@@ -1,4 +1,4 @@
-/** @fileoverview 来源列表与人工同步；关闭、切库、卸载作废列表请求。 */
+/** @fileoverview 管理知识库来源列表、配置编辑、解绑与人工同步。 */
 import { onScopeDispose } from 'vue'
 import type { KnowledgeSourceMetadataPatch } from '@dt/contracts'
 import {
@@ -15,6 +15,10 @@ import { supportsSourceManagement } from './sourceMetadata'
 import { canWrite, createSourceState, isCurrent } from './knowledgeSourceState'
 import type { SourceState } from './knowledgeSourceState'
 
+/**
+ * 取消进行中的来源列表请求并清空相关显示状态。
+ * @param state 共享来源状态
+ */
 function cancel(state: SourceState): void {
   state.race.cancel()
   state.sources.value = []
@@ -23,6 +27,10 @@ function cancel(state: SourceState): void {
   state.isLoading.value = false
 }
 
+/**
+ * 重新加载当前知识库的来源列表。
+ * @param state 共享来源状态
+ */
 async function reload(state: SourceState): Promise<void> {
   const wanted = state.baseId()
   if (wanted === '' || !isCurrent(state, wanted)) return
@@ -41,6 +49,12 @@ async function reload(state: SourceState): Promise<void> {
   })
 }
 
+/**
+ * 为当前知识库新增一条平台来源。
+ * @param state 共享来源状态
+ * @param name 来源名称
+ * @param config 平台来源配置
+ */
 async function add(
   state: SourceState,
   name: string,
@@ -70,6 +84,10 @@ async function add(
   }
 }
 
+/**
+ * 将来源同步结果格式化为可展示的摘要文案。
+ * @param made 同步接口返回的统计结果
+ */
 function syncResult(made: Awaited<ReturnType<typeof syncSource>>): string {
   const tail = made.hasMore
     ? '还有更多资料，请再次同步继续。'
@@ -77,6 +95,11 @@ function syncResult(made: Awaited<ReturnType<typeof syncSource>>): string {
   return `已登记 ${made.registered} 条，重复跳过 ${made.skipped} 条。${tail}`
 }
 
+/**
+ * 确认后手动同步指定平台来源并刷新列表。
+ * @param state 共享来源状态
+ * @param source 待同步的知识来源
+ */
 async function sync(
   state: SourceState,
   source: KnowledgeSource,
@@ -112,6 +135,12 @@ async function sync(
   }
 }
 
+/**
+ * 更新指定来源配置；未传入变更字段时确认并执行解绑。
+ * @param state 共享来源状态
+ * @param source 目标知识来源
+ * @param changes 需更新的配置字段，缺省表示解绑
+ */
 async function manageSource(
   state: SourceState,
   source: KnowledgeSource,
@@ -154,6 +183,11 @@ async function manageSource(
   }
 }
 
+/**
+ * 创建知识来源列表与管理操作的组合状态。
+ * @param baseId 获取当前知识库标识的函数
+ * @param isOpen 判断弹窗是否打开的函数
+ */
 export function useKnowledgeSources(
   baseId: () => string,
   isOpen: () => boolean,

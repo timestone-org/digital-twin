@@ -1,4 +1,4 @@
-"""层 1 来源：知识从哪来。文件上传只是其中一路。"""
+"""导出知识来源抽象、注册装配与内置来源实现。"""
 
 from knowledge_server.apps.knowledge.services.sources.keys import (
     base_prefix,

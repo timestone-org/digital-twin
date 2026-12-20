@@ -1,4 +1,4 @@
-/** @fileoverview 表格列宽权重与拥挤度计算：与服务端 table_layout.py 同口径。 */
+/** @fileoverview 表格列宽权重与拥挤度计算的排版规则测试。 */
 import { describe, expect, it } from 'vitest'
 import {
   computeColumnWeights,
@@ -8,7 +8,9 @@ import {
   visualWidth,
 } from '@/pages/Reports/Editor/scripts/tableWidths'
 
+/** 表格列宽权重与布局档位测试集。 */
 describe('表格列宽权重', () => {
+  /** 验证中文视觉宽度计算与长备注列权重分配。 */
   it('中文视觉宽度按全角 2 计算，长备注列分配更高比例', () => {
     expect(visualWidth('电量')).toBe(4)
     expect(visualWidth('1.1')).toBeCloseTo(1.95, 2)
@@ -26,6 +28,7 @@ describe('表格列宽权重', () => {
     expect(weights[1]).toBeGreaterThan(weights[0] ?? 0)
   })
 
+  /** 验证归一化比例的边界输入与上下限约束。 */
   it('归一化比例施加最小/最大列宽保护并处理边界输入', () => {
     expect(normalizeRatios([])).toEqual([])
     expect(normalizeRatios([5])).toEqual([1])
@@ -34,6 +37,7 @@ describe('表格列宽权重', () => {
     expect(ratios[1]).toBeLessThan(0.85)
   })
 
+  /** 验证不同列数与纸张方向对应的紧凑档位与拥挤判定。 */
   it('按列数与纸张方向给出紧凑档位与拥挤提示', () => {
     expect(tableDensityClass(5)).toBe('')
     expect(tableDensityClass(7)).toBe('is-compact')

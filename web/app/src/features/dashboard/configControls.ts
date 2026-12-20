@@ -1,9 +1,4 @@
-/**
- * @fileoverview 把每一档 `ConfigFieldType` 的控件登记进 `@dt/modules` 的分发表。
- * ⚠ 这张表是**闭合联合逐档铺满**的：`CONFIG_FIELD_TYPES` 里加一档而这里没铺，
- * `missingConfigControls()` 就非空，契约测试当场红——不铺的后果是属性面板上
- * 那个字段静默不出控件，用户看到的是「这一项没法改」而没有任何提示。
- */
+/** @fileoverview 将各配置字段类型对应的表单控件组件注册到模块控件分发表。 */
 import type { ConfigFieldType } from '@dt/contracts'
 import { CONFIG_FIELD_TYPES } from '@dt/contracts'
 import { registerConfigControl } from '@dt/modules'
@@ -25,6 +20,7 @@ import StringControl from './controls/StringControl.vue'
 import StyleControl from './controls/StyleControl.vue'
 import TextareaControl from './controls/TextareaControl.vue'
 
+// 配置字段类型到控件组件的映射表
 const CONTROLS: Record<ConfigFieldType, Component> = {
   string: StringControl,
   textarea: TextareaControl,
@@ -43,7 +39,7 @@ const CONTROLS: Record<ConfigFieldType, Component> = {
   'report-template': ReportTemplateControl,
 }
 
-/** 登记全部控件。重复调用是幂等的（同档后登记者生效，组件是同一个）。 */
+/** 幂等注册全部配置字段控件。 */
 export function installConfigControls(): void {
   for (const type of CONFIG_FIELD_TYPES) {
     registerConfigControl(type, CONTROLS[type])

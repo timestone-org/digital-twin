@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 图标与内置精灵的可视化平铺选择网格：内嵌在 `IcoFields` 下拉下方，
- * 让用户一眼看清图形再点选，同时保持原有 `DtSelect` 契约与键盘可达性不变。
+ * @fileoverview 图标与内置精灵的可视化平铺选择网格组件，支持按名称筛选并点选图标。
  */
 import { TWIN_2D_SPRITE_IDS, isFixedColorSprite } from '@dt/twin2d'
 import type { Twin2dSpriteId } from '@dt/twin2d'
@@ -19,7 +18,7 @@ const emit = defineEmits<{
   pick: [value: string]
 }>()
 
-/** 按注册序列出所有 DtIcon 名字，避免 localeCompare 引起跨环境抖动。 */
+// 已注册图标名称列表
 const ICON_NAMES: readonly IconName[] = Object.keys(ICONS).filter(
   (key): key is IconName => Object.hasOwn(ICONS, key),
 )
@@ -32,6 +31,10 @@ const filteredIcons = computed<readonly IconName[]>(() => {
   return ICON_NAMES.filter((name) => name.toLowerCase().includes(needle))
 })
 
+/**
+ * 获取内置图标的显示名称。
+ * @param id 内置图标标识
+ */
 function spriteLabel(id: Twin2dSpriteId): string {
   return props.spriteLabels?.[id] ?? id
 }

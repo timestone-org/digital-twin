@@ -1,4 +1,4 @@
-"""报告 API 有界异步请求：固定 IP、有界解压并保留原 Host 与 TLS 校验。"""
+"""报告第三方 API 的受控出站请求与响应读取。"""
 
 import asyncio
 import ipaddress
@@ -25,12 +25,12 @@ from platform_server.apps.report.schemas.api_source import (
     ReportApiSource,
 )
 
-MAX_RESPONSE_BYTES = 2_000_000
-REQUEST_TIMEOUT_S = 5.0
-TOTAL_TIMEOUT_S = 15.0
-MAX_SOURCES = 10
-MAX_CONCURRENCY = 4
-_IPV4_VERSION = 4
+MAX_RESPONSE_BYTES = 2_000_000  # 单次响应体最大字节数
+REQUEST_TIMEOUT_S = 5.0  # 单次请求超时秒数
+TOTAL_TIMEOUT_S = 15.0  # 批量取数总超时秒数
+MAX_SOURCES = 10  # 单份报告最大 API 请求数
+MAX_CONCURRENCY = 4  # 批量取数最大并发数
+_IPV4_VERSION = 4  # IPv4 协议版本号
 
 
 @dataclass(frozen=True)
@@ -54,6 +54,7 @@ class ApiResponseMeta:
 
 
 async def _pinned_urls(endpoint: str) -> list[httpx.URL]:
+    """解析并校验目标地址，返回可用请求 URL。Args: endpoint。"""
     parsed = urlsplit(endpoint)
     hostname = parsed.hostname or ""
     try:
@@ -70,7 +71,6 @@ async def _pinned_urls(endpoint: str) -> list[httpx.URL]:
         raise ReportApiReadFailed("API 连接未能解析到可用地址")
     for address in addresses:
         validate_http_ip(address)
-    # 去重且优先 IPv4，避免容器无 IPv6 路由时命中 AAAA 误报不可达。
     ordered = sorted(
         dict.fromkeys(addresses), key=lambda item: item.version != _IPV4_VERSION
     )
@@ -79,13 +79,24 @@ async def _pinned_urls(endpoint: str) -> list[httpx.URL]:
 
 
 class _Decompressor(Protocol):
+    """流式解压器协议。"""
+
     @property
-    def unconsumed_tail(self) -> bytes: ...
-    def decompress(self, data: bytes, /, max_length: int = 0) -> bytes: ...
-    def flush(self) -> bytes: ...
+    def unconsumed_tail(self) -> bytes:
+        """返回尚未消费的输入字节。"""
+        ...
+
+    def decompress(self, data: bytes, /, max_length: int = 0) -> bytes:
+        """按最大输出长度解压数据块。Args: data, max_length。"""
+        ...
+
+    def flush(self) -> bytes:
+        """输出解压器剩余缓冲数据。"""
+        ...
 
 
 def _decompressor(encoding: str) -> _Decompressor | None:
+    """按内容编码创建对应解压器。Args: encoding。"""
     if encoding in ("", "identity"):
         return None
     if encoding == "gzip":
@@ -98,6 +109,7 @@ def _decompressor(encoding: str) -> _Decompressor | None:
 def _feed_bounded(
     payload: bytearray, decompressor: _Decompressor, chunk: bytes
 ) -> None:
+    """将压缩分片有界写入响应缓冲区。Args: payload, decompressor, chunk。"""
     remaining = MAX_RESPONSE_BYTES - len(payload)
     try:
         part = decompressor.decompress(chunk, remaining + 1)
@@ -112,6 +124,7 @@ def _feed_bounded(
 
 
 async def _read_bytes(response: httpx.Response) -> bytes:
+    """校验状态码并有界读取响应字节。Args: response。"""
     if not HTTPStatus.OK <= response.status_code < HTTPStatus.MULTIPLE_CHOICES:
         raise ReportApiReadFailed(
             f"API 取数失败（HTTP {response.status_code}）"
@@ -142,6 +155,7 @@ async def _read_bytes(response: httpx.Response) -> bytes:
 def _request_headers(
     connection: ReportApiConnection, original: httpx.URL
 ) -> dict[str, str]:
+    """构造出站请求头。Args: connection, original。"""
     headers = {
         key: value.get_secret_value()
         for key, value in connection.headers.items()
@@ -161,7 +175,7 @@ def _request_headers(
 def _assert_safe_expanded_url(
     connection: ReportApiConnection, path: str
 ) -> str:
-    """展开后的路径必须保持在连接声明的路径前缀之内，封堵点段穿越。"""
+    """校验展开路径未越出连接允许范围。Args: connection, path。"""
     decoded = unquote(path)
     if (
         not decoded.startswith("/")
@@ -189,6 +203,7 @@ def _assert_safe_expanded_url(
 async def _send_with_fallback(
     client: httpx.AsyncClient, wanted: ApiRequest
 ) -> tuple[int, bytes]:
+    """向目标地址发送请求并返回状态与响应体。Args: client, wanted。"""
     endpoint = _assert_safe_expanded_url(wanted.connection, wanted.path)
     pinned_urls = await _pinned_urls(endpoint)
     original = httpx.URL(endpoint)
@@ -223,6 +238,7 @@ async def _fetch_one(
     wanted: ApiRequest,
     semaphore: asyncio.Semaphore,
 ) -> bytes:
+    """在并发限额下执行单个 API 请求。Args: client, wanted, semaphore。"""
     source_name = wanted.source.name
     try:
         async with semaphore, asyncio.timeout(REQUEST_TIMEOUT_S):
@@ -249,7 +265,7 @@ async def _fetch_one(
 async def fetch_requests(
     requests: Sequence[ApiRequest], transport: httpx.AsyncBaseTransport | None
 ) -> list[bytes]:
-    """受控并发请求，共享整体预算且不重试。Args: requests, transport。"""
+    """受控并发执行批量 API 请求。Args: requests, transport。"""
     if len(requests) > MAX_SOURCES:
         raise ReportInvalid("报告最多允许 10 个 API 取数请求")
     if not requests:
@@ -281,7 +297,7 @@ async def fetch_requests(
 async def fetch_single_with_meta(
     wanted: ApiRequest, transport: httpx.AsyncBaseTransport | None = None
 ) -> ApiResponseMeta:
-    """执行单次探测请求并返回状态码、耗时与响应体。Args: wanted, transport。"""
+    """执行单次探测请求并返回元信息与响应体。Args: wanted, transport。"""
     started = time.monotonic()
     try:
         async with (

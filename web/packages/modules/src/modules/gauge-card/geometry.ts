@@ -1,12 +1,5 @@
 /**
- * @fileoverview gauge-card 的几何与量程数学：极坐标转直角、描弧、量程 → 百分比 → 填充。
- * 五档形状共用这一条链，只在最后一步分叉成弧的 dashoffset、条的宽度或液面的高度
- * （MODULE_INFO_CARD_DESIGN §4.2）。纯函数，不碰 DOM。
- * ⚠ 全程按**百分比 0–100** 传递，不用 0–1 的比例：CSS 的 width / left / height 都要百分号，
- * 两套单位混着走时 0.42 与 42 都「是个数」，画出来只是位置不对，谁也不报错。
- * ⚠ 量程非法（`min >= max`）一律给 `null` 而不是 0 或 NaN：伪造出来的 0% 在墙上是
- * 「有数据的错误读数」，比空着更难发现。
- * ⚠ 填充比例夹在 [0,100]，完成率不夹——完成率可以显 >100%，视觉宽度另用夹过的那个数。
+ * @fileoverview gauge-card 的几何与量程计算，提供极坐标转换、弧线与指针路径、取景范围、量程归一化及刻度位置计算。
  */
 import { isPresent } from '../../shared/format'
 
@@ -17,53 +10,48 @@ import {
   type GaugeShape,
 } from './options'
 
-/** 弧上的一个点，SVG 用户坐标。 */
+/** 弧上的二维坐标点。 */
 export interface GaugePoint {
   x: number
   y: number
 }
 
-/** 一段弧的起止角，正上方为 0°、顺时针递增；`end` 可以大于 360。 */
+/** 弧线的起止角度。 */
 export interface GaugeArcAngles {
   start: number
   end: number
 }
 
-/** 贴边标签的对齐基准：`translateX` 的取值，三档而不是一个数。 */
+/** 贴边标签的水平对齐偏移档位。 */
 export type GaugeLabelShift = '0' | '-50%' | '-100%'
 
-/** 弧的画布边长：`viewBox="0 0 100 100"`，改它必须同步改模板里那串。 */
-export const GAUGE_ARC_BOX = 100
+export const GAUGE_ARC_BOX = 100 // 弧形画布边长
 
-/** 弧的圆心，画布正中。 */
-export const GAUGE_ARC_CENTER = GAUGE_ARC_BOX / 2
+export const GAUGE_ARC_CENTER = GAUGE_ARC_BOX / 2 // 弧形圆心坐标
+
+export const GAUGE_ARC_PATH_LENGTH = 100 // 弧线归一化路径长度
+
+export const GAUGE_ARC_SPAN_MIN = 180 // 弧张角最小值
+export const GAUGE_ARC_SPAN_MAX = 360 // 弧张角最大值
+export const GAUGE_ARC_SPAN_DEFAULT = 270 // 弧张角默认值
+
+export const GAUGE_TICK_COUNT_MIN = 2 // 刻度个数最小值
+export const GAUGE_TICK_COUNT_MAX = 8 // 刻度个数最大值
+export const GAUGE_TICK_COUNT_DEFAULT = 4 // 刻度个数默认值
+
+const ARC_EDGE_PAD = 1 // 弧形描边与画布边缘的预留间距
+
+const EDGE_PERCENT = 2 // 贴边标签对齐切换的百分比阈值
+
+const PATH_DIGITS = 3 // 路径坐标小数保留位数
 
 /**
- * 弧的 `pathLength`：把任意长度的弧归一成 100，填充直接用
- * `stroke-dasharray="100"` + `stroke-dashoffset = 100 − 百分比`，不必先量真实弧长。
+ * 将有限数值限制在区间内，非有限数值使用默认值。
+ * @param value 待处理数值
+ * @param low 下界
+ * @param high 上界
+ * @param fallback 默认值
  */
-export const GAUGE_ARC_PATH_LENGTH = 100
-
-/** 弧的张角区间与缺省（270° = 底部留 90° 缺口，逐字取自参考仓的 225°→495°）。 */
-export const GAUGE_ARC_SPAN_MIN = 180
-export const GAUGE_ARC_SPAN_MAX = 360
-export const GAUGE_ARC_SPAN_DEFAULT = 270
-
-/** 刻度个数的区间与缺省（参考仓 target-progress 写死 4 个等距刻度）。 */
-export const GAUGE_TICK_COUNT_MIN = 2
-export const GAUGE_TICK_COUNT_MAX = 8
-export const GAUGE_TICK_COUNT_DEFAULT = 4
-
-/** 描边外缘与画布边之间留的一格，让最粗的描边也不被 viewBox 裁掉。 */
-const ARC_EDGE_PAD = 1
-
-/** 贴边判定：离两端这么多百分点以内就换对齐基准（参考仓 target 标签的 0.02）。 */
-const EDGE_PERCENT = 2
-
-/** 弧上取点保留的小数位，够画且让 `d` 串稳定。 */
-const PATH_DIGITS = 3
-
-/** 非有限数一律当没配、回落 `fallback`，其余钳进 [low, high]。 */
 function clampFinite(
   value: number,
   low: number,
@@ -74,15 +62,18 @@ function clampFinite(
   return Math.min(high, Math.max(low, value))
 }
 
-/** 坐标取整，避免浮点尘埃塞进 `d` 串。 */
+/**
+ * 按路径精度四舍五入坐标值。
+ * @param value 待取整的坐标值
+ */
 function round(value: number): number {
   const scale = 10 ** PATH_DIGITS
   return Math.round(value * scale) / scale
 }
 
 /**
- * 缺值、非数与负数一律当 0%，其余钳进 [0,100]——这是画填充用的那个数。
- * @param percent 量程百分比，`null` = 没有读数
+ * 计算用于视觉填充的百分比。
+ * @param percent 量程百分比
  */
 export function fillPercent(percent: number | null): number {
   if (!isPresent(percent)) return 0
@@ -90,21 +81,16 @@ export function fillPercent(percent: number | null): number {
 }
 
 /**
- * 这一档填充画不画。
- * ⚠ 真实 0% 必须整条不渲染：只把宽/高设成 0 会在墙上留一小截带辉光的色块
- * （圆角端头 + `box-shadow` 撑出来的），读起来像「有一点点」。
- * @param percent 量程百分比，`null` = 没有读数
+ * 判断填充区域是否应当显示。
+ * @param percent 量程百分比
  */
 export function isFillVisible(percent: number | null): boolean {
   return fillPercent(percent) > 0
 }
 
 /**
- * 读数按 [min, max] 归一成百分比，钳在 0–100。
- * ⚠ 目标标记的落点走的也是这一条（`normalizePercent(target, min, max)`），不另开一份。
- * ⚠ 量程非法（含 `min === max` 与 NaN）返回 `null` 而不是把上界改成 `min + 100`：
- * 伪造一段量程会让整卡的百分比全是错的，而屏上看不出来。
- * @param value 读数，缺值或非数即 `null`
+ * 将读数按指定量程归一化为百分比；量程或读数无效时返回 null。
+ * @param value 原始读数
  * @param min 量程下界
  * @param max 量程上界
  */
@@ -119,12 +105,10 @@ export function normalizePercent(
 }
 
 /**
- * 完成率 = 值 ÷ 目标 × 100，**不夹**，可以超过 100%。
- * ⚠ 目标缺失或为 0 时退回按量程算的那个百分比，不是返回 0——否则除零会把
- * 「没配目标」显示成「一点没完成」。
- * @param value 读数，缺值或非数即 `null`
- * @param target 目标值，缺值、非数或 0 即退回量程口径
- * @param rangePercent 量程百分比，即 `normalizePercent` 的结果
+ * 计算相对目标值的完成率；无有效目标时回落至量程百分比。
+ * @param value 原始读数
+ * @param target 目标值
+ * @param rangePercent 量程百分比
  */
 export function completionPercent(
   value: unknown,
@@ -137,11 +121,9 @@ export function completionPercent(
 }
 
 /**
- * 形状 + 配置厚度 → 真正用的像素厚度。
- * ⚠ `0`、负数与非有限数都当「随形状」：属性面板清空那个数字输入框、JSON 里写 `null`、
- * 预设里写 `0`，落库形态各不相同，但意思是同一个。
- * @param shape 五档几何
- * @param thickness 配置里的厚度，`0` = 随形状
+ * 解析几何形状实际生效的厚度。
+ * @param shape 几何形状
+ * @param thickness 配置的厚度值
  */
 export function resolveThickness(shape: GaugeShape, thickness: number): number {
   if (!Number.isFinite(thickness) || thickness <= 0) {
@@ -151,11 +133,11 @@ export function resolveThickness(shape: GaugeShape, thickness: number): number {
 }
 
 /**
- * 极坐标转直角：`angleDeg` 以正上方为 0°、顺时针递增（SVG 惯例，与数学惯例差 90°）。
+ * 将极坐标转换为画布直角坐标。
  * @param cx 圆心横坐标
  * @param cy 圆心纵坐标
  * @param radius 半径
- * @param angleDeg 角度
+ * @param angleDeg 顺时针角度
  */
 export function polarToCartesian(
   cx: number,
@@ -168,8 +150,8 @@ export function polarToCartesian(
 }
 
 /**
- * 张角 → 起止角，缺口永远在正下方居中（张角 270° 即参考仓的 225°→495°）。
- * @param spanDeg 张角，钳进 [180, 360]，非有限数回落 270
+ * 根据张角计算底部缺口居中的起止角。
+ * @param spanDeg 弧张角
  */
 export function arcAngles(spanDeg: number): GaugeArcAngles {
   const span = clampFinite(
@@ -183,8 +165,8 @@ export function arcAngles(spanDeg: number): GaugeArcAngles {
 }
 
 /**
- * 描边中线的半径：外缘（半径 + 半个描边）刚好不顶到画布边。
- * @param thickness 描边宽度，`0` / 非有限数 = 随形状取缺省
+ * 计算指定描边宽度对应的弧线半径。
+ * @param thickness 描边宽度
  */
 export function arcRadius(thickness: number): number {
   return (
@@ -193,15 +175,12 @@ export function arcRadius(thickness: number): number {
 }
 
 /**
- * 生成一段弧的 `d`。
- * ⚠ 大弧标志（`A` 指令的第四个数）必须跟着张角翻：超过 180° 还写 0，SVG 会挑
- * **短的那一边**画——每个数都对，弧却是反的。
- * 满圆的起点与终点重合，用两个连续的半圆描述整条路径。
+ * 生成圆弧路径数据字符串。
  * @param cx 圆心横坐标
  * @param cy 圆心纵坐标
  * @param radius 半径
- * @param startAngle 起始角
- * @param endAngle 终止角
+ * @param startAngle 起始角度
+ * @param endAngle 终止角度
  */
 export function describeArc(
   cx: number,
@@ -225,9 +204,9 @@ export function describeArc(
 }
 
 /**
- * 弧度盘那一整条 `d`：圆心固定在画布正中，半径与起止角都由这两个旋钮推出来。
- * @param thickness 描边宽度，`0` = 随形状取缺省
- * @param spanDeg 张角
+ * 生成弧度盘主弧路径数据。
+ * @param thickness 描边宽度
+ * @param spanDeg 弧张角
  */
 export function arcPath(thickness: number, spanDeg: number): string {
   const { start, end } = arcAngles(spanDeg)
@@ -241,46 +220,40 @@ export function arcPath(thickness: number, spanDeg: number): string {
 }
 
 /**
- * 弧上某个百分比处的角度，用来把目标标记、指针一类的东西钉到弧上。
- * @param percent 量程百分比，`null` = 起点
- * @param spanDeg 张角
+ * 计算指定百分比位置在弧线上对应的角度。
+ * @param percent 量程百分比
+ * @param spanDeg 弧张角
  */
 export function arcAngleAt(percent: number | null, spanDeg: number): number {
   const { start, end } = arcAngles(spanDeg)
   return start + ((end - start) * fillPercent(percent)) / 100
 }
 
-/** 指针轴心的半径，模板里那个 `<circle r>` 与读数让位都按它算。 */
-export const GAUGE_NEEDLE_HUB_RADIUS = 4
+export const GAUGE_NEEDLE_HUB_RADIUS = 4 // 指针轴心半径
 
-/** 读数离指针轴心下缘的距离 */
-const NEEDLE_READOUT_GAP = 3
+const NEEDLE_READOUT_GAP = 3 // 读数与指针轴心下缘间距
 
-/** 指针档在圆心下方给读数留的高度，按半径的比例 */
-const NEEDLE_READOUT_ROOM = 0.8
+const NEEDLE_READOUT_ROOM = 0.8 // 指针模式圆心下方读数预留比例
 
-/** 读数摆圆心那一档在圆心下方至少留的高度，按半径的比例 */
-const CENTER_READOUT_ROOM = 0.3
+const CENTER_READOUT_ROOM = 0.3 // 居中模式圆心下方读数预留比例
 
-/** 弧画布裁剪后的取景：纵向范围与读数落点（落点是相对取景高度的比例）。 */
+/** 弧形裁剪后的取景范围及读数定位比例。 */
 export interface GaugeArcFrame {
-  /** 取景上沿（viewBox 的 minY） */
+  /** 取景上沿纵坐标。 */
   minY: number
-  /** 取景高度（viewBox 的 height，宽固定 100） */
+  /** 取景区域高度。 */
   height: number
-  /** 圆心在取景里的纵向比例，读数摆圆心那一档以它居中 */
+  /** 圆心在取景区域中的纵向比例。 */
   centerRatio: number
-  /** 指针档读数上沿的纵向比例：轴心下缘再让一点 */
+  /** 指针模式下读数在取景区域中的纵向比例。 */
   needleReadRatio: number
 }
 
 /**
- * 弧实际占到的纵向范围。
- * ⚠ 画布是 100×100 的正方形，而张角不到 270° 时弧只占上半截，下面整片是空白；
- * 不裁掉的话弧被卡片高度压小，空白还把读数挤到指针轴心上。
- * @param thickness 描边宽度，`0` = 随形状取缺省
- * @param spanDeg 张角
- * @param needle 是否满弧 + 指针（要在轴心下方给读数留位置）
+ * 计算弧形实际占用的纵向取景范围与读数定位比例。
+ * @param thickness 描边宽度
+ * @param spanDeg 弧张角
+ * @param needle 是否启用指针模式
  */
 export function arcFrame(
   thickness: number,
@@ -295,7 +268,6 @@ export function arcFrame(
     end - start === 360 ? c + radius : polarToCartesian(c, c, radius, start).y
   const arcBottom = Math.max(endY, c) + stroke / 2 + ARC_EDGE_PAD
   const room = c + radius * (needle ? NEEDLE_READOUT_ROOM : CENTER_READOUT_ROOM)
-  // ⚠ 比例按取整后的取景算：viewBox 用的是取整值，两边各取各的会让读数偏一点
   const minY = round(Math.max(0, c - radius - stroke / 2 - ARC_EDGE_PAD))
   const maxY = Math.min(GAUGE_ARC_BOX, Math.max(arcBottom, room))
   const height = round(maxY - minY)
@@ -308,18 +280,14 @@ export function arcFrame(
   }
 }
 
-/** 指针尖离弧内缘留这么远，太贴会看着像戳在弧上。 */
-const NEEDLE_TIP_GAP = 6
-/** 指针根部半宽；再宽就成了扇形，再窄在缩放后会消失。 */
-const NEEDLE_HALF_WIDTH = 2.6
+const NEEDLE_TIP_GAP = 6 // 指针尖端与弧内缘的间距
+const NEEDLE_HALF_WIDTH = 2.6 // 指针根部半宽
 
 /**
- * 指针的 `d`：一个从圆心指向读数角度的窄三角。
- * ⚠ 尖端**不落在弧上**而是留一段：贴着画时描边的圆头会与指针尖糊成一团，
- * 读者分不清指的是哪一格。
- * @param percent 量程百分比，`null` = 指向起点
- * @param spanDeg 张角
- * @param thickness 弧的描边宽，用来算内缘
+ * 生成指向指定读数位置的指针路径数据。
+ * @param percent 量程百分比
+ * @param spanDeg 弧张角
+ * @param thickness 描边宽度
  */
 export function needlePath(
   percent: number | null,
@@ -338,23 +306,25 @@ export function needlePath(
   return `M ${fmt(left.x)} ${fmt(left.y)} L ${fmt(tip.x)} ${fmt(tip.y)} L ${fmt(right.x)} ${fmt(right.y)} Z`
 }
 
-/** SVG 路径里的数留一位小数就够，长串小数只是把 DOM 撑大。 */
+/**
+ * 格式化路径坐标数值为一位小数字符串。
+ * @param value 待格式化数值
+ */
 function fmt(value: number): string {
   return value.toFixed(1)
 }
 
 /**
- * 填充用的 `stroke-dashoffset`：配合 `pathLength="100"`，0% 时整条藏起来。
- * @param percent 量程百分比，`null` = 没有读数即不填
+ * 计算弧形进度对应的描边偏移量。
+ * @param percent 量程百分比
  */
 export function arcDashOffset(percent: number | null): number {
   return GAUGE_ARC_PATH_LENGTH - fillPercent(percent)
 }
 
 /**
- * 等距刻度的落点，首尾各占一个（4 个 → 0 / 33.3 / 66.7 / 100）。
- * ⚠ 至少两个：一个刻度会让分母 `count − 1` 变 0，整排刻度全是 NaN 而模板照画。
- * @param count 刻度个数，钳进 [2, 8]，非有限数回落 4
+ * 生成等距刻度的百分比位置列表。
+ * @param count 刻度数量
  */
 export function tickPercents(count: number): number[] {
   const total = Math.round(
@@ -372,10 +342,8 @@ export function tickPercents(count: number): number[] {
 }
 
 /**
- * 贴边标签的对齐基准：居中的那一半会溢出卡片被裁掉，所以首尾两端要换基准。
- * ⚠ 刻度与目标标签共用这一条。参考仓那两处是两套判据（刻度按下标、目标按 2% 阈值），
- * 收成阈值一套；四刻度下逐个结果与参考仓相同。
- * @param percent 标签所在的百分比位置，`null` = 起点
+ * 根据标签所在百分比计算防裁切的水平对齐偏移。
+ * @param percent 标签百分比位置
  */
 export function labelAnchorShift(percent: number | null): GaugeLabelShift {
   const at = fillPercent(percent)

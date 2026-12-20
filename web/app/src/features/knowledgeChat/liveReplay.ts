@@ -7,7 +7,10 @@ import {
 import { replayedLog, type Replayable } from '@/features/ai/replayLog'
 import { WATCH_POINT, parseLivePoint } from './liveTools'
 
-/** 回放卡片描述，实时值重新订阅，不读取历史快照。 */
+/**
+ * 根据历史消息与工具回执重放对话日志及实时点位卡片描述。
+ * @param detail 可回放的历史对话详情
+ */
 export function replayKnowledgeLog(detail: Replayable): ConversationLog {
   const calls = new Map<string, string>()
   const received = new Set(
@@ -53,6 +56,11 @@ export function replayKnowledgeLog(detail: Replayable): ConversationLog {
   return log
 }
 
+/**
+ * 从消息的工具调用列表中记录实时查看点位的调用标识与点位键映射。
+ * @param raw 原始工具调用字段值
+ * @param calls 调用标识到点位键的映射表
+ */
 function rememberCalls(raw: unknown, calls: Map<string, string>): void {
   if (!Array.isArray(raw)) return
   const items: unknown[] = raw

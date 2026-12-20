@@ -1,19 +1,13 @@
-/**
- * @fileoverview 运行参数的档位/危险方向文案、危险判定与展示格式化。
- *
- * ⚠ 危险判定与后端 `is_dangerous_change` 同口径：危险性挂在**变更方向**上，
- * 安全方向不弹确认——每次都弹，用户会训练出无脑点确认的肌肉记忆。
- */
+/** @fileoverview 运行参数档位与危险变更元数据、危险判定及展示格式化工具。 */
 import type {
   DtIntent,
   RuntimeParamItem,
   RuntimeParamTier,
 } from '@dt/contracts'
 
-/** 用户必须原样输入的确认词。取一个不会下意识打出来的短句。 */
-export const CONFIRM_WORD = '我已确认'
+export const CONFIRM_WORD = '我已确认' // 危险变更确认词
 
-/** 生效档位的徽标文案。三档必须彼此可区分。 */
+// 生效档位的展示标签与说明
 export const TIER_TEXT: Record<string, { label: string; title: string }> = {
   instant: {
     label: '即时生效',
@@ -27,12 +21,7 @@ export const TIER_TEXT: Record<string, { label: string; title: string }> = {
   restart: { label: '需重启进程', title: '本项在进程启动时读取一次' },
 }
 
-/**
- * 危险方向的确认提示。
- * ⚠ `on` 与 `off` 是**相反**的两侧，同为开关不等于同一个方向：采集类开关关掉
- * 才危险，清理类开关打开才危险。少一条的表现是那一项静默不弹确认，且提示语
- * 渲染成 `undefined`。
- */
+// 危险变更方向的确认提示文案
 export const DANGER_TEXT: Record<string, string> = {
   off: '关闭后，对应任务将停止执行，系统不会因此发出告警。',
   on: '启用后系统将按清理策略删除数据，已删除的记录无法恢复。',
@@ -40,10 +29,10 @@ export const DANGER_TEXT: Record<string, string> = {
 }
 
 /**
- * 这次改动是否落在该项的危险方向上。
+ * 判断参数变更是否属于该项的危险方向。
  * @param danger 登记的危险方向
- * @param from 改动前的有效值
- * @param next 要写入的值
+ * @param from 变更前的有效值
+ * @param next 变更后的目标值
  */
 export function isDangerousChange(
   danger: string | null,
@@ -57,7 +46,10 @@ export function isDangerousChange(
   return false
 }
 
-/** 统一格式化运行参数的展示值，保持列表与编辑弹窗布尔和空串口径一致。 */
+/**
+ * 格式化运行参数的展示文本。
+ * @param value 运行参数值
+ */
 export function formatRuntimeParamValue(
   value: number | boolean | string | null,
 ): string {
@@ -67,7 +59,10 @@ export function formatRuntimeParamValue(
   return text === '' ? '空' : text
 }
 
-/** 生效档位对应的语义标签色：即时为成功态，重连与重启均提醒用户仍有后续步骤。 */
+/**
+ * 获取生效档位对应的语义标签色调。
+ * @param tier 参数生效档位
+ */
 export function tierIntent(tier: RuntimeParamTier): DtIntent {
   return tier === 'instant' ? 'success' : 'warning'
 }

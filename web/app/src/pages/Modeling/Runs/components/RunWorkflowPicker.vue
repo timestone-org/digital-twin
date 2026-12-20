@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 训练历史筛选器：分页检索后端工作流目录。 */
+/** @fileoverview 用于筛选训练历史的工作流目录选择弹窗。 */
 import type { ModelingPipelineSummary } from '@dt/contracts'
 import {
   DtButton,
@@ -24,10 +24,15 @@ const appliedKeyword = ref('')
 const list = useAsyncList<ModelingPipelineSummary>((query, signal) =>
   listModelingPipelines({ ...query, q: appliedKeyword.value }, signal),
 )
+/** 按当前关键词重新查询工作流列表。 */
 async function search(): Promise<void> {
   appliedKeyword.value = keyword.value.trim()
   await list.reloadFromFirstPage()
 }
+/**
+ * 通知外层选中指定工作流或清除筛选。
+ * @param row 选中的工作流摘要，传空表示全部工作流
+ */
 function select(row: ModelingPipelineSummary | null): void {
   if (!list.loading.value) emit('select', row)
 }

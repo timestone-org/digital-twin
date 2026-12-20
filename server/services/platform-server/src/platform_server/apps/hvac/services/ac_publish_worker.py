@@ -1,11 +1,4 @@
-"""每分钟一拍的预测下发循环。worker 角色的第三条循环。
-
-**必须单活**：worker 有多个副本，不加租约就是每个副本每分钟各写一遍同一批
-点位。⚠ Redis 不可达一律判非 leader（runtime-resilience §7）——宁可这一拍没人
-发，也不要两个进程往同一个点位各写各的。
-
-⚠ 一拍的总预算小于一拍本身：跑过头会让下一拍从一开始就迟到，而迟到会累积。
-到点即止，没轮到的模型下一拍再说——**不补**，因为补的是一份已经过时的预测。
+"""周期性预测下发调度服务：按单活租约与预算周期执行模型下发。
 
 口径见 docs/AC_PUBLISH_DESIGN.md §5。
 """
@@ -40,9 +33,8 @@ from platform_server.opcua import NodeWriter
 
 _logger = get_logger("platform.hvac.ac_publish_worker")
 
-# 跨度的一半：trace_id 与 span_id 各取一段十六进制
-_TRACE_ID_LENGTH = 32
-_SPAN_ID_LENGTH = 16
+_TRACE_ID_LENGTH = 32  # 链路追踪 trace_id 十六进制长度
+_SPAN_ID_LENGTH = 16  # 链路追踪 span_id 十六进制长度
 
 
 @dataclass(frozen=True)
@@ -88,11 +80,7 @@ class PublishLoop:
         return self._is_leader
 
     async def run(self) -> None:
-        """主循环。
-
-        ⚠ 一拍出错不许带走整个循环：带走了就再也不续租约、也不再下发，而进程
-        还活着——这是最难察觉的一种停摆。
-        """
+        """启动周期性预测下发主循环。"""
         while not self._stopped.is_set():
             started_at = monotonic()
             self._idle.clear()
@@ -110,12 +98,7 @@ class PublishLoop:
             await self._pause(max(0.0, remaining))
 
     async def tick(self) -> None:
-        """跑一拍：续租约 → 挑模型 → 挨个发。
-
-        ⚠ 每一拍开头换一条 trace：一条几天不停的循环共用一个 trace_id 等于
-        没有 trace，而 contextvars 不跨任务传播——不绑就取到一串全零，
-        链路在「平台 → opcua-server」这一跳齐断。
-        """
+        """执行单轮调度周期，包括续租与模型下发。"""
         token = _bind_tick_trace()
         try:
             if not await self._hold_lease():
@@ -125,7 +108,7 @@ class PublishLoop:
             reset_log_context(token)
 
     def stop(self) -> None:
-        """停收新活。⚠ 只置位，不等待——等在 `drain` 里做。"""
+        """发出停止信号以终止后续调度周期。"""
         self._stopped.set()
 
     async def drain(self, timeout_s: float) -> None:
@@ -145,10 +128,7 @@ class PublishLoop:
         _logger.info("ac_publish_lease_released", "已让出预测下发租约")
 
     async def _publish_due(self) -> None:
-        """把该发的模型挨个发出去，跳过的单独记一条。
-
-        Args: 无。
-        """
+        """查询并下发本轮所有就绪模型，记录被跳过的模型。"""
         deadline_s = asyncio.get_running_loop().time() + self._options.budget_s
         try:
             async with asyncio.timeout_at(deadline_s):
@@ -229,11 +209,7 @@ class PublishLoop:
         _log_outcome(outcome)
 
     async def _hold_lease(self) -> bool:
-        """续或抢租约，返回此刻是不是 leader。
-
-        ⚠ renew-or-die：续不上立刻判非 leader。接任者会从头算一拍，
-        而我们手上没有任何「已经写过什么」的状态需要交接——点位是覆盖语义。
-        """
+        """尝试获取或续期发布租约，返回当前是否持有租约。"""
         if self._is_leader:
             if await self._lease.renew():
                 return True
@@ -259,13 +235,7 @@ class PublishLoop:
 
 
 def _log_outcome(outcome: ac_publish_service.PublishOutcome) -> None:
-    """一次下发的结论落进日志。
-
-    ⚠ 成功、降级与写失败是三个 event：混成一条的话，一个每分钟都在写哨兵值
-    的模型在日志里与正常下发的一模一样。
-
-    Args: outcome。
-    """
+    """按发布状态分别记录单次下发结论日志。Args: outcome。"""
     if outcome.status == PUBLISH_STATUS_OK:
         _logger.info(
             "ac_publish_written",

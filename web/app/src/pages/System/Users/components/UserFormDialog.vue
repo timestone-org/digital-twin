@@ -1,9 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 建号 / 改资料弹窗。
- * ⚠ 编辑态**不含**角色与直权字段：那两样走各自的授权入口（`user:grant`），
- * 混进资料表单会让「改个手机号」和「提权」共用一个权限码。
- */
+/** @fileoverview 新建用户与编辑用户资料弹窗。 */
 import { computed, ref, watch } from 'vue'
 import type { RoleSummary, UserBase } from '@dt/contracts'
 import { DtButton, DtInput, DtModal, DtNotice, DtSelect } from '@dt/ui'
@@ -23,6 +19,7 @@ const emit = defineEmits<{
   saved: [message: string]
 }>()
 
+// 新建用户的表单初始值
 const BLANK_FORM = {
   username: '',
   email: '',
@@ -33,9 +30,8 @@ const BLANK_FORM = {
 }
 
 /**
- * 新建时预选权限码最少的那个角色。
- * ⚠ 不取第一个：列表按名字排，第一个往往是 admin——不动角色就存，等于建了个超管。
- * @param roles 可选角色
+ * 从角色列表中选取权限数量最少的新建默认角色 ID。
+ * @param roles 可选角色列表
  */
 function leastPrivilegedRoleId(roles: readonly RoleSummary[]): string {
   let picked: RoleSummary | undefined
@@ -50,7 +46,11 @@ function leastPrivilegedRoleId(roles: readonly RoleSummary[]): string {
   return picked?.id ?? ''
 }
 
-/** 打开时把目标账号铺进表单；新建时留空，角色落在权限最少的那个上。 */
+/**
+ * 将用户资料或默认角色转换为表单值。
+ * @param user 待编辑的用户资料，新建时为空
+ * @param fallbackRoleId 新建时默认选中的角色 ID
+ */
 function toForm(user: UserBase | null, fallbackRoleId: string) {
   if (user === null) return { ...BLANK_FORM, role_id: fallbackRoleId }
   return {
@@ -67,7 +67,6 @@ const form = ref({ ...BLANK_FORM })
 const busy = ref(false)
 const error = ref<string | null>(null)
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty(
   () => form.value,
   () => props.modelValue,
@@ -85,11 +84,10 @@ watch(
     error.value = null
     form.value = toForm(props.user, leastPrivilegedRoleId(props.roles))
   },
-  // ⚠ immediate：组件在「已经是打开态」时被挂载（深链、或标记与挂载同一 tick）
-  // 时，只监听变化的 watch 一次都不会跑，表单会是空的。
   { immediate: true },
 )
 
+/** 提交新建用户或编辑资料表单。 */
 async function onSubmit(): Promise<void> {
   if (busy.value) return
   busy.value = true
@@ -163,7 +161,6 @@ async function onSubmit(): Promise<void> {
       <DtInput v-model="form.full_name" label="姓名" />
       <DtInput v-model="form.phone" label="手机号" />
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
-      <!-- 保存键在页脚、表单之外；多输入框的表单没有提交键时浏览器不做回车提交 -->
       <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true" />
     </form>
 

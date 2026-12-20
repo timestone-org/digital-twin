@@ -1,6 +1,4 @@
-/**
- * @fileoverview 模板库出参的线形（后端 snake_case）与它到载荷（camelCase）的映射。
- */
+/** @fileoverview 大屏模板库接口数据的传输形状定义及领域对象映射函数。 */
 import type {
   DashboardTemplateDetail,
   DashboardTemplateSummary,
@@ -8,7 +6,7 @@ import type {
 
 import { parseExportPackage } from './dashboardTransferWire'
 
-/** 列表项，不带整包。 */
+/** 模板列表条目传输对象结构。 */
 export interface DashboardTemplateSummaryWire {
   id: string
   name: string
@@ -20,14 +18,14 @@ export interface DashboardTemplateSummaryWire {
   updated_at: string
 }
 
-/** 详情，`payload` 即导出端点的产出整包。 */
+/** 模板详情传输对象结构。 */
 export interface DashboardTemplateDetailWire extends DashboardTemplateSummaryWire {
   payload: unknown
 }
 
 /**
- * 一个模板列表项的载荷。
- * @param wire 线上的模板条目
+ * 将模板列表项传输对象映射为摘要对象。
+ * @param wire 模板列表项传输对象
  */
 export function toTemplateSummary(
   wire: DashboardTemplateSummaryWire,
@@ -45,8 +43,8 @@ export function toTemplateSummary(
 }
 
 /**
- * 一个模板详情的载荷。整包按导出包的口径逐字段窄化。
- * @param wire 线上的模板详情
+ * 将模板详情传输对象映射为详情对象。
+ * @param wire 模板详情传输对象
  */
 export function toTemplateDetail(
   wire: DashboardTemplateDetailWire,

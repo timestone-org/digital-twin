@@ -25,6 +25,10 @@ from platform_server.apps.report.services.docx_builder import build_docx
 
 
 def render(nodes, *, page=None, values=None):
+    """按指定节点、页面配置与值映射生成 Word 文档。
+
+    Args: nodes, page, values。
+    """
     template = TemplateBody(
         name="运行月报",
         page_json=page or PageSettings(),
@@ -42,6 +46,7 @@ def render(nodes, *, page=None, values=None):
 
 
 def test_body_and_headings_set_chinese_fonts_without_theme_overrides():
+    """验证正文与标题应用中文字体且不带主题字体覆盖。"""
     document = render([], page=PageSettings(font_family="Noto Sans CJK SC"))
     for name in (
         "Normal",
@@ -62,6 +67,7 @@ def test_body_and_headings_set_chinese_fonts_without_theme_overrides():
 
 
 def test_pixels_convert_to_points_and_business_runs_keep_marks():
+    """验证像素字号换算为磅且业务行内节点保留样式标记。"""
     marks = [
         DocumentMark(
             type="textStyle",
@@ -93,6 +99,7 @@ def test_pixels_convert_to_points_and_business_runs_keep_marks():
 
 
 def test_title_precedes_a_populated_toc_and_headings_stay_with_content():
+    """验证主标题位于目录之前且各级标题与正文保持同页衔接。"""
     nodes = [
         DocumentNode(
             type="heading",
@@ -110,6 +117,7 @@ def test_title_precedes_a_populated_toc_and_headings_stay_with_content():
 
 
 def test_tables_repeat_header_keep_rows_and_align_numeric_values():
+    """验证表格重复表头、行不跨页断开并右对齐数值列。"""
     document = render(
         [DocumentNode(type="dsTable")],
         values={
@@ -138,6 +146,10 @@ def test_tables_repeat_header_keep_rows_and_align_numeric_values():
 def test_dense_chart_uses_readable_image_with_native_fallback(
     request: pytest.FixtureRequest, raster_available: bool
 ) -> None:
+    """验证密集图表优先输出位图并在无字体时回退为原生图表。
+
+    Args: request, raster_available。
+    """
     request.getfixturevalue(
         "report_cjk_font" if raster_available else "report_font_catalog"
     )
@@ -173,7 +185,10 @@ def test_dense_chart_uses_readable_image_with_native_fallback(
 
 @pytest.mark.parametrize("name", ["Normal", "Title", "Heading 1", "Caption"])
 def test_line_spacing_is_a_floor_so_large_inline_text_is_not_clipped(name):
-    # ⚠ exact 行距会把行内放大的字裁掉一截；编辑器的 1.65 倍行距随内容长高
+    """验证样式行距采用最小行距规则以避免裁切放大文本。
+
+    Args: name。
+    """
     document = render([])
     spacing = document.styles[name].element.pPr.find(qn("w:spacing"))
     assert spacing.get(qn("w:lineRule")) == "atLeast"

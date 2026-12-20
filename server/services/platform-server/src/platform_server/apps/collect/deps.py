@@ -1,8 +1,4 @@
-"""采集配置面自己的依赖注入件。
-
-组合根、事务、闸 2 与幂等键是服务级公共件，在 `platform_server.deps` 里；
-本模块只补数据源出参要的旁路信息与三档写上下文。
-"""
+"""提供采集配置面的 FastAPI 依赖注入组件。"""
 
 from dataclasses import dataclass, replace
 from typing import Annotated
@@ -56,7 +52,7 @@ __all__ = [
 def get_point_query_context(
     container: Annotated[Container, Depends(get_container)],
 ) -> PointQueryContext:
-    """点位状态查询的旁路读侧。Args: container。"""
+    """提供点位状态查询所需的读侧上下文。Args: container。"""
     return PointQueryContext(
         snapshots=container.snapshots,
         states=SourceStateSource(history=container.history),
@@ -66,7 +62,7 @@ def get_point_query_context(
 def get_source_context(
     container: Annotated[Container, Depends(get_container)],
 ) -> SourceContext:
-    """数据源出参要的旁路信息。测试用 `dependency_overrides` 换成假件。
+    """提供数据源查询与操作所需的上下文。
 
     Args: container。
     """
@@ -81,10 +77,8 @@ def get_source_context(
 def require_idempotency_key(
     idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
 ) -> str:
-    """下发写值必须带幂等键，没带直接 400。
+    """校验并返回必填的写值幂等键。
 
-    ⚠ 这里比 api-contract §7 的「支持」更严：写超时按不可重试处理，调用方要
-    重试就只能靠同一个幂等键，没有它这条路径根本不安全。
     Args: idempotency_key。
     """
     cleaned = idempotency_key.strip() if idempotency_key is not None else ""
@@ -95,7 +89,7 @@ def require_idempotency_key(
 
 @dataclass(frozen=True)
 class WriteContext(WriteGate):
-    """一次写请求要的全套：幂等键、调用者、命令总线与计划广播口。"""
+    """封装一次采集写请求所需的上下文依赖。"""
 
     bus: CommandBus
     plans: PlanNotifier
@@ -108,9 +102,10 @@ def _write_context(
     idempotency_key: str | None,
     request: Request,
 ) -> WriteContext:
-    # ⚠ 把调用者绑进日志上下文：写值与配置变更的每条日志都要认得出是谁干的
-    # （observability §7）。只在 async 依赖里调才生效——同步依赖跑在线程池，
-    # 那边设的上下文传不回请求协程
+    """构建采集写请求上下文。
+
+    Args: container, caller, idempotency_key, request。
+    """
     bind_log_context(user_id=str(caller.user_id))
     return WriteContext(
         idempotency=container.idempotency,
@@ -133,7 +128,7 @@ async def get_manage_context(
     idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> WriteContext:
-    """增删改数据源与点位用的写上下文。
+    """提供数据源与点位配置变更所需的写上下文。
 
     Args: request, container, caller, idempotency_key, session。
     """
@@ -149,7 +144,7 @@ async def get_operate_context(
     caller: Annotated[CallerContext, Depends(require(COLLECT_OPERATE))],
     idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
 ) -> WriteContext:
-    """触碰现场设备的动作用的写上下文。
+    """提供现场设备操作所需的写上下文。
 
     Args: request, container, caller, idempotency_key。
     """
@@ -162,7 +157,7 @@ async def get_write_value_context(
     caller: Annotated[CallerContext, Depends(require(COLLECT_OPERATE))],
     idempotency_key: Annotated[str, Depends(require_idempotency_key)],
 ) -> WriteContext:
-    """下发写值专用：幂等键**必填**。
+    """提供下发写值所需的写上下文，要求携带幂等键。
 
     Args: request, container, caller, idempotency_key。
     """

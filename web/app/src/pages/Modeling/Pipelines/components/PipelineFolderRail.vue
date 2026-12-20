@@ -64,12 +64,21 @@ watch(
   { immediate: true },
 )
 
+/**
+ * 切换指定文件夹的展开状态。
+ * @param id 文件夹标识
+ */
 function toggle(id: string): void {
   const next = new Set(expanded.value)
   if (!next.delete(id)) next.add(id)
   expanded.value = next
 }
 
+/**
+ * 生成指定文件夹的操作菜单项列表。
+ * @param folder 目标文件夹
+ * @param hasChildren 是否包含子文件夹
+ */
 function folderMenu(
   folder: WorkflowFolder,
   hasChildren: boolean,
@@ -88,6 +97,11 @@ function folderMenu(
   ]
 }
 
+/**
+ * 分发文件夹行操作菜单事件。
+ * @param folder 目标文件夹
+ * @param item 被选中的菜单项
+ */
 function folderAction(folder: WorkflowFolder, item: DtMenuItem): void {
   switch (item.value) {
     case 'create':

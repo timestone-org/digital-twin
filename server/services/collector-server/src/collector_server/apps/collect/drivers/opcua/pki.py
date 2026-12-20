@@ -1,4 +1,4 @@
-"""采集器应用身份的手动签发与换证，见采集 ADR-0001。"""
+"""提供采集器 OPC UA 客户端证书的读取、签发与换证能力。"""
 
 import json
 import os
@@ -34,12 +34,12 @@ from lib.utils.timeutils import format_rfc3339
 
 _logger = get_logger("collect.driver.opcua")
 
-APPLICATION_NAME = "DigitalTwin Collector"
-MIN_RSA_BITS = 2048
-CERTIFICATE_DAYS = 365
-CERTIFICATE_FILE = "client.der"
-PRIVATE_KEY_FILE = "client.key.pem"
-GENERATED_DIR = "generated"
+APPLICATION_NAME = "DigitalTwin Collector"  # 客户端证书应用名
+MIN_RSA_BITS = 2048  # RSA 私钥最小位数
+CERTIFICATE_DAYS = 365  # 自签证书有效天数
+CERTIFICATE_FILE = "client.der"  # 客户端证书文件名
+PRIVATE_KEY_FILE = "client.key.pem"  # 客户端私钥文件名
+GENERATED_DIR = "generated"  # 自动签发证书子目录名
 
 
 class CertificateChanged(CollectError):
@@ -99,11 +99,12 @@ def existing_identity_directory(directory: Path) -> Path | None:
 
 
 def _default_directory() -> Path:
+    """返回默认客户端证书存储目录。"""
     return Path.home() / ".digitaltwin" / "collector-opcua-pki"
 
 
 def require_identity_directory(directory: Path | None) -> Path:
-    """建连只使用已有身份。Args: directory。"""
+    """解析并返回已存在的客户端身份目录。Args: directory。"""
     existing = existing_identity_directory(directory or _default_directory())
     if existing is None:
         raise UnsupportedSecurity(
@@ -114,6 +115,7 @@ def require_identity_directory(directory: Path | None) -> Path:
 
 
 def _public_certificate(existing: Path) -> x509.Certificate:
+    """读取并解析指定目录下的客户端公钥证书。Args: existing。"""
     try:
         with (existing / CERTIFICATE_FILE).open("rb") as stream:
             raw = stream.read(MAX_CERTIFICATE_DER_BYTES + 1)
@@ -127,6 +129,7 @@ def _public_certificate(existing: Path) -> x509.Certificate:
 
 
 def _reply(der: bytes, can_replace: bool) -> ClientCertificateReply:
+    """构造客户端证书查询响应。Args: der, can_replace。"""
     return ClientCertificateReply(
         certificate_der=b64encode(der).decode("ascii"),
         can_replace=can_replace,
@@ -192,7 +195,6 @@ def issue_client_certificate(
     with TemporaryDirectory(dir=target.parent, prefix=".client-") as staging:
         candidate = Path(staging)
         der = _stage_identity(candidate, uri, request)
-        # ⚠ 只发布到预先选定的版本。并发换证不能覆盖已发布的非空目录。
         try:
             candidate.rename(target)
         except OSError:

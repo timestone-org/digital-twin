@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 自动漫游检查器：开关、轨迹站点、时长、逐段覆盖，外加一个当场
- * 试看的预览。
- *
- * ⚠ 面板上的时长一律是**秒**，落库仍是毫秒——换算在这里做。
- * ⚠ 编辑视口不会自己开播漫游：只有点了「预览」才飞，飞的时候一碰镜头就停。
- * 配置的时候镜头一直在飘，锚点根本摆不准。
- */
+/** @fileoverview 自动漫游检查器，用于配置漫游开关、轨迹站点、时长参数、逐段覆盖与预览控制。 */
 import {
   DEFAULT_ROAM_TOUR_IDLE_DELAY_MS,
   DEFAULT_ROAM_TOUR_PAUSE_MS,
@@ -34,7 +27,7 @@ import RoamStopList from '../fields/RoamStopList.vue'
 const props = defineProps<{
   modelValue: TwinRoamTour
   cameras: readonly TwinCamera[]
-  /** 视口里正在飞预览；按钮据此在「预览」与「停止」之间换。 */
+  /** 是否正在预览漫游。 */
   previewing: boolean
 }>()
 
@@ -44,16 +37,19 @@ const emit = defineEmits<{
   stopPreview: []
 }>()
 
-const MS_PER_S = 1000
+const MS_PER_S = 1000 // 毫秒到秒的换算系数
 const flySecondsMax = MAX_ROAM_TOUR_SEGMENT_MS / MS_PER_S
 const holdSecondsMax = MAX_ROAM_TOUR_PAUSE_MS / MS_PER_S
 const idleSecondsMax = MAX_ROAM_TOUR_IDLE_DELAY_MS / MS_PER_S
 
+// 每段飞行时长范围（秒）
 const FLY_RANGE = { min: 0, max: flySecondsMax, step: ROAM_SECONDS_STEP }
+// 每站停留时长范围（秒）
 const HOLD_RANGE = { min: 0, max: holdSecondsMax, step: ROAM_SECONDS_STEP }
+// 空闲等待时间范围（秒）
 const IDLE_RANGE = { min: 1, max: idleSecondsMax, step: 1 }
 
-/** 轨迹上真正飞得到的站点数；悬空 id 不算。 */
+/** 轨迹中有效的站点数。 */
 const stopCount = computed(
   () => roamTourStops(props.cameras, props.modelValue).length,
 )
@@ -69,26 +65,41 @@ const previewLabel = computed(() =>
   props.previewing ? '停止预览' : '预览漫游',
 )
 
+/**
+ * 更新自动漫游配置字段。
+ * @param patch 待更新的漫游字段
+ */
 function write(patch: Partial<TwinRoamTour>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
-// ⚠ 清空输入退回缺省而不是 0：0 秒飞行是「瞬移」、0 秒闲置是「一撒手就抢镜头」，
-// 两者都不像用户清空一个框时想要的东西
+/**
+ * 更新每段默认飞行时长。
+ * @param seconds 飞行时长（秒）
+ */
 function writeFly(seconds: number | undefined): void {
   write({ segmentMs: roamMs(seconds, DEFAULT_ROAM_TOUR_SEGMENT_MS) })
 }
 
+/**
+ * 更新每站默认停留时长。
+ * @param seconds 停留时长（秒）
+ */
 function writeHold(seconds: number | undefined): void {
   write({ pauseMs: roamMs(seconds, DEFAULT_ROAM_TOUR_PAUSE_MS) })
 }
 
+/**
+ * 更新空闲自动播放等待时长。
+ * @param seconds 等待时长（秒）
+ */
 function writeIdle(seconds: number | undefined): void {
   write({
     idleAutoplayDelayMs: roamMs(seconds, DEFAULT_ROAM_TOUR_IDLE_DELAY_MS),
   })
 }
 
+/** 切换漫游预览播放状态。 */
 function togglePreview(): void {
   if (props.previewing) emit('stopPreview')
   else emit('preview')

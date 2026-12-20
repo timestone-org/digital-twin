@@ -1,4 +1,4 @@
-"""角色面的入参与出参。"""
+"""定义角色管理相关的请求与响应模型。"""
 
 import uuid
 from typing import Annotated
@@ -28,7 +28,7 @@ RoleDescription = Annotated[
 
 
 class RoleOut(OutputModel):
-    """角色详情。`permissions` 是该角色持有的权限码。"""
+    """表示角色详情及关联权限码和用户数。"""
 
     id: uuid.UUID
     name: str
@@ -41,7 +41,7 @@ class RoleOut(OutputModel):
 
 
 class RoleCreateIn(InputModel):
-    """建角色，可同时给一组权限码。"""
+    """表示创建角色的请求参数。"""
 
     name: RoleName
     description: RoleDescription | None = None
@@ -49,13 +49,13 @@ class RoleCreateIn(InputModel):
 
 
 class RoleUpdateIn(InputModel):
-    """改角色。内置角色只允许改描述。"""
+    """表示更新角色的请求参数。"""
 
     name: Annotated[RoleName | None, NotNull] = None
     description: RoleDescription | None = None
 
 
 class RolePermissionsIn(InputModel):
-    """覆盖式设置角色权限。"""
+    """表示覆盖设置角色权限的请求参数。"""
 
     codes: list[Trimmed] = Field(default_factory=list[str], max_length=200)

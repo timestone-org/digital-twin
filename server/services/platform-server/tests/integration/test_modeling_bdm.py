@@ -33,12 +33,12 @@ from platform_server.apps.modeling.services.run_dispatch import (
 from platform_server.apps.modeling.services.run_pool import NodePool
 
 pytestmark = pytest.mark.requires_postgres
-CATALOG = "/api/v1/platform/modeling-bdm-catalogs"
+CATALOG = "/api/v1/platform/modeling-bdm-catalogs"  # BDM 点位目录接口路径
 
 
 @pytest.fixture
 def bdm_pool() -> Iterator[NodePool]:
-    """事务装配测试的计算执行器，真实进程由独立契约用例覆盖。"""
+    """提供测试期间使用的建模节点执行池。"""
     pool = NodePool(factory=lambda: ThreadPoolExecutor(max_workers=1))
     try:
         yield pool
@@ -50,7 +50,10 @@ def install_transport(
     monkeypatch: pytest.MonkeyPatch,
     respond: Callable[[httpx.Request], httpx.Response],
 ) -> None:
+    """为 BDM 接口装配模拟 HTTP 传输层。Args: monkeypatch, respond。"""
+
     def client(_connection: BdmConnection) -> BdmClient:
+        """创建绑定模拟传输层的 BDM 客户端。Args: _connection。"""
         return BdmClient(connection(), transport=httpx.MockTransport(respond))
 
     monkeypatch.setattr(bdm_frame, "BdmClient", client)
@@ -65,9 +68,14 @@ async def test_catalog_requires_modeling_view_and_returns_platform_envelope(
     sign: SignHeaders,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证点位目录接口鉴权并返回标准信封。
+
+    Args: app_client, sign, monkeypatch。
+    """
     requests: list[str] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
+        """返回模拟的点位目录查询结果。Args: request。"""
         requests.append(str(request.url))
         assert request.url.params["includeUnqueryable"] == "true"
         return success(
@@ -106,7 +114,13 @@ async def test_system_catalog_uses_same_permission_and_platform_envelope(
     sign: SignHeaders,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证系统目录接口鉴权并返回标准信封。
+
+    Args: app_client, sign, monkeypatch。
+    """
+
     def respond(request: httpx.Request) -> httpx.Response:
+        """返回模拟的系统目录查询结果。Args: request。"""
         assert request.url.path.endswith("/points/systems")
         return success({"items": [], "systemFilterAvailable": False})
 
@@ -130,7 +144,13 @@ async def test_discovery_routes_require_view_without_leaking_connection(
     monkeypatch: pytest.MonkeyPatch,
     endpoint: str,
 ) -> None:
+    """验证发现类接口校验权限且不泄露连接配置。
+
+    Args: app_client, sign, monkeypatch, endpoint。
+    """
+
     def respond(_request: httpx.Request) -> httpx.Response:
+        """返回空的发现接口模拟响应。Args: _request。"""
         return success({"items": [], "page": 1, "pageSize": 50})
 
     install_transport(monkeypatch, respond)
@@ -149,6 +169,7 @@ async def test_discovery_routes_require_view_without_leaking_connection(
 async def test_indicator_page_limits_use_real_http_error(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证指标分页越界返回真实 HTTP 错误码。Args: app_client。"""
     response = await app_client.get(
         "/api/v1/platform/modeling-bdm-indicators?size=201"
     )
@@ -156,6 +177,7 @@ async def test_indicator_page_limits_use_real_http_error(
 
 
 def graph(identifiers: list[str]) -> dict[str, Any]:
+    """构造包含 BDM 源节点与列选择节点的流水线图。Args: identifiers。"""
     return {
         "format_version": "1.0",
         "nodes": [
@@ -181,9 +203,14 @@ async def test_worker_loads_bdm_frames_and_persists_node_outcomes(
     is_failing: bool,
     bdm_pool: NodePool,
 ) -> None:
+    """验证执行器拉取 BDM 数据并持久化节点结果。
+
+    Args: app_client, worker_sessions, monkeypatch, is_failing, bdm_pool。
+    """
     identifiers = [f"p{index}" for index in range(1, 17)]
 
     def respond(request: httpx.Request) -> httpx.Response:
+        """按失败开关返回模拟时序数据或错误响应。Args: request。"""
         if is_failing:
             return httpx.Response(503, json={"code": 503})
         return series_response(

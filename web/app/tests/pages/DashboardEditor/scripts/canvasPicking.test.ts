@@ -1,7 +1,5 @@
 /**
- * @fileoverview 契约：智能命中引擎按真实视觉层序排序、跳过锁定层、在大模块盖住
- * 小模块时自动小目标防吞没（点边缘仍选大模块）、支持原地再单击穿透与 Alt 透视，
- * 且点击别处上层模块时立刻改选而非死锁在底层大模块上。
+ * @fileoverview 校验画布节点命中排序、小目标优先选取、点选穿透、悬停预测与遮挡上下文计算行为。
  */
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
 import { describe, expect, it } from 'vitest'
@@ -18,8 +16,9 @@ import {
   visualLayerOrder,
 } from '@/pages/DashboardEditor/scripts/canvasPicking'
 
-const DESIGN = { width: 1920, height: 1080 } as const
+const DESIGN = { width: 1920, height: 1080 } as const // 测试画布设计尺寸
 
+// 基础测试模块清单
 const MANIFEST: ModuleManifest = {
   type: 'demo',
   displayName: '演示',
@@ -32,14 +31,25 @@ const MANIFEST: ModuleManifest = {
   component: () => Promise.resolve({ default: { template: '<i />' } }),
 }
 
-const PINNED: ModuleManifest = { ...MANIFEST, type: 'pinned', region: 'header' }
-const BOX: ModuleManifest = { ...MANIFEST, type: 'box', isContainer: true }
+const PINNED: ModuleManifest = { ...MANIFEST, type: 'pinned', region: 'header' } // 钉位测试模块清单
+const BOX: ModuleManifest = { ...MANIFEST, type: 'box', isContainer: true } // 容器测试模块清单
 
+/**
+ * 根据模块类型返回对应测试清单。
+ *
+ * @param type 模块类型标识
+ */
 function getManifest(type: string): ModuleManifest {
   if (type === 'pinned') return PINNED
   return type === 'box' ? BOX : MANIFEST
 }
 
+/**
+ * 构造测试用画布节点载荷。
+ *
+ * @param id 节点标识
+ * @param over 覆盖默认节点字段的对象
+ */
 function node(
   id: string,
   over: Partial<DashboardNodePayload> = {},
@@ -64,12 +74,19 @@ function node(
   }
 }
 
+/**
+ * 计算节点列表在测试画布上的布局位置集合。
+ *
+ * @param nodes 画布节点列表
+ */
 function placementsOf(nodes: readonly DashboardNodePayload[]) {
   const frames = layoutFrames(nodes, getManifest).frames
   return buildPlacements({ nodes, frames, design: DESIGN, getManifest })
 }
 
+/** 命中排序与小目标优先行为。 */
 describe('hitTestAt 与小目标防吞没', () => {
+  /** 验证默认按视觉层序降序命中并跳过隐藏与锁定节点。 */
   it('默认按视觉层序降序命中，并跳过隐藏与锁定节点', () => {
     const placements = placementsOf([
       node('bg', { x: 0, y: 0, w: 1920, h: 1080, zIndex: 0 }),
@@ -108,6 +125,7 @@ describe('hitTestAt 与小目标防吞没', () => {
     expect(allHits[0]?.isLocked).toBe(true)
   })
 
+  /** 验证大模块覆盖小模块时内部优先命中小模块而边缘仍命中大模块。 */
   it('超大模块误置顶盖住内部小模块时：点内部优先命中该小模块，点边缘带仍命中大模块', () => {
     const placements = placementsOf([
       node('small', { x: 300, y: 200, w: 240, h: 140, zIndex: 1 }),
@@ -124,7 +142,6 @@ describe('hitTestAt 与小目标防吞没', () => {
     expect(insideHits[0]?.reason).toBe('small-target')
     expect(insideHits[1]?.placement.node.id).toBe('cover')
 
-    // 点在大模块 14px 边缘带内，不触发防吞没
     const edgeHits = hitTestAt({
       placements,
       point: { x: 106, y: 260 },
@@ -135,6 +152,7 @@ describe('hitTestAt 与小目标防吞没', () => {
     expect(edgeHits[0]?.reason).toBe('visual')
   })
 
+  /** 验证同层同层级值时小面积与子节点排在前面。 */
   it('同层同 zIndex 时面积更小者排在前，且子容器节点深度高于父容器', () => {
     const placements = placementsOf([
       node('box', {
@@ -182,6 +200,7 @@ describe('hitTestAt 与小目标防吞没', () => {
   })
 })
 
+/** 点选决策与层间穿透行为。 */
 describe('resolvePointerPick 智能点选决策', () => {
   const placements = placementsOf([
     node('bg', { x: 0, y: 0, w: 1920, h: 1080, zIndex: 0 }),
@@ -196,6 +215,7 @@ describe('resolvePointerPick 智能点选决策', () => {
     lockedIds: new Set(),
   })
 
+  /** 验证无命中转框选、累加选择切换及首击选中顶层节点。 */
   it('无命中退回框选；Shift 走累积切换；首击选中视觉顶层', () => {
     expect(
       resolvePointerPick({
@@ -233,12 +253,13 @@ describe('resolvePointerPick 智能点选决策', () => {
     }
   })
 
+  /** 验证已选底层节点时点击别处上层节点会改选上层节点。 */
   it('已选底层大模块后点击上方小模块：立即改选小模块，不再被底层大模块锁死', () => {
     const decision = resolvePointerPick({
       hits,
       selectedIds: ['bg'],
       point: pt,
-      prevDrillSpot: { x: 50, y: 50 }, // 先前点在大底图另一处
+      prevDrillSpot: { x: 50, y: 50 },
       altKey: false,
       additive: false,
     })
@@ -248,6 +269,7 @@ describe('resolvePointerPick 智能点选决策', () => {
     }
   })
 
+  /** 验证同坐标重复点击按顺序在重叠节点间循环穿透。 */
   it('同一坐标原地再单击：给出 hold-or-drill 并在连续点选时循环穿透 top → mid → bg → top', () => {
     const d1 = resolvePointerPick({
       hits,
@@ -291,6 +313,7 @@ describe('resolvePointerPick 智能点选决策', () => {
     }
   })
 
+  /** 验证 Alt 单击一步穿透以及钉位节点原地重击直接穿透。 */
   it('Alt+单击一步穿透；钉位节点在重叠处原地再点直接 drill-now', () => {
     const altPick = resolvePointerPick({
       hits,
@@ -337,7 +360,9 @@ describe('resolvePointerPick 智能点选决策', () => {
   })
 })
 
+/** 悬停目标预测与遮挡上下文行为。 */
 describe('悬停预测、遮挡比与切层上下文', () => {
+  /** 验证重叠区按住 Alt 悬停时预测下一层目标。 */
   it('按住 Alt 悬停在重叠区预告下一层 X-Ray 透视目标', () => {
     const placements = placementsOf([
       node('bg', { x: 0, y: 0, w: 1000, h: 600, zIndex: 0 }),
@@ -363,6 +388,7 @@ describe('悬停预测、遮挡比与切层上下文', () => {
     expect(predictHoverTarget([], [], false)).toBeNull()
   })
 
+  /** 验证遮挡比例计算与重叠切层上下文输出。 */
   it('准确估算被上层节点遮挡的比例并生成重叠切层上下文', () => {
     expect(
       rectOverlapArea(

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 多选同类型时的批量配置：预设条 + 交集字段表单，一改写到全体选中。
- * 控件按注册表派发、零模块特化；交集与混合值判定在 features/dashboard/batchConfig.ts。
+ * @fileoverview 多选同类型节点时的批量配置表单，提供预设应用与共有字段的批量编辑入口。
  */
 import type {
   ConfigPreset,
@@ -37,7 +36,6 @@ const presets = computed<readonly ConfigPreset[]>(
   () => props.manifest?.configPresets ?? [],
 )
 
-// 「生效中」按主选中的 resolved 判定（无主选中退回首个）：混合选择时亮的是它的状态
 const activePresets = computed(() => {
   const base = props.primary ?? props.nodes[0] ?? null
   if (base === null) return new Set<string>()
@@ -60,6 +58,12 @@ provide(
   })),
 )
 
+/**
+ * 向上转发批量配置项变更事件。
+ * @param path 配置字段路径
+ * @param value 新的配置值
+ * @param isContinuous 是否为连续拖动产生的中间值
+ */
 function forwardConfig(
   path: ConfigPath,
   value: unknown,
@@ -68,6 +72,10 @@ function forwardConfig(
   emit('config', path, value, isContinuous)
 }
 
+/**
+ * 获取配置预设的悬浮说明文案。
+ * @param preset 目标配置预设
+ */
 function presetHelpText(preset: ConfigPreset): string | undefined {
   return presetHelp(preset, props.manifest?.contentKeys ?? [])
 }

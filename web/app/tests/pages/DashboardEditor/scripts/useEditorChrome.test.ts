@@ -13,6 +13,11 @@ import {
 import type { EditorMeta } from '@/pages/DashboardEditor/scripts/useEditorMeta'
 import { useEditorChrome } from '@/pages/DashboardEditor/scripts/useEditorChrome'
 
+/**
+ * 构造测试用大屏载荷。
+ *
+ * @param overrides 需要覆盖的大屏字段。
+ */
 function makeDashboard(
   overrides: Partial<DashboardPayload> = {},
 ): DashboardPayload {
@@ -38,7 +43,9 @@ function makeDashboard(
   }
 }
 
+/** 验证 useEditorChrome 对画布外观配置与元数据的同步及回写行为。 */
 describe('useEditorChrome', () => {
+  /** 验证大屏切换、字段写入、配置清理及置空回退默认值行为。 */
   it('随大屏 id 同步吸附与栅格，并将字段、卡片与联动写回元数据草稿', async () => {
     const dashboard = ref<DashboardPayload | null>(makeDashboard())
     const draft = ref<DashboardPayload | null>(makeDashboard())
@@ -55,6 +62,7 @@ describe('useEditorChrome', () => {
     let providedCard: unknown = null
 
     const Child = defineComponent({
+      /** 读取注入的项目标识与卡片配置。 */
       setup() {
         providedProject = inject(EDITOR_PROJECT_ID_KEY)
         providedCard = inject(EDITOR_CANVAS_CARD_KEY)
@@ -62,6 +70,7 @@ describe('useEditorChrome', () => {
       },
     })
     const Host = defineComponent({
+      /** 初始化编辑器 chrome 上下文并渲染子节点。 */
       setup() {
         chrome = useEditorChrome(dashboard, meta)
         return () => h(Child)
@@ -109,7 +118,6 @@ describe('useEditorChrome', () => {
     api.setInteractions([])
     expect(setChromeSection).toHaveBeenCalledWith('interactions', undefined)
 
-    // 切空大屏与非对象 chromeJson.card 时回退默认
     draft.value = null
     dashboard.value = null
     await Promise.resolve()

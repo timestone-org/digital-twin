@@ -1,8 +1,4 @@
-"""命令总线消费端：platform 发命令、collector 执行并回值。
-
-浏览与读写必须由**持有现场会话**的进程执行，否则就要在设备上叠加第二条
-会话（ADR-0001 理由三）。
-"""
+"""命令总线消费端：接收并执行来自平台服务的设备命令并回传结果。"""
 
 import asyncio
 import contextlib
@@ -83,10 +79,7 @@ from lib.logging import (
 
 _logger = get_logger("collect.bus")
 
-# 本服务**实现**了的动作。⚠ 它是 `ACTIONS` 的子集而不等于它：线上存在但这里
-# 没实现的动作（一期是 `validate`）一律回 `unknown_action`，发起方据此把结论
-# 记成「未校验」——那与「通过」是两回事（ADR-0011 的代价三）
-SUPPORTED_ACTIONS = (
+SUPPORTED_ACTIONS = (  # 服务支持的命令动作集合
     ACTION_BROWSE,
     ACTION_BROWSE_SUBTREE,
     ACTION_DISCOVER_CERTIFICATE,
@@ -96,11 +89,9 @@ SUPPORTED_ACTIONS = (
     ACTION_WRITE,
 )
 
-# Redis 抖动后等一拍再取，避免空转打满 CPU
-RETRY_PAUSE_S = 1.0
+RETRY_PAUSE_S = 1.0  # 异常后重试等待秒数
 
-# 约定内的失败：发起方据此给出明确结论，不是采集侧故障，记 WARNING
-_EXPECTED_REASONS = (
+_EXPECTED_REASONS = (  # 预期内的业务失败原因
     REASON_BROWSE_CONTINUATION_INVALID,
     REASON_BROWSE_PAGE_TOO_LARGE,
     CertificateDiscoveryFailed.reason,
@@ -115,20 +106,23 @@ _EXPECTED_REASONS = (
 
 
 class SessionLocator(Protocol):
-    """按数据源找活着的会话。真实现是 supervisor。"""
+    """按数据源查询活跃会话及主副本身份的协议。"""
 
     @property
-    def is_leader(self) -> bool: ...
+    def is_leader(self) -> bool:
+        """返回本副本当前是否持有主副本租约。"""
+        ...
 
-    def session_of(self, source_id: UUID) -> SourceSession | None: ...
+    def session_of(self, source_id: UUID) -> SourceSession | None:
+        """返回指定数据源对应的活跃会话对象。
+
+        Args: source_id。
+        """
+        ...
 
 
 class CommandRequest(BaseModel):
-    """总线上的一条请求。
-
-    ⚠ `deadline_ms` 是**绝对墙钟**：超期的请求 leader 直接丢弃不应答——
-    发起方早已超时走人，这时候再去问现场只是白白占用一次设备往返。
-    """
+    """命令总线请求载荷模型。"""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
@@ -139,22 +133,19 @@ class CommandRequest(BaseModel):
     client_certificate_issue: ClientCertificateIssue | None = None
     should_include_certificate_access: bool = False
     deadline_ms: int
-    # 浏览用；None 表示从根开始
     parent: str | None = None
     limit: int = Field(default=DEFAULT_BROWSE_LIMIT, ge=1, le=MAX_BROWSE_LIMIT)
     continuation_token: str | None = Field(
         default=None, min_length=1, max_length=MAX_BROWSE_TOKEN_LENGTH
     )
-    # 读用
     point_codes: tuple[str, ...] = ()
-    # 写用。⚠ 幂等键在 platform 侧兜（api-contract §7），本层只负责执行一次
     point_code: str | None = None
     value: Any = None
-    # 发起方的链路；格式不合法就当没带
     traceparent: str | None = None
 
     @model_validator(mode="after")
     def validate_target(self) -> Self:
+        """校验命令动作与目标参数组合是否合法。"""
         if self.action == ACTION_DISCOVER_CERTIFICATE:
             if self.certificate_discovery is None:
                 raise ValueError("证书发现缺少 Endpoint")
@@ -178,7 +169,7 @@ class CommandRequest(BaseModel):
 
 @dataclass(frozen=True)
 class CommandOptions:
-    """命令总线的部署配置。"""
+    """命令总线消费者运行参数配置。"""
 
     block_s: float
     reply_ttl_s: int
@@ -186,7 +177,7 @@ class CommandOptions:
 
 
 class CommandConsumer:
-    """一条取请求 → 执行 → 回应答的循环。"""
+    """持续消费命令总线请求、分派执行并回传应答。"""
 
     def __init__(
         self,
@@ -196,7 +187,7 @@ class CommandConsumer:
         options: CommandOptions,
         clock: Clock = utc_now_ms,
     ) -> None:
-        """按传输面与会话表初始化，构造时不起任务。
+        """初始化命令总线消费者。
 
         Args: transport, locator, options, clock。
         """
@@ -207,19 +198,15 @@ class CommandConsumer:
         self._opcua_pki_dir = options.opcua_pki_dir
         self._clock = clock
         self._stopped = asyncio.Event()
-        # ⚠ 强引用：事件循环只持有任务的弱引用，丢了引用的任务可能随时消失
         self._task: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
-        """起消费循环。"""
+        """启动命令消费后台循环。"""
         self._stopped.clear()
         self._task = asyncio.create_task(self.run())
 
     async def stop(self) -> None:
-        """停收新命令。
-
-        ⚠ 把当次取请求和处理计入关停预算，避免中断已取出的请求。
-        """
+        """停止接收新命令并等待当前处理完成。"""
         self._stopped.set()
         task, self._task = self._task, None
         if task is not None:
@@ -227,11 +214,7 @@ class CommandConsumer:
                 await task
 
     async def run(self) -> None:
-        """一直消费到被叫停。
-
-        ⚠ 一拍出错不许带走整个循环：带走了这个副本就再也不响应浏览与写值，
-        而它看起来完全正常。
-        """
+        """持续消费命令直至收到停止信号。"""
         while not self._stopped.is_set():
             try:
                 await self.handle_once()
@@ -244,11 +227,7 @@ class CommandConsumer:
                 await self._pause(RETRY_PAUSE_S)
 
     async def handle_once(self) -> bool:
-        """取一条并处理，返回这一拍有没有活干。
-
-        ⚠ 不是 leader 就不取：热备没有现场会话，取走的请求只能答「离线」，
-        而 leader 明明连着。留在列表里让 leader 取。
-        """
+        """尝试获取并处理单条命令，返回是否处理了请求。"""
         if not self._locator.is_leader:
             await self._pause(self._block_s)
             return False
@@ -275,7 +254,7 @@ class CommandConsumer:
         return True
 
     async def _execute(self, request: CommandRequest) -> None:
-        """执行一条请求并回应答；超期的直接丢。
+        """在截止时间内执行命令请求并回传结果。
 
         Args: request。
         """
@@ -323,7 +302,10 @@ class CommandConsumer:
             )
 
     async def _certificate(self, request: CommandRequest) -> dict[str, Any]:
-        """签发或读取证书，兼容只识别公钥字段的旧配置面。Args: request。"""
+        """执行客户端证书读取或签发请求并返回载荷。
+
+        Args: request。
+        """
         issue = request.client_certificate_issue
         if (
             request.action == ACTION_ISSUE_CLIENT_CERTIFICATE
@@ -341,7 +323,7 @@ class CommandConsumer:
         return {"certificate_der": reply.certificate_der}
 
     async def _dispatch(self, request: CommandRequest) -> dict[str, Any]:
-        """按动作分派。
+        """按命令动作分派至对应处理逻辑。
 
         Args: request。
         """
@@ -390,7 +372,7 @@ class CommandConsumer:
         raise UnknownAction(f"不认识的动作：{request.action}")
 
     def _driver_of(self, source_id: UUID) -> Driver:
-        """取活着的驱动；没有会话或没连上都算离线。
+        """获取指定数据源对应的在线驱动实例。
 
         Args: source_id。
         """
@@ -402,10 +384,7 @@ class CommandConsumer:
     async def _reply_error(
         self, request: CommandRequest, reason: str, detail: str
     ) -> None:
-        """回一条失败应答。
-
-        ⚠ 失败也要回：不回的话发起方只能等到自己超时，而「超时」与「这个点位
-        不存在」在页面上长得一模一样。
+        """记录失败日志并回传错误应答。
 
         Args: request, reason, detail。
         """
@@ -430,7 +409,7 @@ class CommandConsumer:
         )
 
     async def _pause(self, delay_s: float) -> None:
-        """等一段时间，被叫停就提前醒。
+        """等待指定时长或提前响应停止信号。
 
         Args: delay_s。
         """
@@ -441,7 +420,10 @@ class CommandConsumer:
 async def _browse_data(
     driver: Driver, request: CommandRequest
 ) -> dict[str, Any]:
-    """按调用方声明选择分页，旧调用不静默截断。Args: driver, request。"""
+    """执行单页或兼容模式的目录浏览并返回应答载荷。
+
+    Args: driver, request。
+    """
     if not {"limit", "continuation_token"} & request.model_fields_set:
         items = await driver.browse(request.parent)
         if len(items) > DEFAULT_BROWSE_LIMIT:
@@ -460,7 +442,7 @@ async def _browse_data(
 
 
 def _require_point(request: CommandRequest) -> str:
-    """取写值请求里的点位编码，没带就抛。
+    """提取写值请求中的点位编码，缺失时抛出异常。
 
     Args: request。
     """
@@ -470,10 +452,7 @@ def _require_point(request: CommandRequest) -> str:
 
 
 def _browse_payload(item: BrowseItem) -> dict[str, Any]:
-    """把一条浏览结果编成应答字段。
-
-    ⚠ `data_type` 为 null 是「现场没读到」，发起方据此不预选类型——它与
-    「读出来是 float」不是一回事，不许在这里兜一个缺省值。
+    """将单条浏览节点转换为应答字段字典。
 
     Args: item。
     """
@@ -487,10 +466,8 @@ def _browse_payload(item: BrowseItem) -> dict[str, Any]:
 
 
 def _subtree_payload(result: SubtreeResult) -> dict[str, Any]:
-    """把一次子树遍历编成应答字段。
+    """将子树遍历结果转换为应答字段字典。
 
-    ⚠ `is_truncated` 与条目同等重要：漏了它，界面只会显示「就这么多点位」，
-    而实际上刹车提前踩了。
     Args: result。
     """
     return {
@@ -503,7 +480,7 @@ def _subtree_payload(result: SubtreeResult) -> dict[str, Any]:
 
 
 def _sample_payload(point_code: str, sample: Sample) -> dict[str, Any]:
-    """把一条读数编成应答字段。
+    """将单条采样读数转换为应答字段字典。
 
     Args: point_code, sample。
     """

@@ -1,18 +1,23 @@
-/** @fileoverview 实时通道登录态令牌刷新与 1008 恢复协调器，见 ADR-0049。 */
+/** @fileoverview 协调实时通道的登录态令牌刷新与认证失败后的恢复重连。 */
 
 import { isTokenExpired } from '@dt/security'
 
 import { REFRESH_SKEW_S } from '@/config/app'
 import { useAuthStore } from '@/stores/auth'
 
+/** 认证恢复协调器依赖的通道生命周期回调集合。 */
 export interface AuthRecoveryPorts {
+  /** 判断发起恢复时的通道代际是否已过期。 */
   isStale: (epoch: number) => boolean
+  /** 调度下一次延迟重试任务。 */
   scheduleTimer: (task: () => void) => void
+  /** 令牌刷新成功后触发的回调。 */
   onRefreshed: () => void
+  /** 令牌刷新明确失败后触发的回调。 */
   onFailed: () => void
 }
 
-/** 供帧分发器（reauth_required）刷新访问令牌。 */
+/** 刷新实时通道使用的登录态访问令牌，失败时返回 null。 */
 export async function refreshRealtimeAuthToken(): Promise<string | null> {
   const auth = useAuthStore()
   const renewed = await auth.refresh()
@@ -20,8 +25,8 @@ export async function refreshRealtimeAuthToken(): Promise<string | null> {
 }
 
 /**
- * 判断登录态重连前是否须先刷新令牌，避免把过期 JWT 交给 hub 触发 1008。
- * @param token 当前待握手的 access token
+ * 判断建立实时连接前是否需要先刷新访问令牌。
+ * @param token 当前待使用的访问令牌
  */
 export function needsAuthRefreshBeforeConnect(token: string): boolean {
   const auth = useAuthStore()
@@ -29,9 +34,9 @@ export function needsAuthRefreshBeforeConnect(token: string): boolean {
 }
 
 /**
- * 判断新到达的 access token 是否足以安全唤醒因 1008 停摆的通道。
- * @param nextToken 新令牌
- * @param lastRejectedToken 上一次触发 1008 的令牌
+ * 判断新令牌是否可用于恢复因认证拒绝而暂停的实时通道。
+ * @param nextToken 新到达的访问令牌
+ * @param lastRejectedToken 上一次被服务端拒绝的访问令牌
  */
 export function isRecoverableAccessToken(
   nextToken: string | null,
@@ -44,6 +49,7 @@ export function isRecoverableAccessToken(
   )
 }
 
+/** 尝试执行一次认证令牌刷新，异常时视为失败。 */
 async function tryRefreshAuth(): Promise<boolean> {
   try {
     return await useAuthStore().refresh()
@@ -53,11 +59,11 @@ async function tryRefreshAuth(): Promise<boolean> {
 }
 
 /**
- * 异步刷新登录态令牌后安排重连；网络抖动时退避重试刷新，明确失败时转入 error。
+ * 异步刷新访问令牌并按结果安排重连、退避重试或通知失败。
  * @param epoch 发起刷新时的通道代际
- * @param expiredToken 触发刷新的旧令牌
- * @param ports 通道生命周期回调
- * @param allowAlreadyFresh 是否允许直接采用其他途径已更新的新令牌
+ * @param expiredToken 触发刷新的旧访问令牌
+ * @param ports 通道生命周期回调集合
+ * @param allowAlreadyFresh 是否允许直接复用外部已更新的新令牌
  */
 export async function reconnectAfterAuthRefresh(
   epoch: number,
@@ -78,7 +84,6 @@ export async function reconnectAfterAuthRefresh(
     ports.onRefreshed()
     return
   }
-  // ⚠ 网络抖动导致的刷新失败保留会话，退避重试刷新而非携带过期票重连。
   if (auth.isRefreshRetryPending && auth.accessToken !== null) {
     ports.scheduleTimer(() => {
       void reconnectAfterAuthRefresh(epoch, expiredToken, ports, true)

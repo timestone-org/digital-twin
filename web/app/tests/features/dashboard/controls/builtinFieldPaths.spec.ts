@@ -28,11 +28,17 @@ import { readConfigAt, writeConfigAt } from '@/features/dashboard/configPath'
 import ConfigFieldControl from '@/features/dashboard/controls/ConfigFieldControl.vue'
 import { optionKey } from '@/features/dashboard/controls/coerce'
 
+/** 配置路径中的单个字段步骤。 */
 interface Step {
   field: ConfigField
   siblings: readonly ConfigField[]
 }
 
+/**
+ * 递归展开配置模式中的所有字段路径。
+ * @param schema 当前层配置字段定义
+ * @param chain 已累积的上级字段路径
+ */
 function paths(schema: readonly ConfigField[], chain: Step[] = []): Step[][] {
   return schema.flatMap((field) => {
     const steps = [...chain, { field, siblings: schema }]
@@ -40,7 +46,13 @@ function paths(schema: readonly ConfigField[], chain: Step[] = []): Step[][] {
   })
 }
 
-/** 设置控制项以到达当前编辑路径，区分行内条件与模块根条件。 */
+/**
+ * 满足到达当前编辑路径所需的全部显示条件。
+ * @param step 目标字段步骤
+ * @param values 当前层配置值对象
+ * @param root 模块根配置值对象
+ * @param schema 模块根配置字段定义
+ */
 function enable(
   step: Step,
   values: Record<string, unknown>,
@@ -65,6 +77,10 @@ function enable(
   }
 }
 
+/**
+ * 构造满足目标路径可见性的配置样本并校验可见性。
+ * @param steps 目标字段完整路径
+ */
 function fixture(steps: Step[]): Record<string, unknown> {
   const schema = steps[0]?.siblings ?? []
   const root = configDefaults(schema)
@@ -85,6 +101,12 @@ function fixture(steps: Step[]): Record<string, unknown> {
   return root
 }
 
+/**
+ * 挂载指定配置字段控件。
+ * @param field 目标配置字段定义
+ * @param value 字段当前值
+ * @param root 可选的模块根配置上下文
+ */
 function mountField(field: ConfigField, value: unknown, root?: ConfigFormRoot) {
   return mount(ConfigFieldControl, {
     props: { field, value },
@@ -95,8 +117,14 @@ function mountField(field: ConfigField, value: unknown, root?: ConfigFormRoot) {
   })
 }
 
+/** 配置字段控件挂载包装器类型。 */
 type Control = ReturnType<typeof mountField>
 
+/**
+ * 在控件树中定位与目标字段定义对应的子控件。
+ * @param wrapper 根控件包装器
+ * @param field 目标配置字段定义
+ */
 function target(wrapper: Control, field: ConfigField) {
   if (toRaw(wrapper.props('field')) === field) return wrapper
   const nested = wrapper
@@ -120,11 +148,19 @@ const inputs = {
   'report-template': DtSelect,
 }
 
+/**
+ * 为数值类字段生成不同于默认值的样本。
+ * @param field 目标配置字段定义
+ */
 function sampleNumber(field: ConfigField): number {
   const min = field.min ?? 0
   return field.default === min ? min + (field.step ?? 1) : min
 }
 
+/**
+ * 为目标字段生成可切换的测试输入值。
+ * @param field 目标配置字段定义
+ */
 function sample(field: ConfigField): unknown {
   if (field.type === 'enum') {
     const choice = field.options?.find((item) => item.value !== field.default)
@@ -138,6 +174,11 @@ function sample(field: ConfigField): unknown {
   return field.type === 'color' ? '#1285aa' : 'sample-01'
 }
 
+/**
+ * 获取字段控件内部对应的底层输入组件。
+ * @param control 目标字段控件包装器
+ * @param field 目标配置字段定义
+ */
 function fieldInput(control: ReturnType<typeof target>, field: ConfigField) {
   const widget = Object.entries(inputs).find(
     ([type]) => type === field.type,
@@ -146,7 +187,10 @@ function fieldInput(control: ReturnType<typeof target>, field: ConfigField) {
   return control.getComponent(widget)
 }
 
-/** 依次新增、回读、删除一行，核对原有项目及顺序。 */
+/**
+ * 验证数组字段的新增与删除行更新行为。
+ * @param field 目标数组字段定义
+ */
 async function checkArray(field: ConfigField): Promise<void> {
   const rows: unknown[] = Array.from(
     { length: field.minItems ?? 0 },
@@ -167,6 +211,10 @@ async function checkArray(field: ConfigField): Promise<void> {
   }
 }
 
+/**
+ * 校验单条字段路径的条件可达性、写入结果与回显一致性。
+ * @param steps 目标字段完整路径
+ */
 async function check(steps: Step[]): Promise<void> {
   const field = steps.at(-1)?.field
   const first = steps[0]
@@ -174,7 +222,6 @@ async function check(steps: Step[]): Promise<void> {
   const root = first.field
   const config = fixture(steps)
   if (field.type === 'array') return checkArray(field)
-  // 结构化对象由子字段验证整包写入；孪生文档由专用编辑器契约验证。
   if (field.type === 'object') return
   const wrapper = mountField(root, config[root.key], {
     schema: first.siblings,
@@ -213,12 +260,14 @@ async function check(steps: Step[]): Promise<void> {
 registerBuiltinModules()
 installConfigControls()
 
+/** 验证所有内置模块清单字段的表单读写契约。 */
 describe('模块清单逐字段表单读写', () => {
   beforeEach(() => {
     vi.spyOn(reportsApi, 'listReportChoices').mockResolvedValue([])
   })
   afterEach(() => vi.restoreAllMocks())
 
+  /** 验证指定模块清单下全部字段路径的条件、输入与回显。 */
   it.each(listModules())(
     '$type 的条件、输入、嵌套路径和回显',
     async (manifest) => {

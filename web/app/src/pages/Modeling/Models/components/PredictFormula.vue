@@ -26,6 +26,7 @@ const latex = computed(() =>
     : `\\operatorname{PREDICT}(${args.value.map(mathText).join(', \\allowbreak ')})`,
 )
 
+/** 复制当前展示的台账公式表达式并提示结果。 */
 async function copy(): Promise<void> {
   if (await copyText(source.value)) toast.success('公式已复制')
   else toast.error('复制失败，请手动选中公式')

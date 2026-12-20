@@ -22,6 +22,8 @@ type Document = Mapping[str, Any]
 
 
 class Describe(Arguments):
+    """表示 platform_describe 工具的查询参数。"""
+
     operation: str | None = Field(
         default=None,
         description=(
@@ -91,6 +93,7 @@ class Describe(Arguments):
 
     @model_validator(mode="after")
     def check_target(self) -> Self:
+        """校验查询目标互斥性与分段参数适用范围。"""
         targets = (self.operation, self.module_type, self.node_id, self.topic)
         if sum(value is not None for value in targets) != 1:
             raise ValueError(
@@ -104,6 +107,7 @@ class Describe(Arguments):
 
 
 def assets_by_reference(value: object) -> object:
+    """将内联图片替换为摘要引用对象。Args: value。"""
     if isinstance(value, str) and value.startswith("data:image/"):
         prefix = value.partition(",")[0]
         return {
@@ -124,6 +128,7 @@ def assets_by_reference(value: object) -> object:
 def _fields(
     fields: list[dict[str, Any]], prefix: str = ""
 ) -> dict[str, dict[str, Any]]:
+    """展平模块配置字段定义并建立路径索引。Args: fields, prefix。"""
     found: dict[str, dict[str, Any]] = {}
     for field in fields:
         path = prefix + field["key"]
@@ -134,6 +139,7 @@ def _fields(
 
 
 def _values(config: Any, parts: list[str]) -> object:
+    """按路径表达式从配置对象中读取当前值。Args: config, parts。"""
     if not parts:
         return config
     match = re.fullmatch(r"([^\[\]]+)(?:\[(\d*)\])?", parts[0])
@@ -157,6 +163,7 @@ def _values(config: Any, parts: list[str]) -> object:
 def _field_page(
     spec: Document, field: str, node: Document | None, docs: Document
 ) -> dict[str, object]:
+    """构造单个配置字段的手册详情页。Args: spec, field, node, docs。"""
     field = field.removeprefix("config_json.")
     if field.startswith("__cardStyle."):
         return _shell_field(spec, node, field, docs)
@@ -207,6 +214,7 @@ def _field_page(
 def _example(
     spec: Document, extra: Document, defaults: Document
 ) -> dict[str, object]:
+    """生成模块的创建示例与演示值说明。Args: spec, extra, defaults。"""
     sample: dict[str, Any] = extra.get("example") or {}
     config: dict[str, Any] = {
         **spec["default_config"],
@@ -243,6 +251,7 @@ def _example(
 
 
 def _slots(spec: Document) -> list[dict[str, object]]:
+    """为模块绑定槽列表附加槽键示例。Args: spec。"""
     return [
         {
             **s,
@@ -260,6 +269,7 @@ def _slots(spec: Document) -> list[dict[str, object]]:
 
 
 def _advanced(spec: Document, docs: Document) -> dict[str, object]:
+    """组装模块子编辑器、交互规则与专项工作流说明。Args: spec, docs。"""
     schemas: dict[str, object] = {}
     if editor := spec.get("sub_editor"):
         key = editor["config_key"]
@@ -328,6 +338,10 @@ def _advanced(spec: Document, docs: Document) -> dict[str, object]:
 def module_manual(
     spec: Document, node: Document | None, args: Describe, catalog: Catalog
 ) -> object:
+    """生成模块或节点手册并按需裁剪内联素材。
+
+    Args: spec, node, args, catalog。
+    """
     docs = catalog.authoring
     if args.field:
         result: object = (
@@ -347,6 +361,10 @@ def _sections(
     catalog: Catalog,
     docs: Document,
 ) -> dict[str, object]:
+    """按请求分段组装模块手册内容。
+
+    Args: spec, node, args, catalog, docs。
+    """
     extra = docs["modules"][spec["type"]]
     result: dict[str, object] = {
         "module_type": spec["type"],
@@ -393,6 +411,10 @@ def _configuration_sections(
     catalog: Catalog,
     docs: Document,
 ) -> None:
+    """填充字段、绑定与外观三个配置分段。
+
+    Args: result, spec, section, catalog, docs。
+    """
     extra = docs["modules"][spec["type"]]
     if section in {"all", "fields"}:
         result["fields"] = {
@@ -446,6 +468,7 @@ def _configuration_sections(
 def _shell_field(
     spec: Document, node: Document | None, field: str, docs: Document
 ) -> dict[str, object]:
+    """构造卡片外壳外观字段的手册说明。Args: spec, node, field, docs。"""
     key = field.split(".", 1)[1]
     vocabulary = next(
         (entry for entry in spec["chrome_keys"] if entry["key"] == key), None
@@ -478,6 +501,7 @@ def _shell_field(
 
 
 def _binding_example(spec: Document) -> dict[str, object] | None:
+    """生成模块的示例数据绑定调用。Args: spec。"""
     for slot in spec["bindings"]:
         children: list[dict[str, Any]] = slot.get("array_fields") or []
         child = children[0] if children else slot
@@ -519,6 +543,7 @@ def _binding_example(spec: Document) -> dict[str, object] | None:
 def _node_parameter(
     path: str, node: Document | None, catalog: Catalog
 ) -> dict[str, object]:
+    """返回节点顶层字段的读写契约与当前值。Args: path, node, catalog。"""
     key = path.removeprefix("node.")
     create = cast(Document, catalog.schemas["NodeCreateIn"])["properties"]
     update = cast(Document, catalog.schemas["NodeUpdateIn"])["properties"]

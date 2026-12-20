@@ -31,6 +31,10 @@ const frozen: ModelingVersion = {
   name: '关机失标 v2',
   metrics: { r2: -0.32, rmse: 3, mae: 2 },
 }
+/**
+ * 挂载房间训练评估面板。
+ * @param models 当前房间的预测配置列表
+ */
 function render(models: ReturnType<typeof model>[]) {
   return mount(RoomTrainingPanel, {
     props: { models },
@@ -76,10 +80,12 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证无房间配置时展示引导文案且不请求绑定列表。 */
 it('没有房间配置时提供引导并跳过读取', () => {
   expect(render([]).text()).toContain('该房间尚无预测配置')
   expect(hvac.listAcWorkflowBindings).not.toHaveBeenCalled()
 })
+/** 验证评估指标取自绑定版本并按切分事件统计训练与测试次数。 */
 it('只使用绑定版本的整组测试结果，训练和测试按切分事件计数', async () => {
   vi.mocked(hvac.listAcWorkflowBindings).mockResolvedValue([
     { ...binding, kind: 'hvac_startup', model_version_id: 'selected' },
@@ -103,6 +109,7 @@ it('只使用绑定版本的整组测试结果，训练和测试按切分事件�
   expect(wrapper.text()).toContain('-0.320')
   expect(wrapper.text()).toContain('9.00 分钟²')
 })
+/** 验证未绑定工作流版本时不展示旧历史评估分数。 */
 it('未绑定版本时不给出旧历史分数', async () => {
   const wrapper = render([model({ status: 'failed', error: '样本不足' })])
   await flushPromises()
@@ -110,6 +117,7 @@ it('未绑定版本时不给出旧历史分数', async () => {
   expect(wrapper.text()).toContain('样本不足')
   expect(wrapper.text()).not.toContain('0.81')
 })
+/** 验证截断的预览样本不用于代表全量测试集的零分钟次数。 */
 it('抽样预览不会用局部零分钟次数代表全部测试样本', async () => {
   vi.mocked(hvac.listAcWorkflowBindings).mockResolvedValue([
     { ...binding, kind: 'hvac_startup' },
@@ -130,6 +138,7 @@ it('抽样预览不会用局部零分钟次数代表全部测试样本', async (
   expect(wrapper.text()).not.toContain('1 次开机即达标')
   expect(wrapper.text()).toContain('13 次')
 })
+/** 验证关机配置仅展示对应绑定的评估结果与训练记录链接。 */
 it('关机配置仅显示对应绑定的冻结评估，链接定位到生成版本的训练记录', async () => {
   vi.mocked(hvac.listAcWorkflowBindings).mockResolvedValue([
     { ...binding, kind: 'hvac_startup', model_version_id: 'start' },
@@ -153,7 +162,9 @@ it('关机配置仅显示对应绑定的冻结评估，链接定位到生成版�
     query: { run_id: frozen.run_id },
   })
 })
+/** 验证切换预测配置时忽略前一个配置的迟到评估响应。 */
 it('切换配置时迟到的评估不会污染另一房间配置', async () => {
+  /** 解析挂起的建模版本查询请求。 */
   let finish: (result: ModelingVersion) => void = () => {
     throw new Error('请求尚未发出')
   }
@@ -178,6 +189,7 @@ it('切换配置时迟到的评估不会污染另一房间配置', async () => {
   expect(wrapper.text()).toContain('尚未绑定工作流版本')
   expect(wrapper.text()).not.toContain(frozen.name)
 })
+/** 验证仅空调查看权限时展示绑定范围并跳过建模版本读取。 */
 it('仅查看空调权限读到绑定范围，跳过建模版本请求', async () => {
   allowed.value = false
   vi.mocked(hvac.listAcWorkflowBindings).mockResolvedValue([
@@ -194,6 +206,7 @@ it('仅查看空调权限读到绑定范围，跳过建模版本请求', async (
   expect(wrapper.text()).toContain('需要分析建模查看权限')
   expect(modeling.getModelingVersion).not.toHaveBeenCalled()
 })
+/** 验证绑定与版本读取各自支持重试且缺失指标展示占位符。 */
 it('绑定与版本读取分别可以重试，未保存的评估值显示缺失', async () => {
   vi.mocked(hvac.listAcWorkflowBindings)
     .mockRejectedValueOnce(new Error('绑定读取失败'))
@@ -203,6 +216,10 @@ it('绑定与版本读取分别可以重试，未保存的评估值显示缺失'
     .mockResolvedValue({ ...frozen, metrics: {} })
   const wrapper = render([model()])
   await flushPromises()
+  /**
+   * 点击面板中指定文案的按钮并等待异步更新。
+   * @param label 目标按钮文案
+   */
   const click = async (label: string) => {
     const button = wrapper
       .findAll('button')
@@ -217,6 +234,7 @@ it('绑定与版本读取分别可以重试，未保存的评估值显示缺失'
   expect(wrapper.text()).not.toContain('NaN')
 })
 
+/** 验证就绪但未绑定版本时显示待绑定状态与跳转入口，绑定后显示就绪。 */
 it('模型就绪但尚未绑定工作流版本时显示中性「待绑定」并提供一键跳转工作流', async () => {
   const wrapper = render([model({ status: 'ready' })])
   await flushPromises()
@@ -225,7 +243,6 @@ it('模型就绪但尚未绑定工作流版本时显示中性「待绑定」并�
   await jump.trigger('click')
   expect(wrapper.emitted('go-workflows')).toHaveLength(1)
 
-  // 存在绑定时展示就绪且不显示跳转按钮
   vi.mocked(hvac.listAcWorkflowBindings).mockResolvedValue([binding])
   const bound = render([model({ id: 'm-bound', status: 'ready' })])
   await flushPromises()
@@ -233,6 +250,7 @@ it('模型就绪但尚未绑定工作流版本时显示中性「待绑定」并�
   expect(bound.find('[data-test="go-bind-workflow"]').exists()).toBe(false)
 })
 
+/** 验证评估摘要包含散点与残差分布时渲染三张回归诊断图。 */
 it('评估摘要包含散点与残差分布时展示三张诊断图', async () => {
   vi.mocked(hvac.listAcWorkflowBindings).mockResolvedValue([
     { ...binding, kind: 'hvac_startup', model_version_id: 'selected' },
@@ -279,6 +297,7 @@ it('评估摘要包含散点与残差分布时展示三张诊断图', async () =
   expect(wrapper.text()).toContain('残差分布（真值 − 预测值）')
 })
 
+/** 验证缺少散点样本时仍展示裁剪提示与残差直方图。 */
 it('评估摘要因容量裁剪缺少散点样本时仍展示裁剪提示与残差直方图', async () => {
   vi.mocked(hvac.listAcWorkflowBindings).mockResolvedValue([binding])
   const getNode = vi.mocked(modeling.getModelingNodeRun).getMockImplementation()
@@ -309,6 +328,7 @@ it('评估摘要因容量裁剪缺少散点样本时仍展示裁剪提示与残�
   expect(wrapper.findAll('.dt-ml-regress__aux svg')).toHaveLength(1)
 })
 
+/** 验证无可用绘图数据时不展示空白回归诊断图区块。 */
 it('评估摘要缺少可绘数据时不渲染空白诊断图区块', async () => {
   vi.mocked(hvac.listAcWorkflowBindings).mockResolvedValue([binding])
   const getNode = vi.mocked(modeling.getModelingNodeRun).getMockImplementation()

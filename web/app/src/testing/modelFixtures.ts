@@ -1,6 +1,4 @@
-/**
- * @fileoverview 模型页用例的共享夹具：造模型、评估、折外预测与实时读数。
- */
+/** @fileoverview 模型页测试共享夹具，用于构造模型、评估指标、折外预测与实时读数。 */
 import type {
   AcModel,
   AcUnitLiveReading,
@@ -11,8 +9,9 @@ import type {
   RoomLiveReadings,
 } from '@dt/contracts'
 
-export const STAMP = '2026-08-12T02:00:00.000Z'
+export const STAMP = '2026-08-12T02:00:00.000Z' // 测试固定时间戳
 
+// 总体评估指标基线夹具
 const OVERALL: ModelMetricsBlock = {
   count: 120,
   mae: 2.1,
@@ -37,6 +36,7 @@ const OVERALL: ModelMetricsBlock = {
   hot_hit_rate: 0.95,
 }
 
+// K11 机组评估指标基线夹具
 const BY_K11: ModelMetricsBlock = {
   count: 110,
   mae: 2.0,
@@ -61,11 +61,18 @@ const BY_K11: ModelMetricsBlock = {
   hot_hit_rate: 0.94,
 }
 
-/** ⚠ 每次给一份新拷贝：用例常就地改 hot / zero_count 造老评估。 */
+/**
+ * 深拷贝一份评估指标块，避免测试间共享可变引用。
+ * @param base 基础评估指标块
+ */
 function block(base: ModelMetricsBlock): ModelMetricsBlock {
   return { ...base, hot: base.hot === null ? null : { ...base.hot } }
 }
 
+/**
+ * 构造模型评估指标夹具。
+ * @param over 需要覆盖的字段
+ */
 export function metrics(over: Partial<ModelMetrics> = {}): ModelMetrics {
   return {
     overall: block(OVERALL),
@@ -74,6 +81,10 @@ export function metrics(over: Partial<ModelMetrics> = {}): ModelMetrics {
   }
 }
 
+/**
+ * 构造空调模型测试夹具。
+ * @param over 需要覆盖的字段
+ */
 export function model(over: Partial<AcModel> = {}): AcModel {
   return {
     id: 'm1',
@@ -100,6 +111,10 @@ export function model(over: Partial<AcModel> = {}): AcModel {
   }
 }
 
+/**
+ * 构造单条折外预测结果夹具。
+ * @param over 需要覆盖的字段
+ */
 export function prediction(
   over: Partial<ModelPrediction> = {},
 ): ModelPrediction {
@@ -115,6 +130,11 @@ export function prediction(
   }
 }
 
+/**
+ * 构造折外预测分页结果夹具。
+ * @param items 当前页预测记录
+ * @param total 总条数，缺省取当前页条数
+ */
 export function predictionPage(
   items: ModelPrediction[],
   total: number | null = null,
@@ -122,7 +142,10 @@ export function predictionPage(
   return { items, page: 1, size: 20, total: total ?? items.length }
 }
 
-/** 一台机组的当下读数。⚠ 缺测传 null，别传 0。 */
+/**
+ * 构造单台机组的实时读数夹具（缺测值应传入 null）。
+ * @param over 需要覆盖的字段
+ */
 export function liveUnit(
   over: Partial<AcUnitLiveReading> = {},
 ): AcUnitLiveReading {
@@ -142,6 +165,11 @@ export function liveUnit(
   }
 }
 
+/**
+ * 构造房间实时读数集合夹具。
+ * @param units 机组实时读数列表
+ * @param over 需要覆盖的字段
+ */
 export function liveReadings(
   units: AcUnitLiveReading[] = [liveUnit()],
   over: Partial<RoomLiveReadings> = {},

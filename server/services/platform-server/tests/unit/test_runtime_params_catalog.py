@@ -1,8 +1,4 @@
-"""参数目录的自洽性：键、访问器、范围与写权限码必须两两对得上。
-
-⚠ 目录写歪不会有任何报错：`read` 指到另一个字段上时，界面照样显示一个数，
-只是那个数与它旁边的说明毫无关系，而运维会照着说明去调它。
-"""
+"""运行参数目录的键映射、作用域划分、范围边界与写权限一致性测试。"""
 
 from typing import Any
 
@@ -28,7 +24,7 @@ from platform_server.apps.runtime_params.catalog import env_name_of
 from platform_server.apps.runtime_params.services import param_service
 from platform_server.settings import PUBLISH_MAX_ITEMS_CEILING, Settings
 
-PLACEHOLDER = "catalog-test"
+PLACEHOLDER = "catalog-test"  # 配置字段占位值
 
 
 def base_fields() -> dict[str, Any]:
@@ -64,27 +60,30 @@ def build_settings(**overrides: Any) -> Settings:
 def test_the_dashboard_section_is_written_with_the_dashboard_edit_code() -> (
     None
 ):
+    """验证大屏参数分组绑定大屏编辑权限码。"""
     written = catalog.SECTION_WRITE_CODES[catalog.SECTION_DASHBOARD]
     assert written == DASHBOARD_EDIT
 
 
 def test_the_restated_view_code_matches_the_dashboard_module() -> None:
+    """验证参数目录复述的大屏查看权限码与模块定义一致。"""
     assert catalog.DASHBOARD_VIEW == DASHBOARD_VIEW
 
 
 def test_the_restated_collect_codes_match_the_collect_module() -> None:
+    """验证参数目录复述的采集权限码与模块定义一致。"""
     assert catalog.COLLECT_MANAGE == COLLECT_MANAGE
     assert catalog.COLLECT_VIEW == COLLECT_VIEW
 
 
 def test_the_collect_scope_is_written_with_the_collect_manage_code() -> None:
-    # ⚠ 写码已不止一个，路由按 scope 拆开；分组配错码 = 拿大屏的码改采集参数
+    """验证采集作用域分组均绑定采集管理权限码。"""
     for name in catalog.COLLECT_SCOPE:
         assert catalog.SECTION_WRITE_CODES[name] == COLLECT_MANAGE
 
 
 def test_the_scopes_partition_the_catalog() -> None:
-    # 一个分组恰好落在一条路由上：落两条是双份写码，落零条是永远改不了
+    """验证各作用域与模块路由完整且不重复地覆盖全部参数分组。"""
     scoped = [
         *catalog.DASHBOARD_SCOPE,
         *catalog.COLLECT_SCOPE,
@@ -96,19 +95,19 @@ def test_the_scopes_partition_the_catalog() -> None:
 
 
 def test_the_restated_dataset_codes_match_the_dataset_module() -> None:
+    """验证参数目录复述的台账权限码与模块定义一致。"""
     assert catalog.DATASET_MANAGE == DATASET_MANAGE
     assert catalog.DATASET_VIEW == DATASET_VIEW
 
 
 def test_the_dataset_scope_is_written_with_the_dataset_manage_code() -> None:
+    """验证台账作用域分组均绑定台账管理权限码。"""
     for name in catalog.DATASET_SCOPE:
         assert catalog.SECTION_WRITE_CODES[name] == DATASET_MANAGE
 
 
 def test_every_dataset_spec_reads_the_field_that_its_key_names() -> None:
-    # ⚠ 台账组的消费者**在本进程**（worker 的采集循环），故 `read` 必须真指到
-    # 配置对象上的同名字段：指歪了界面照样显示一个数，只是那个数与它旁边的
-    # 说明毫无关系，而采集器跑的是另一个
+    """验证台账参数项读取器对应配置对象上的同名字段。"""
     settings = build_settings()
     mismatched = [
         spec.key
@@ -120,8 +119,7 @@ def test_every_dataset_spec_reads_the_field_that_its_key_names() -> None:
 
 
 def test_the_dataset_switch_is_dangerous_in_the_off_direction() -> None:
-    # ⚠ 危险方向是**关**：关掉之后水位停在原地、完全没有报错，而那段时间的桶
-    # 不会自己补回来
+    """验证台账采集开关的危险方向为关闭。"""
     spec = catalog.spec_of(catalog.SECTION_DATASET, "dataset_enabled")
     assert spec is not None
     assert spec.danger == catalog.DANGER_OFF
@@ -129,9 +127,7 @@ def test_the_dataset_switch_is_dangerous_in_the_off_direction() -> None:
 
 
 def test_the_retention_switch_is_dangerous_in_the_on_direction() -> None:
-    # ⚠ 与采集开关**方向相反**：那一项关掉才危险，这一项**打开**才危险——打开
-    # 之后开始按保留天数真实删除，删掉的行找不回来。照抄另一个开关的取值等于
-    # 把二次确认弹在安全的那一侧
+    """验证台账保留清理开关的危险方向为开启。"""
     spec = catalog.spec_of(catalog.SECTION_DATASET, "dataset_retention_enabled")
     assert spec is not None
     assert spec.danger == catalog.DANGER_ON
@@ -142,7 +138,7 @@ def test_the_retention_switch_is_dangerous_in_the_on_direction() -> None:
 
 
 def test_the_retention_period_stays_inside_what_its_lease_can_outlive() -> None:
-    # ⚠ 租约只在每一趟醒来时续期：周期上限超过 TTL 就是每一趟都先丢租约
+    """验证台账保留周期上限小于其租约有效期。"""
     spec = catalog.spec_of(
         catalog.SECTION_DATASET, "dataset_retention_interval_s"
     )
@@ -151,7 +147,7 @@ def test_the_retention_period_stays_inside_what_its_lease_can_outlive() -> None:
 
 
 def test_the_dataset_env_names_are_the_ones_the_design_doc_lists() -> None:
-    # 界面上给运维看的变量名要与 .env 里那几行逐字相同
+    """验证台账分组推导出的环境变量名集合与契约一致。"""
     names = {
         env_name_of(spec)
         for spec in catalog.specs_of(catalog.SECTION_DATASET) or ()
@@ -170,6 +166,7 @@ def test_the_dataset_env_names_are_the_ones_the_design_doc_lists() -> None:
 
 
 def test_every_section_has_a_write_code() -> None:
+    """验证每个参数分组都登记了写权限码。"""
     missing = [
         name
         for name in catalog.sections()
@@ -179,8 +176,7 @@ def test_every_section_has_a_write_code() -> None:
 
 
 def test_every_dashboard_spec_reads_the_field_that_its_key_names() -> None:
-    # 采集/归档分组不在此列：它们的消费者在 collector-server，`read` 回的是
-    # 出厂值常量，对应字段根本不在本进程的 Settings 上
+    """验证大屏参数项读取器对应配置对象上的同名字段。"""
     settings = build_settings()
     mismatched = [
         spec.key
@@ -192,8 +188,7 @@ def test_every_dashboard_spec_reads_the_field_that_its_key_names() -> None:
 
 
 def test_every_collect_spec_names_the_collector_env_var() -> None:
-    # 采集/归档的键住在 collector-server 上：环境变量名必须显式给出
-    # （COLLECT_*），否则界面会指着不存在的 PLATFORM_* 变量让运维去对 .env
+    """验证采集参数项显式声明 COLLECT_ 前缀的环境变量名。"""
     unnamed = [
         spec.key
         for name in catalog.COLLECT_SCOPE
@@ -205,6 +200,7 @@ def test_every_collect_spec_names_the_collector_env_var() -> None:
 
 
 def test_every_default_sits_inside_the_declared_range() -> None:
+    """验证所有参数默认值均落在声明的上下界之内。"""
     settings = build_settings()
     outside = [
         spec.key
@@ -215,6 +211,7 @@ def test_every_default_sits_inside_the_declared_range() -> None:
 
 
 def test_every_spec_declares_a_usable_range() -> None:
+    """验证所有参数项声明的下界严格小于上界。"""
     inverted = [
         spec.key for spec in _all_specs() if spec.minimum >= spec.maximum
     ]
@@ -222,6 +219,7 @@ def test_every_spec_declares_a_usable_range() -> None:
 
 
 def test_every_spec_names_the_section_that_holds_it() -> None:
+    """验证每个参数项的 section 字段与其所属分组一致。"""
     stray = [
         spec.key
         for name in catalog.sections()
@@ -232,18 +230,20 @@ def test_every_spec_names_the_section_that_holds_it() -> None:
 
 
 def test_the_env_name_carries_the_service_prefix() -> None:
+    """验证平台参数环境变量名携带 PLATFORM_ 前缀。"""
     spec = catalog.spec_of(catalog.SECTION_DASHBOARD, "publish_window_ms")
     assert spec is not None
     assert catalog.env_name_of(spec) == "PLATFORM_PUBLISH_WINDOW_MS"
 
 
 def test_a_secret_field_is_not_in_the_catalog() -> None:
-    # 没登记的键既不可读也不可写，密钥因此天然被排除，不需要另写排除逻辑
+    """验证密钥字段不会暴露在运行参数目录中。"""
     found = catalog.spec_of(catalog.SECTION_DASHBOARD, "edge_signing_secret")
     assert found is None
 
 
 def test_an_unregistered_section_has_no_specs() -> None:
+    """验证未登记分组查询返回 None。"""
     assert catalog.specs_of("opcua") is None
 
 
@@ -257,26 +257,26 @@ def _all_specs() -> list[catalog.ParamSpec]:
 
 
 def test_the_frame_size_ceiling_is_refused_at_startup() -> None:
-    # ⚠ 只在 hint 里写一句「别超过 hub」不算校验：超了是 hub 那边 413 丢整批，
-    # 现场表现成「大屏少了一半点位」，排查要一路走到 realtime-hub 里去
+    """验证单帧上限超过允许阈值时配置校验失败。"""
     with pytest.raises(ValidationError):
         build_settings(publish_max_items=PUBLISH_MAX_ITEMS_CEILING + 1)
 
 
 def test_a_frame_size_at_the_ceiling_still_starts() -> None:
+    """验证单帧上限等于允许阈值时配置校验通过。"""
     settings = build_settings(publish_max_items=PUBLISH_MAX_ITEMS_CEILING)
     assert settings.publish_max_items == PUBLISH_MAX_ITEMS_CEILING
 
 
 def test_the_frame_size_ceiling_matches_the_catalog_bound() -> None:
-    # 两处各写死一个数就会漂：界面放行的值会被启动校验挡在门外
+    """验证目录声明的单帧上限与配置常量一致。"""
     spec = catalog.spec_of(catalog.SECTION_DASHBOARD, "publish_max_items")
     assert spec is not None
     assert spec.maximum == PUBLISH_MAX_ITEMS_CEILING
 
 
 def test_the_plan_refresh_knob_takes_effect_without_a_restart() -> None:
-    # 采集器每次判定要不要重拉计划都读覆盖值，标成「需重启」会让运维白白重启
+    """验证计划刷新间隔参数标注为即时生效。"""
     spec = catalog.spec_of(catalog.SECTION_COLLECT, "plan_refresh_interval_s")
     assert spec is not None
     assert spec.tier == catalog.TIER_INSTANT
@@ -285,6 +285,10 @@ def test_the_plan_refresh_knob_takes_effect_without_a_restart() -> None:
 def test_collect_defaults_follow_the_deployment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证采集与归档参数默认值读取部署环境变量。
+
+    Args: monkeypatch。
+    """
     monkeypatch.setenv("COLLECT_SNAPSHOT_TTL_S", "94")
     monkeypatch.setenv("COLLECT_ARCHIVE_ENABLED", "false")
     settings = build_settings()
@@ -308,6 +312,10 @@ def test_collect_defaults_follow_the_deployment(
 def test_module_defaults_and_permissions(
     section: str, key: str, code: str
 ) -> None:
+    """验证各业务模块参数默认值读取与写权限码绑定。
+
+    Args: section, key, code。
+    """
     spec = catalog.spec_of(section, key)
     assert spec
     assert spec.read(build_settings()) == getattr(build_settings(), key)
@@ -324,7 +332,10 @@ def test_module_defaults_and_permissions(
 def test_hvac_intervals_cannot_reach_or_exceed_lease_ttl(
     key: str, value: float
 ) -> None:
-    """续租仅在每拍醒来时发生，周期达到租约 TTL 会系统性丢拍。"""
+    """验证暖通周期参数达到或超过租约有效期时被拒绝。
+
+    Args: key, value。
+    """
     settings = build_settings()
     with pytest.raises(ValidationFailed) as error:
         param_service._apply(settings, {key: value})
@@ -334,10 +345,17 @@ def test_hvac_intervals_cannot_reach_or_exceed_lease_ttl(
 def test_apply_reuses_startup_collector_defaults_without_reading_env(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """异步请求校验参数时不得重新构造 CollectorDefaults 或读取 .env。"""
+    """验证参数应用复用启动期采集默认值而不重复读取环境。
+
+    Args: monkeypatch。
+    """
     settings = build_settings()
 
     def forbid_reread(*_args: object, **_kwargs: object) -> object:
+        """在被误调用时立即失败的守卫替身。
+
+        Args: _args, _kwargs。
+        """
         raise AssertionError("禁止在请求期重新读取 CollectorDefaults")
 
     monkeypatch.setattr(

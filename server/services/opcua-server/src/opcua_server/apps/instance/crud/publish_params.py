@@ -1,4 +1,4 @@
-"""值推送参数版本记录的数据库读写（仅操作 `opcua` schema）。"""
+"""提供值推送参数版本记录的读写能力。"""
 
 from typing import Any
 
@@ -9,14 +9,14 @@ from opcua_server.apps.instance.models.publish_param_change import (
     OpcuaPublishParamChange,
 )
 
-_LOCK_NAMESPACE = 38193
-_LOCK_KEY = 1
+_LOCK_NAMESPACE = 38193  # 参数写入锁命名空间
+_LOCK_KEY = 1  # 参数写入锁键
 
 
 async def read_latest(
     session: AsyncSession, *, should_lock: bool = False
 ) -> tuple[int, dict[str, Any]]:
-    """读取最新版本号与稀疏覆盖字典；写入前加事务级咨询锁。
+    """读取最新参数版本号与覆盖配置，支持按需互斥锁定。
 
     Args: session, should_lock。
     """
@@ -43,7 +43,7 @@ async def read_latest(
 async def append(
     session: AsyncSession, overrides: dict[str, Any], actor_id: str
 ) -> int:
-    """追加一条参数变更记录并返回新版本号。
+    """追加参数变更记录并返回新版本号。
 
     Args: session, overrides, actor_id。
     """

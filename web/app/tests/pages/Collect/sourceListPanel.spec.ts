@@ -9,6 +9,10 @@ import SourceListPanel from '@/pages/Collect/components/SourceListPanel.vue'
 enableAutoUnmount(afterEach)
 beforeEach(() => setActivePinia(createPinia()))
 
+/**
+ * 构造指定序号的测试数据源对象。
+ * @param index 数据源序号
+ */
 function source(index: number): CollectSource {
   return {
     id: `s${index}`,
@@ -38,6 +42,7 @@ function source(index: number): CollectSource {
   }
 }
 
+/** 验证列表头部计数徽标显示总条数而非当前页条数。 */
 it('计数徽标给总数，不是本页条数', () => {
   const wrapper = mount(SourceListPanel, {
     props: {

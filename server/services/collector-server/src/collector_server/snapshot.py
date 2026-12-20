@@ -1,8 +1,4 @@
-"""Redis 快照面：一个数据源一个哈希键。
-
-键名的唯一真源是 `collectwire`，读侧 platform-publisher 用同一份（ADR-0017）。
-零业务逻辑——编码归 sink，本模块只搬字符串并统一收敛 Redis 异常。
-"""
+"""提供数据源实时快照的读写、续期与字段清理能力。"""
 
 from collections.abc import Mapping, Sequence
 from itertools import batched
@@ -19,11 +15,13 @@ from lib.errors import DependencyUnavailable
 from lib.logging import get_logger
 
 _logger = get_logger("collect.snapshot")
-FIELD_SCAN_CHUNK = 256
+FIELD_SCAN_CHUNK = 256  # 单次扫描快照字段的建议数量
 
+# 校验租约属主前置片段
 _CHECK_OWNER = """
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 """
+# 校验租约后批量写入快照与属主脚本
 _WRITE_SCRIPT = _CHECK_OWNER + """
 local fields, owners = {}, {}
 for at = 3, #ARGV, 3 do
@@ -40,6 +38,7 @@ redis.call('EXPIRE', KEYS[2], ARGV[2])
 redis.call('EXPIRE', KEYS[3], ARGV[2])
 return 1
 """
+# 校验租约后变更快照与属主脚本
 _MUTATE_SCRIPT = _CHECK_OWNER + """
 for at = 2, 3 do
     redis.call(ARGV[2], KEYS[at], unpack(ARGV, 3))
@@ -49,10 +48,12 @@ return 1
 
 
 class SnapshotStore(Protocol):
-    """快照写入面。真实现打 Redis，测试用进程内假件。"""
+    """定义实时快照存储读写与维护协议。"""
 
     @property
-    def lease_token(self) -> str | None: ...
+    def lease_token(self) -> str | None:
+        """返回当前实例的租约令牌。"""
+        ...
 
     async def write_many(
         self,
@@ -60,7 +61,12 @@ class SnapshotStore(Protocol):
         *,
         ttl_s: int,
         lease_token: str | None = None,
-    ) -> None: ...
+    ) -> None:
+        """批量写入各数据源快照读数与属主标记。
+
+        Args: batch, ttl_s, lease_token。
+        """
+        ...
 
     async def touch(
         self,
@@ -68,11 +74,15 @@ class SnapshotStore(Protocol):
         *,
         ttl_s: int,
         lease_token: str | None = None,
-    ) -> None: ...
+    ) -> None:
+        """为指定数据源快照续期。Args: source_ids, ttl_s, lease_token。"""
+        ...
 
     async def drop(
         self, source_id: UUID, *, lease_token: str | None = None
-    ) -> None: ...
+    ) -> None:
+        """删除指定数据源的快照数据。Args: source_id, lease_token。"""
+        ...
 
     async def retain_fields(
         self,
@@ -80,23 +90,29 @@ class SnapshotStore(Protocol):
         point_codes: frozenset[str],
         *,
         lease_token: str | None = None,
-    ) -> None: ...
+    ) -> None:
+        """仅保留指定点位字段并清理其余已停采字段。
 
-    async def ping(self) -> bool: ...
+        Args: source_id, point_codes, lease_token。
+        """
+        ...
 
-    async def close(self) -> None: ...
+    async def ping(self) -> bool:
+        """检测快照存储连通性。"""
+        ...
+
+    async def close(self) -> None:
+        """关闭快照存储连接资源。"""
+        ...
 
 
 class RedisSnapshotStore:
-    """Redis 哈希实现。"""
+    """提供基于远端键值存储的实时快照读写实现。"""
 
     def __init__(
         self, *, url: str, lease: RedisLease, timeout_s: float = 1.0
     ) -> None:
-        """按连接串初始化。
-
-        Args: url, lease, timeout_s。
-        """
+        """初始化实时快照存储客户端。Args: url, lease, timeout_s。"""
         # pyright: ignore 的理由 —— redis-py 的 from_url 形参标成 Unknown
         self._client: Redis = (
             Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
@@ -110,7 +126,7 @@ class RedisSnapshotStore:
 
     @property
     def lease_token(self) -> str | None:
-        """当前副本的租约令牌。是否仍持有由 Redis 校验。"""
+        """返回当前实例关联的租约令牌。"""
         return self._lease.token
 
     async def write_many(
@@ -120,7 +136,10 @@ class RedisSnapshotStore:
         ttl_s: int,
         lease_token: str | None = None,
     ) -> None:
-        """在一个往返内写入各数据源的读数与逐点位属主。"""
+        """批量写入各数据源快照读数及属主标记。
+
+        Args: batch, ttl_s, lease_token。
+        """
         token = lease_token if lease_token is not None else self.lease_token
         if token is None or not batch:
             return
@@ -144,7 +163,10 @@ class RedisSnapshotStore:
         ttl_s: int,
         lease_token: str | None = None,
     ) -> None:
-        """给已有的快照和属主一起续期。"""
+        """为指定数据源快照及其属主记录续期。
+
+        Args: source_ids, ttl_s, lease_token。
+        """
         token = lease_token if lease_token is not None else self.lease_token
         if token is None or not source_ids:
             return
@@ -158,7 +180,10 @@ class RedisSnapshotStore:
     async def drop(
         self, source_id: UUID, *, lease_token: str | None = None
     ) -> None:
-        """删除不再采集的数据源快照与属主。"""
+        """删除不再采集的数据源快照及属主记录。
+
+        Args: source_id, lease_token。
+        """
         token = lease_token if lease_token is not None else self.lease_token
         if token is not None:
             await self._mutate(source_id, (token, "DEL"))
@@ -170,7 +195,10 @@ class RedisSnapshotStore:
         *,
         lease_token: str | None = None,
     ) -> None:
-        """扫描停采字段；只在 Redis 仍认同当前租约时删除。"""
+        """扫描并删除指定数据源中已停采的点位字段。
+
+        Args: source_id, point_codes, lease_token。
+        """
         token = lease_token if lease_token is not None else self.lease_token
         if token is None:
             return
@@ -189,7 +217,7 @@ class RedisSnapshotStore:
                 return
 
     async def _mutate(self, source_id: UUID, args: Sequence[str]) -> bool:
-        """在同一条命令核对租约并修改两份哈希。Args: source_id, args。"""
+        """在租约校验通过时原子变更快照及属主记录。Args: source_id, args。"""
         pipeline = self._client.pipeline(transaction=False)
         self._enqueue(pipeline, _MUTATE_SCRIPT, source_id, args)
         answer: list[object] = await self._run(pipeline.execute())
@@ -202,7 +230,10 @@ class RedisSnapshotStore:
         source_id: UUID,
         args: Sequence[str | int],
     ) -> None:
-        """添加受租约约束的命令。Args: pipeline, script, source_id, args。"""
+        """向命令管线追加受租约校验约束的快照操作。
+
+        Args: pipeline, script, source_id, args。
+        """
         # pyright: ignore 的理由 —— redis-py 的命令形参标成 Unknown
         pipeline.execute_command(  # pyright: ignore[reportUnknownMemberType]
             "EVAL",
@@ -215,7 +246,7 @@ class RedisSnapshotStore:
         )
 
     async def ping(self) -> bool:
-        """连通性自检。不抛，供探针复用。"""
+        """执行快照存储连通性自检。"""
         try:
             await self._client.ping()  # pyright: ignore[reportUnknownMemberType]
         except RedisError as error:
@@ -224,11 +255,12 @@ class RedisSnapshotStore:
         return True
 
     async def close(self) -> None:
-        """关闭连接池。"""
+        """关闭快照存储连接资源。"""
         await self._client.aclose()
 
     @staticmethod
     async def _run(awaitable: Any) -> Any:
+        """执行底层存储操作并统一转换依赖不可用异常。Args: awaitable。"""
         try:
             return await awaitable
         except RedisError as error:

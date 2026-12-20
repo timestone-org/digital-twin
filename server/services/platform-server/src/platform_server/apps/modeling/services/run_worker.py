@@ -1,9 +1,4 @@
-"""运行任务的消费循环，与其它几条并行跑在同一个 worker 进程里。
-
-循环骨架与 `ac_model_worker.py` 同构（取 → 认领 → 处理 → 确认，确认只在处理
-走完之后）；差异只在消息形状与处理体。⚠ 消费者必须自己幂等：队列是
-at-least-once（docs/agents/runtime-resilience.md §5）。
-"""
+"""提供建模运行任务的后台消费与生命周期协调能力。"""
 
 import asyncio
 import uuid
@@ -46,39 +41,32 @@ from platform_server.apps.modeling.services.workflow_publication import (
 
 _logger = get_logger("platform.modeling.worker")
 
-_MINUTE_S = 60
+_MINUTE_S = 60  # 每分钟秒数
 
 
 def _utc_now() -> datetime:
+    """获取当前 UTC 时间。"""
     return datetime.now(UTC)
 
 
 def business_offset_minutes(zone: ZoneInfo, moment: datetime) -> int:
-    """业务时区在某一时刻相对 UTC 的分钟偏移。
-
-    ⚠ 时间特征按 UTC 算会整体偏 8 小时，且不报任何错。
-    Args: zone, moment。
-    """
+    """计算指定时刻下业务时区相对 UTC 的分钟偏移。Args: zone, moment。"""
     offset = moment.astimezone(zone).utcoffset()
     return 0 if offset is None else int(offset.total_seconds() // _MINUTE_S)
 
 
 @dataclass(frozen=True)
 class RunConsumerOptions:
-    """消费循环的节奏参数。"""
+    """定义运行任务消费者的调度与依赖配置。"""
 
     target: StreamGroup
     prefetch: int
     block_ms: int
     claim_idle_ms: int
     node_timeout_s: float
-    #: 业务时区。⚠ 偏移每次运行现算：worker 一跑几个月，启动时冻住的偏移
-    #: 在夏令时切换后让时间特征整体偏一小时
-    business_zone: ZoneInfo
-    #: 每条流水线留几次运行的节点级明细
-    keep_per_pipeline: int
-    #: 二进制产物的落脚处。缺省「没有」——纯 JSON 那些算子一个字节都不产
-    store: ObjectStore | None = None
+    business_zone: ZoneInfo  # 业务时区
+    keep_per_pipeline: int  # 每条流水线保留的明细运行数
+    store: ObjectStore | None = None  # 二进制产物存储
     bdm_connection: BdmConnection | None = None
     hvac_reader: AcSourceReader | None = None
     stale_after_s: float = 3600
@@ -86,11 +74,7 @@ class RunConsumerOptions:
 
 
 class RunConsumer:
-    """从流里取运行任务、跑完、确认。
-
-    ⚠ 关停顺序是「停止取新消息 → 跑完手上这条 → 退出」，绝不能跑到一半就退
-    且已经确认（docs/agents/runtime-resilience.md §8）。
-    """
+    """消费建模运行队列任务并协调执行、发布与产物收敛。"""
 
     def __init__(
         self,
@@ -100,6 +84,7 @@ class RunConsumer:
         pool: NodePool,
         options: RunConsumerOptions,
     ) -> None:
+        """初始化运行任务消费者。Args: sessions, stream, pool, options。"""
         self._sessions = sessions
         self._stream = stream
         self._pool = pool
@@ -109,14 +94,11 @@ class RunConsumer:
         self._idle.set()
 
     def stop(self) -> None:
-        """不再取新消息。手上这条仍然跑完。"""
+        """通知消费者停止拉取新消息。"""
         self._is_stopping = True
 
     async def drain(self, timeout_s: float) -> None:
-        """等手上那条跑完，超时就放弃等待（消息没确认，会被别人认领回去）。
-
-        Args: timeout_s。
-        """
+        """等待当前处理中的任务在时限内完成。Args: timeout_s。"""
         try:
             async with asyncio.timeout(timeout_s):
                 await self._idle.wait()
@@ -127,7 +109,7 @@ class RunConsumer:
             )
 
     async def run(self) -> None:
-        """常驻循环。⚠ 偶发错误记录后继续，否则一次抖动会让循环永久停止。"""
+        """启动消费者主循环直至收到停止信号。"""
         await self._stream.ensure_group(self._options.target)
         _logger.info(
             "modeling_worker_started",
@@ -139,7 +121,7 @@ class RunConsumer:
             await self._tick()
 
     async def _tick(self) -> None:
-        """取一批消息并逐条处理；取不到就是一次空转。"""
+        """拉取一批任务消息并逐条处理。"""
         try:
             entries = await self._fetch()
         except DependencyUnavailable as error:
@@ -150,7 +132,6 @@ class RunConsumer:
             return
         for entry in entries:
             if self._is_stopping:
-                # 没确认的消息留在待确认表里，由别的消费者认领回去
                 return
             try:
                 await self._handle(entry)
@@ -163,7 +144,7 @@ class RunConsumer:
                 )
 
     async def _fetch(self) -> list[StreamEntry]:
-        """先认领滞留的，再取新的（at-least-once 不能靠运气）。"""
+        """获取滞留或新增的待处理消息。"""
         options = self._options
         claimed = await self._stream.claim_stale(
             options.target,
@@ -177,10 +158,7 @@ class RunConsumer:
         )
 
     async def _handle(self, entry: StreamEntry) -> None:
-        """处理一条消息：恢复链路 → 跑 → 确认。
-
-        Args: entry。
-        """
+        """解码并处理单条队列消息，完成后确认消息。Args: entry。"""
         self._idle.clear()
         message = run_queue.decode(entry.fields)
         token = bind_log_context(
@@ -195,21 +173,13 @@ class RunConsumer:
                 )
             elif not await self._process(message):
                 return
-            # ⚠ 确认只在处理走完之后：放进 finally 会把宽限期到点被取消的那条
-            # 当成跑完了确认掉，而 drain 的约定恰恰是「没确认，会被认领回去」
             await self._stream.ack(self._options.target, entry.entry_id)
         finally:
             reset_log_context(token)
             self._idle.set()
 
     async def _process(self, message: run_queue.RunMessage) -> bool:
-        """跑一次运行，回这条消息能不能确认。
-
-        ⚠ 编排抛到这里说明终态没落上（认领或收尾时依赖不可用）：确认了就再没有
-        人收尾，所以留着等重新认领。心跳陈旧前重新认领只会判 busy，超过后落
-        `failed`，最坏约 `stale_after_s`。
-        Args: message。
-        """
+        """执行单次运行并返回消息是否可确认。Args: message。"""
         options = self._options
         try:
             report = await execute_run(
@@ -248,12 +218,7 @@ class RunConsumer:
         return True
 
     async def _converge(self, pipeline_id: uuid.UUID | None) -> None:
-        """跑完一次就把这条流水线的老明细与老产物收敛掉。
-
-        ⚠ 收敛失败**不影响这次运行的结论**：运行已经落终态了，清理只是省地方。
-        为一次存储抖动把运行判失败，会让用户重跑一次一模一样的训练。
-        Args: pipeline_id。
-        """
+        """按保留策略清理流水线的历史运行明细与产物。Args: pipeline_id。"""
         if pipeline_id is None:
             return
         try:
@@ -275,12 +240,7 @@ class RunConsumer:
 def _log_report(
     message: run_queue.RunMessage, outcome: str, status: str
 ) -> None:
-    """按这一次运行真实的去向记一条日志。
-
-    ⚠ 跑完 / 中断 / 孤儿必须是三个 event：混成一条，被中断的运行在日志里与
-    跑通的一模一样。
-    Args: message, outcome, status。
-    """
+    """按运行结果类型记录结构化日志。Args: message, outcome, status。"""
     run_id = str(message.run_id)
     if outcome == RUN_DONE:
         _logger.info(

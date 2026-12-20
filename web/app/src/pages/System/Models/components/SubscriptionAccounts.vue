@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 供应商详情中的订阅账号登录卡片（ADR-0041）。 */
+/** @fileoverview 供应商详情中的订阅账号登录卡片容器。 */
 import { DtCard } from '@dt/ui'
 
 import type { SubscriptionAccount } from '../scripts/subscriptions'
@@ -11,7 +11,6 @@ const emit = defineEmits<{ changed: [] }>()
 </script>
 
 <template>
-  <!-- 切换供应商时保留各自正在进行的设备码登录。 -->
   <DtCard
     v-for="account in accounts"
     v-show="account.ref === selectedId"

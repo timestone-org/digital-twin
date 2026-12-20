@@ -1,8 +1,4 @@
-"""压缩任务的投递时机。
-
-⚠ 守一条底线：任务只在请求事务提交之后才进流。先投的话 worker 读到的是提交前
-的库，会把新素材当成已删，或把待重压的档当成已压好，而消息已被确认，无人再管。
-"""
+"""验证压缩任务仅在事务提交完成后投递至队列。"""
 
 import datetime as dt
 import uuid
@@ -22,9 +18,9 @@ from platform_server.apps.assets.api import assets, replacement
 from platform_server.apps.assets.schemas import AssetOut
 from platform_server.deps import get_stream
 
-ASSET_ID = uuid.UUID("0192f0aa-0000-7000-8000-000000000002")
-ASSET_URL = f"/api/v1/platform/assets/{ASSET_ID}"
-SETTINGS = SimpleNamespace(
+ASSET_ID = uuid.UUID("0192f0aa-0000-7000-8000-000000000002")  # 测试素材 ID
+ASSET_URL = f"/api/v1/platform/assets/{ASSET_ID}"  # 测试素材接口路径
+SETTINGS = SimpleNamespace(  # 测试队列与实例配置
     assetcompress_stream="stream",
     assetcompress_group="group",
     app_instance="instance",
@@ -33,17 +29,18 @@ SETTINGS = SimpleNamespace(
 
 @dataclass
 class Timeline:
-    """按发生顺序记下提交与投递。"""
+    """按发生顺序记录提交、回滚与投递事件的替身。"""
 
     events: list[str] = field(default_factory=list[str])
 
     async def publish(self, stream: str, fields: dict[str, str]) -> str:
+        """记录一次投递事件。Args: stream, fields。"""
         del fields
         self.events.append("publish")
         return stream
 
     async def session(self) -> AsyncIterator[Any]:
-        """与 `lib.db.Database.session` 同构：提交之后才跑钩子。"""
+        """模拟数据库会话并在退出后触发提交钩子。"""
         session = SimpleNamespace(info={})
         try:
             yield session
@@ -55,6 +52,7 @@ class Timeline:
 
 
 def saved_model() -> AssetOut:
+    """构造测试用模型素材响应对象。"""
     return AssetOut(
         id=ASSET_ID,
         ref=f"asset:{ASSET_ID}",
@@ -70,7 +68,7 @@ def saved_model() -> AssetOut:
 
 
 def build_client(timeline: Timeline) -> httpx.AsyncClient:
-    """只挂素材路由的应用：会话与流换成记账的替身。"""
+    """构造注入记账替身的异步测试客户端。Args: timeline。"""
     application = FastAPI()
     application.include_router(assets.router)
     application.include_router(replacement.router)
@@ -91,10 +89,12 @@ def build_client(timeline: Timeline) -> httpx.AsyncClient:
 
 
 async def _saved(*_args: object, **_kwargs: object) -> AssetOut:
+    """返回预设素材对象。Args: _args, _kwargs。"""
     return saved_model()
 
 
 async def _refused(*_args: object, **_kwargs: object) -> AssetOut:
+    """模拟事务执行失败。Args: _args, _kwargs。"""
     raise RuntimeError("事务里出了事")
 
 
@@ -111,6 +111,7 @@ async def test_a_job_is_published_only_after_the_commit(
     url: str,
     body: dict[str, str] | None,
 ) -> None:
+    """验证仅在事务提交后发布。Args: monkeypatch, service, url, body。"""
     timeline = Timeline()
     monkeypatch.setattr(assets, service, _saved)
 
@@ -124,6 +125,7 @@ async def test_a_job_is_published_only_after_the_commit(
 async def test_a_rolled_back_transaction_publishes_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证事务回滚时不发布压缩任务。Args: monkeypatch。"""
     timeline = Timeline()
     monkeypatch.setattr(assets, "finalize_upload", _refused)
 
@@ -137,6 +139,7 @@ async def test_a_rolled_back_transaction_publishes_nothing(
 async def test_a_replacement_is_published_after_its_own_transaction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证内容替换完成后发布压缩任务。Args: monkeypatch。"""
     timeline = Timeline()
     monkeypatch.setattr(replacement, "replace_content", _saved)
 

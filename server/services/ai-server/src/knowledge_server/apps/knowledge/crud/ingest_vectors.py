@@ -64,6 +64,7 @@ async def has_legacy_vectors(session: AsyncSession, base: uuid.UUID) -> bool:
     )
 
 
+# 写入原索引表的 SQL 语句
 _ORIGINAL = text("""
           WITH copied AS (
             INSERT INTO knowledge.kb_chunk_embeddings
@@ -79,6 +80,7 @@ _ORIGINAL = text("""
             RETURNING 1
           ) SELECT count(*) FROM copied
         """)
+# 写入代次索引表的 SQL 语句
 _GENERATION = text("""
           WITH copied AS (
             INSERT INTO knowledge.kb_generation_embeddings
@@ -136,7 +138,7 @@ async def discard(
 ) -> None:
     """仅清理本轮暂存。
 
-    Args: session, document, attempt。
+    Args: session, document, attempt, dimensions。
     """
     statement = text(
         "DELETE FROM knowledge.kb_ingest_vectors "

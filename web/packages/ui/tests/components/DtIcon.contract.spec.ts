@@ -1,9 +1,4 @@
-/**
- * @fileoverview 锁住图标注册契约：名字都登记过，图形都画在视框内。
- * ⚠ 传给 DtIcon 一个未登记的名字，typecheck 与 lint 双双放行、控制台无声，
- * 图标位置只是空着；画出视框的路径同样无声，只是边缘被裁掉一条。
- * 这个文件是两者唯一的防线。
- */
+/** @fileoverview DtIcon 图标注册表完整性与视框几何边界契约测试。 */
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -13,12 +8,14 @@ import { describe, expect, it } from 'vitest'
 import DtIcon from '../../src/components/DtIcon/DtIcon.vue'
 import { ICONS, isIconName } from '../../src/components/DtIcon/registry'
 
-// ⚠ 用 cwd 而不是 import.meta.url：happy-dom 环境下后者不是 file: URL
-const WORKSPACE = process.cwd()
-const SEARCH_ROOTS = ['app/src', 'packages']
-// 只收字面量 name；`:name="expr"` 是绑定，取值在运行时才知道，扫不到也不该扫
-const NAME_PATTERN = /(?<![:\w-])name="([a-z0-9-]+)"/g
+const WORKSPACE = process.cwd() // 当前扫描工作目录
+const SEARCH_ROOTS = ['app/src', 'packages'] // 模板扫描根目录列表
+const NAME_PATTERN = /(?<![:\w-])name="([a-z0-9-]+)"/g // 字面量图标名称匹配正则
 
+/**
+ * 递归收集目录下的所有 Vue 文件路径。
+ * @param dir 待遍历的目录路径
+ */
 function collectVueFiles(dir: string): string[] {
   const found: string[] = []
   for (const entry of readdirSync(dir)) {
@@ -33,7 +30,7 @@ function collectVueFiles(dir: string): string[] {
   return found
 }
 
-/** 扫出模板里所有 `<DtIcon name="...">` 的字面量名字。 */
+/** 扫描模板中所有字面量图标名称及其所在文件。 */
 function usedIconNames(): Map<string, string[]> {
   const usage = new Map<string, string[]>()
   for (const root of SEARCH_ROOTS) {
@@ -50,7 +47,9 @@ function usedIconNames(): Map<string, string[]> {
   return usage
 }
 
+/** 验证模板使用的图标名称均已注册且定义有效。 */
 describe('图标注册表', () => {
+  /** 验证模板中的每个字面量图标名都已登记。 */
   it('模板里用到的每个字面量名字都已登记', () => {
     const unregistered = [...usedIconNames().entries()].filter(
       ([name]) => !isIconName(name),
@@ -58,6 +57,7 @@ describe('图标注册表', () => {
     expect(unregistered).toEqual([])
   })
 
+  /** 验证每个已注册图标至少包含一条绘制路径。 */
   it('每个图标至少有一条路径', () => {
     for (const [name, paths] of Object.entries(ICONS)) {
       expect(paths.length, name).toBeGreaterThan(0)
@@ -65,42 +65,48 @@ describe('图标注册表', () => {
   })
 })
 
+/** 验证 DtIcon 组件的渲染、尺寸与无障碍行为。 */
 describe('DtIcon', () => {
+  /** 验证已注册图标渲染对应数量的路径节点。 */
   it('登记过的名字渲染出对应数量的 path', () => {
     const wrapper = mount(DtIcon, { props: { name: 'user' } })
     expect(wrapper.findAll('path')).toHaveLength(ICONS.user.length)
   })
 
+  /** 验证未注册图标不渲染图形且不报错。 */
   it('未登记的名字什么都不渲染，也不抛错', () => {
     const wrapper = mount(DtIcon, { props: { name: 'no-such-icon' } })
     expect(wrapper.find('svg').exists()).toBe(false)
   })
 
+  /** 验证传入尺寸应用到 SVG 宽高属性。 */
   it('尺寸落到 width / height 上', () => {
     const wrapper = mount(DtIcon, { props: { name: 'user', size: 32 } })
     expect(wrapper.find('svg').attributes('width')).toBe('32')
   })
 
+  /** 验证非法尺寸回退至默认值。 */
   it('非法尺寸回退默认值而不是产出 NaN', () => {
     const wrapper = mount(DtIcon, { props: { name: 'user', size: Number.NaN } })
     expect(wrapper.find('svg').attributes('width')).toBe('18')
   })
 
+  /** 验证图标 SVG 对读屏设备隐藏。 */
   it('图标对读屏隐藏：它是装饰，名称由承载它的控件给', () => {
     const wrapper = mount(DtIcon, { props: { name: 'user' } })
     expect(wrapper.find('svg').attributes('aria-hidden')).toBe('true')
   })
 })
 
-// 与 DtIcon 模板上的 viewBox / stroke-width 同值；改那边要一起改这里
-const VIEW_BOX = 24
-const STROKE_WIDTH = 2
-// 圆弧按等角步长采样。整圆半径 6 时 64 步的取样误差约 0.007，远小于一个像素
-const ARC_STEPS = 64
-const CURVE_STEPS = 32
+const VIEW_BOX = 24 // 图标视框边长
+const STROKE_WIDTH = 2 // 图标描边宽度
+const ARC_STEPS = 64 // 圆弧边界采样步数
+const CURVE_STEPS = 32 // 三次曲线边界采样步数
 
+/** 二维坐标点元组。 */
 type Point = readonly [number, number]
 
+/** 图形着墨包围盒边界。 */
 interface Bounds {
   minX: number
   minY: number
@@ -108,7 +114,7 @@ interface Bounds {
   maxY: number
 }
 
-/** 画笔：当前点、当前子路径起点，以及上一段三次曲线的第二控制点（S 要镜像它）。 */
+/** 路径解析画笔状态。 */
 interface Pen {
   x: number
   y: number
@@ -118,11 +124,13 @@ interface Pen {
   reflectY: number
 }
 
-const ARITY = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, A: 7, Z: 0 } as const
+const ARITY = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, A: 7, Z: 0 } as const // 各路径命令参数个数
+/** 支持的路径命令字面量联合类型。 */
 type Command = keyof typeof ARITY
+/** 除闭合外可绘制的路径命令类型。 */
 type Drawable = Exclude<Command, 'Z'>
 
-// 相对命令里哪一位要加当前点的 x、哪一位加 y；'-' 是半径/标志位这类不带坐标的
+// 各命令参数对应的相对坐标轴映射
 const AXES: Record<Command, readonly ('x' | 'y' | '-')[]> = {
   M: ['x', 'y'],
   L: ['x', 'y'],
@@ -134,20 +142,34 @@ const AXES: Record<Command, readonly ('x' | 'y' | '-')[]> = {
   Z: [],
 }
 
-const TOKEN = /([A-Za-z])([^A-Za-z]*)/g
-const NUMBER = /[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g
+const TOKEN = /([A-Za-z])([^A-Za-z]*)/g // 路径命令切分正则
+const NUMBER = /[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g // 路径数值匹配正则
 
+/**
+ * 判断字符是否为受支持的路径命令。
+ * @param value 待判断的命令字母
+ */
 function isCommand(value: string): value is Command {
   return Object.hasOwn(ARITY, value)
 }
 
-/** 缺参说明路径串本身写坏了，炸掉而不是当 0 混过去。 */
+/**
+ * 读取指定下标的路径参数，缺失时抛出错误。
+ * @param args 命令参数数组
+ * @param index 参数下标
+ */
 function arg(args: readonly number[], index: number): number {
   const value = args[index]
   if (value === undefined) throw new Error(`路径参数缺失 #${index}`)
   return value
 }
 
+/**
+ * 将画笔移动到指定坐标并返回采样点。
+ * @param pen 当前画笔状态
+ * @param x 目标横坐标
+ * @param y 目标纵坐标
+ */
 function movePen(pen: Pen, x: number, y: number): Point[] {
   pen.x = x
   pen.y = y
@@ -156,16 +178,32 @@ function movePen(pen: Pen, x: number, y: number): Point[] {
   return [[x, y]]
 }
 
+/**
+ * 执行移动命令并更新子路径起点。
+ * @param pen 当前画笔状态
+ * @param args 移动坐标参数
+ */
 function moveTo(pen: Pen, args: readonly number[]): Point[] {
   pen.subpathX = arg(args, 0)
   pen.subpathY = arg(args, 1)
   return movePen(pen, arg(args, 0), arg(args, 1))
 }
 
+/**
+ * 闭合当前子路径并回到子路径起点。
+ * @param pen 当前画笔状态
+ */
 function closePath(pen: Pen): Point[] {
   return movePen(pen, pen.subpathX, pen.subpathY)
 }
 
+/**
+ * 采样三次贝塞尔曲线上的点集。
+ * @param p0 起点坐标
+ * @param p1 第一控制点坐标
+ * @param p2 第二控制点坐标
+ * @param p3 终点坐标
+ */
 function sampleCubic(p0: Point, p1: Point, p2: Point, p3: Point): Point[] {
   const points: Point[] = []
   for (let step = 1; step <= CURVE_STEPS; step += 1) {
@@ -180,6 +218,11 @@ function sampleCubic(p0: Point, p1: Point, p2: Point, p3: Point): Point[] {
   return points
 }
 
+/**
+ * 绘制三次贝塞尔曲线并返回采样点。
+ * @param pen 当前画笔状态
+ * @param args 曲线控制点与终点参数
+ */
 function cubicTo(pen: Pen, args: readonly number[]): Point[] {
   const points = sampleCubic(
     [pen.x, pen.y],
@@ -193,7 +236,11 @@ function cubicTo(pen: Pen, args: readonly number[]): Point[] {
   return points
 }
 
-/** S 的第一控制点 = 上一段第二控制点关于当前点的镜像；前一段不是曲线时就是当前点。 */
+/**
+ * 绘制平滑三次贝塞尔曲线并返回采样点。
+ * @param pen 当前画笔状态
+ * @param args 第二控制点与终点参数
+ */
 function smoothCubicTo(pen: Pen, args: readonly number[]): Point[] {
   return cubicTo(pen, [
     2 * pen.x - pen.reflectX,
@@ -205,12 +252,20 @@ function smoothCubicTo(pen: Pen, args: readonly number[]): Point[] {
   ])
 }
 
+/**
+ * 计算两个二维向量之间的有向夹角。
+ * @param ux 第一向量横分量
+ * @param uy 第一向量纵分量
+ * @param vx 第二向量横分量
+ * @param vy 第二向量纵分量
+ */
 function angleBetween(ux: number, uy: number, vx: number, vy: number): number {
   const scale = Math.hypot(ux, uy) * Math.hypot(vx, vy)
   const cosine = Math.min(1, Math.max(-1, (ux * vx + uy * vy) / scale))
   return (ux * vy - uy * vx < 0 ? -1 : 1) * Math.acos(cosine)
 }
 
+/** 圆心参数化椭圆弧描述。 */
 interface Arc {
   cx: number
   cy: number
@@ -221,7 +276,11 @@ interface Arc {
   delta: number
 }
 
-/** 端点式圆弧换算成圆心式，照 SVG 规范 F.6.5。半径为 0 时规范要求当直线画。 */
+/**
+ * 将端点式圆弧参数转换为圆心式参数。
+ * @param from 圆弧起点坐标
+ * @param args 圆弧命令参数
+ */
 function arcParams(from: Point, args: readonly number[]): Arc | null {
   let rx = Math.abs(arg(args, 0))
   let ry = Math.abs(arg(args, 1))
@@ -261,11 +320,20 @@ function arcParams(from: Point, args: readonly number[]): Arc | null {
   }
 }
 
-/** 取正余数：JS 的 % 会跟着被除数带符号，直接用会把弧扫向反面。 */
+/**
+ * 计算非负模余数。
+ * @param value 被除数
+ * @param span 模周期
+ */
 function mod(value: number, span: number): number {
   return ((value % span) + span) % span
 }
 
+/**
+ * 绘制椭圆弧并返回采样点。
+ * @param pen 当前画笔状态
+ * @param args 圆弧命令参数
+ */
 function arcTo(pen: Pen, args: readonly number[]): Point[] {
   const arc = arcParams([pen.x, pen.y], args)
   const end = movePen(pen, arg(args, 5), arg(args, 6))
@@ -282,6 +350,7 @@ function arcTo(pen: Pen, args: readonly number[]): Point[] {
   return points
 }
 
+// 可绘制路径命令到采样函数的分发表
 const DRAW: Record<Drawable, (pen: Pen, args: readonly number[]) => Point[]> = {
   M: moveTo,
   L: (pen, args) => movePen(pen, arg(args, 0), arg(args, 1)),
@@ -292,6 +361,12 @@ const DRAW: Record<Drawable, (pen: Pen, args: readonly number[]) => Point[]> = {
   A: arcTo,
 }
 
+/**
+ * 将相对命令参数转换为绝对坐标参数。
+ * @param command 大写命令标识
+ * @param args 原始相对参数
+ * @param pen 当前画笔状态
+ */
 function absolutize(
   command: Command,
   args: readonly number[],
@@ -305,7 +380,12 @@ function absolutize(
   })
 }
 
-/** 一条命令可以带好几组参数；M 的第二组起按 L 画，这是 SVG 的隐式重复规则。 */
+/**
+ * 执行单条路径命令并展开重复参数组。
+ * @param letter 命令字母
+ * @param args 命令数值参数
+ * @param pen 当前画笔状态
+ */
 function runCommand(letter: string, args: number[], pen: Pen): Point[] {
   const command = letter.toUpperCase()
   if (!isCommand(command)) throw new Error(`不支持的路径命令 ${letter}`)
@@ -322,6 +402,10 @@ function runCommand(letter: string, args: number[], pen: Pen): Point[] {
   return points
 }
 
+/**
+ * 将路径字符串展开为采样点列表。
+ * @param d 路径数据字符串
+ */
 function flatten(d: string): Point[] {
   const pen: Pen = {
     x: 0,
@@ -340,8 +424,8 @@ function flatten(d: string): Point[] {
 }
 
 /**
- * 一组路径实际着墨的范围。圆角端点与圆角连接让描边正好是几何外扩半个线宽，
- * 所以极值加减 1 就是精确值，不是估算。
+ * 计算路径集合包含描边后的着墨包围盒。
+ * @param paths 路径数据字符串集合
  */
 function inkBounds(paths: readonly string[]): Bounds {
   const points = paths.flatMap(flatten)
@@ -356,7 +440,10 @@ function inkBounds(paths: readonly string[]): Bounds {
   }
 }
 
-/** 越出视框的边与越出多少；没越出的边不列，免得读的人要在负数里挑。 */
+/**
+ * 列出包围盒超出视框的边及超出量。
+ * @param box 图形着墨包围盒
+ */
 function clippedEdges(box: Bounds): string[] {
   const edges: [string, number][] = [
     ['左', -box.minX],
@@ -369,7 +456,9 @@ function clippedEdges(box: Bounds): string[] {
     .map(([edge, over]) => `${edge} ${over.toFixed(2)}`)
 }
 
+/** 验证全部已注册图标的几何边界落在视框内。 */
 describe('图标几何', () => {
+  /** 验证每个图标含描边均落在 24×24 视框内。 */
   it('每个图标连描边都落在 24×24 视框内', () => {
     const clipped = Object.entries(ICONS)
       .map(([name, paths]) => ({ name, edges: clippedEdges(inkBounds(paths)) }))
@@ -378,6 +467,7 @@ describe('图标几何', () => {
     expect(clipped).toEqual([])
   })
 
+  /** 验证折线边界计算外扩半个描边宽度。 */
   it('量法自检：折线的极值就是它字面的坐标外扩半个线宽', () => {
     expect(inkBounds(['m6 9 6 6 6-6'])).toEqual({
       minX: 5,
@@ -387,8 +477,8 @@ describe('图标几何', () => {
     })
   })
 
+  /** 验证圆弧边界计算包含弧顶极值。 */
   it('量法自检：圆弧鼓出的部分算得进去，不是只看两端', () => {
-    // 圆心 (12,12) 半径 6 的整圆，端点全在 y=12——只看端点会漏掉上下各 6
     const box = inkBounds(['M18 12a6 6 0 1 1-12 0 6 6 0 0 1 12 0'])
     expect(box.minY).toBeCloseTo(5, 2)
     expect(box.maxY).toBeCloseTo(19, 2)

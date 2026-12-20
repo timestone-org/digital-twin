@@ -51,6 +51,7 @@ const target = computed(() => {
 })
 const isErrorOpen = ref(false)
 const isErrorCopied = ref(false)
+/** 复制当前节点的错误信息。 */
 async function copyError(): Promise<void> {
   if (!props.runtime.errorText) return
   isErrorCopied.value = await copyText(props.runtime.errorText)

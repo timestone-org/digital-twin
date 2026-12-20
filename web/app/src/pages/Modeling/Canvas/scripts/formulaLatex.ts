@@ -1,4 +1,4 @@
-/** @fileoverview 把算子目录的数学记法和公式树转为 LaTeX，复制仍使用 formulaText。 */
+/** @fileoverview 将算子公式记法与公式树转换为 LaTeX 表达与行内片段。 */
 import { mathText } from '@/utils/mathText'
 import {
   formulaText,
@@ -8,6 +8,7 @@ import {
   type FormulaTerm,
 } from './formula'
 
+// 数学符号到 LaTeX 命令映射
 const SYMBOLS = new Map(
   Object.entries({
     ŷ: '\\hat{y}',
@@ -49,6 +50,7 @@ const SYMBOLS = new Map(
   }),
 )
 
+// 下标字符到普通字符映射
 const SUBSCRIPTS = new Map(
   Object.entries({
     '₀': '0',
@@ -63,10 +65,14 @@ const SUBSCRIPTS = new Map(
   }),
 )
 
-// 目录中的标识符、上下标、运算符与中文说明。外部列名不经过这套记法。
+// 数学记法分词规则
 const TOKEN =
   /x_(?:floor|ceil)\(h\)|x@lagL_i|Σ⁻¹|x[\u0302\u0304]|\|\||⁻¹|[₀₁₂₃ᵢⱼₖₘₙ]+|_[{(][a-zA-Z0-9,−+∈]+[})]|(?:_[a-zA-Z0-9]+)+(?:,[ck]\b)?|\^[πβLR]|[a-zA-Z]+|[\p{Script=Han}，。：；（）]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?|[^\s]/gu
 
+/**
+ * 将下标词项转换为 LaTeX 下标文本。
+ * @param token 待转换的下标词项
+ */
 function subscript(token: string): string {
   if (SUBSCRIPTS.has(token.charAt(0)))
     return [...token].map((char) => SUBSCRIPTS.get(char)).join('')
@@ -77,6 +83,12 @@ function subscript(token: string): string {
     : value
 }
 
+/**
+ * 将单个分词转换为 LaTeX 片段。
+ * @param token 当前分词
+ * @param offset 分词在源文本中的偏移位置
+ * @param source 完整源文本
+ */
 function tokenLatex(token: string, offset: number, source: string): string {
   if (token === 'Σ' && /^Σ(?:_[a-z]|[)])/u.test(source.slice(offset)))
     return '\\Sigma'
@@ -88,6 +100,10 @@ function tokenLatex(token: string, offset: number, source: string): string {
   return plainToken(token)
 }
 
+/**
+ * 将普通标识符、数字或符号转换为 LaTeX 文本。
+ * @param token 待转换的普通分词
+ */
 function plainToken(token: string): string {
   if (/^[a-zA-Z]{2,}$/u.test(token)) return `\\mathrm{${token}}`
   if (/^\d/u.test(token))
@@ -98,7 +114,10 @@ function plainToken(token: string): string {
   return mathText(token)
 }
 
-/** 目录符号按词转换，独立变量名可在图例和条件中复用。 */
+/**
+ * 将目录数学记法转换为 LaTeX 字符串。
+ * @param source 数学记法源文本
+ */
 export function mathSymbol(source: string): string {
   return source
     .normalize('NFC')
@@ -110,11 +129,19 @@ export function mathSymbol(source: string): string {
     .trim()
 }
 
+/**
+ * 生成 LaTeX 分式表达。
+ * @param top 分子表达
+ * @param bottom 分母表达
+ */
 function fraction(top: string, bottom: string): string {
   return `\\frac{${top}}{${bottom}}`
 }
 
-/** 取最外层的除号，跳过函数内部与并列选项。 */
+/**
+ * 查找最外层除号位置，不存在时返回负数。
+ * @param source 表达式文本
+ */
 function quotientAt(source: string): number {
   let depth = 0
   for (let i = 0; i < source.length; i++) {
@@ -125,7 +152,7 @@ function quotientAt(source: string): number {
   return -1
 }
 
-// 嵌入函数参数的分式和特殊下标。
+// 复合表达式到 LaTeX 模板映射
 const COMPOUND = new Map(
   Object.entries({
     't / 60000 +': '\\frac{t}{60000} +',
@@ -144,6 +171,10 @@ const COMPOUND = new Map(
   }),
 )
 
+/**
+ * 将算式表达式转换为 LaTeX 字符串。
+ * @param source 表达式源文本
+ */
 function expression(source: string): string {
   const text = source.trim()
   const exact = COMPOUND.get(text)
@@ -158,6 +189,10 @@ function expression(source: string): string {
   return quotient(text)
 }
 
+/**
+ * 将除法表达式转换为 LaTeX 分式字符串。
+ * @param text 除法表达式文本
+ */
 function quotient(text: string): string {
   const slash = quotientAt(text)
   if (slash < 0) return mathSymbol(text)
@@ -176,6 +211,10 @@ function quotient(text: string): string {
   return fraction(mathSymbol(top), expression(bottom))
 }
 
+/**
+ * 将单个公式词项转换为 LaTeX 文本。
+ * @param term 公式词项对象
+ */
 function termLatex(term: FormulaTerm): string {
   if (term.label) {
     const { before, value, after } = term.label
@@ -188,6 +227,10 @@ function termLatex(term: FormulaTerm): string {
   return expression(term.text)
 }
 
+/**
+ * 将同行词项序列转换为 LaTeX 文本。
+ * @param terms 词项列表
+ */
 function runLatex(terms: readonly FormulaTerm[]): string {
   if (
     terms.some((term) => term.label) &&
@@ -202,6 +245,10 @@ function runLatex(terms: readonly FormulaTerm[]): string {
   return terms.map(termLatex).join(' ')
 }
 
+/**
+ * 将单个公式节点转换为 LaTeX 文本。
+ * @param node 公式节点
+ */
 function nodeLatex(node: FormulaNode): string {
   if (node.node === 'run') return runLatex(node.terms)
   if (node.node === 'frac')
@@ -215,10 +262,18 @@ function nodeLatex(node: FormulaNode): string {
   return `\\begin{cases}${rows.join(' \\\\ ')}\\end{cases}`
 }
 
+/**
+ * 将公式节点序列转换为 LaTeX 文本。
+ * @param nodes 公式节点列表
+ */
 function formulaLatex(nodes: readonly FormulaNode[]): string {
   return nodes.map(nodeLatex).join(' ')
 }
 
+/**
+ * 判断节点是否开启一条新的等式行。
+ * @param node 公式节点
+ */
 function startsEquation(node: FormulaNode): boolean {
   if (node.node !== 'run') return false
   if (node.startsLine) return true
@@ -228,7 +283,10 @@ function startsEquation(node: FormulaNode): boolean {
   )
 }
 
-/** 同一块的并列等式各自排版，分式、求和及其前后的算符保留在同一行。 */
+/**
+ * 将公式节点序列按行拆分为 LaTeX 展示行与纯文本回退。
+ * @param nodes 公式节点列表
+ */
 export function formulaLines(nodes: readonly FormulaNode[]) {
   const lines: FormulaNode[][] = []
   let current: FormulaNode[] = []
@@ -249,10 +307,14 @@ export function formulaLines(nodes: readonly FormulaNode[]) {
   }))
 }
 
-// 仅识别目录说明里的数学片段，保留普通文案和配置键。
+// 行内数学片段匹配规则
 const INLINE =
   /yᵢ − β₀ − Σ βⱼ·xᵢⱼ|t = q\(n−1\)|h = \(n−1\)q|exp\(βⱼ\)|floor\(i × N \/ n\)|σ \/ \|均值\||\|β\||(?:[νσMbix]|I_j|R²)\s*[=≥≤<>]\s*(?:−?\d+(?:\.\d+)?|x)|n − 1|\bm_i\b|R²/gu
 
+/**
+ * 将说明文本拆分为普通文案与行内 LaTeX 片段。
+ * @param text 原始说明文案
+ */
 export function inlineParts(text: string) {
   const parts: { offset: number; text: string; latex?: string }[] = []
   let offset = 0

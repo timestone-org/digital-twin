@@ -1,4 +1,4 @@
-/** @fileoverview 工作流提案保持用户布局，并逐项显示可审阅的改动。 */
+/** @fileoverview 工作流提案合并与校验测试，覆盖坐标保留、变更展示与非法图阻断。 */
 import type {
   ModelingGraph,
   ModelingGraphNode,
@@ -13,6 +13,10 @@ import {
   proposalProblems,
 } from '@/pages/Modeling/Canvas/scripts/workflowProposal'
 
+/**
+ * 构造测试用最小算子端口定义。
+ * @param name 端口名称
+ */
 const port = (name: string): ModelingPort => ({
   name,
   contract: 'frame',
@@ -61,6 +65,7 @@ const base: ModelingGraph = {
   ],
 }
 
+/** 验证同名节点保留原有坐标与观察节点并准确展示参数变更前后值。 */
 it('同名节点保有画布坐标与观察节点，参数显示前后值', () => {
   const proposed = proposalGraph(base, {
     nodes: [
@@ -86,6 +91,7 @@ it('同名节点保有画布坐标与观察节点，参数显示前后值', () =
   expect(proposalInput(proposed).nodes[0]).not.toHaveProperty('position')
 })
 
+/** 验证阻断删除观察节点来源算子及引入未知算子的提案。 */
 it('阻止影响原观察节点和引入未知算子的提案', () => {
   const proposed = proposalGraph(base, {
     nodes: [
@@ -99,6 +105,7 @@ it('阻止影响原观察节点和引入未知算子的提案', () => {
   ])
 })
 
+/** 验证存在环路的具名端口连线会被问题校验阻断。 */
 it('有环的具名端口连线被阻止', () => {
   const other: ModelingGraphNode = { ...node, id: 'other' }
   expect(

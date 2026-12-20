@@ -1,8 +1,5 @@
 /**
- * @fileoverview 样式工作台交互画布（`StyleStudioCanvas` + `StyleStudioOverlay` +
- * `StyleStudioSimBar` + `useStyleStudioCanvas`）的 L2 组件测试：
- * 验证点选、模式感知拖拽、流式显式转换、九宫锚点、内缩拖拽、外框调尺寸、
- * 引脚拖拽与点选新增、以及缩放/模拟条交互。
+ * @fileoverview 样式工作台交互画布组件测试，覆盖图元与引脚直操、缩放、模拟态与矢量取点交互。
  */
 import { normalizeNodeStyles } from '@dt/twin2d'
 import type { Twin2dNodeStyle } from '@dt/twin2d'
@@ -13,6 +10,10 @@ import { nextTick } from 'vue'
 
 import StyleStudioCanvas from '@/pages/Twin2dEditor/components/StyleStudioCanvas.vue'
 
+/**
+ * 构造包含常用图元、引脚与槽位的示例节点样式。
+ * @param raw 需要合并覆盖的样式字段
+ */
 function buildStyle(raw: Record<string, unknown> = {}): Twin2dNodeStyle {
   const first = normalizeNodeStyles([
     {
@@ -56,6 +57,11 @@ function buildStyle(raw: Record<string, unknown> = {}): Twin2dNodeStyle {
   return first
 }
 
+/**
+ * 构造带默认指针参数的测试指针事件。
+ * @param type 事件类型名称
+ * @param opts 指针坐标与按键修饰选项
+ */
 function pointerEvent(
   type: string,
   opts: {
@@ -76,7 +82,10 @@ function pointerEvent(
   })
 }
 
-/** 为节点外框与子图元打上 1:1 像素边界盒，使手势与叠加层量测可预测。 */
+/**
+ * 为节点外框与子图元设置固定边界矩形，便于稳定测试拖拽与叠加层。
+ * @param wrapper 已挂载的组件包装器
+ */
 function stubRects(wrapper: ReturnType<typeof mount>): void {
   const host = wrapper.get('[data-test="studio-node-host"]')
     .element as HTMLElement
@@ -90,7 +99,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证样式工作台画布的基础渲染与各类直接操作交互。 */
 describe('StyleStudioCanvas 直操画布', () => {
+  /** 验证节点、轮廓、尺寸胶囊渲染以及缩放按钮与滚轮控制。 */
   it('渲染节点、轮廓、尺寸胶囊并响应缩放按钮与滚轮', async () => {
     const wrapper = mount(StyleStudioCanvas, {
       props: {
@@ -124,6 +135,7 @@ describe('StyleStudioCanvas 直操画布', () => {
     expect(wrapper.get('[data-test="studio-zoom-val"]').text()).toBe('175%')
   })
 
+  /** 验证拖拽绝对定位图元时在松手后统一提交新坐标。 */
   it('点选 abs 图元后拖动产生草稿，松手单帧提交新坐标', async () => {
     const wrapper = mount(StyleStudioCanvas, {
       props: {
@@ -157,6 +169,7 @@ describe('StyleStudioCanvas 直操画布', () => {
     expect(abs?.at).toMatchObject({ kind: 'abs', left: 40, top: 30 })
   })
 
+  /** 验证流式图元展示顺序控制与显式转为自由定位入口。 */
   it('选中 flow 图元时展示顺序调整与显式转为自由定位按钮，不静默破坏流式布局', async () => {
     const wrapper = mount(StyleStudioCanvas, {
       props: {
@@ -182,6 +195,7 @@ describe('StyleStudioCanvas 直操画布', () => {
     expect(flw?.at.kind).toBe('abs')
   })
 
+  /** 验证九宫锚点切换、内缩边拖拽与外框尺寸手柄调节。 */
   it('选中 anchor 图元可点击九宫锚点；选中 fill 图元可拖内缩边；可拖图元与外框尺寸手柄', async () => {
     const wrapper = mount(StyleStudioCanvas, {
       props: {
@@ -244,6 +258,7 @@ describe('StyleStudioCanvas 直操画布', () => {
     expect(afterResize.size).toEqual({ w: 140, h: 100 })
   })
 
+  /** 验证引脚沿轮廓拖拽贴边与点选新增引脚后自动切回选择工具。 */
   it('拖拽引脚手柄沿轮廓贴边；点击「添加引脚」后在画布落点新建引脚并切回选择工具', async () => {
     const wrapper = mount(StyleStudioCanvas, {
       props: {
@@ -286,6 +301,7 @@ describe('StyleStudioCanvas 直操画布', () => {
     expect(wrapper.emitted('setTool')?.at(-1)).toEqual(['select'])
   })
 
+  /** 验证底部快捷工具栏、工具切换、画布缩放平移与模拟状态控制。 */
   it('底部快捷工具栏可插入图元、切换选择/添加引脚工具并交互模拟态/状态/读数', async () => {
     const wrapper = mount(StyleStudioCanvas, {
       props: {
@@ -299,7 +315,6 @@ describe('StyleStudioCanvas 直操画布', () => {
     await wrapper.setProps({ selectedPrim: 'abs1' })
     await nextTick()
 
-    // 悬停非选中图元与离开
     const otherPrim = wrapper.get('[data-prim-id="anc1"]').element
     otherPrim.dispatchEvent(
       pointerEvent('pointermove', { clientX: 25, clientY: 25 }),
@@ -309,7 +324,6 @@ describe('StyleStudioCanvas 直操画布', () => {
     host.dispatchEvent(pointerEvent('pointerleave'))
     await nextTick()
 
-    // 拖动图元尺寸手柄缩放
     const primSe = wrapper.get('[data-test="studio-prim-resize-se"]').element
     primSe.dispatchEvent(
       pointerEvent('pointerdown', { clientX: 50, clientY: 40 }),
@@ -329,7 +343,6 @@ describe('StyleStudioCanvas 直操画布', () => {
       h: 30,
     })
 
-    // 点选画布空白区返回样式根；中键拖动画布平移并在 Escape 时回滚
     const stage = wrapper.get('[data-test="style-studio-canvas"]').element
     stage.dispatchEvent(pointerEvent('pointerdown', { button: 0 }))
     expect(wrapper.emitted('selectRoot')).toHaveLength(1)
@@ -345,7 +358,6 @@ describe('StyleStudioCanvas 直操画布', () => {
     )
     await nextTick()
 
-    // 底部快捷工具栏：插入图元、切换工具、模拟态/状态/读数
     await wrapper.get('[data-test="studio-dock-add-box"]').trigger('click')
     expect(wrapper.emitted('addPrim')?.at(-1)).toEqual(['box'])
 
@@ -375,6 +387,7 @@ describe('StyleStudioCanvas 直操画布', () => {
     await nextTick()
   })
 
+  /** 验证按槽模拟面板的各类输入、置空、派生联动、重置与录制框态。 */
   it('支持按槽模拟面板（数值滑杆、枚举/布尔、单槽置空、派生槽联动与全部重置）及录制框态', async () => {
     const style = buildStyle({
       slots: [
@@ -466,6 +479,7 @@ describe('StyleStudioCanvas 直操画布', () => {
     ).not.toContain('t2sc-root--recording')
   })
 
+  /** 验证矢量多边形顶点编辑与画布取点模式的落点、撤点及完成事件。 */
   it('选中 vec poly 图元时支持画布顶点拖拽与右键删除，取点模式支持左键落点、右键撤点与双击完成', async () => {
     const style = buildStyle({
       prims: [

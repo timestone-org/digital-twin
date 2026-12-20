@@ -1,10 +1,4 @@
-/**
- * @fileoverview `fits` 块的取料：逐列一行的表、图下那句结论、逐列一行的公式。
- *
- * ⚠ `params` 的键随算子而异（填充是 `fill`、尺度是 `center`/`scale`、定界是
- * `low`/`high`），列由数据自适应展开而不是写死一张表——写死的那张表换个算子
- * 就整片空着，而每个格子看着都很正常（MODELING_RESULT_VIEW_DESIGN §5-8）。
- */
+/** @fileoverview 将拟合摘要转换为逐列表格列、行数据、摘要结论与公式。 */
 import type { FormulaNode, FormulaTerm } from './formula'
 import {
   columnOf,
@@ -20,21 +14,18 @@ import { niceNumber, percentText } from './numbers'
 import type { FitSummary } from './reportBlocks'
 import { recordOf } from './reportBlocks'
 
-/** 后端 `reporting.py::MAX_FIT_COLUMNS`：逐列表最多这么多列。 */
-export const MAX_FIT_COLUMNS = 60
+export const MAX_FIT_COLUMNS = 60 // 拟合逐列表最大列数。
 
-/** 算不出来的格子一律这一个字，不写 0（规格 §2-P4）。 */
-export const BLANK = '—'
+export const BLANK = '—' // 缺失或不可用单元格占位符。
 
-/** 逐列表里的一行。 */
+/** 拟合逐列表原始行。 */
 export interface FitRow {
   key: string
   params: Record<string, unknown>
-  /** 这一列为什么没被处理；空串 = 处理过。 */
   skippedReason: string
 }
 
-/** 表上的一列。⚠ 与 `DtTableColumn` 结构兼容，`slot` 是它的单元格插槽名。 */
+/** 拟合表格列定义。 */
 export interface FitColumn {
   key: string
   label: string
@@ -43,7 +34,7 @@ export interface FitColumn {
   slot: string
 }
 
-/** 表上的一行，值已经排好版——模板里不再做格式化。 */
+/** 拟合表格格式化行数据。 */
 export interface FitTableRow {
   id: string
   name: string
@@ -51,13 +42,13 @@ export interface FitTableRow {
   reason: string
 }
 
-/** 表下方的一条公式。 */
+/** 拟合公式展示项。 */
 export interface FitFormula {
   key: string
   nodes: FormulaNode[]
 }
 
-// 参数键的中文名。认不出来的键原样印——吞掉它等于把一列数悄悄藏起来
+// 拟合参数键的中文显示名映射。
 const PARAM_LABELS: Record<string, string> = {
   fill: '填充值',
   filled: '填了几格',
@@ -114,13 +105,7 @@ const PARAM_LABELS: Record<string, string> = {
   odds_ratio: '几率比',
 }
 
-/**
- * 0–1 的比率，按百分数印。⚠ 走 `niceNumber` 会把 0.375 印成 0.375 而不是 37.5%。
- *
- * ⚠ 逐个列名字，不许按 `ratio` 这个词去认：`odds_ratio` 是几率比 e^β，一个**倍
- * 数**——按词认会把 8.3362 印成「833.6%」，与同屏算式上的那个数差两个数量级。
- * 新键漏登记只会印成一个原样的小数，比印错量级安全。
- */
+// 按百分数格式展示的比率参数键集合。
 const RATIO_KEYS = new Set([
   'explained',
   'cumulative',
@@ -130,29 +115,48 @@ const RATIO_KEYS = new Set([
   'blank_ratio',
 ])
 
+/**
+ * 判断参数键是否为比率类型。
+ * @param key 参数键名。
+ */
 function isRatio(key: string): boolean {
   return RATIO_KEYS.has(key)
 }
 
+/**
+ * 提取字符串值，非字符串返回空串。
+ * @param value 待提取的原始值。
+ */
 function asText(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
+/**
+ * 提取有限数值，否则返回 null。
+ * @param value 待提取的原始值。
+ */
 function asNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+// 拟合项元数据键集合。
 const FIT_META_KEYS = new Set(['key', 'params', 'skipped_reason'])
 
+/**
+ * 提取单列拟合参数对象。
+ * @param item 单列原始记录。
+ */
 function paramsOf(item: Record<string, unknown>): Record<string, unknown> {
   if ('params' in item) return recordOf(item['params'])
-  // 兼容旧版异常检测把标量统计平铺在 by_column 项上的落盘报告
   return Object.fromEntries(
     Object.entries(item).filter(([key]) => !FIT_META_KEYS.has(key)),
   )
 }
 
-/** 把 `by_column` 读成逐列一行。读不出来的字段照实退化，不补默认值。Args: fit。 */
+/**
+ * 将拟合摘要拆解为逐列原始行。
+ * @param fit 拟合摘要对象。
+ */
 export function fitRowsOf(fit: FitSummary): FitRow[] {
   return fit.byColumn.map((item) => ({
     key: asText(item['key']),
@@ -162,11 +166,9 @@ export function fitRowsOf(fit: FitSummary): FitRow[] {
 }
 
 /**
- * 一个格子怎么印。
- *
- * ⚠ 嵌套值（pca 的 `terms`）一律给「—」：整个数组塞进一个单元格既读不出来
- * 也会把整张表撑垮，它归表格下方的公式那一段。
- * Args: key, value。
+ * 格式化单个表格单元格内容。
+ * @param key 参数键名。
+ * @param value 单元格原始值。
  */
 function cellText(key: string, value: unknown): string {
   if (typeof value === 'boolean') return value ? '是' : '否'
@@ -176,16 +178,17 @@ function cellText(key: string, value: unknown): string {
   return isRatio(key) ? percentText(number * 100) : niceNumber(number)
 }
 
-/** 能不能摆进单元格。数组与对象不能——它们归公式那一段。Args: value。 */
+/**
+ * 判断参数值是否适合展示在单元格中。
+ * @param value 参数值。
+ */
 function isCellable(value: unknown): boolean {
   return typeof value !== 'object' || value === null
 }
 
 /**
- * 参数列：逐行取并集，按第一次出现的顺序排。
- *
- * ⚠ 只收标量：某一列的某个参数是数组时，那个键整列都不建成表列。
- * Args: rows。
+ * 根据拟合行中的标量参数生成表格列定义。
+ * @param rows 拟合逐列数据。
  */
 export function fitColumnsOf(rows: readonly FitRow[]): FitColumn[] {
   const made: FitColumn[] = []
@@ -206,7 +209,11 @@ export function fitColumnsOf(rows: readonly FitRow[]): FitColumn[] {
   return made
 }
 
-/** 表上的行，值逐格排好版。Args: rows, columns。 */
+/**
+ * 生成格式化后的拟合表格行。
+ * @param rows 拟合逐列数据。
+ * @param columns 表格列定义。
+ */
 export function fitTableRowsOf(
   rows: readonly FitRow[],
   columns: readonly FitColumn[],
@@ -225,17 +232,17 @@ export function fitTableRowsOf(
   })
 }
 
-/** 有没有列写了跳过理由；一条都没有时那一列不摆。Args: rows。 */
+/**
+ * 判断是否存在被跳过拟合的列。
+ * @param rows 拟合逐列数据。
+ */
 export function hasSkipped(rows: readonly FitRow[]): boolean {
   return rows.some((row) => row.skippedReason !== '')
 }
 
 /**
- * 训练行与总行数那一句。
- *
- * ⚠ 两个数相等反而可疑：带拟合的算子只在训练行上学统计量（防泄漏），
- * 相等意味着这一步前面没有切分，学到的东西已经见过测试段。
- * Args: fit。
+ * 生成拟合样本行数说明文字。
+ * @param fit 拟合摘要对象。
  */
 function rowsSentence(fit: FitSummary): string {
   const { trainRows, totalRows } = fit
@@ -255,7 +262,10 @@ function rowsSentence(fit: FitSummary): string {
   )
 }
 
-/** 逐列学没学出来那一句。Args: rows。 */
+/**
+ * 生成各列拟合完成情况说明文字。
+ * @param rows 拟合逐列数据。
+ */
 function columnsSentence(rows: readonly FitRow[]): string {
   const skipped = rows.filter((row) => row.skippedReason !== '').length
   const total = niceNumber(rows.length)
@@ -264,8 +274,9 @@ function columnsSentence(rows: readonly FitRow[]): string {
 }
 
 /**
- * 表下那行看得见的结论（规格 §2-P6）。一句都说不出来时给空串。
- * Args: fit, rows。
+ * 生成拟合摘要总体结论文字。
+ * @param fit 拟合摘要对象。
+ * @param rows 拟合逐列数据。
  */
 export function fitsSummary(fit: FitSummary, rows: readonly FitRow[]): string {
   const parts: string[] = []
@@ -278,14 +289,22 @@ export function fitsSummary(fit: FitSummary, rows: readonly FitRow[]): string {
   return parts.join('；')
 }
 
-/** 一项的权重与它的符号：负权重走减号，免得排出「+ -0.7071」。Args: weight。 */
+/**
+ * 生成带符号的权重数值公式项。
+ * @param weight 权重数值。
+ * @param isFirst 是否为首项。
+ */
 function signedTerms(weight: number, isFirst: boolean): FormulaTerm[] {
   const sign = weight < 0 ? opOf('−') : opOf('+')
   const lead = isFirst && weight >= 0 ? [] : [sign]
   return [...lead, numOf(Math.abs(weight))]
 }
 
-/** pca 那一条轴的线性组合。Args: key, params。 */
+/**
+ * 生成主成分轴的线性组合公式。
+ * @param key 列名。
+ * @param params 列拟合参数。
+ */
 function axisFormula(
   key: string,
   params: Record<string, unknown>,
@@ -313,7 +332,10 @@ function axisFormula(
   return [run(...terms)]
 }
 
-/** 逐列的公式：谁的参数齐了就画谁的，一条都凑不出来时给 null。Args: row。 */
+/**
+ * 根据拟合参数生成单列对应公式。
+ * @param row 拟合逐列数据。
+ */
 export function fitFormulaOf(row: FitRow): FormulaNode[] | null {
   const params = row.params
   const axis = axisFormula(row.key, params)
@@ -361,7 +383,11 @@ export function fitFormulaOf(row: FitRow): FormulaNode[] | null {
   return plainFormulaOf(row, params)
 }
 
-/** 填充值与系数那两条：形状简单，与上面那三条分开写好各自读得懂。Args: row, params。 */
+/**
+ * 生成填充值或回归系数公式。
+ * @param row 拟合逐列数据。
+ * @param params 列拟合参数。
+ */
 function plainFormulaOf(
   row: FitRow,
   params: Record<string, unknown>,
@@ -398,7 +424,10 @@ function plainFormulaOf(
   return [run(...terms)]
 }
 
-/** 表格下方那一段：一列一行，凑不出公式的列不占一行。Args: rows。 */
+/**
+ * 生成可展示的逐列公式列表。
+ * @param rows 拟合逐列数据。
+ */
 export function fitFormulasOf(rows: readonly FitRow[]): FitFormula[] {
   const made: FitFormula[] = []
   for (const row of rows) {

@@ -1,23 +1,17 @@
 /**
- * @fileoverview 取数方式那一格的口径。列表页与详情页共用，故放在分组目录的
- * `scripts/` 而不是任一页自己的目录里——两页各写一份会漂，一页引另一页的
- * 私有脚本又会让被引的那页不敢重构。
- *
- * 这里只描述台账自己配的取数方式；采集器总开关等运行状态由
- * `Tables/scripts/useDatasetSwitches.ts` 读真实取值另行展示。
+ * @fileoverview 格式化台账取数方式与周期展示摘要。
  */
 
 import type { DatasetTableSummary } from '@dt/contracts'
 
-const SECOND_MS = 1000
-const MINUTE_MS = 60 * SECOND_MS
-const HOUR_MS = 60 * MINUTE_MS
-const DAY_MS = 24 * HOUR_MS
+const SECOND_MS = 1000 // 一秒对应的毫秒数
+const MINUTE_MS = 60 * SECOND_MS // 一分钟对应的毫秒数
+const HOUR_MS = 60 * MINUTE_MS // 一小时对应的毫秒数
+const DAY_MS = 24 * HOUR_MS // 一天对应的毫秒数
 
 /**
- * 桶宽的人话。整除才进位，`90000` 显示成「90 秒」而不是「1.5 分钟」——
- * 台账周期是要拿去对采集节拍的，四舍五入过的数对不上。
- * @param intervalMs 一行覆盖的桶宽，毫秒
+ * 将毫秒周期格式化为可读时长文案。
+ * @param intervalMs 周期时长（毫秒）
  */
 export function formatInterval(intervalMs: number): string {
   const units: readonly (readonly [number, string])[] = [
@@ -34,17 +28,15 @@ export function formatInterval(intervalMs: number): string {
   return `${intervalMs} 毫秒`
 }
 
-/** 取数方式那一格：一句标签加一句解释。 */
+/** 台账取数方式展示标签与说明。 */
 export interface CollectSummary {
   label: string
   hint: string
 }
 
 /**
- * 取数方式。
- * ⚠ 认不出的档位显示原始代码而不是藏起来：后端加了一档而前端还没跟上时，
- * 「显示成空白」会被读成「这张台账没配」（§7.13）。
- * @param table 一行台账
+ * 生成台账取数方式的展示标签与提示文案。
+ * @param table 台账摘要
  */
 export function collectSummary(table: DatasetTableSummary): CollectSummary {
   if (table.collect_mode === 'manual') {

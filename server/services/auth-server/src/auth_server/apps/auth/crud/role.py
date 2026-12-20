@@ -1,4 +1,4 @@
-"""角色数据访问。"""
+"""提供角色及其权限关联的数据访问能力。"""
 
 import uuid
 
@@ -13,20 +13,21 @@ from auth_server.apps.auth.models import (
 )
 from lib.db import LIKE_ESCAPE, CrudBase, escape_like
 
-SORTABLE = {"name": Role.name, "created_at": Role.created_at}
-DEFAULT_ORDER = (Role.name.asc(),)
+SORTABLE = {"name": Role.name, "created_at": Role.created_at}  # 可排序字段
+DEFAULT_ORDER = (Role.name.asc(),)  # 默认排序规则
 
 
 class RoleCrud(CrudBase[Role]):
-    """`auth_roles` 的数据访问。"""
+    """管理角色数据访问。"""
 
     def __init__(self) -> None:
+        """初始化角色数据访问对象。"""
         super().__init__(Role)
 
     async def get_by_name(
         self, session: AsyncSession, name: str
     ) -> Role | None:
-        """按角色名取角色。
+        """按角色名查询角色记录。
 
         Args: session, name。
         """
@@ -36,7 +37,7 @@ class RoleCrud(CrudBase[Role]):
     async def codes_of(
         self, session: AsyncSession, role_id: uuid.UUID
     ) -> frozenset[str]:
-        """取某个角色持有的权限码。
+        """查询指定角色持有的权限码集合。
 
         Args: session, role_id。
         """
@@ -53,7 +54,7 @@ class RoleCrud(CrudBase[Role]):
     async def codes_by_role(
         self, session: AsyncSession, role_ids: frozenset[uuid.UUID]
     ) -> dict[uuid.UUID, frozenset[str]]:
-        """批量取多个角色的权限码，避免列表页 N+1。
+        """批量查询多个角色各自持有的权限码集合。
 
         Args: session, role_ids。
         """
@@ -74,7 +75,7 @@ class RoleCrud(CrudBase[Role]):
     async def user_counts(
         self, session: AsyncSession, role_ids: frozenset[uuid.UUID]
     ) -> dict[uuid.UUID, int]:
-        """批量取多个角色下的用户数。
+        """批量统计多个角色下的用户数量。
 
         Args: session, role_ids。
         """
@@ -97,7 +98,7 @@ class RoleCrud(CrudBase[Role]):
         role_id: uuid.UUID,
         permission_ids: frozenset[uuid.UUID],
     ) -> None:
-        """覆盖式重写角色权限表。
+        """全量替换指定角色的权限关联。
 
         Args: session, role_id, permission_ids。
         """
@@ -114,7 +115,7 @@ class RoleCrud(CrudBase[Role]):
 
     @staticmethod
     def build_query(*, keyword: str | None) -> Select[tuple[Role]]:
-        """按关键字构造列表查询。
+        """按关键字构造角色列表查询。
 
         Args: keyword。
         """

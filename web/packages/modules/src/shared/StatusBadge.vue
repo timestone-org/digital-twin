@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 设备状态徽标：一个圆点加一段文案，列表族模块共用。
- * 配色全走 token 变量，换肤时自动重着色。
+ * @fileoverview 设备状态徽标组件，展示状态指示圆点与对应状态文案。
  */
 import { computed } from 'vue'
 
@@ -9,7 +8,7 @@ import { STATUS_LABEL, type DeviceStatus } from './status'
 
 const props = defineProps<{
   status: DeviceStatus
-  /** 覆盖默认文案；⚠ 传空串就是「显示空文案」，不会回落成状态名。 */
+  /** 覆盖默认状态文案；传入空串时显示空文案。 */
   label?: string
 }>()
 
@@ -69,7 +68,6 @@ const text = computed(() => props.label ?? STATUS_LABEL[props.status])
   color: var(--state-offline);
 }
 
-// 无数据：中性虚线，明确是「不知道」而不是「运行」或「离线」
 .dt-status-badge--unknown {
   border-style: dashed;
   border-color: color-mix(in srgb, var(--text-secondary) 35%, transparent);

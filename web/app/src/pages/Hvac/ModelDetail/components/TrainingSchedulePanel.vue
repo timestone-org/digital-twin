@@ -33,6 +33,7 @@ const saving = ref(false)
 const locked = computed(() => loading.value || saving.value || !canEdit.value)
 let disposed = false
 
+// 最近调度状态文案映射
 const STATUS: Record<string, string> = {
   queued: '已登记训练',
   initialized: '已启用首次训练产物',
@@ -41,6 +42,10 @@ const STATUS: Record<string, string> = {
   failed: '本轮训练失败',
 }
 
+/**
+ * 将训练计划数据回填至表单状态。
+ * @param value 训练计划配置与状态
+ */
 function show(value: AcTrainingSchedule): void {
   schedule.value = value
   enabled.value = value.is_enabled ?? false
@@ -48,6 +53,7 @@ function show(value: AcTrainingSchedule): void {
   firstRun.value = ''
 }
 
+/** 加载当前模型的训练计划与最近状态。 */
 async function load(): Promise<void> {
   error.value = ''
   message.value = ''
@@ -85,6 +91,7 @@ const payload = computed<AcTrainingScheduleInput | null>(() => {
   }
 })
 
+/** 保存自动重训周期设置。 */
 async function save(): Promise<void> {
   const body = payload.value
   if (locked.value || !body) return

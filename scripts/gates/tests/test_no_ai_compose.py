@@ -22,10 +22,10 @@ from _compose_fixture import (
     render_compose,
 )
 
-APP_NETWORK_VARIABLES: frozenset[str] = frozenset(
+APP_NETWORK_VARIABLES: frozenset[str] = frozenset(  # 应用网络控制变量
     {"APP_NETWORK_NAME", "APP_NETWORK_EXTERNAL", "COMPOSE_PROJECT_NAME"}
 )
-AI_PREFIXES: tuple[str, ...] = (
+AI_PREFIXES: tuple[str, ...] = (  # AI 相关环境变量前缀
     "AI_",
     "PLATFORM_AI_",
     "ASSISTANT_",
@@ -34,7 +34,7 @@ AI_PREFIXES: tuple[str, ...] = (
     "PLATFORM_LLM_",
     "MINERU_",
 )
-BUSINESS_SERVICES: tuple[str, ...] = (
+BUSINESS_SERVICES: tuple[str, ...] = (  # 核心业务服务集合
     "auth-server",
     "platform-server",
     "platform-worker",
@@ -44,13 +44,13 @@ BUSINESS_SERVICES: tuple[str, ...] = (
     "realtime-hub",
     "hierarchy-server",
 )
-PLATFORM_ROLES: tuple[str, ...] = (
+PLATFORM_ROLES: tuple[str, ...] = (  # 平台相关部署角色集合
     "platform-server",
     "platform-worker",
     "platform-publisher",
     "database-migrate",
 )
-PLATFORM_OPTIONS: tuple[tuple[str, str], ...] = (
+PLATFORM_OPTIONS: tuple[tuple[str, str], ...] = (  # 平台业务参数覆盖样例
     ("PLATFORM_BDM_ENABLED", "true"),
     ("PLATFORM_BDM_BASE_URL", "https://bdm.example.invalid"),
     ("PLATFORM_BDM_API_KEY", "no-ai-compose-test-only-value-1234567890"),
@@ -74,7 +74,7 @@ PLATFORM_OPTIONS: tuple[tuple[str, str], ...] = (
     ("PLATFORM_DATASET_RETENTION_ENABLED", "true"),
     ("PLATFORM_DATASET_RETENTION_MAX_ROWS_PER_RUN", "123456"),
 )
-COLLECT_OPTIONS: tuple[tuple[str, str], ...] = (
+COLLECT_OPTIONS: tuple[tuple[str, str], ...] = (  # 采集服务参数覆盖样例
     ("COLLECT_HTTP_READ_ENABLED", "true"),
     ("COLLECT_HTTP_ALLOWED_ENDPOINTS", "https://devices.example.invalid"),
     ("COLLECT_HTTP_MAX_CONCURRENT_REQUESTS", "3"),
@@ -104,10 +104,12 @@ class NoAiComposeTests(unittest.TestCase):
     """部署配置可以独立审阅且所有非 AI 参数可从模板发现。"""
 
     def test_compose_does_not_depend_on_another_compose_file(self) -> None:
+        """验证无 AI 部署编排不依赖其他编排文件继承。"""
         source = COMPOSE.read_text(encoding="utf-8")
         assert re.search(r"(?m)^\s*extends\s*:", source) is None
 
     def test_template_covers_non_ai_deployment_variables(self) -> None:
+        """验证环境变量模板覆盖全部非 AI 部署参数。"""
         source = BASE_COMPOSE.read_text(encoding="utf-8")
         source += COMPOSE.read_text(encoding="utf-8")
         variables = {
@@ -125,6 +127,7 @@ class NoAiComposeTests(unittest.TestCase):
         assert variables - declared == set()
 
     def test_template_declares_each_variable_once(self) -> None:
+        """验证环境变量模板中每个变量仅声明一次。"""
         names = re.findall(
             r"(?m)^\s*#?\s*([A-Z][A-Z0-9_]*)=",
             TEMPLATE.read_text(encoding="utf-8"),
@@ -135,6 +138,7 @@ class NoAiComposeTests(unittest.TestCase):
         assert not duplicates
 
     def test_template_explains_each_variable_in_chinese(self) -> None:
+        """验证环境变量模板中每个变量上方都有中文说明。"""
         lines = TEMPLATE.read_text(encoding="utf-8").splitlines()
         for index, line in enumerate(lines):
             match = re.match(r"^\s*#?\s*([A-Z][A-Z0-9_]*)=", line)
@@ -146,6 +150,7 @@ class NoAiComposeTests(unittest.TestCase):
                 assert re.search(r"[\u4e00-\u9fff]", previous)
 
     def test_default_services_exclude_ai_and_optional_hierarchy(self) -> None:
+        """验证默认启用服务不包含 AI 与可选层级服务。"""
         services = read_object(render_compose(COMPOSE).get("services"))
         expected = set(BUSINESS_SERVICES) - {"hierarchy-server"}
         expected.update(
@@ -155,6 +160,7 @@ class NoAiComposeTests(unittest.TestCase):
         assert set(services) == expected
 
     def test_hierarchy_is_available_only_through_its_profile(self) -> None:
+        """验证层级服务仅在显式启用对应 profile 时加入编排。"""
         config = render_compose(COMPOSE, profile="hierarchy")
         hierarchy = read_service(config, "hierarchy-server")
         assert hierarchy.get("profiles") == ["hierarchy"]
@@ -170,6 +176,7 @@ class NoAiComposeTests(unittest.TestCase):
         }
 
     def test_platform_roles_receive_business_configuration(self) -> None:
+        """验证各平台部署角色均能接收业务配置参数。"""
         config = render_compose(COMPOSE, overrides=dict(PLATFORM_OPTIONS))
         for service in PLATFORM_ROLES:
             environment = read_environment(config, service)
@@ -180,6 +187,7 @@ class NoAiComposeTests(unittest.TestCase):
     def test_collector_receives_protocol_and_archive_configuration(
         self,
     ) -> None:
+        """验证采集服务能接收协议读取与归档相关配置。"""
         config = render_compose(COMPOSE, overrides=dict(COLLECT_OPTIONS))
         environment = read_environment(config, "collector-server")
         for name, expected in COLLECT_OPTIONS:
@@ -187,6 +195,7 @@ class NoAiComposeTests(unittest.TestCase):
                 assert environment.get(name) == expected
 
     def test_business_environments_preserve_non_ai_base_semantics(self) -> None:
+        """验证业务服务的非 AI 环境变量取值与基础编排一致。"""
         original = render_compose(BASE_COMPOSE, profile="*")
         deployed = render_compose(COMPOSE, profile="*")
         retained = (
@@ -210,6 +219,7 @@ class NoAiComposeTests(unittest.TestCase):
                 assert actual == expected
 
     def test_collector_has_its_own_persistent_opcua_identity(self) -> None:
+        """验证采集服务持有独立的持久化身份存储卷且支持只读挂载覆盖。"""
         for path in (BASE_COMPOSE, COMPOSE):
             with self.subTest(compose=path.name):
                 config = render_compose(path)
@@ -237,6 +247,7 @@ class NoAiComposeTests(unittest.TestCase):
                 assert bind["read_only"] is True
 
     def test_business_builds_reuse_the_original_service_images(self) -> None:
+        """验证无 AI 编排复用基础编排的业务服务镜像构建定义。"""
         original = render_compose(BASE_COMPOSE, profile="*")
         deployed = render_compose(COMPOSE, profile="*")
         for service in (*BUSINESS_SERVICES, "database-migrate"):
@@ -246,6 +257,7 @@ class NoAiComposeTests(unittest.TestCase):
                 ) == read_service(original, service).get("build")
 
     def test_business_variable_names_and_fallbacks_match_the_base(self) -> None:
+        """验证业务服务的变量引用与回退结构同基础编排一致。"""
         original = compose_environments(
             BASE_COMPOSE.read_text(encoding="utf-8")
         )
@@ -263,6 +275,7 @@ class NoAiComposeTests(unittest.TestCase):
                 ) == _read_variable_shapes(original[service])
 
     def test_frontend_and_provider_configuration_disable_ai(self) -> None:
+        """验证前端构建、网关配置与平台角色均禁用 AI 能力。"""
         secret = "no-ai-test-provider-value-1234567890"
         keys = [f"{p}LLM_PROVIDER_SECRET" for p in ("", "AI_", "PLATFORM_")]
         config = render_compose(COMPOSE, overrides=dict.fromkeys(keys, secret))
@@ -286,6 +299,7 @@ class NoAiComposeTests(unittest.TestCase):
     def test_default_frontend_builds_without_a_host_dist_directory(
         self,
     ) -> None:
+        """验证默认前端在镜像内构建且不依赖宿主机产物目录。"""
         config = render_compose(
             BASE_COMPOSE, overrides={"IMAGE_TAG": "0.1.0-compose-contract"}
         )
@@ -307,6 +321,7 @@ class NoAiComposeTests(unittest.TestCase):
         assert all(mount.get("read_only") is True for mount in mounts)
 
     def test_all_ai_clients_follow_the_only_api_address(self) -> None:
+        """验证所有 AI 调用方统一指向单一服务地址且 worker 不持有模型密钥。"""
         config = render_compose(
             BASE_COMPOSE, overrides={"AI_APP_HTTP_PORT": "8019"}
         )
@@ -354,6 +369,7 @@ class NoAiComposeTests(unittest.TestCase):
         )
 
     def test_default_application_can_join_the_storage_network(self) -> None:
+        """验证默认应用编排支持独立网络及接入外部存储网络。"""
         standalone = read_object(
             read_object(render_compose(BASE_COMPOSE).get("networks"))["default"]
         )
@@ -377,6 +393,7 @@ class NoAiComposeTests(unittest.TestCase):
     def test_storage_runs_only_infrastructure_on_a_reusable_network(
         self,
     ) -> None:
+        """验证存储编排仅包含基础设施服务并暴露于可复用网络。"""
         config = render_compose(
             STORAGE_COMPOSE,
             overrides={"STORAGE_NETWORK_NAME": "compose-contract-storage"},
@@ -410,6 +427,7 @@ class NoAiComposeTests(unittest.TestCase):
         )
 
     def test_deployment_modes_share_bucket_initialization(self) -> None:
+        """验证各部署入口共享同一套存储桶初始化脚本与挂载方式。"""
         for path in (BASE_COMPOSE, COMPOSE, STORAGE_COMPOSE):
             with self.subTest(compose=path.name):
                 initializer = read_service(render_compose(path), "minio-init")
@@ -425,6 +443,7 @@ class NoAiComposeTests(unittest.TestCase):
                 assert mount.get("read_only") is True
 
     def test_host_frontend_mount_requires_explicit_override(self) -> None:
+        """验证宿主机前端产物挂载仅通过显式覆盖文件启用。"""
         config = render_compose(
             BASE_COMPOSE,
             additional_files=(ROOT / "docker" / "web-host.override.yml",),
@@ -446,6 +465,7 @@ class NoAiComposeTests(unittest.TestCase):
                 assert gateway.get(name) == original.get(name)
 
     def test_migration_selects_all_six_non_ai_owners(self) -> None:
+        """验证迁移任务覆盖全部六个非 AI 服务归属。"""
         config = render_compose(COMPOSE)
         assert read_service(config, "database-migrate").get("command") == [
             "--service",
@@ -463,6 +483,7 @@ class NoAiComposeTests(unittest.TestCase):
         ]
 
     def test_startup_dependencies_wait_for_initialized_storage(self) -> None:
+        """验证迁移与业务服务按顺序等待存储及初始化任务就绪。"""
         config = render_compose(COMPOSE, profile="hierarchy")
         migration = read_object(
             read_service(config, "database-migrate").get("depends_on")
@@ -498,6 +519,7 @@ class NoAiComposeTests(unittest.TestCase):
     def test_storage_volumes_are_persistent_and_databases_are_internal(
         self,
     ) -> None:
+        """验证存储卷持久化配置与数据库端口隔离策略。"""
         config = render_compose(COMPOSE)
         assert set(read_object(config.get("volumes"))) == {
             "postgres-data",
@@ -527,6 +549,7 @@ class NoAiComposeTests(unittest.TestCase):
         assert [port.get("host_ip") for port in ports] == ["127.0.0.1"]
 
     def test_postgres_waits_for_tcp_during_cold_start(self) -> None:
+        """验证数据库健康检查在冷启动期间探测本地 TCP 就绪状态。"""
         postgres = read_service(render_compose(COMPOSE), "postgres")
         probe = read_object(postgres.get("healthcheck"))
         assert "pg_isready -h 127.0.0.1" in str(probe.get("test"))
@@ -534,6 +557,7 @@ class NoAiComposeTests(unittest.TestCase):
     def test_object_storage_can_build_without_removed_registry_images(
         self,
     ) -> None:
+        """验证对象存储相关镜像均具备本地构建定义与目标阶段。"""
         config = render_compose(COMPOSE)
         for name, target in (("minio", "server"), ("minio-init", "client")):
             with self.subTest(service=name):
@@ -550,6 +574,7 @@ class NoAiComposeTests(unittest.TestCase):
     def test_opcua_port_pool_and_frontend_mounts_match_the_deployment(
         self,
     ) -> None:
+        """验证服务端口池、通告主机与默认前端挂载符合部署要求。"""
         config = render_compose(
             COMPOSE,
             overrides={

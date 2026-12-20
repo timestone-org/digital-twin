@@ -1,7 +1,4 @@
-/**
- * @fileoverview 用户 / 角色 / 路由规则管理面的接口封装。
- * 组件不直接发请求，一律经这里。分页一律带 page/size，后端 size 上限 200。
- */
+/** @fileoverview 用户、角色与路由规则管理面的接口封装。 */
 
 import type {
   AuthUser,
@@ -16,19 +13,17 @@ import type {
 
 import { request, requestData } from './client'
 
-// ⚠ 用 type 而不是 interface：interface 没有隐式索引签名，
-// 传给 `request` 的 `query`（Record<...>）会被类型检查拒掉。
+/** 列表分页与排序查询参数。 */
 export type PageQuery = {
   page?: number | undefined
   size?: number | undefined
   sort?: string | undefined
 }
 
-/* ---------------- 用户 ---------------- */
-
 /**
- * ⚠ 出参是 `UserListItem` 不是 `AuthUser`：列表不返回权限码数组，只给直权条数。
- * 需要完整权限码的地方（写直权的表单）必须再拉一次 `getUser`。
+ * 分页查询用户列表。
+ * @param filters 筛选条件与分页参数
+ * @param signal 请求取消信号
  */
 export async function listUsers(
   filters: UserListFilters & PageQuery,
@@ -40,6 +35,11 @@ export async function listUsers(
   })
 }
 
+/**
+ * 查询单个用户详情及完整权限码。
+ * @param userId 用户 ID
+ * @param signal 请求取消信号
+ */
 export async function getUser(
   userId: string,
   signal?: AbortSignal,
@@ -47,6 +47,7 @@ export async function getUser(
   return await requestData<AuthUser>(`/users/${userId}`, { signal })
 }
 
+/** 创建用户的请求载荷。 */
 export interface UserCreateInput {
   username: string
   email: string
@@ -57,6 +58,10 @@ export interface UserCreateInput {
   is_active?: boolean | undefined
 }
 
+/**
+ * 创建新用户。
+ * @param input 用户创建信息
+ */
 export async function createUser(input: UserCreateInput): Promise<AuthUser> {
   return await requestData<AuthUser>('/users', {
     method: 'POST',
@@ -64,12 +69,18 @@ export async function createUser(input: UserCreateInput): Promise<AuthUser> {
   })
 }
 
+/** 更新用户资料的请求载荷。 */
 export interface UserUpdateInput {
   email?: string | undefined
   full_name?: string | undefined
   phone?: string | undefined
 }
 
+/**
+ * 更新指定用户的基础资料。
+ * @param userId 用户 ID
+ * @param input 待更新的资料字段
+ */
 export async function updateUser(
   userId: string,
   input: UserUpdateInput,
@@ -80,11 +91,19 @@ export async function updateUser(
   })
 }
 
+/**
+ * 删除指定用户。
+ * @param userId 用户 ID
+ */
 export async function deleteUser(userId: string): Promise<void> {
   await request<null>(`/users/${userId}`, { method: 'DELETE' })
 }
 
-/** 启停账号。动作端点用 `:verb`，与后端口径一致。 */
+/**
+ * 启用或停用指定用户账号。
+ * @param userId 用户 ID
+ * @param isActive 目标启用状态
+ */
 export async function setUserActive(
   userId: string,
   isActive: boolean,
@@ -95,6 +114,11 @@ export async function setUserActive(
   })
 }
 
+/**
+ * 重置指定用户的登录密码。
+ * @param userId 用户 ID
+ * @param newPassword 新密码
+ */
 export async function resetUserPassword(
   userId: string,
   newPassword: string,
@@ -105,7 +129,11 @@ export async function resetUserPassword(
   })
 }
 
-/** 改派角色。提权入口，后端受四条授权不变式约束。 */
+/**
+ * 为指定用户改派角色。
+ * @param userId 用户 ID
+ * @param roleId 目标角色 ID
+ */
 export async function assignRole(
   userId: string,
   roleId: string,
@@ -116,7 +144,11 @@ export async function assignRole(
   })
 }
 
-/** 覆盖式写直权：给什么就是什么，不做增量合并。 */
+/**
+ * 覆盖设置用户的直接权限码列表。
+ * @param userId 用户 ID
+ * @param codes 新的直接权限码列表
+ */
 export async function setDirectPermissions(
   userId: string,
   codes: string[],
@@ -127,14 +159,20 @@ export async function setDirectPermissions(
   })
 }
 
-/* ---------------- 角色 ---------------- */
-
+/**
+ * 分页查询角色列表。
+ * @param query 关键词与分页参数
+ */
 export async function listRoles(
   query: PageQuery & { q?: string | undefined } = {},
 ): Promise<Page<RoleSummary>> {
   return await requestData<Page<RoleSummary>>('/roles', { query })
 }
 
+/**
+ * 创建新角色并分配权限码。
+ * @param input 角色名称、描述与权限码
+ */
 export async function createRole(input: {
   name: string
   description?: string | undefined
@@ -146,6 +184,11 @@ export async function createRole(input: {
   })
 }
 
+/**
+ * 更新角色的基础信息。
+ * @param roleId 角色 ID
+ * @param input 待更新的名称或描述
+ */
 export async function updateRole(
   roleId: string,
   input: { name?: string | undefined; description?: string | undefined },
@@ -156,6 +199,11 @@ export async function updateRole(
   })
 }
 
+/**
+ * 覆盖设置角色的权限码列表。
+ * @param roleId 角色 ID
+ * @param codes 新的权限码列表
+ */
 export async function setRolePermissions(
   roleId: string,
   codes: string[],
@@ -166,12 +214,15 @@ export async function setRolePermissions(
   })
 }
 
+/**
+ * 删除指定角色。
+ * @param roleId 角色 ID
+ */
 export async function deleteRole(roleId: string): Promise<void> {
   await request<null>(`/roles/${roleId}`, { method: 'DELETE' })
 }
 
-/* ---------------- 路由规则 ---------------- */
-
+/** 路由规则的创建或更新载荷。 */
 export interface RouteRuleInput {
   path_pattern: string
   http_method: HttpMethod
@@ -182,6 +233,10 @@ export interface RouteRuleInput {
   description?: string | undefined
 }
 
+/**
+ * 分页查询路由规则列表。
+ * @param query 关键词、启用状态与分页参数
+ */
 export async function listRouteRules(
   query: PageQuery & {
     q?: string | undefined
@@ -191,6 +246,10 @@ export async function listRouteRules(
   return await requestData<Page<RouteRule>>('/route-rules', { query })
 }
 
+/**
+ * 创建新的路由规则。
+ * @param input 路由规则配置
+ */
 export async function createRouteRule(
   input: RouteRuleInput,
 ): Promise<RouteRule> {
@@ -200,6 +259,11 @@ export async function createRouteRule(
   })
 }
 
+/**
+ * 部分更新指定路由规则。
+ * @param ruleId 路由规则 ID
+ * @param input 待更新的配置字段
+ */
 export async function updateRouteRule(
   ruleId: string,
   input: Partial<RouteRuleInput>,
@@ -210,6 +274,10 @@ export async function updateRouteRule(
   })
 }
 
+/**
+ * 删除指定路由规则。
+ * @param ruleId 路由规则 ID
+ */
 export async function deleteRouteRule(ruleId: string): Promise<void> {
   await request<null>(`/route-rules/${ruleId}`, { method: 'DELETE' })
 }

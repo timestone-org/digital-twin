@@ -1,6 +1,5 @@
 /**
- * @fileoverview 空调台账页的行为契约：列表渲染、闸 3 门禁、按位置筛选会带上
- * 过滤参数、删除必须二次确认、写完重取。
+ * @fileoverview 空调台账页的列表展示、筛选、权限控制与增删改交互测试。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -21,6 +20,10 @@ vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
+/**
+ * 构造空调机组测试数据。
+ * @param over 需要覆盖的机组字段
+ */
 function acUnit(over: Partial<AcUnit> = {}): AcUnit {
   return {
     id: 'a1',
@@ -34,6 +37,7 @@ function acUnit(over: Partial<AcUnit> = {}): AcUnit {
   }
 }
 
+/** 构造车间测试数据。 */
 function workshop(): Workshop {
   return {
     id: 'w1',
@@ -45,6 +49,7 @@ function workshop(): Workshop {
   }
 }
 
+/** 构造房间测试数据。 */
 function room(): Room {
   return {
     id: 'r1',
@@ -56,6 +61,10 @@ function room(): Room {
   }
 }
 
+/**
+ * 设置当前登录用户的权限集合。
+ * @param codes 权限编码列表
+ */
 function signIn(codes: string[]): void {
   const auth = useAuthStore()
   auth.user = {
@@ -80,8 +89,6 @@ function signIn(codes: string[]): void {
 beforeEach(() => {
   setActivePinia(createPinia())
   delete routeQuery.configure
-  // ⚠ 视图偏好落在 localStorage 里：不清的话上一条用例切过的视图会带进下一条，
-  // 而用例顺序是随机的
   localStorage.clear()
   vi.spyOn(hvac, 'listAcUnits').mockResolvedValue({
     items: [acUnit()],
@@ -103,8 +110,6 @@ beforeEach(() => {
   })
 })
 
-// ⚠ 必须自动卸载：确认框与吐司宿主 teleport 到 body 上，上一条不卸载就清 body，
-// 下一次更新会撞上已被摘掉的容器
 enableAutoUnmount(afterEach)
 
 afterEach(() => {
@@ -113,6 +118,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 初始化机组配置抽屉所需的模拟读取接口。 */
 function mockConfigurationReads(): void {
   vi.spyOn(hvac, 'listAcDatasets').mockResolvedValue([])
   vi.spyOn(hvac, 'listAcDataBindings').mockResolvedValue([])
@@ -126,6 +132,10 @@ function mockConfigurationReads(): void {
   })
 }
 
+/**
+ * 以指定权限挂载空调台账页并等待异步加载完成。
+ * @param codes 权限编码列表
+ */
 async function render(codes: string[]) {
   signIn(codes)
   const wrapper = mount(UnitsPage)
@@ -133,6 +143,10 @@ async function render(codes: string[]) {
   return wrapper
 }
 
+/**
+ * 以指定权限挂载空调台账页及其全局反馈宿主。
+ * @param codes 权限编码列表
+ */
 async function renderWithHosts(codes: string[]) {
   const wrapper = await render(codes)
   mount(DtConfirmHost)
@@ -141,6 +155,11 @@ async function renderWithHosts(codes: string[]) {
   return wrapper
 }
 
+/**
+ * 按按钮文本触发组件内按钮点击并等待界面更新。
+ * @param wrapper 组件测试包装器
+ * @param text 按钮文本关键字
+ */
 async function clickByText(
   wrapper: ReturnType<typeof mount>,
   text: string,
@@ -152,7 +171,12 @@ async function clickByText(
   await flushPromises()
 }
 
-/** 在第 n 个 DtSelect 里点一个选项。DtSelect 的浮层 teleport 在 body 上。 */
+/**
+ * 在指定序号的下拉选择器中选择目标选项。
+ * @param wrapper 组件测试包装器
+ * @param index 下拉选择器序号
+ * @param label 目标选项文案
+ */
 async function pickInSelect(
   wrapper: ReturnType<typeof mount>,
   index: number,
@@ -167,6 +191,10 @@ async function pickInSelect(
   await flushPromises()
 }
 
+/**
+ * 点击确认弹窗中文本匹配的按钮并等待界面更新。
+ * @param text 按钮文本关键字
+ */
 async function clickInConfirm(text: string): Promise<void> {
   const button = [...document.querySelectorAll('button')].find((node) =>
     node.textContent?.includes(text),
@@ -175,7 +203,9 @@ async function clickInConfirm(text: string): Promise<void> {
   await flushPromises()
 }
 
+/** 空调台账页核心功能测试。 */
 describe('空调台账页', () => {
+  /** 验证台账行展示序号、名称及所属车间和房间。 */
   it('一行里同时给出序号、名称与逐级展开的所属位置', async () => {
     const wrapper = await render(['ac:view'])
     expect(wrapper.text()).toContain('AC-A-101')
@@ -184,15 +214,16 @@ describe('空调台账页', () => {
     expect(wrapper.text()).toContain('注塑房')
   })
 
+  /** 验证只读权限下隐藏新建与全部行内写操作入口。 */
   it('只读账号看不到任何写入口', async () => {
     const wrapper = await render(['ac:view'])
     expect(wrapper.text()).not.toContain('新建空调')
     expect(wrapper.find('[aria-label="编辑空调"]').exists()).toBe(false)
     expect(wrapper.find('[aria-label="删除空调"]').exists()).toBe(false)
-    // 数据与达标整个是 manage-only：连可绑定对象的清单都会暴露外库结构
     expect(wrapper.find('[aria-label="数据与达标"]').exists()).toBe(false)
   })
 
+  /** 验证具备管理权限时展示新建和行内配置操作。 */
   it('持 ac:manage 才出现新建与行内操作', async () => {
     const wrapper = await render(['ac:view', 'ac:manage'])
     expect(wrapper.text()).toContain('新建空调')
@@ -200,6 +231,7 @@ describe('空调台账页', () => {
     expect(wrapper.find('[aria-label="数据与达标"]').exists()).toBe(true)
   })
 
+  /** 验证点击数据与达标按钮打开对应机组的配置抽屉。 */
   it('点数据与达标打开的是这一台的配置', async () => {
     mockConfigurationReads()
     const wrapper = await render(['ac:view', 'ac:manage'])
@@ -209,13 +241,14 @@ describe('空调台账页', () => {
     expect(hvac.listAcDataBindings).toHaveBeenCalledWith('a1')
   })
 
+  /** 验证页面加载时自动拉取车间选项列表。 */
   it('进页面就把车间选项拉回来，供筛选与建档共用', async () => {
     await render(['ac:view'])
     expect(hvac.listWorkshops).toHaveBeenCalled()
   })
 
+  /** 验证未选车间时禁用房间选择器并提示前置条件。 */
   it('没选车间时房间选择器是禁用的，并明确标示筛选范围', async () => {
-    // 全场同名房间是常态，只给房间名分不出是哪一间
     const wrapper = await render(['ac:view'])
     const triggers = wrapper.findAll('.dt-select__trigger')
     expect(triggers[0]?.text()).toContain('全部车间')
@@ -227,6 +260,7 @@ describe('空调台账页', () => {
     )
   })
 
+  /** 验证删除操作需经二次确认并在删除后刷新列表。 */
   it('删除必须二次确认，且确认框说清楚会发生什么', async () => {
     const remove = vi.spyOn(hvac, 'deleteAcUnit').mockResolvedValue()
     const wrapper = await renderWithHosts(['ac:view', 'ac:manage'])
@@ -237,10 +271,10 @@ describe('空调台账页', () => {
 
     await clickInConfirm('删除')
     expect(remove).toHaveBeenCalledWith('a1')
-    // 写完必须重取：不重取的话列表上那台已经不存在的机器还在
     expect(hvac.listAcUnits).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证取消删除确认时不发起删除请求。 */
   it('确认框点取消就什么都不做', async () => {
     const remove = vi.spyOn(hvac, 'deleteAcUnit').mockResolvedValue()
     const wrapper = await renderWithHosts(['ac:view', 'ac:manage'])
@@ -250,6 +284,7 @@ describe('空调台账页', () => {
     expect(remove).not.toHaveBeenCalled()
   })
 
+  /** 验证点击新建打开空白空调表单弹窗。 */
   it('点新建打开空表单', async () => {
     const wrapper = await render(['ac:view', 'ac:manage'])
     await clickByText(wrapper, '新建空调')
@@ -257,6 +292,7 @@ describe('空调台账页', () => {
     expect(document.body.textContent).toContain('全场唯一的设备编号')
   })
 
+  /** 验证点击编辑打开当前机组并回填序号。 */
   it('点编辑打开的是这一台，序号已经铺好', async () => {
     const wrapper = await render(['ac:view', 'ac:manage'])
     await wrapper.find('[aria-label="编辑空调"]').trigger('click')
@@ -265,6 +301,7 @@ describe('空调台账页', () => {
     expect(first?.value).toBe('AC-A-101')
   })
 
+  /** 验证切换车间筛选时按车间标识重新加载台账。 */
   it('换车间筛选会带上 workshop_id 重新取数', async () => {
     const wrapper = await render(['ac:view'])
     await pickInSelect(wrapper, 0, '东车间')
@@ -273,6 +310,7 @@ describe('空调台账页', () => {
     )
   })
 
+  /** 验证选择车间后启用房间筛选并联合查询。 */
   it('选定车间后房间选择器才解禁，选了就一起带上', async () => {
     const wrapper = await render(['ac:view'])
     await pickInSelect(wrapper, 0, '东车间')
@@ -282,6 +320,7 @@ describe('空调台账页', () => {
     )
   })
 
+  /** 验证已选房间时切换车间仅按新车间发起一次查询。 */
   it('⚠ 选着房间时换车间只重取一次，不先拿旧房间去筛新车间', async () => {
     vi.mocked(hvac.listWorkshops).mockResolvedValue({
       items: [workshop(), { ...workshop(), id: 'w2', name: '西车间' }],
@@ -306,6 +345,7 @@ describe('空调台账页', () => {
     )
   })
 
+  /** 验证车间列表超出单次拉取上限时给出截断提示。 */
   it('车间超过一次取回的上限时说出来', async () => {
     vi.mocked(hvac.listWorkshops).mockResolvedValue({
       items: [workshop()],
@@ -317,9 +357,8 @@ describe('空调台账页', () => {
     expect(wrapper.text()).toContain('列表仅显示前 200 个')
   })
 
+  /** 验证搜索输入具备防抖并在停止输入后发起查询。 */
   it('搜索要等打字停下来才发请求', async () => {
-    // 边打字边发会把一次输入变成七八次查询，而只有最后一次的结果有用
-    // ⚠ 不用 runAllTimers：UI 组件自己也在排定时器，跑到底会被判成死循环
     vi.useFakeTimers()
     try {
       signIn(['ac:view'])
@@ -340,6 +379,7 @@ describe('空调台账页', () => {
     }
   })
 
+  /** 验证删除失败时向用户展示错误提示。 */
   it('删除被后端拒绝时把原因吐给用户', async () => {
     vi.spyOn(hvac, 'deleteAcUnit').mockRejectedValue(new Error('boom'))
     const wrapper = await renderWithHosts(['ac:view', 'ac:manage'])
@@ -349,6 +389,7 @@ describe('空调台账页', () => {
     expect(document.body.textContent).toContain('请求失败')
   })
 
+  /** 验证空台账状态提示前往空间配置创建前提资源。 */
   it('空态告诉人先去建车间与房间，而不是只说没有数据', async () => {
     vi.mocked(hvac.listAcUnits).mockResolvedValue({
       items: [],
@@ -361,7 +402,9 @@ describe('空调台账页', () => {
   })
 })
 
+/** 台账无数据与筛选为空两种空态测试。 */
 describe('两种空态', () => {
+  /** 验证台账无数据时展示暂无空调引导状态。 */
   it('台账真是空的时候，引导先去建车间与房间', async () => {
     vi.mocked(hvac.listAcUnits).mockResolvedValue({
       items: [],
@@ -374,6 +417,7 @@ describe('两种空态', () => {
     expect(wrapper.text()).toContain('暂无空调')
   })
 
+  /** 验证筛选无结果时展示未匹配提示而不显示建车间引导。 */
   it('⚠ 筛出来是空的时候不许说「先去建车间」：车间早就建好了', async () => {
     vi.mocked(hvac.listAcUnits).mockResolvedValue({
       items: [],
@@ -387,11 +431,11 @@ describe('两种空态', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('没有匹配的空调')
-    // ⚠ 断在引导原文上：「空间配置」四个字在左侧导航里也有一条同名菜单
     expect(wrapper.text()).not.toContain('再来这里逐台建档')
   })
 })
 
+/** 验证通过路由参数按机组标识直接打开数据与达标配置。 */
 it('从开机事件页按机组 ID 打开数据与达标，不依赖台账当前页', async () => {
   mockConfigurationReads()
   routeQuery.configure = 'other-page-unit'
@@ -403,6 +447,7 @@ it('从开机事件页按机组 ID 打开数据与达标，不依赖台账当前
   expect(document.body.textContent).toContain('数据与达标 · K209')
 })
 
+/** 验证无车间时优先提供新建车间入口。 */
 it('没有车间时先提供新建车间入口', async () => {
   vi.mocked(hvac.listWorkshops).mockResolvedValue({
     items: [],
@@ -421,6 +466,7 @@ it('没有车间时先提供新建车间入口', async () => {
   expect(wrapper.text()).not.toContain('新建空调')
 })
 
+/** 验证仅有车间而无房间时引导新建房间。 */
 it('只有车间且无房间时直接引导建房间', async () => {
   vi.mocked(hvac.listWorkshops).mockResolvedValue({
     items: [{ ...workshop(), room_count: 0 }],

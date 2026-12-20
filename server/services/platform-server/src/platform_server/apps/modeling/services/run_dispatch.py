@@ -1,7 +1,4 @@
-"""原子认领并逐节点执行训练；健康重复消息保留待确认，失联执行明确中断。
-
-短事务与队列恢复语义见 docs/MODELING_DESIGN.md D25。
-"""
+"""原子认领并调度建模运行的逐节点执行与终态收敛。"""
 
 from __future__ import annotations
 
@@ -43,25 +40,21 @@ if TYPE_CHECKING:
 
 _logger = get_logger("platform.modeling.dispatch")
 
-# 一次运行的三种去向，日志里必须是三个不同的 event——混成一条的话，
-# 「跑完了」与「一直卡着」在日志里长得一模一样
-RUN_DONE = "done"
-RUN_INTERRUPTED = "interrupted"
-RUN_ORPHANED = "orphaned"
-RUN_BUSY = "busy"
+RUN_DONE = "done"  # 运行执行完成去向
+RUN_INTERRUPTED = "interrupted"  # 运行执行中断去向
+RUN_ORPHANED = "orphaned"  # 无可认领运行去向
+RUN_BUSY = "busy"  # 已有活跃执行去向
 
-INTERRUPTED_REASON = "上一次执行中断了，请重新运行"
-ORCHESTRATION_REASON = "运行中途出错了，请重新运行"
+INTERRUPTED_REASON = "上一次执行中断了，请重新运行"  # 执行中断提示
+ORCHESTRATION_REASON = "运行中途出错了，请重新运行"  # 编排异常提示
 
 
 @dataclass(frozen=True)
 class DispatchOptions:
-    """跑一次运行要的外部条件。"""
+    """单次运行调度的外部依赖与选项。"""
 
     runner: NodeRunner
     tz_offset_minutes: int
-    #: 二进制产物的落脚处。⚠ 缺省是「没有」而不是必填：纯 JSON 那些算子
-    #: 一个字节都不产，没配对象存储的部署照样跑得起来
     store: ObjectStore | None = None
     bdm_connection: BdmConnection | None = None
     pool: NodePool | None = None
@@ -72,21 +65,17 @@ class DispatchOptions:
 
 @dataclass(frozen=True)
 class DispatchReport:
-    """这一次消费的去向。"""
+    """单次运行调度的处理结果。"""
 
     outcome: str
     status: str = ""
-    #: 这次运行属于哪条流水线。消费循环拿它就地收敛这条流水线的老明细
     pipeline_id: uuid.UUID | None = None
 
 
 async def execute_run(
     sessions: Sessions, *, run_id: uuid.UUID, options: DispatchOptions
 ) -> DispatchReport:
-    """跑一次运行，全程自己开会话。
-
-    Args: sessions, run_id, options。
-    """
+    """认领并执行指定建模运行。Args: sessions, run_id, options。"""
     claimed = await _claim(
         sessions, run_id, stale_after_s=options.stale_after_s
     )
@@ -116,14 +105,11 @@ async def _run_claimed(
     claimed: _Claimed,
     options: DispatchOptions,
 ) -> RunOutcome:
-    """取数并跑图，编排层的异常落成一次失败。
+    """预取数据源并执行已认领的计算图。
 
-    ⚠ 编排层的异常必须在这里变成结论：出错节点的现场就在手上，放出去的话
-    只能等重新认领，原因也只剩「上一次执行中断」。
     Args: sessions, run_id, claimed, options。
     """
     try:
-        # 认领前已取消的不取数：引擎在第一个节点边界就会把它收成 cancelled
         sources = (
             Sources(frames={})
             if claimed.is_cancel_requested
@@ -160,7 +146,7 @@ async def _run_claimed(
 
 
 def _orchestration_failed(error: Exception) -> RunOutcome:
-    """编排失败的结论。只有自带人话的异常才把原文给用户。Args: error。"""
+    """构造编排异常对应的运行失败结果。Args: error。"""
     is_readable = isinstance(error, (AppError, ObjectStoreError))
     return RunOutcome(
         status="failed",
@@ -171,14 +157,12 @@ def _orchestration_failed(error: Exception) -> RunOutcome:
 
 @dataclass(frozen=True)
 class _Claimed:
-    """认领下来的一次运行。"""
+    """已成功认领的运行执行上下文。"""
 
     graph: PipelineGraph
     is_redelivery: bool
     pipeline_id: uuid.UUID
-    #: 这次运行要不要把每个端口的全量帧写成 CSV 存下来（D12）
     is_keeping_frames: bool
-    #: 认领之前用户已经点过取消
     is_cancel_requested: bool = False
 
 
@@ -189,7 +173,10 @@ async def _claim(
     stale_after_s: float = 3600,
     now: datetime | None = None,
 ) -> _Claimed | str | None:
-    """原子认领；Args: sessions, run_id, stale_after_s, now。"""
+    """原子认领待执行运行并返回执行上下文。
+
+    Args: sessions, run_id, stale_after_s, now。
+    """
     async with sessions.session() as session:
         run = await run_crud.get_for_update(session, run_id)
         if run is None or run.status not in ACTIVE_RUN_STATUSES:
@@ -218,6 +205,7 @@ def _is_healthy_execution(
     now: datetime,
     stale_after_s: float,
 ) -> bool:
+    """判断运行是否仍由未超时的活跃执行持有。Args: run, now, stale_after_s。"""
     heartbeat = run.heartbeat_at or run.started_at
     return (
         run.attempt > 0
@@ -232,16 +220,12 @@ async def _load_sources(
     claimed: _Claimed,
     options: DispatchOptions,
 ) -> Sources:
-    """取数阶段。取不到的节点带着原因交给引擎，由它落 `failed`。
-
-    Args: sessions, claimed。
-    """
+    """预取计算图所需的各类输入数据源。Args: sessions, claimed, options。"""
     now = datetime.now(UTC)
     async with sessions.session() as session:
         prefetched = await frame_source.prefetch(
             session, graph=claimed.graph, now=now
         )
-    # ⚠ 外部 HTTP 必须等上面的只读事务释放后再发起。
     external = await bdm_frame.prefetch(
         options.bdm_connection, claimed.graph, now=now, pool=options.pool
     )
@@ -259,12 +243,7 @@ async def _load_sources(
 
 
 async def _is_cancelled(sessions: Sessions, run_id: uuid.UUID) -> bool:
-    """用户点过取消没有。每个节点边界问一次。
-
-    ⚠ 读不出来时按「没取消」处理：宁可跑完，也不要因为一次数据库抖动把一次
-    正常的运行半途停掉。
-    Args: sessions, run_id。
-    """
+    """查询指定运行是否已收到取消请求。Args: sessions, run_id。"""
     try:
         async with sessions.session() as session:
             run = await run_crud.get(session, run_id)
@@ -291,13 +270,8 @@ async def _persist(
     node: NodeOutcome,
     sinks: _Sinks,
 ) -> None:
-    """把一个节点的执行记录落库，并记一次心跳；有产物就一并写进对象存储。
+    """保存单节点执行结果、产物与导出帧。
 
-    ⚠ 产物**先写存储、再落库**：反过来的话库里会指着一个不存在的键，而那要
-    到发布时才发现。写不进去就让这一步失败——一个没有产物的树模型发布出来
-    就是个永远算不出数的版本。
-    ⚠ 全量帧那一份反过来：写不进去只记日志、不让节点失败。它是附加品，
-    为它把一次跑通的训练判成失败是本末倒置（D12）。
     Args: sessions, run_id, node, sinks。
     """
     artifact = (
@@ -324,11 +298,8 @@ async def _persist(
 async def _write_artifact(
     run_id: uuid.UUID, node: NodeOutcome, store: ObjectStore | None
 ) -> dict[str, Any] | None:
-    """把一份产物写进对象存储，回一份要落库的元信息。写不进去就让这一步失败。
-
-    Args: run_id, node, store。
-    """
-    if node.artifact is None:  # pragma: no cover —— 调用点已判过
+    """上传节点产出的模型二进制产物并返回元信息。Args: run_id, node, store。"""
+    if node.artifact is None:  # pragma: no cover  # 调用点已判空
         return None
     if store is None:
         raise ObjectStoreError(
@@ -356,6 +327,7 @@ def _node_row(
     artifact: dict[str, Any] | None,
     frames: dict[str, dict[str, object]] | None,
 ) -> ModelingNodeRun:
+    """将节点执行结果构建为持久化记录。Args: run_id, node, artifact, frames。"""
     return ModelingNodeRun(
         run_id=run_id,
         node_id=node.node_id,
@@ -376,20 +348,14 @@ def _node_row(
 
 
 def _interrupted() -> RunOutcome:
+    """构造执行中断对应的失败结果。"""
     return RunOutcome(status="failed", nodes=(), error_text=INTERRUPTED_REASON)
 
 
 async def _finish(
     sessions: Sessions, run_id: uuid.UUID, outcome: RunOutcome
 ) -> str:
-    """把终态写到运行行上，回真正落下的状态。
-
-    ⚠ 终态必须带 `finished_at`：空着会被界面与保留期清理一起当成「还在跑」。
-    ⚠ 取消旗标在行锁内重读：最后一次边界检查之后才到的取消已经答复过用户，
-    这里不认的话跑成了的运行还会接着自动发布。
-    ⚠ 写不进库就让异常出去：消费循环据此不确认消息，由重新认领来收尾。
-    Args: sessions, run_id, outcome。
-    """
+    """持久化运行终态并返回最终状态。Args: sessions, run_id, outcome。"""
     async with sessions.session() as session:
         run = await run_crud.get_for_update(session, run_id)
         if run is None:
@@ -406,6 +372,7 @@ async def _finish(
 
 
 def _capture_validation(run: ModelingRun, outcome: RunOutcome) -> None:
+    """记录成功运行的数据边界与共同验证样本。Args: run, outcome。"""
     raw = promotion_validation.source_frame(outcome)
     if raw is None:
         return
@@ -419,6 +386,7 @@ def _capture_validation(run: ModelingRun, outcome: RunOutcome) -> None:
 
 
 def _apply_terminal(run: ModelingRun, outcome: RunOutcome) -> None:
+    """将运行终态字段与耗时写入运行记录。Args: run, outcome。"""
     finished = datetime.now(UTC)
     run.status = outcome.status
     run.finished_at = finished

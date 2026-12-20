@@ -1,16 +1,4 @@
-/**
- * @fileoverview 一次对话的运行态：会话、时间线，以及正在跑的那个回合。
- *
- * ⚠ 卸载时必须 abort：不 abort 的话组件没了而回合还在跑，一路写进已经销毁的
- * 状态；服务端那边也会一直跑到自己结束。
- *
- * ⚠ 时间线怎么长（哪一小块接在哪一条后面、什么时候另起一条）不在这里，
- * 在 `features/ai/conversationLog.ts`；发话那几步的顺序在
- * `features/ai/conversationSender.ts`——那些规矩要能被单独测。
- *
- * ⚠ 掐回合与卸载都要把挂着的提问结掉（`features/ai/askQueue.ts`）。不结的话
- * 回合永远停在那次 await 上：界面既不动也不报错，输入框一直禁着。
- */
+/** @fileoverview 助手对话运行态，维护会话时间线、执行计划、上下文用量、回合启停与提问交互。 */
 import {
   computed,
   getCurrentInstance,
@@ -45,35 +33,33 @@ import type { AiSurface } from '@/features/ai/surfaces'
 
 export type { ChatEntry }
 
+/** 助手对话运行态与操作契约。 */
 export interface AiConversation {
   entries: Ref<readonly ChatEntry[]>
   isRunning: Ref<boolean>
-  /** 助手正等着用户回答。⚠ 这期间输入框上锁：新消息会与正跑的回合抢时间线。 */
+  /** 助手当前是否正在等待用户回答。 */
   isAsking: Ref<boolean>
-  /** 当前执行计划；没有就是 null。整份快照，来一份盖一份。 */
+  /** 当前执行计划快照，无计划时为 null。 */
   plan: Ref<AssistantPlan | null>
   contextUsage: Ref<AssistantContextUsage | null>
-  /** 发一句话，跑一个回合。 */
+  /** 发送消息并执行一个对话回合。 */
   send: (text: string, images?: string[]) => Promise<void>
-  /** 掐掉正在跑的那个回合。 */
+  /** 停止当前正在执行的回合。 */
   stop: () => void
-  /** 清空这一屏的对话（不动库里的历史）。 */
+  /** 清空当前视图中的对话内容。 */
   clear: () => void
-  /**
-   * 用库里的历史整份替换时间线并恢复计划。
-   * ⚠ 正在跑回合时不动：正跑着的流比库里的旧账新。
-   */
+  /** 从已保存会话详情恢复时间线与计划；回合运行中忽略。 */
   restore: (detail: AssistantSessionDetail) => void
-  /** 用户在提问卡片上点了。 */
+  /** 提交用户对提问卡片的答复。 */
   answerAsk: (id: string, answer: AssistantAskAnswer) => void
-  /** 往时间线上添一句界面自己的说明（回放失败这类），不是模型说的。 */
+  /** 向时间线追加一条界面提示消息。 */
   note: (text: string) => void
 }
 
 /**
- * 造一段对话。
- * @param sessionId 会话 id 的读取函数；还没建出来时给 null
- * @param surface 当前工作面的种类与人读名字
+ * 创建并管理一段助手对话运行态。
+ * @param sessionId 会话标识读取函数，未创建时返回 null
+ * @param surface 当前工作面信息读取函数
  */
 export function useAiConversation(
   sessionId: () => string | null,
@@ -89,6 +75,10 @@ export function useAiConversation(
   const plan = ref<AssistantPlan | null>(null)
   const contextUsage = ref<AssistantContextUsage | null>(null)
   const state: RunState = { running: null }
+  /**
+   * 更新对话时间线状态。
+   * @param next 时间线转换函数
+   */
   const edit = (next: (given: ConversationLog) => ConversationLog): void => {
     log.value = next(log.value)
   }
@@ -102,7 +92,6 @@ export function useAiConversation(
     edit,
     plan,
     contextUsage,
-    // 掐掉回合的同时把挂着的提问结成取消：只掐一头的话回合还停在 await 上
     abort: () => {
       state.running?.abort()
       state.running = null
@@ -135,14 +124,16 @@ export function useAiConversation(
   }
 }
 
-/** 造出发话之外的那几个动作：停下、清空、回放、答一句、注一句。 */
+/**
+ * 创建对话控制操作集合（停止、清空、恢复、答复与提示）。
+ * @param parts 对话运行态依赖
+ * @param asks 提问队列控制器
+ */
 function controlsOf(
   parts: SenderParts,
   asks: AskQueue,
 ): Pick<AiConversation, 'stop' | 'clear' | 'restore' | 'answerAsk' | 'note'> {
   return {
-    // ⚠ 停下要在时间线上留一条。不留的话，界面只是安静下来，而用户分不清
-    // 「它做完了」与「我把它掐了」——下一轮他会以为上一轮的改动都落下去了
     stop: () => {
       const wasRunning = parts.state.running !== null
       parts.abort()
@@ -150,7 +141,6 @@ function controlsOf(
       if (parts.contextUsage.value?.state === 'compressing') {
         parts.contextUsage.value = null
       }
-      // 不是红的：这是用户自己按的，不是出了错
       if (wasRunning) parts.edit((given) => withSaid(given, 'note', '已停下'))
     },
     clear: () => {

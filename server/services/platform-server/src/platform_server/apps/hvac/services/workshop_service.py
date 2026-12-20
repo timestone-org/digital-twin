@@ -1,4 +1,4 @@
-"""车间管理面。事务边界在这一层：crud 不提交，api 不写业务。"""
+"""车间台账管理服务，提供车间的查询、创建、更新与删除能力。"""
 
 import uuid
 
@@ -33,7 +33,7 @@ async def list_workshops(
     page: PageParams,
     sort: str | None,
 ) -> Page[WorkshopOut]:
-    """车间列表。两个计数批量查，不逐行发查询。
+    """分页查询车间列表及其房间数与空调数统计。
 
     Args: session, keyword, page, sort。
     """
@@ -67,20 +67,14 @@ async def list_workshops(
 async def get_workshop(
     session: AsyncSession, workshop_id: uuid.UUID
 ) -> WorkshopOut:
-    """车间详情。
-
-    Args: session, workshop_id。
-    """
+    """查询指定车间的详细信息。Args: session, workshop_id。"""
     return await _present(session, await require_workshop(session, workshop_id))
 
 
 async def create_workshop(
     session: AsyncSession, *, payload: WorkshopCreateIn
 ) -> WorkshopOut:
-    """建车间。重名由唯一约束拦，不先查再插。
-
-    Args: session, payload。
-    """
+    """创建车间台账记录。Args: session, payload。"""
     workshop = Workshop(name=payload.name)
     session.add(workshop)
     await _flush(session)
@@ -98,10 +92,7 @@ async def update_workshop(
     workshop_id: uuid.UUID,
     payload: WorkshopUpdateIn,
 ) -> WorkshopOut:
-    """改车间。缺省的字段不动。
-
-    Args: session, workshop_id, payload。
-    """
+    """更新车间信息。Args: session, workshop_id, payload。"""
     workshop = await require_workshop(session, workshop_id)
     workshop_crud.apply_changes(workshop, given_changes(payload))
     await _flush(session)
@@ -112,10 +103,7 @@ async def update_workshop(
 async def delete_workshop(
     session: AsyncSession, *, workshop_id: uuid.UUID
 ) -> None:
-    """删车间。下面还有房间时拒绝——级联删会连着空调台账一起消失。
-
-    Args: session, workshop_id。
-    """
+    """删除不包含任何房间的空车间。Args: session, workshop_id。"""
     workshop = await require_workshop(session, workshop_id)
     if await room_crud.count_by_workshop(session, workshop.id) > 0:
         raise WorkshopNotEmpty("该车间下还有房间，请先删除房间")
@@ -130,10 +118,7 @@ async def delete_workshop(
 async def require_workshop(
     session: AsyncSession, workshop_id: uuid.UUID
 ) -> Workshop:
-    """取车间，取不到即 404。本模块内其它 service 也用它。
-
-    Args: session, workshop_id。
-    """
+    """查询指定车间，不存在时抛出未找到错误。Args: session, workshop_id。"""
     workshop = await workshop_crud.get(session, workshop_id)
     if workshop is None:
         raise WorkshopNotFound("车间不存在")
@@ -141,6 +126,7 @@ async def require_workshop(
 
 
 async def _present(session: AsyncSession, workshop: Workshop) -> WorkshopOut:
+    """将车间实体转换为包含下属数量统计的输出模型。Args: session, workshop。"""
     ids = frozenset({workshop.id})
     rooms = await workshop_crud.room_counts(session, ids)
     units = await workshop_crud.ac_unit_counts(session, ids)
@@ -152,6 +138,7 @@ async def _present(session: AsyncSession, workshop: Workshop) -> WorkshopOut:
 
 
 async def _flush(session: AsyncSession) -> None:
+    """提交当前变更并将重名冲突转换为业务错误。Args: session。"""
     try:
         await session.flush()
     except IntegrityError as error:

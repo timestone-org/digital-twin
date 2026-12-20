@@ -1,8 +1,4 @@
-"""运行参数面：读默认、写覆盖、改回默认即删行、`:reset` 全组恢复。
-
-⚠ 断言一律拿响应里的 `default_value` 当基准而不是写死数字：默认值来自部署的
-环境变量，写死就变成「在我这台机器上是绿的」。
-"""
+"""验证运行参数接口的默认读取、覆盖写入、恢复默认与整组重置契约。"""
 
 from typing import Any
 
@@ -13,18 +9,15 @@ from platform_server.settings import API_PREFIX
 
 pytestmark = pytest.mark.requires_postgres
 
-RUNTIME_PARAMS_URL = f"{API_PREFIX}/runtime-params"
-DASHBOARD_SECTION_URL = f"{RUNTIME_PARAMS_URL}/dashboard"
-RESET_URL = f"{RUNTIME_PARAMS_URL}/dashboard:reset"
-HTTP_OK = 200
-HTTP_BAD_REQUEST = 400
-# ⚠ 是 400 不是 422：本仓 `lib.errors.ValidationFailed` 统一映到 400，
-# 全服务同一口径。FastAPI 自己的请求体校验失败走 422，两者错误码同为 40001，
-# 差别只在状态码——想统一得改 lib，那是全服务的对外契约变更，不在本轮
-HTTP_VALUE_REJECTED = 400
-RUNTIME_PARAM_UNKNOWN = 41020
-WINDOW_KEY = "publish_window_ms"
-EXPECTED_KEYS = {
+RUNTIME_PARAMS_URL = f"{API_PREFIX}/runtime-params"  # 运行参数接口地址。
+DASHBOARD_SECTION_URL = f"{RUNTIME_PARAMS_URL}/dashboard"  # 大屏参数分组地址。
+RESET_URL = f"{RUNTIME_PARAMS_URL}/dashboard:reset"  # 大屏参数重置地址。
+HTTP_OK = 200  # 成功状态码。
+HTTP_BAD_REQUEST = 400  # 请求无效状态码。
+HTTP_VALUE_REJECTED = 400  # 参数值被拒绝状态码。
+RUNTIME_PARAM_UNKNOWN = 41020  # 未知运行参数错误码。
+WINDOW_KEY = "publish_window_ms"  # 发布窗口参数键名。
+EXPECTED_KEYS = {  # 大屏分组预期参数键集合。
     "publish_window_ms",
     "publish_max_items",
     "publish_reconcile_interval_s",
@@ -65,6 +58,7 @@ async def read_dashboard_section(
 async def test_the_dashboard_section_lists_exactly_the_registered_knobs(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证大屏分组仅返回已登记参数。Args: app_client。"""
     items = await read_dashboard_section(app_client)
     assert set(items) == EXPECTED_KEYS
 
@@ -72,6 +66,7 @@ async def test_the_dashboard_section_lists_exactly_the_registered_knobs(
 async def test_an_untouched_knob_reports_the_environment_default(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证未覆盖参数报告环境变量默认值。Args: app_client。"""
     item = (await read_dashboard_section(app_client))[WINDOW_KEY]
     assert item["value"] == item["default_value"]
     assert item["is_overridden"] is False
@@ -81,6 +76,7 @@ async def test_an_untouched_knob_reports_the_environment_default(
 async def test_every_knob_carries_the_environment_variable_name(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证运行参数条目携带对应环境变量名。Args: app_client。"""
     items = await read_dashboard_section(app_client)
     assert items[WINDOW_KEY]["env_name"] == "PLATFORM_PUBLISH_WINDOW_MS"
 
@@ -88,7 +84,7 @@ async def test_every_knob_carries_the_environment_variable_name(
 async def test_the_catalog_never_exposes_a_secret(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 没登记的键既不可读也不可写，密钥因此天然不在目录里
+    """验证运行参数目录不暴露密钥类配置。Args: app_client。"""
     items = await read_dashboard_section(app_client)
     assert "edge_signing_secret" not in items
 
@@ -96,6 +92,7 @@ async def test_the_catalog_never_exposes_a_secret(
 async def test_a_written_value_becomes_the_effective_one(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证写入覆盖值后返回生效值并保留默认值。Args: app_client。"""
     before = (await read_dashboard_section(app_client))[WINDOW_KEY]
     wanted = int(before["default_value"]) + 100
     response = await app_client.put(
@@ -111,6 +108,7 @@ async def test_a_written_value_becomes_the_effective_one(
 async def test_a_written_value_is_still_there_on_the_next_read(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证写入的覆盖值在后续读取中持久可见并记录修改人。Args: app_client。"""
     before = (await read_dashboard_section(app_client))[WINDOW_KEY]
     wanted = int(before["default_value"]) + 100
     await app_client.put(
@@ -124,6 +122,7 @@ async def test_a_written_value_is_still_there_on_the_next_read(
 async def test_writing_one_knob_leaves_its_neighbours_alone(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证修改单个参数不影响同组其他参数。Args: app_client。"""
     before = await read_dashboard_section(app_client)
     wanted = int(before[WINDOW_KEY]["default_value"]) + 100
     await app_client.put(
@@ -141,8 +140,7 @@ async def test_writing_one_knob_leaves_its_neighbours_alone(
 async def test_writing_the_default_back_stops_the_override(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 存一行与默认值相等的覆盖，这一项就从此不再跟随环境变量，而界面上
-    # 看不出任何区别
+    """验证写回默认值会解除覆盖标记。Args: app_client。"""
     before = (await read_dashboard_section(app_client))[WINDOW_KEY]
     await app_client.put(
         DASHBOARD_SECTION_URL,
@@ -159,6 +157,7 @@ async def test_writing_the_default_back_stops_the_override(
 async def test_reset_puts_the_whole_group_back_on_the_environment(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证重置接口将整组参数恢复为环境变量默认值。Args: app_client。"""
     before = (await read_dashboard_section(app_client))[WINDOW_KEY]
     await app_client.put(
         DASHBOARD_SECTION_URL,
@@ -175,6 +174,7 @@ async def test_reset_puts_the_whole_group_back_on_the_environment(
 async def test_an_unregistered_key_is_turned_away(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证写入未登记参数键会被拒绝。Args: app_client。"""
     response = await app_client.put(
         DASHBOARD_SECTION_URL, json={"values": {"postgres_host": 1}}
     )
@@ -185,6 +185,7 @@ async def test_an_unregistered_key_is_turned_away(
 async def test_an_unregistered_section_is_turned_away(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证写入未登记参数分组会被拒绝。Args: app_client。"""
     response = await app_client.put(
         f"{RUNTIME_PARAMS_URL}/opcua", json={"values": {WINDOW_KEY: 1000}}
     )
@@ -195,6 +196,7 @@ async def test_an_unregistered_section_is_turned_away(
 async def test_reading_an_unregistered_section_is_turned_away(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证读取未登记参数分组会被拒绝。Args: app_client。"""
     response = await app_client.get(
         RUNTIME_PARAMS_URL, params={"section": "opcua"}
     )
@@ -204,6 +206,7 @@ async def test_reading_an_unregistered_section_is_turned_away(
 async def test_a_value_outside_the_declared_range_is_turned_away(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证超出声明取值范围的参数值会被拒绝。Args: app_client。"""
     items = await read_dashboard_section(app_client)
     beyond = int(items[WINDOW_KEY]["maximum"]) + 1
     response = await app_client.put(
@@ -215,6 +218,7 @@ async def test_a_value_outside_the_declared_range_is_turned_away(
 async def test_an_empty_write_is_turned_away(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证空的运行参数写入请求会被拒绝。Args: app_client。"""
     response = await app_client.put(DASHBOARD_SECTION_URL, json={"values": {}})
     assert response.status_code == HTTP_VALUE_REJECTED
 
@@ -222,6 +226,7 @@ async def test_an_empty_write_is_turned_away(
 async def test_listing_without_a_filter_answers_every_section(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证不带分组筛选时返回所有运行参数分组。Args: app_client。"""
     response = await app_client.get(RUNTIME_PARAMS_URL)
     names = {row["section"] for row in rows_of(response)}
     assert names == {"dashboard"}
@@ -230,7 +235,7 @@ async def test_listing_without_a_filter_answers_every_section(
 async def test_every_item_declares_the_code_needed_to_write_it(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 界面据它决定「保存」按钮亮不亮，写死在前端就会与闸 1 漂开
+    """验证每个运行参数条目声明所需写权限码。Args: app_client。"""
     response = await app_client.get(RUNTIME_PARAMS_URL)
     codes = {row["write_code"] for row in rows_of(response)}
     assert codes == {"dashboard:edit"}
@@ -239,6 +244,7 @@ async def test_every_item_declares_the_code_needed_to_write_it(
 async def test_an_override_records_what_the_value_was_before(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证覆盖写入会记录修改前的值。Args: app_client。"""
     before = (await read_dashboard_section(app_client))[WINDOW_KEY]
     await app_client.put(
         DASHBOARD_SECTION_URL,
@@ -251,6 +257,7 @@ async def test_an_override_records_what_the_value_was_before(
 async def test_an_untouched_item_has_no_previous_value(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证未覆盖参数没有前值记录。Args: app_client。"""
     item = (await read_dashboard_section(app_client))[WINDOW_KEY]
     assert item["previous_value"] is None
 
@@ -286,6 +293,10 @@ async def test_module_settings_roundtrip(
     key: str,
     value: bool | int,
 ) -> None:
+    """验证各模块运行参数的读取、覆盖与重置往返一致。
+
+    Args: app_client, path, section, key, value。
+    """
     root = f"{API_PREFIX}/{path}"
     url = f"{root}/{section}"
     previous = items_of(await app_client.get(root))[key]["default_value"]
@@ -299,6 +310,7 @@ async def test_module_settings_roundtrip(
 
 
 async def test_invalid_budget_is_atomic(app_client: httpx.AsyncClient) -> None:
+    """验证跨参数约束校验失败时整批写入保持原子回滚。Args: app_client。"""
     root = f"{API_PREFIX}/ac-runtime-params"
     result = await app_client.put(
         root + "/hvac",

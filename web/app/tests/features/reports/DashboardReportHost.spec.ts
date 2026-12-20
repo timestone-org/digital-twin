@@ -50,6 +50,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.clearAllMocks())
 
+/** 验证公开大屏路由在已登录状态下也不会请求私有报告。 */
 it('即使同源已登录，公开大屏（meta.anonymous / public-dashboard）绝不请求私有报告', async () => {
   const wrapper = mount(Component, {
     props: { templateCode: 'green', refreshSeconds: 30 },
@@ -60,6 +61,7 @@ it('即使同源已登录，公开大屏（meta.anonymous / public-dashboard）�
   wrapper.unmount()
 })
 
+/** 验证查看与渲染权限对只读预览、下载按钮及失败回退提示的控制。 */
 it('仅具备 report:view 时可只读预览最新报告且隐藏下载按钮，具备 report:render 时可审计下载', async () => {
   controls.anonymous = false
   controls.routeName = 'dashboard-view'
@@ -131,6 +133,7 @@ it('仅具备 report:view 时可只读预览最新报告且隐藏下载按钮，
   wrapper.unmount()
 })
 
+/** 验证无成功记录时展示空态且无查看权限时不发起请求。 */
 it('没有成功记录显示空态，没有查看权限时不请求报告', async () => {
   controls.anonymous = false
   controls.routeName = 'dashboard-view'

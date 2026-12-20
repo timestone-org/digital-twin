@@ -1,4 +1,4 @@
-"""模块清单的装载与槽键解析：清单坏了要响亮失败，不静默变成空目录。"""
+"""验证模块清单装载、字段条件、槽位分类与槽键解析契约。"""
 
 from pathlib import Path
 
@@ -16,6 +16,7 @@ from platform_server.apps.dashboard.services.module_catalog import (
 
 
 def test_nested_conditions_round_trip_with_the_declared_scope() -> None:
+    """校验嵌套字段显隐条件往返序列化保留作用域。"""
     local = {"key": "mode", "in": ["range"]}
     root = {"key": "shape", "in": ["tank"], "scope": "root"}
     for condition in (local, root):
@@ -28,6 +29,7 @@ def test_nested_conditions_round_trip_with_the_declared_scope() -> None:
 
 
 def test_the_committed_catalog_registers_the_known_modules() -> None:
+    """校验仓库内置模块目录注册了全部已知模块类型。"""
     catalog = load_module_catalog()
     assert catalog.known_types() == frozenset(
         {
@@ -61,22 +63,14 @@ def test_the_committed_catalog_registers_the_known_modules() -> None:
 
 
 def test_a_card_slot_is_an_entity_pinned_array() -> None:
-    """卡片的读数槽的行钉在配置里的格上，故免掉「索引连续」那条校验。
-
-    ⚠ 漏了这个标记的话，只绑第 2 格就会被服务端拒掉，而现象是
-    「绑点面板上填好了，保存报 422」。
-    """
+    """校验信息卡片读数槽登记为实体钉死数组槽。"""
     slots = load_module_catalog().slots("info-card")
     assert slots.array_fields == {"cardValues": frozenset({"value", "aux"})}
     assert slots.entity_pinned == frozenset({"cardValues"})
 
 
 def test_the_look_keys_are_the_top_keys_minus_the_content_keys() -> None:
-    """观感键 = 顶层配置键 − 清单声明的内容键。
-
-    ⚠ 内容键（标题、格、阈值规则）跟着数据走，不跟观感走：漏减一个就会让它被
-    一条卡片样式存下来，套用时把别人配好的那一格整片抹掉。
-    """
+    """校验观感键等于顶层配置键去除内容键。"""
     catalog = load_module_catalog()
     module = catalog.find("info-card")
     assert module is not None
@@ -91,15 +85,12 @@ def test_the_look_keys_are_the_top_keys_minus_the_content_keys() -> None:
 
 
 def test_an_unregistered_module_type_has_no_look_keys() -> None:
-    """⚠ 空集是「一个键都不许写」，不是「随便写」——调用方须先确认类型认得出。"""
+    """校验未注册模块类型返回空观感键集合。"""
     assert load_module_catalog().look_keys("not-a-module") == frozenset()
 
 
 def test_the_chrome_vocabulary_loads_with_the_module_table() -> None:
-    """外壳词汇表与模块表同一份产物、同一次装载。
-
-    ⚠ 装不出这一段就等于服务端没有校验外壳的依据，而那时写错的键会静默存进库。
-    """
+    """校验外壳词汇表随模块清单一同加载。"""
     catalog = load_module_catalog()
 
     assert "borderStyle" in catalog.chrome_key_names()
@@ -107,23 +98,20 @@ def test_the_chrome_vocabulary_loads_with_the_module_table() -> None:
 
 
 def test_a_module_carries_the_description_the_agent_reads() -> None:
-    """名片上那段说明要装得出来。
-
-    ⚠ 服务端漏收这一键的话，装载器会静默丢掉它——Agent 拿到的名片只剩类型名与
-    关键词，于是靠模块名猜这块是干什么的，而两侧都不报错。
-    """
+    """校验模块清单保留模块描述文本。"""
     module = load_module_catalog().find("gauge-card")
     assert module is not None
     assert module.description is not None
-    # 划界那半句是描述最要紧的部分：模型正是在这几个卡片族之间选错模块
     assert "信息卡片" in module.description
 
 
 def test_an_unknown_type_has_no_manifest() -> None:
+    """校验未注册模块类型查询返回空。"""
     assert load_module_catalog().find("gauge-chart") is None
 
 
 def test_slots_split_scalar_and_array_entries() -> None:
+    """校验模块槽位正确区分标量槽与数组槽。"""
     slots = load_module_catalog().slots("twin-view")
     assert slots.scalar_keys == frozenset()
     assert slots.array_fields == {
@@ -147,11 +135,7 @@ def test_part_effect_rows_are_pinned_independently_of_tint() -> None:
 
 
 def test_the_two_d_twin_slots_are_arrays_pinned_to_the_drawing() -> None:
-    """三个槽的行钉在图文档里的节点与连线上，故免掉「索引连续」那条校验。
-
-    ⚠ 漏了这个标记的话，图上只给第 2 个节点绑点就会被服务端拒掉，而现象是
-    「绑点面板上填好了，保存报 422」。
-    """
+    """校验二维孪生模块的节点与连线槽位均为实体钉死数组槽。"""
     slots = load_module_catalog().slots("twin-2d-view")
     assert slots.scalar_keys == frozenset()
     assert slots.array_fields == {
@@ -165,12 +149,14 @@ def test_the_two_d_twin_slots_are_arrays_pinned_to_the_drawing() -> None:
 
 
 def test_an_unknown_type_has_no_slots() -> None:
+    """校验未注册模块类型返回空槽位集合。"""
     slots = load_module_catalog().slots("gauge-chart")
     assert slots.scalar_keys == frozenset()
     assert slots.array_fields == {}
 
 
 def test_a_scalar_key_parses_without_an_index() -> None:
+    """校验标量槽键解析结果不含索引与子键。"""
     parsed = parse_field_key("sceneStatus")
     assert parsed is not None
     assert (parsed.slot, parsed.array_index, parsed.sub_key) == (
@@ -181,6 +167,7 @@ def test_a_scalar_key_parses_without_an_index() -> None:
 
 
 def test_an_array_key_parses_into_slot_index_and_sub_key() -> None:
+    """校验数组槽键正确解析出槽名、索引与子键。"""
     parsed = parse_field_key("hotspots[12].value")
     assert parsed is not None
     assert (parsed.slot, parsed.array_index, parsed.sub_key) == (
@@ -190,9 +177,8 @@ def test_an_array_key_parses_into_slot_index_and_sub_key() -> None:
     )
 
 
-# ⚠ 槽名在前端清单里是 camelCase：解析器只认 snake_case 的话，
-# `anchorValues[0].value` 会被判成「模块没有这个绑定槽」而整条保存被拒
 def test_a_camel_case_slot_parses() -> None:
+    """校验小驼峰命名槽键可被正确解析。"""
     parsed = parse_field_key("anchorValues[0].value")
     assert parsed is not None
     assert (parsed.slot, parsed.array_index, parsed.sub_key) == (
@@ -203,24 +189,32 @@ def test_a_camel_case_slot_parses() -> None:
 
 
 def test_a_non_numeric_index_does_not_parse() -> None:
+    """校验非数字数组索引无法解析。"""
     assert parse_field_key("hotspots[a].value") is None
 
 
 def test_a_missing_bracket_does_not_parse() -> None:
+    """校验缺少方括号的数组槽键无法解析。"""
     assert parse_field_key("hotspots.value") is None
 
 
 def test_a_slot_name_outside_the_allowed_shape_does_not_parse() -> None:
+    """校验非法格式的槽名无法解析。"""
     assert parse_field_key("Hotspots[0].value") is None
 
 
 def test_a_sub_key_outside_the_allowed_shape_does_not_parse() -> None:
+    """校验非法格式的子键无法解析。"""
     assert parse_field_key("hotspots[0].Value") is None
 
 
 def test_a_missing_catalog_file_fails_loudly(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """校验清单文件缺失时抛出可读性异常。
+
+    Args: monkeypatch。
+    """
     monkeypatch.setattr(
         module_catalog, "CATALOG_FILE", Path("/nonexistent/module_types.json")
     )
@@ -231,6 +225,10 @@ def test_a_missing_catalog_file_fails_loudly(
 def test_a_malformed_catalog_file_fails_loudly(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """校验清单文件格式非法时抛出可读性异常。
+
+    Args: monkeypatch, tmp_path。
+    """
     broken = tmp_path / "module_types.json"
     broken.write_text('{"modules": [{"type": "x"}]}', encoding="utf-8")
     monkeypatch.setattr(module_catalog, "CATALOG_FILE", broken)

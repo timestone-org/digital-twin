@@ -11,7 +11,13 @@ from lib.db.commit import CommitOutcomeUnknown
 
 
 class _DatabaseReply(Exception):
+    """携带指定 SQLSTATE 错误码的模拟数据库错误对象。"""
+
     def __init__(self, sqlstate: str) -> None:
+        """初始化模拟数据库错误码。
+
+        Args: sqlstate。
+        """
         super().__init__(sqlstate)
         self.sqlstate = sqlstate
 
@@ -20,6 +26,10 @@ class _DatabaseReply(Exception):
 async def test_database_reported_abort_remains_a_confirmed_rejection(
     code: str,
 ) -> None:
+    """验证数据库明确回报中止时保留原始异常作为确认拒绝。
+
+    Args: code。
+    """
     error = DBAPIError(None, None, _DatabaseReply(code))
     session = AsyncMock(spec=AsyncSession)
     session.commit.side_effect = error
@@ -29,6 +39,7 @@ async def test_database_reported_abort_remains_a_confirmed_rejection(
 
 
 async def test_already_aborted_session_never_reaches_commit() -> None:
+    """验证已处于待回滚状态的会话透传原异常。"""
     session = AsyncMock(spec=AsyncSession)
     error = PendingRollbackError("already aborted")
     session.commit.side_effect = error
@@ -51,6 +62,10 @@ async def test_already_aborted_session_never_reaches_commit() -> None:
 async def test_unknown_commit_acknowledgement_preserves_the_key(
     error: Exception,
 ) -> None:
+    """验证提交确认结果不明时抛出未确认异常并禁止重试。
+
+    Args: error。
+    """
     session = AsyncMock(spec=AsyncSession)
     session.commit.side_effect = error
     with pytest.raises(CommitOutcomeUnknown, match="提交结果未确认") as caught:

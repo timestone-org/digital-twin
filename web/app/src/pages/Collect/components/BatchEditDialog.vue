@@ -41,17 +41,20 @@ const fieldGuide = computed(
 const rows = computed(() =>
   submitted.value ? batch.failures.value : (preview.value ?? []),
 )
+// 预览与失败列表表格列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '点位' },
   { key: 'before', label: '修改前', width: '10rem' },
   { key: 'after', label: '修改后', width: '10rem' },
 ]
 
+/** 切换待修改字段时清空当前预览与错误提示。 */
 function onFieldChange(): void {
   preview.value = null
   error.value = ''
 }
 
+/** 生成当前输入对应的批量修改预览。 */
 function prepare(): void {
   error.value = ''
   try {
@@ -61,6 +64,7 @@ function prepare(): void {
   }
 }
 
+/** 提交当前预览或失败项并通知刷新。 */
 async function save(): Promise<void> {
   const items = submitted.value ? [...batch.failures.value] : preview.value
   if (items === null || items.length === 0) return

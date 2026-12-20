@@ -28,16 +28,18 @@ from platform_server.apps.assets.services.builtin_plugins import (
 )
 
 pytestmark = pytest.mark.requires_postgres
-PLUGINS_URL = "/api/v1/platform/effect-plugins"
-VERT_GLSL = "void main(){gl_Position=vec4(position,1.0);}"
+PLUGINS_URL = "/api/v1/platform/effect-plugins"  # 插件管理接口前缀
+VERT_GLSL = "void main(){gl_Position=vec4(position,1.0);}"  # 顶点着色器
+# 片元着色器
 FRAG_GLSL = "uniform vec3 uColor;void main(){gl_FragColor=vec4(uColor,0.8);}"
-ESM_CODE = (
+ESM_CODE = (  # ESM 插件测试源码
     "export default function createEffectPlugin() {"
     " return { mount() {}, update() {}, dispose() {} }; }"
 )
 
 
 def _zip_b64(files: dict[str, str | bytes]) -> str:
+    """将文件映射打包为 Base64 ZIP 字符串。Args: files。"""
     buffer = io.BytesIO()
     with ZipFile(buffer, "w") as archive:
         for name, content in files.items():
@@ -51,6 +53,7 @@ def _shader_archive(
     version: str = "1.0.0",
     thumbnail: str = "",
 ) -> str:
+    """构造测试用着色器插件包。Args: slug, version, thumbnail。"""
     manifest: dict[str, Any] = {
         "apiVersion": 1,
         "slug": slug,
@@ -98,6 +101,7 @@ def _shader_archive(
 def _esm_archive(
     *, slug: str = "custom.beacon-ring", version: str = "1.0.0"
 ) -> str:
+    """构造测试用 ESM 插件包。Args: slug, version。"""
     manifest = {
         "apiVersion": 1,
         "slug": slug,
@@ -116,6 +120,7 @@ def _esm_archive(
 def _v2_effect_body(
     plugins: list[dict[str, object]], *, name: str = "液位可视化方案"
 ) -> dict[str, object]:
+    """构造 v2 模型特效请求体。Args: plugins, name。"""
     return {
         "name": name,
         "description": "使用 shader 插件",
@@ -138,6 +143,9 @@ async def _import_shader(
     should_auto_publish: bool = False,
     thumbnail: str = "",
 ) -> dict[str, Any]:
+    """导入着色器插件包。
+    Args: client, slug, version, should_auto_publish, thumbnail。
+    """
     response = await client.post(
         f"{PLUGINS_URL}:import",
         json={
@@ -157,7 +165,7 @@ async def test_builtin_seed_idempotency_and_protection(
     app_client: httpx.AsyncClient,
     db_session: AsyncSession,
 ) -> None:
-    """内置插件幂等播种、详情查询、重发与防弃用/停用/删除保护。"""
+    """内置插件播种、查询与保护。Args: app_client, db_session。"""
     first_added = await seed_builtin_effect_plugins(db_session)
     assert first_added >= 0
     second_added = await seed_builtin_effect_plugins(db_session)
@@ -194,10 +202,9 @@ async def test_builtin_seed_idempotency_and_protection(
 async def test_list_filters_detail_and_not_found_endpoints(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """插件目录支持多维度过滤与空命中，缺插件/缺版本返回 404/204。"""
+    """插件目录过滤、详情与缺失响应。Args: app_client。"""
     imported = await _import_shader(app_client, slug="custom.filter-shader")
     plugin_id = imported["plugin"]["id"]
-
     esm_resp = await app_client.post(
         f"{PLUGINS_URL}:import",
         json={
@@ -225,7 +232,6 @@ async def test_list_filters_detail_and_not_found_endpoints(
     empty = await app_client.get(PLUGINS_URL, params={"q": "不会命中的关键词"})
     assert data_of(empty)["items"] == []
     assert data_of(empty)["total"] == 0
-
     detail = await app_client.get(f"{PLUGINS_URL}/{plugin_id}")
     assert len(data_of(detail)["versions"]) == 1
 
@@ -250,6 +256,7 @@ async def test_list_filters_detail_and_not_found_endpoints(
 
 
 def _plugin_ref(key: str, slug: str, version: str) -> dict[str, object]:
+    """构造特效中的插件引用条目。Args: key, slug, version。"""
     return {
         "key": key,
         "label": key,
@@ -262,7 +269,7 @@ async def test_multiversion_import_and_idempotent_publish(
     app_client: httpx.AsyncClient,
     object_store: FakeObjectStore,
 ) -> None:
-    """校验非法 Base64、重复版本冲突、缩略图继承与幂等发布。"""
+    """校验非法包、冲突与幂等发布。Args: app_client, object_store。"""
     bad_b64 = await app_client.post(
         f"{PLUGINS_URL}:import",
         json={"filename": "bad.zip", "archive_base64": "!!!not-base64!!!"},
@@ -312,7 +319,7 @@ async def test_multiversion_import_and_idempotent_publish(
 async def test_multiversion_status_aggregation_and_partial_delete(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """多版本状态聚合与分步删除刷新 latest_version 并在删光后清主表。"""
+    """多版本状态聚合与分步删除清理。Args: app_client。"""
     slug = "custom.status-agg"
     v1 = await _import_shader(
         app_client, slug=slug, version="1.0.0", should_auto_publish=True
@@ -354,7 +361,7 @@ async def test_import_and_publish_storage_and_db_failure_paths(
     object_store: FakeObjectStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """对象存储不可用返回 503，落库异常时自动清理已上传前缀。"""
+    """存储与落库故障回滚。Args: app_client, object_store, monkeypatch。"""
     draft = await _import_shader(app_client, slug="custom.store-fail")
     plugin_id = draft["plugin"]["id"]
 
@@ -413,7 +420,7 @@ async def test_bundle_file_read_paths_fallbacks_and_errors(
     object_store: FakeObjectStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """插件包文件读取覆盖草稿、公开、回退暂存、缺失、非法路径与存储故障。"""
+    """读取包文件及异常路径。Args: app_client, object_store, monkeypatch。"""
     imported = await _import_shader(app_client, slug="custom.file-read")
     plugin_id = uuid.UUID(imported["plugin"]["id"])
     file_url = f"{PLUGINS_URL}/{plugin_id}/versions/1.0.0/files/shader.json"
@@ -422,11 +429,8 @@ async def test_bundle_file_read_paths_fallbacks_and_errors(
     assert draft_file.status_code == 200
     assert draft_file.headers["cache-control"] == "no-store"
     assert draft_file.headers["x-content-type-options"] == "nosniff"
-
     await app_client.post(f"{PLUGINS_URL}/{plugin_id}/versions/1.0.0:publish")
     assert (await app_client.get(file_url)).status_code == 200
-
-    # 公开键缺失时回退读暂存键；两个前缀都缺失返回 404
     pub_key = keys.effect_plugin_public_key(plugin_id, "1.0.0", "shader.json")
     stage_key = keys.effect_plugin_staging_key(
         plugin_id, "1.0.0", "shader.json"
@@ -474,7 +478,7 @@ async def test_v2_model_effect_stamps_plugin_and_guards_delete(
     object_store: FakeObjectStore,
     db_session: AsyncSession,
 ) -> None:
-    """v2 模型特效自动盖章插件、支持去重与弃用绑定、并守卫版本删除。"""
+    """特效绑定与删除守卫。Args: app_client, object_store, db_session。"""
     slug = "custom.liquid-v2-guard"
     v1 = await _import_shader(
         app_client, slug=slug, version="1.0.0", should_auto_publish=True
@@ -537,7 +541,7 @@ async def test_v2_model_effect_rejects_bad_refs_and_definition_errors(
     object_store: FakeObjectStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """绑定缺失/草稿插件被拒绝，读取特效定义处理缺失、损坏与存储故障。"""
+    """非法引用与定义错误。Args: app_client, object_store, monkeypatch。"""
     slug = "custom.draft-only"
     await _import_shader(app_client, slug=slug, version="1.0.0")
     asset = await make_asset(app_client, object_store, name="反应釜.glb")
@@ -609,7 +613,7 @@ async def test_v2_model_effect_rejects_bad_refs_and_definition_errors(
 async def test_esm_disabled_gate_and_security_rejection(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """关闭 ESM 开关时拒收导入与发布，恶意包返回 400/41512。"""
+    """ESM 禁用闸门与恶意包拒收。Args: app_client。"""
     evil = _zip_b64(
         {
             "plugin.json": json.dumps(
@@ -645,8 +649,6 @@ async def test_esm_disabled_gate_and_security_rejection(
     )
     assert draft_esm.status_code == 201
     esm_plugin_id = data_of(draft_esm)["plugin"]["id"]
-
-    # 测试覆盖 FastAPI 依赖开关需读取底层传输层
     transport = app_client._transport  # pyright: ignore[reportPrivateUsage]
     assert isinstance(transport, httpx.ASGITransport)
     overrides = cast(FastAPI, transport.app).dependency_overrides
@@ -679,7 +681,7 @@ async def test_effect_plugin_permission_boundaries(
     app_client: httpx.AsyncClient,
     sign: SignHeaders,
 ) -> None:
-    """仅持 ASSET_VIEW 可浏览读文件但禁止写操作；无权限一律 403。"""
+    """插件读写与访问权限边界。Args: app_client, sign。"""
     imported = await _import_shader(app_client, slug="custom.perm-check")
     plugin_id = imported["plugin"]["id"]
 
@@ -729,11 +731,10 @@ async def test_delete_whole_effect_plugin_guards_and_cleans_all_versions(
     db_session: AsyncSession,
     object_store: FakeObjectStore,
 ) -> None:
-    """整包删除插件：拦截内置与占用，幂等忽略缺失 ID，清理全部版本字节。"""
+    """整包删除守卫与清理。Args: app_client, db_session, object_store。"""
     assert (
         await app_client.delete(f"{PLUGINS_URL}/{uuid.uuid4()}")
     ).status_code == 204
-
     await seed_builtin_effect_plugins(db_session)
     await db_session.commit()
     builtins = data_of(
@@ -746,7 +747,6 @@ async def test_delete_whole_effect_plugin_guards_and_cleans_all_versions(
         400,
         41517,
     )
-
     slug = "custom.whole-delete"
     v1 = await _import_shader(
         app_client, slug=slug, version="1.0.0", should_auto_publish=True

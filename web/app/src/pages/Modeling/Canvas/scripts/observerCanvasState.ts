@@ -7,6 +7,7 @@ import type {
 } from '@dt/contracts'
 import type { NodeRuntime } from './nodeState'
 
+/** 观察卡在画布上的运行状态上下文。 */
 export interface ObserverCanvasState {
   runLabel: string
   isStale: boolean
@@ -15,6 +16,12 @@ export interface ObserverCanvasState {
   errors: ReadonlyMap<string, string>
   check: ModelingGraphCheck | undefined
 }
+/**
+ * 计算观察卡当前应展示的状态提示文本。
+ * @param item 观察卡配置。
+ * @param runtime 源节点运行状态。
+ * @param state 画布运行状态上下文。
+ */
 export function observerStatus(
   item: ModelingObservation,
   runtime: NodeRuntime,
@@ -34,6 +41,11 @@ export function observerStatus(
   return sourceStatus(runtime, state.errors.get(item.source_node))
 }
 
+/**
+ * 根据源节点运行状态与读取错误生成提示文本。
+ * @param runtime 源节点运行状态。
+ * @param error 结果读取错误信息。
+ */
 function sourceStatus(runtime: NodeRuntime, error: string | undefined): string {
   if (runtime.state === 'failed') return '源步骤失败：' + runtime.errorText
   if (runtime.state === 'skipped') return '源步骤已跳过'
@@ -45,6 +57,12 @@ function sourceStatus(runtime: NodeRuntime, error: string | undefined): string {
       : '本次运行没有可读取的结果摘要'
   return ''
 }
+/**
+ * 获取观察卡对应的源节点显示名称。
+ * @param item 观察卡配置。
+ * @param nodes 画布节点列表。
+ * @param operators 算子元数据映射。
+ */
 export function observerSource(
   item: ModelingObservation,
   nodes: readonly ModelingGraphNode[],

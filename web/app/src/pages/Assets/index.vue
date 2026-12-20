@@ -33,6 +33,7 @@ const EffectWorkspaceDialog = defineAsyncComponent({
   loadingComponent: DtSpinner,
 })
 
+// 素材列表列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'preview', label: '缩略图', width: '5rem' },
   { key: 'name', label: '名称' },

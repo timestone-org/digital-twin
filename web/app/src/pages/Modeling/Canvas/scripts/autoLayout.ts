@@ -1,19 +1,21 @@
-/** @fileoverview 按最长依赖路径分列，按卡片实测尺寸与旁路位置排版。 */
+/** @fileoverview 按依赖层级与节点尺寸计算画布节点及观察卡的自动排版位置。 */
 import type { ModelingGraph, ModelingOperator } from '@dt/contracts'
 
 import { orderColumns } from './layoutOrder'
 import { CARD_SIZE, OBSERVATION_SIZE } from './nodeCardSize'
 import type { CanvasPoint } from './useCanvasViewport'
 
-/** 层与层之间、同层上下之间留的空当（画布像素）。 */
-const COLUMN_GAP = 96
-const ROW_GAP = 40
-/** 量不到实际尺寸时的兜底，与样式表里的卡片宽度一致。 */
-const FALLBACK = CARD_SIZE
+const COLUMN_GAP = 96 // 相邻层级列之间的横向间距（像素）
+const ROW_GAP = 40 // 同列相邻节点之间的纵向间距（像素）
+const FALLBACK = CARD_SIZE // 缺少实测尺寸时的默认卡片尺寸
 
+/** 节点标识到卡片宽高的只读映射。 */
 type Sizes = ReadonlyMap<string, { width: number; height: number }>
 
-/** 每个节点的层号：没有上游的是第 0 层，其余是上游层号最大值 + 1。 */
+/**
+ * 计算每个节点在依赖图中的层级编号。
+ * @param graph 待排版的建模图
+ */
 function ranksOf(graph: ModelingGraph): Map<string, number> {
   const ranks = new Map<string, number>()
   const incoming = new Map<string, string[]>()
@@ -21,7 +23,6 @@ function ranksOf(graph: ModelingGraph): Map<string, number> {
   for (const edge of graph.edges) {
     incoming.get(edge.to_node)?.push(edge.from_node)
   }
-  // ⚠ 导入的异常图可能带环，须限制分层轮数。
   let changed = true
   for (let round = 0; changed && round <= graph.nodes.length; round += 1) {
     changed = false
@@ -39,7 +40,11 @@ function ranksOf(graph: ModelingGraph): Map<string, number> {
   return ranks
 }
 
-/** 把节点按层号分桶，桶内保持它们在图里的原有次序。 */
+/**
+ * 将节点按层级编号分列并保持原始顺序。
+ * @param graph 待排版的建模图
+ * @param ranks 节点层级编号映射
+ */
 function columnsOf(
   graph: ModelingGraph,
   ranks: ReadonlyMap<string, number>,
@@ -53,7 +58,11 @@ function columnsOf(
   return columns
 }
 
-/** 一列的总高。 */
+/**
+ * 计算单列节点的总高度。
+ * @param ids 该列包含的节点标识列表
+ * @param sizes 节点尺寸映射
+ */
 function heightOf(ids: readonly string[], sizes: Sizes): number {
   const boxes = ids.reduce(
     (sum, id) => sum + (sizes.get(id)?.height ?? FALLBACK.height),
@@ -62,7 +71,10 @@ function heightOf(ids: readonly string[], sizes: Sizes): number {
   return boxes + ROW_GAP * Math.max(0, ids.length - 1)
 }
 
-/** 直连旁路的两端独占一列时，沿端口的另一侧摆放中间的单张卡片。 */
+/**
+ * 计算各列在纵向上的摆放位置并避让旁路。
+ * @param sizes 节点尺寸映射
+ */
 function positionColumns(
   { columns, bypasses }: ReturnType<typeof orderColumns>,
   sizes: Sizes,
@@ -85,12 +97,11 @@ function positionColumns(
 }
 
 /**
- * 整张图重排后每个节点的新位置。
- *
- * @param graph 当前这张图
- * @param sizes 各卡片的实测尺寸；量不到的按兜底算
- * @param origin 整块版面的左上角
- * @param operators 画布上各算子的输入输出端口顺序
+ * 计算整张建模图自动排版后的各节点新坐标。
+ * @param graph 待排版的建模图
+ * @param sizes 各节点的实测尺寸映射
+ * @param origin 排版区域的左上角坐标
+ * @param operators 各算子的端口定义映射
  */
 export function layoutGraph(
   graph: ModelingGraph,
@@ -118,7 +129,13 @@ export function layoutGraph(
   return moves
 }
 
-/** 观察卡放在计算图下方，按来源列对齐，后续卡片避开已经放置的观察卡。 */
+/**
+ * 在主图下方为观察卡计算互不重叠的摆放位置。
+ * @param graph 待排版的建模图
+ * @param sizes 各卡片的实测尺寸映射
+ * @param moves 节点位置结果映射
+ * @param below 观察卡区域的起始纵坐标
+ */
 function layoutObservations(
   graph: ModelingGraph,
   sizes: Sizes,

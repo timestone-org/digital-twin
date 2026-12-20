@@ -1,8 +1,5 @@
 /**
- * @fileoverview 连线层的绘制输入：两端解析（`t` > `portId` > 朝向对方中心）、多遍描边、
- * 端点箭头、流动动画的合成与沿路径的标签，外加端口上的引脚符号。只出属性对象、
- * 不碰 DOM，元素由 `render/Twin2dEdgeLayer.vue` 写。
- * 口径见 docs/MODULE_TWIN_2D_DESIGN.md §7.9 与 §8。
+ * @fileoverview 2D 孪生连线层与端口引脚符号的绘制视图计算模块，生成纯属性描述供渲染层消费。
  */
 import {
   TWIN_2D_DEFAULT_FLOW_SPEED,
@@ -50,70 +47,54 @@ import type {
 import type { Twin2dBorder, Twin2dRadius, Twin2dStrokePass } from './typesPrim'
 import type { FontValue } from '@dt/contracts'
 
-/** 坐标精度 */
-const COORD_DIGITS = 2
-/** 未配色时的取色口径 */
-const INHERITED_COLOR = 'currentColor'
-/** SVG 的「不上色」 */
-const NO_PAINT = 'none'
-/** 两端都跟随缺省时的走线档 */
-const FALLBACK_ROUTE: Twin2dRouteKind = 'orthogonal'
-/** 四档出线方向对应的旋转角（度，SVG 的正角是顺时针） */
+const COORD_DIGITS = 2 // 输出坐标小数位数
+const INHERITED_COLOR = 'currentColor' // 继承描边与填充色值
+const NO_PAINT = 'none' // 无填充与无描边标记
+const FALLBACK_ROUTE: Twin2dRouteKind = 'orthogonal' // 默认回退走线类型
+// 出线方向到旋转角度的映射
 const SIDE_TURN: Readonly<Record<Twin2dSide, number>> = Object.freeze({
   right: 0,
   bottom: 90,
   left: 180,
   top: 270,
 })
-/** 引脚符号的局部渐变前缀；引脚不带渐变表，只为拼出稳定的 id */
-const PIN_ID_PREFIX = 'pin'
-/** 起点标记的身份 */
-export const TWIN_2D_START_MARKER = 'start'
-/** 末端标记的身份 */
-export const TWIN_2D_END_MARKER = 'end'
-/** 空心箭头没有描边可跟随时的线宽 */
-const FALLBACK_OUTLINE_WIDTH = 1
-/** 标签字号缺省 */
-const LABEL_FONT_SIZE = 12
-/** 标签底板的字宽估算系数（西文） */
-const LABEL_EM_RATIO = 0.62
-/** 中日韩与全角字的字宽系数：一个字约一个字号宽 */
-const LABEL_WIDE_EM_RATIO = 1
-/** 中日韩部首起点；它往上的码位按全宽估 */
-const WIDE_CODE_POINT = 0x2e80
-/** 标签底板的行高系数 */
-const LABEL_LINE_RATIO = 1.2
+const PIN_ID_PREFIX = 'pin' // 引脚符号局部标识前缀
+export const TWIN_2D_START_MARKER = 'start' // 起点箭头标记标识
+export const TWIN_2D_END_MARKER = 'end' // 终点箭头标记标识
+const FALLBACK_OUTLINE_WIDTH = 1 // 空心箭头默认描边宽度
+const LABEL_FONT_SIZE = 12 // 标签默认字号
+const LABEL_EM_RATIO = 0.62 // 窄字符宽估算系数
+const LABEL_WIDE_EM_RATIO = 1 // 宽字符宽估算系数
+const WIDE_CODE_POINT = 0x2e80 // 宽字符起始码位
+const LABEL_LINE_RATIO = 1.2 // 标签底板行高系数
 
-/** 一条连线的运行态：绑定值归一之后的三项。 */
+/** 归一化后的单条连线运行态。 */
 export interface Twin2dEdgeState {
   active: boolean
   reversed: boolean
   label: string
 }
 
-/**
- * 流动动画的两个顶层配置键。
- * ⚠ 它们在模块壳 `Component.vue` 里读、当 props 递进来，包里一处都不直接读配置（§3.2）。
- */
+/** 流动动画控制参数。 */
 export interface Twin2dFlowInput {
   animate: boolean
   speed: number
 }
 
-/** 一遍描边画出来是什么；`flowing` 的那一遍挂流动类。 */
+/** 单遍连线描边的绘制视图描述。 */
 export interface Twin2dEdgeStrokeView {
   id: string
   attrs: Record<string, string>
   flowing: boolean
 }
 
-/** 一个 SVG 元素的属性与它的 `v-for` key。 */
+/** 单个 SVG 图元的属性描述。 */
 export interface Twin2dEdgePart {
   id: string
   attrs: Record<string, string>
 }
 
-/** 一条连线的标签：文字、字体与可选的底板。 */
+/** 连线标签及可选底板的绘制视图描述。 */
 export interface Twin2dEdgeLabelView {
   text: string
   attrs: Record<string, string>
@@ -121,26 +102,21 @@ export interface Twin2dEdgeLabelView {
   box: Record<string, string> | null
 }
 
-/**
- * 流动动画的两个数。
- * ⚠ 只出数、不出 CSS 变量名：`--t2-anim-dur` / `--t2-dash-end` 这两个名字与
- * `twin2d.scss` 里的 `.t2-anim-dash` 是一对，改名要两处一起改，所以名字只在
- * `Twin2dEdgeLayer.vue` 里出现一次（`twin2d-css-vars.contract.spec.ts` 守这条）。
- */
+/** 流动动画周期与位移参数。 */
 export interface Twin2dEdgeFlowTiming {
   durationMs: number
-  /** dashoffset 终点（px，负值）。 */
+  /** 虚线偏移终点值。 */
   dashEnd: number
 }
 
-/** 一条连线画出来是什么。 */
+/** 单条连线的完整绘制视图描述。 */
 export interface Twin2dEdgeView {
   id: string
-  /** 边色的三级兜底链，描边与箭头靠 `currentColor` 取它。 */
+  /** 连线强调色表达式。 */
   accent: string
-  /** 非活跃档要压的整组透明度；活跃时 null。 */
+  /** 非活跃状态的整组透明度，活跃时为 null。 */
   opacity: number | null
-  /** 流动的时长与终点；不动时 null。 */
+  /** 流动动画参数，静止时为 null。 */
   flow: Twin2dEdgeFlowTiming | null
   path: string
   strokes: readonly Twin2dEdgeStrokeView[]
@@ -148,7 +124,7 @@ export interface Twin2dEdgeView {
   label: Twin2dEdgeLabelView | null
 }
 
-/** 一枚引脚符号：一个元素名配多层上色。 */
+/** 单个端口引脚符号的绘制视图描述。 */
 export interface Twin2dPinView {
   id: string
   tag: Twin2dSvgTag
@@ -156,56 +132,68 @@ export interface Twin2dPinView {
   layers: readonly Twin2dEdgePart[]
 }
 
-/** 画一层连线要的全部输入。 */
+/** 连线层视图构建输入参数。 */
 export interface Twin2dEdgeLayerInput {
   edges: readonly Twin2dEdge[]
-  /** 文档 ∪ 预置库，调用方合并好。 */
+  /** 可用连线样式列表。 */
   edgeStyles: readonly Twin2dEdgeStyle[]
   nodes: readonly Twin2dNode[]
   nodeStyles: readonly Twin2dNodeStyle[]
-  /** 按连线 id 取运行态；没有这一行时按缺省（活跃、不反向、无标签）画。 */
+  /** 按连线标识索引的运行态表。 */
   states: Readonly<Record<string, Twin2dEdgeState>>
   flow: Twin2dFlowInput
 }
 
-/** 一个端点解析之后：画布坐标上的落点与出线方向。 */
+/** 解析后的连线端点坐标与出线方向。 */
 interface EndView {
   point: Pt
   side: Twin2dSide
 }
 
-/** 一个节点实例与它的样式。 */
+/** 节点实例及其关联样式。 */
 interface NodePair {
   node: Twin2dNode
   style: Twin2dNodeStyle
 }
 
-/** 没有绑定值时的运行态 */
+// 缺失运行态时的默认连线状态
 const DEFAULT_STATE: Twin2dEdgeState = Object.freeze({
   active: true,
   reversed: false,
   label: '',
 })
 
-// 坐标定到 0.01 像素并去掉尾随零：浮点算出来的十几位小数既没法读也没法断言
+/**
+ * 格式化输出坐标数值并去除尾随零。
+ * @param value 原始数值
+ */
 function num(value: number): string {
   return String(Number(finiteOr(value, 0).toFixed(COORD_DIGITS)))
 }
 
-// ⚠ 世界盒只交换宽高、不转斜：旋转只有四档 90°，镜像不改盒（§4.6）
+/**
+ * 计算节点应用旋转后的轴对齐世界包围盒。
+ * @param pair 节点与样式对
+ */
 function worldBoxOf(pair: NodePair): Box {
   const box = centerBoxOf(pair.node, pair.style.size)
   const turned = pair.node.rotate === 90 || pair.node.rotate === 270
   return turned ? { x: box.x, y: box.y, w: box.h, h: box.w } : box
 }
 
-// 合并后的端口表：节点上的同 id 覆盖样式里的那一个，其余追加
+/**
+ * 合并节点实例与样式的端口列表，实例端口优先。
+ * @param pair 节点与样式对
+ */
 function portsOf(pair: NodePair): Twin2dPort[] {
   return uniqueBy([...pair.node.ports, ...pair.style.ports], (port) => port.id)
 }
 
-// ⚠ 有引脚符号时连线从引脚**外端**起画（`marker.length` 那一头），否则导线会从
-// 引脚中段横穿出去，而引脚看着还是画对的
+/**
+ * 计算端口对应的连线端点位置与出线方向。
+ * @param pair 节点与样式对
+ * @param portId 端口标识
+ */
 function portEnd(pair: NodePair, portId: string): EndView | null {
   const pos = portWorldPos(pair.node, pair.style, portId)
   if (pos === null) return null
@@ -220,14 +208,10 @@ function portEnd(pair: NodePair, portId: string): EndView | null {
 }
 
 /**
- * 一端解析成落点与出线方向，优先级 `t` > `portId` > 朝向对方中心。
- * ⚠ 周长参数是**节点自己的**盒上的（与端口的 `at.perim` 同一口径），先取点再过位姿；
- * 出线方向由变换后的点反投影到世界盒上求。写成直接在世界盒上取点的表现是：转过
- * 90° 的节点上，端点跑到相邻的那条边上去。
- * ⚠ 端口寻不到时退回朝向对方中心——与 `issues.ts` 的 `dangling-port` 那条提示同一口径。
- * @param end 端点
- * @param pair 节点与它的样式
- * @param toward 对方的中心
+ * 解析连线单端的世界落点与出线方向。
+ * @param end 端点配置
+ * @param pair 节点与样式对
+ * @param toward 对端中心参考点
  */
 function endOf(end: Twin2dEndpoint, pair: NodePair, toward: Pt): EndView {
   const box = worldBoxOf(pair)
@@ -245,8 +229,6 @@ function endOf(end: Twin2dEndpoint, pair: NodePair, toward: Pt): EndView {
     const port = portEnd(pair, end.portId)
     if (port !== null) return port
   }
-  // ⚠ 朝向对方那一档也要投：不投的话，没挂端口的那些线一律停在外接矩形上，而挂了
-  // 端口的邻居就贴着画出来的边——同一张图上两种接法，看着像「有几条线没接好」
   const facing = projectToPerimT(box, toward)
   return {
     point: twin2dOutlinePoint(
@@ -258,7 +240,12 @@ function endOf(end: Twin2dEndpoint, pair: NodePair, toward: Pt): EndView {
   }
 }
 
-// 节点与它的样式配对；任一缺失 → null
+/**
+ * 按节点标识查找节点及其关联样式。
+ * @param nodeId 节点标识
+ * @param nodes 节点映射表
+ * @param styles 节点样式映射表
+ */
 function pairOf(
   nodeId: string,
   nodes: ReadonlyMap<string, Twin2dNode>,
@@ -270,7 +257,12 @@ function pairOf(
   return style === undefined ? null : { node, style }
 }
 
-// 两端一起解析；任一端的节点或样式寻不到时整条不画
+/**
+ * 同时解析连线起点与终点的几何信息与包围盒。
+ * @param edge 连线实例
+ * @param nodes 节点映射表
+ * @param styles 节点样式映射表
+ */
 function endsOf(
   edge: Twin2dEdge,
   nodes: ReadonlyMap<string, Twin2dNode>,
@@ -287,17 +279,19 @@ function endsOf(
   ]
 }
 
-// 走线档位：连线上的 auto 跟随样式，样式还是 auto 就收底到正交（§7.9 #63）
+/**
+ * 解析连线最终采用的走线路由类型。
+ * @param edge 连线实例
+ * @param style 连线样式
+ */
 function routeOf(edge: Twin2dEdge, style: Twin2dEdgeStyle): Twin2dRouteKind {
   if (edge.route !== 'auto') return edge.route
   return style.route === 'auto' ? FALLBACK_ROUTE : style.route
 }
 
 /**
- * dash 的一个完整周期。
- * ⚠ 奇数段时 SVG 自己把序列翻一倍，终点也得跟着翻：只减一份和会让动画每绕一圈在
- * 中途跳一下，看着像「流动卡帧」（§7.9 #67）。
- * @param dash 虚线段长
+ * 计算虚线图案的完整周期长度。
+ * @param dash 虚线段长序列
  */
 function dashPeriod(dash: readonly number[]): number {
   const sum = dash.reduce((total, seg) => total + seg, 0)
@@ -305,15 +299,10 @@ function dashPeriod(dash: readonly number[]): number {
 }
 
 /**
- * 流动动画的时长与 dashoffset 终点；不动的时候给 null。
- * ⚠ 合成只有这一条：`animate` 是总闸（关掉时样式里怎么配都不动）→ `flow.enabled`
- * 决定这条线动不动与基准时长 → 最终时长 = `durationMs ÷ speed`。非活跃的边一律
- * 不动（§7.9 #67/#68）。
- * ⚠ dashoffset 终点由 dash 求和算出、不写死 -20：改了 dasharray 忘改终点会出现
- * 肉眼可见的抽动。
+ * 计算连线流动动画的时长与虚线偏移终点，静止时返回 null。
  * @param style 连线样式
- * @param state 这条线的运行态
- * @param flow 总闸与全局倍率
+ * @param state 连线运行态
+ * @param flow 全局流动动画控制参数
  */
 function flowTimingOf(
   style: Twin2dEdgeStyle,
@@ -332,8 +321,12 @@ function flowTimingOf(
   }
 }
 
-// 非活跃档改的是颜色与虚线，流动档只改虚线；两者都落回 svgStrokeAttrs，免得线宽、
-// 端帽、透明度在这里出第二份口径
+/**
+ * 根据非活跃状态与流动虚线设置生成单遍描边配置。
+ * @param pass 原始描边遍配置
+ * @param inactive 非活跃态覆盖配置，活跃时为 null
+ * @param dash 流动虚线配置，静止时为 null
+ */
 function passFor(
   pass: Twin2dStrokePass,
   inactive: Twin2dEdgeInactive | null,
@@ -346,12 +339,10 @@ function passFor(
 }
 
 /**
- * 多遍描边，文档序即从下往上。
- * ⚠ 流动只加在**最上面**那一遍：宽底窄芯的双线里动的是芯线，两遍一起动会看成一条
- * 粗虚线在爬。
+ * 构建连线的多遍描边绘制视图列表。
  * @param style 连线样式
- * @param active 这条线活跃不活跃
- * @param dash 流动档的虚线；不流动时 null
+ * @param active 是否处于活跃状态
+ * @param dash 流动虚线配置，静止时为 null
  */
 function strokeViewsOf(
   style: Twin2dEdgeStyle,
@@ -372,17 +363,20 @@ function strokeViewsOf(
   }))
 }
 
-// 空心箭头的线宽跟随最上面那一遍描边：跟着导线粗细走才不会看着像另一根线
+/**
+ * 获取空心端点箭头应跟随的描边线宽。
+ * @param strokes 连线描边遍列表
+ */
 function outlineWidthOf(strokes: readonly Twin2dStrokePass[]): number {
   return strokes[strokes.length - 1]?.width ?? FALLBACK_OUTLINE_WIDTH
 }
 
 /**
- * 一个箭头：尖端落在端点上，两翼按行进方向 ±`spread` 张开。
- * @param marker 箭头档的端点标记
- * @param tip 尖端
- * @param from 尖端前面那一个点，两点定出行进方向
- * @param outline 空心时的描边宽度
+ * 生成单个端点箭头的 SVG 多边形属性。
+ * @param marker 箭头标记配置
+ * @param tip 箭头尖端坐标
+ * @param from 箭头朝向参考点
+ * @param outline 空心箭头的描边宽度
  */
 function arrowAttrs(
   marker: Extract<Twin2dEdgeMarker, { kind: 'arrow' }>,
@@ -391,6 +385,10 @@ function arrowAttrs(
   outline: number,
 ): Record<string, string> {
   const angle = Math.atan2(tip.y - from.y, tip.x - from.x)
+  /**
+   * 计算箭头单翼端点坐标字符串。
+   * @param turn 相对行进方向的偏转角
+   */
   const wing = (turn: number): string => {
     const at = angle + turn
     const x = tip.x - Math.cos(at) * marker.size
@@ -411,11 +409,9 @@ function arrowAttrs(
 }
 
 /**
- * 两处端点标记。
- * ⚠ 起点的箭头朝**外**（由来处指向起点）：两处都按行进方向画的话，一条双箭头
- * 的线上两个箭头会一起指向同一端。
+ * 构建连线起点与终点的标记视图列表。
  * @param style 连线样式
- * @param geom `edgePath` 的产物：两端落点与各自箭头的来处
+ * @param geom 连线路径计算结果
  */
 function markerViewsOf(
   style: Twin2dEdgeStyle,
@@ -436,15 +432,16 @@ function markerViewsOf(
   return views
 }
 
-// 字体五键：缺席的键一个声明都不产，那一项就跟随主题。⚠ 文字上色走 fill 而不是
-// color——SVG 里 color 只在 fill 是 currentColor 时才间接生效
+/**
+ * 将标签字体配置转换为 SVG 文本内联样式。
+ * @param font 字体配置
+ */
 function labelFontCss(font: FontValue): Record<string, string> {
   const style: Record<string, string> = {
     fill: sanitizeCssValue(font.color, INHERITED_COLOR),
   }
   const family = sanitizeCssValue(font.family, '')
   if (family !== '') style['font-family'] = family
-  // ⚠ 字号恒写：不写就跟随页面字号，而底板按缺省 12 估宽，字比底板宽出一截
   style['font-size'] = `${font.size ?? LABEL_FONT_SIZE}px`
   if (font.weight !== undefined) style['font-weight'] = String(font.weight)
   if (font.letterSpacing !== undefined) {
@@ -453,13 +450,20 @@ function labelFontCss(font: FontValue): Record<string, string> {
   return style
 }
 
-// ⚠ SVG 的 rect 只有一个 rx：四角分别给时取左上那一个，药丸按半高
+/**
+ * 计算标签底板圆角半径。
+ * @param radius 圆角配置
+ * @param height 底板总高度
+ */
 function labelRadiusOf(radius: Twin2dRadius, height: number): number {
   if (radius === 'pill') return height / 2
   return typeof radius === 'number' ? radius : radius[0]
 }
 
-// `none` 与零宽都不产描边属性，省得画出一圈 SVG 默认的黑线
+/**
+ * 生成标签底板边框的 SVG 描边属性。
+ * @param border 边框配置
+ */
 function labelBorderAttrs(border: Twin2dBorder): Record<string, string> {
   if (border.style === 'none' || border.width <= 0) return {}
   return {
@@ -469,8 +473,8 @@ function labelBorderAttrs(border: Twin2dBorder): Record<string, string> {
 }
 
 /**
- * 一串字按字号算的估计宽度（单位：字号）。
- * @param text 标签文字
+ * 估算标签文本的相对宽度（以字号为单位）。
+ * @param text 标签文本
  */
 function labelEms(text: string): number {
   let ems = 0
@@ -482,13 +486,11 @@ function labelEms(text: string): number {
 }
 
 /**
- * 标签底板。
- * ⚠ 宽度按**字数估算**：量真实文字要 `getComputedTextLength` 与真布局，happy-dom 下
- * 测不了——为了几像素的精度换掉整块可测性不值（同 §8 `labelAt` 的取舍）。
- * @param box 底板配置，null = 不画底板
- * @param at 标签锚点
- * @param size 字号
- * @param text 标签文字
+ * 生成标签背景底板的 SVG 矩形属性，无底板时返回 null。
+ * @param box 底板配置
+ * @param at 标签锚点坐标
+ * @param size 标签字号
+ * @param text 标签文本
  */
 function labelBoxAttrs(
   box: Twin2dEdgeLabelBox | null,
@@ -512,10 +514,10 @@ function labelBoxAttrs(
 }
 
 /**
- * 一条连线的标签；文字为空时不画。
+ * 构建连线标签绘制视图，文本为空时返回 null。
  * @param style 连线样式
- * @param at `edgePath` 给出的沿路径锚点
- * @param text 标签文字
+ * @param at 标签锚点坐标
+ * @param text 标签文本
  */
 function labelViewOf(
   style: Twin2dEdgeStyle,
@@ -538,15 +540,12 @@ function labelViewOf(
 }
 
 /**
- * 一条连线的完整绘制输入。
- * ⚠ 反向渲染（端点互换 + side 互换 + 拐点整体反序）全在 `edgePath` 里，这里只把
- * `reversed` 递进去：在外面自己换一遍就是第二份口径，而带拐点的路径会自己交叉
- * （§7.9 #66）。
+ * 构建单条连线的完整绘制视图对象。
  * @param edge 连线实例
  * @param style 连线样式
- * @param ends 两端解析结果
- * @param state 这条线的运行态
- * @param flow 流动总闸与全局倍率
+ * @param ends 已解析的两端几何信息
+ * @param state 连线运行态
+ * @param flow 全局流动动画控制参数
  */
 function edgeViewOf(
   edge: Twin2dEdge,
@@ -571,9 +570,7 @@ function edgeViewOf(
   const dash = timing === null ? null : style.flow.dash
   return {
     id: edge.id,
-    // 边色三级兜底链；描边与箭头一律 currentColor 取它（§7.9 #61）
     accent: resolveAccent(edge.accent, style.accent),
-    // ⚠ 非活跃档压的是整组的透明度：压在每一遍描边上会与标签、箭头的透明度乘两次
     opacity: state.active ? null : style.inactive.opacity,
     flow: timing,
     path: geom.path,
@@ -584,10 +581,8 @@ function edgeViewOf(
 }
 
 /**
- * 一层连线的全部绘制输入，文档序即绘制序。
- * ⚠ 样式寻不到或两端挂不上的连线整条不画，不画一条到 (0,0) 的斜线：那看起来像
- * 「拐点算错了」而不像「那个节点被删了」（`normalizeEdges` 同款取舍）。
- * @param input 连线、样式、节点、运行态与流动两键
+ * 构建整层连线的绘制视图列表，忽略无法解析样式或端点的连线。
+ * @param input 连线层绘制输入参数
  */
 export function buildEdgeViews(input: Twin2dEdgeLayerInput): Twin2dEdgeView[] {
   const nodes = new Map(input.nodes.map((node) => [node.id, node]))
@@ -607,19 +602,14 @@ export function buildEdgeViews(input: Twin2dEdgeLayerInput): Twin2dEdgeView[] {
 }
 
 /**
- * 一枚引脚符号；这个端口没有 marker 或端口寻不到时不画。
- * ⚠ 几何按 `unit` 档解释：0..1 是引脚自己的 `length` 见方、+x 指向出线方向，所以
- * `length` 一个数就定死了引脚伸出多长，而线宽仍是设计像素（`unit` 档只乘几何坐标、
- * 不乘线宽）——§4.4 那条「引脚的线宽最要紧」才成立。
- * @param pair 节点与它的样式
- * @param port 端口
+ * 构建单个端口引脚符号的绘制视图，无标记时返回 null。
+ * @param pair 节点与样式对
+ * @param port 端口配置
  */
 function pinViewOf(pair: NodePair, port: Twin2dPort): Twin2dPinView | null {
   const marker = port.marker
   if (marker === null) return null
   const pos = portWorldPos(pair.node, pair.style, port.id)
-  // ⚠ 这一支按构造走不到（`portsOf` 与 `portWorldPos` 读的是同一份合并端口表），
-  // 留着只为收住可空签名——别去为它找一条用例
   if (pos === null) return null
   const turn = SIDE_TURN[portWorldSide(pair.node, pair.style, port.id)]
   const shape = svgShapeAttrs(
@@ -641,9 +631,9 @@ function pinViewOf(pair: NodePair, port: Twin2dPort): Twin2dPinView | null {
 }
 
 /**
- * 全部端口上的引脚符号。
- * @param nodes 节点实例
- * @param nodeStyles 节点样式（文档 ∪ 预置库）
+ * 构建所有节点端口引脚符号的绘制视图列表。
+ * @param nodes 节点实例列表
+ * @param nodeStyles 可用节点样式列表
  */
 export function buildPinViews(
   nodes: readonly Twin2dNode[],

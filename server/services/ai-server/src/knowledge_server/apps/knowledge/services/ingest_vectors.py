@@ -1,4 +1,4 @@
-"""逐批核验实际模型回答，确认后才整体替换一份文档的已发布块。"""
+"""协调文档分块、图片与已核验向量的发布及重嵌流程。"""
 
 import uuid
 from collections.abc import AsyncGenerator, Sequence
@@ -47,6 +47,8 @@ _logger = get_logger("knowledge.ingest")
 
 @dataclass(frozen=True)
 class Source:
+    """待发布文档及其摄取期次标识。"""
+
     base: uuid.UUID
     document: uuid.UUID
     generation: uuid.UUID | None
@@ -54,6 +56,8 @@ class Source:
 
 @dataclass(frozen=True)
 class _Batch:
+    """单次向量发布尝试的上下文快照。"""
+
     source: Source
     attempt: uuid.UUID
     expected: EmbeddingSpace
@@ -62,7 +66,7 @@ class _Batch:
 
 @dataclass(frozen=True)
 class Publisher:
-    """把摄取分块与索引作为一份文档发布。"""
+    """协调文档分块、图片与向量的发布与重嵌。"""
 
     sessions: Sessions
     embedder: Embedder
@@ -72,7 +76,7 @@ class Publisher:
     async def publish_chunks(
         self, source: Source, chunks: Sequence[Chunk], parsed: ParsedDocument
     ) -> _PublicationResult:
-        """发布新解析的块、图与向量。Args: source, chunks, parsed。"""
+        """发布新解析的文档分块、图片与向量。Args: source, chunks, parsed。"""
         if not await self._begin(source, "chunking"):
             return "skipped"
         figures: ingest_figures.PreparedFigures | None = None
@@ -96,7 +100,7 @@ class Publisher:
     async def rebuild(
         self, source: Source, expected_count: int
     ) -> _PublicationResult:
-        """以已有块重建向量。Args: source, expected_count。"""
+        """基于既有分块重建文档向量索引。Args: source, expected_count。"""
         if not await self._begin(source, "parsing"):
             return "skipped"
         try:
@@ -118,6 +122,7 @@ class Publisher:
         return "ready"
 
     async def _begin(self, source: Source, status: str) -> bool:
+        """校验并推进文档状态至向量处理阶段。Args: source, status。"""
         async with self.sessions() as session:
             await jobs.lock_base(session, source.base)
             document = await _locked_document(session, source, status)
@@ -129,6 +134,7 @@ class Publisher:
     async def _figures_of(
         self, source: Source, parsed: ParsedDocument
     ) -> ingest_figures.PreparedFigures:
+        """准备文档关联图片的上传元数据。Args: source, parsed。"""
         if self.store is None:
             return ingest_figures.PreparedFigures([], {})
         try:
@@ -146,12 +152,15 @@ class Publisher:
         figures: ingest_figures.PreparedFigures | None,
         reason: str,
     ) -> bool:
+        """向量暂不可用时保留已解析内容供后续重嵌。
+
+        Args: source, chunks, parsed, figures, reason。
+        """
         content = None if figures is None else (chunks, figures)
         async with self.sessions() as session:
             result = await _defer(session, source, reason, content)
         if result != "needs_content":
             return result == "retained"
-        # 图片上传在事务外，落库前再次检查期次和现有块。
         figures = await self._figures_of(source, parsed)
         async with self.sessions() as session:
             return (
@@ -163,6 +172,7 @@ class Publisher:
 async def _authorized(
     session: AsyncSession, source: Source, embedder: Embedder
 ) -> tuple[KnowledgeBase, SnapshotEmbedder]:
+    """校验知识库可用性及嵌入空间一致性。Args: session, source, embedder。"""
     base = await jobs.lock_base(session, source.base)
     if base is None:
         raise EmbeddingUnavailable("知识库已删除")
@@ -188,6 +198,10 @@ async def _authorized(
 async def _attempt(
     sessions: Sessions, source: Source, embedder: Embedder
 ) -> AsyncGenerator[tuple[_Batch, SnapshotEmbedder]]:
+    """创建发布尝试上下文并在退出时清理暂存。
+
+    Args: sessions, source, embedder。
+    """
     async with sessions() as session:
         base, actual = await _authorized(session, source, embedder)
         expected = actual.space
@@ -226,6 +240,10 @@ async def _stage_group(
     offset: int,
     texts: Sequence[str],
 ) -> None:
+    """计算并暂存一批分块的向量。
+
+    Args: sessions, batch, encoder, offset, texts。
+    """
     expected = batch.expected
     try:
         answer = await encoder.embed_batch(texts)
@@ -261,7 +279,10 @@ async def _verified(
     chunks: Sequence[Chunk],
     size: int,
 ) -> AsyncGenerator[_Batch]:
-    """按批验证已解析的原文。Args: sessions, source, embedder, chunks, size。"""
+    """分批生成并核验文档分块向量。
+
+    Args: sessions, source, embedder, chunks, size。
+    """
     async with _attempt(sessions, source, embedder) as (batch, encoder):
         width = max(1, size)
         for at in range(0, len(chunks), width):
@@ -282,7 +303,7 @@ async def _publish_document(
     chunks: Sequence[Chunk],
     figures: ingest_figures.PreparedFigures,
 ) -> None:
-    """在一个事务中公布完整文档和已核验向量。
+    """在事务内发布文档内容与已核验向量。
 
     Args: session, batch, embedder, chunks, figures。
     """
@@ -294,6 +315,7 @@ async def _publish_document(
 async def _publication_target(
     session: AsyncSession, batch: _Batch, embedder: Embedder
 ) -> tuple[KnowledgeBase, KnowledgeDocument]:
+    """锁定并校验待发布的知识库与文档。Args: session, batch, embedder。"""
     source = batch.source
     base, actual = await _authorized(session, source, embedder)
     doc = await _locked_document(session, source, "embedding")
@@ -307,6 +329,7 @@ async def _publication_target(
 async def _locked_document(
     session: AsyncSession, source: Source, status: str
 ) -> KnowledgeDocument | None:
+    """按期次与状态锁定有效文档记录。Args: session, source, status。"""
     doc = await session.get(
         KnowledgeDocument,
         source.document,
@@ -330,6 +353,10 @@ async def _publish_index(
     base: KnowledgeBase,
     expected_count: int,
 ) -> None:
+    """提交暂存向量并将文档标记为就绪。
+
+    Args: session, batch, base, expected_count。
+    """
     source = batch.source
     count = await vectors.write_staged_vectors(
         session,
@@ -362,7 +389,10 @@ async def _defer(
     reason: str,
     content: tuple[Sequence[Chunk], ingest_figures.PreparedFigures] | None,
 ) -> _DeferralResult:
-    """保留可读块，或保存首次解析的原文供整库重嵌。"""
+    """保留既有分块或暂存首次解析内容以延期重嵌。
+
+    Args: session, source, reason, content。
+    """
     await jobs.lock_base(session, source.base)
     doc = await _locked_document(session, source, "embedding")
     if doc is None:
@@ -383,6 +413,7 @@ async def _defer(
 
 
 def _mark_deferred(doc: KnowledgeDocument, reason: str) -> None:
+    """将文档标记为延期嵌入失败状态。Args: doc, reason。"""
     doc.embedding_deferred = True
     doc.status = "failed"
     doc.failure_reason = reason
@@ -394,7 +425,10 @@ async def _replace_source(
     chunks: Sequence[Chunk],
     figures: ingest_figures.PreparedFigures,
 ) -> int:
-    """一起发布块和图文关联。Args: session, source, chunks, figures。"""
+    """更新文档图片、分块及其关联关系。
+
+    Args: session, source, chunks, figures。
+    """
     ids = await ingest_figures.persist_figures(
         session, (source.base, source.document), figures
     )
@@ -414,9 +448,10 @@ async def _reindex_saved(
     size: int,
     expected_count: int,
 ) -> None:
-    """按原有块序号重算向量，保留块 UUID、图和引用。
+    """按既有分块重算并发布向量索引。
 
-    Args: sessions, source, embedder, size, expected_count。"""
+    Args: sessions, source, embedder, size, expected_count。
+    """
     async with _attempt(sessions, source, embedder) as (batch, encoder):
         offset = 0
         while offset < expected_count:

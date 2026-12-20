@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 危险方向的确认区：把每条后果摆出来，要求原样输入确认词。
- * 确认词故意取一个不会下意识打出来的短句，见 `runtimeParamsMeta.ts`。
- */
+/** @fileoverview 危险变更确认面板，展示变更影响说明并校验确认词输入。 */
 import { computed, ref } from 'vue'
 import { DtButton, DtInput } from '@dt/ui'
 
@@ -15,6 +12,7 @@ const emit = defineEmits<{ cancel: []; confirm: [] }>()
 const input = ref('')
 const isOk = computed(() => input.value.trim() === CONFIRM_WORD)
 
+/** 校验确认词通过后清空输入并提交确认事件。 */
 function submit(): void {
   if (!isOk.value) return
   input.value = ''

@@ -1,10 +1,11 @@
-"""规则运行使用独立流，旧worker不能竞争领取规则任务。"""
+"""规则任务队列目标隔离测试。"""
 
 from lib.stream import StreamGroup
 from platform_server.apps.modeling.services.run_queue import rules_target
 
 
 def test_rule_target_preserves_consumer_and_isolates_stream_and_group() -> None:
+    """验证规则目标保留消费者并隔离流名与消费组。"""
     trained = StreamGroup(
         stream="platform:modeling:run", group="modeling-runners", consumer="api"
     )

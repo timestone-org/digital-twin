@@ -1,55 +1,47 @@
-/**
- * @fileoverview 模块配置的读取原语：`config` 到组件手里是 `Record<string, unknown>`，
- * 每个模块只读自己 `configSchema` 声明过的键，读出来立刻收窄成确定类型。
- */
+/** @fileoverview 模块配置字段的安全读取与缺省配置展开工具。 */
 import type { ConfigField } from '@dt/contracts'
 
 /**
- * 文本。
- * @param raw 配置里读出来的原值
- * @param fallback 非字符串时的回退
+ * 读取字符串配置值。
+ * @param raw 原始配置值
+ * @param fallback 非字符串时的回退值
  */
 export function readText(raw: unknown, fallback = ''): string {
   return typeof raw === 'string' ? raw : fallback
 }
 
 /**
- * 布尔。⚠ 只认真正的 `true`：`'true'` 这种字符串一律按 false，
- * 否则「配置里存了字符串」这种脏数据会让开关看起来是开着的。
- * @param raw 配置里读出来的原值
- * @param fallback 非布尔时的回退
+ * 读取布尔配置值，非布尔值返回回退值。
+ * @param raw 原始配置值
+ * @param fallback 非布尔值时的回退值
  */
 export function readBoolean(raw: unknown, fallback = false): boolean {
   return typeof raw === 'boolean' ? raw : fallback
 }
 
 /**
- * 有限数；NaN 与 ±Infinity 按缺失处理。
- * @param raw 配置里读出来的原值
- * @param fallback 取不到有限数时的回退
+ * 读取有限数值配置，非有限数返回回退值。
+ * @param raw 原始配置值
+ * @param fallback 非有限数时的回退值
  */
 export function readNumber(raw: unknown, fallback: number): number {
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback
 }
 
 /**
- * 去掉首尾空白的文本；非字符串走回落。
- * ⚠ 与 `readText` 的分工是刻意的：判「配了没有」必须用本函数，
- * 一串空格在 `readText` 眼里是有值的，于是标题条画出来却是空的。
- * @param raw 配置里读出来的原值
- * @param fallback 非字符串时的回退
+ * 读取并去除首尾空白的字符串配置值。
+ * @param raw 原始配置值
+ * @param fallback 非字符串时的回退值
  */
 export function readTrimmedText(raw: unknown, fallback = ''): string {
   return typeof raw === 'string' ? raw.trim() : fallback
 }
 
 /**
- * 白名单枚举；不在名单里的一律回落。
- * ⚠ 只认字符串字面量，不做数字/布尔的字符串化：配置里存了 `1` 却在名单里
- * 匹配上 `'1'`，等于让脏数据挑走了一档语义。
- * @param raw 配置里读出来的原值
- * @param allowed 允许的取值，通常是模块自己的 `as const` 数组
- * @param fallback 不在名单里时的回退
+ * 读取白名单内的枚举字符串值，不在名单内时返回回退值。
+ * @param raw 原始配置值
+ * @param allowed 允许的枚举值列表
+ * @param fallback 未命中时的回退值
  */
 export function readEnum<T extends string>(
   raw: unknown,
@@ -60,10 +52,8 @@ export function readEnum<T extends string>(
 }
 
 /**
- * 宽口径的有限数：数字直取，非空数字串经 `Number` 收敛，其余一律 null。
- * ⚠ 只给**手写**的配置用（矩阵单元格、参考值这类经 JSON 粘贴的地方，带引号的数字很常见）；
- * 实时点位值一律走 `format.ts` 的 `toNumOrNull`，那条链路上的字符串是脏数据不是笔误。
- * @param raw 配置里读出来的原值
+ * 按宽口径读取有限数，支持数字与非空数字字符串。
+ * @param raw 原始配置值
  */
 export function readLooseNumber(raw: unknown): number | null {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
@@ -74,33 +64,42 @@ export function readLooseNumber(raw: unknown): number | null {
   return null
 }
 
+/**
+ * 判断值是否为非数组普通对象。
+ * @param raw 待判定值
+ */
 function isRecord(raw: unknown): raw is Record<string, unknown> {
   return typeof raw === 'object' && raw !== null && !Array.isArray(raw)
 }
 
+/**
+ * 判断值是否为数组。
+ * @param raw 待判定值
+ */
 function isUnknownArray(raw: unknown): raw is readonly unknown[] {
   return Array.isArray(raw)
 }
 
 /**
- * 子数组；非数组一律空数组。
- * ⚠ 元素仍是 `unknown`：`type: 'array'` 的每一行由模块自己按 `itemSchema` 逐键读回来，
- * 在这里假定行形状等于把校验挪到看不见的地方。
- * @param raw 配置里读出来的原值
+ * 读取数组配置值，非数组返回空数组。
+ * @param raw 原始配置值
  */
 export function readArray(raw: unknown): readonly unknown[] {
   return isUnknownArray(raw) ? raw : []
 }
 
 /**
- * 子对象；数组与 null 都不算对象。
- * @param raw 配置里读出来的原值
+ * 读取对象配置值，非对象返回空对象。
+ * @param raw 原始配置值
  */
 export function readRecord(raw: unknown): Record<string, unknown> {
   return isRecord(raw) ? raw : {}
 }
 
-/** 引用型缺省逐份复制，免得所有节点共享同一个对象、谁就地改一下全体跟着变。 */
+/**
+ * 对对象配置默认值执行深拷贝。
+ * @param value 默认值
+ */
 function copy(value: unknown): unknown {
   return typeof value === 'object' && value !== null
     ? structuredClone(value)
@@ -108,10 +107,8 @@ function copy(value: unknown): unknown {
 }
 
 /**
- * 把 `configSchema` 声明的缺省摊成一份配置。
- * ⚠ 只取字段自己的 `default`，不递归进 `fields`：`object` 字段声明的是**整块**缺省，
- * 再从子字段拼一份就有了第二个形状，两份必然漂。
- * @param fields 模块清单里的配置字段
+ * 根据配置字段定义生成缺省配置对象。
+ * @param fields 模块配置字段定义列表
  */
 export function configDefaults(
   fields: readonly ConfigField[],

@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 节点样式工作台的右侧上下文属性检查器：按当前聚焦目标（样式根 / 图元 /
- * 引脚 / 数据槽 / 变体）只展示对应属性，避免跨区超长滚动。
- */
+/** @fileoverview 节点样式工作台右侧属性检查器，按当前选中目标展示并编辑样式根、图元、引脚、数据槽或变体属性。 */
 import { TWIN_2D_DEFAULT_STATUSES, TWIN_2D_OUTLINE_KINDS } from '@dt/twin2d'
 import type {
   Twin2dConfig,
@@ -46,9 +43,10 @@ import SlotList from './fields/SlotList.vue'
 import PrimFields from './inspector/PrimFields.vue'
 import VariantFields from './inspector/VariantFields.vue'
 
-const SIZE_RANGE = { min: 1, step: 1, precision: 0 }
-const OUTLINE_R_RANGE = { min: 0, step: 1, precision: 0 }
+const SIZE_RANGE = { min: 1, step: 1, precision: 0 } // 节点默认尺寸输入范围
+const OUTLINE_R_RANGE = { min: 0, step: 1, precision: 0 } // 连接轮廓圆角输入范围
 
+// 默认运行状态显示名称
 const STATUS_LABELS: Readonly<Record<Twin2dDefaultStatus, string>> = {
   online: '在线',
   offline: '离线',
@@ -57,6 +55,7 @@ const STATUS_LABELS: Readonly<Record<Twin2dDefaultStatus, string>> = {
   hidden: '隐藏状态点',
 }
 
+// 连接轮廓类型显示名称
 const OUTLINE_LABELS: Readonly<Record<Twin2dOutlineKind, string>> = {
   rect: '矩形',
   round: '圆角',
@@ -64,6 +63,7 @@ const OUTLINE_LABELS: Readonly<Record<Twin2dOutlineKind, string>> = {
   capsule: '胶囊',
 }
 
+// 默认运行状态下拉选项
 const STATUS_OPTIONS = TWIN_2D_DEFAULT_STATUSES.map((value) => ({
   value,
   label: STATUS_LABELS[value],
@@ -123,7 +123,6 @@ const activePrim = computed<Twin2dPrim | null>(() => {
   return findTwin2dPrim(props.nodeStyle.prims, target.id)?.prim ?? null
 })
 
-/** 录制态下把当前变体补丁叠加到基准图元上，让检查器所见即所得并按差集写回。 */
 const inspectedPrim = computed<Twin2dPrim | null>(() => {
   const base = activePrim.value
   if (base === null) return null
@@ -175,16 +174,19 @@ const activeVariant = computed<Twin2dVariant | null>(() => {
   return seat >= 0 ? (props.nodeStyle.variants[seat] ?? null) : null
 })
 
+/** 生成应用指定样式字段更新后的配置。 @param patch 样式局部变更 */
 function patched(patch: Partial<Omit<Twin2dNodeStyle, 'id'>>): Twin2dConfig {
   return updateNodeStyle(props.config, props.nodeStyle, patch)
 }
 
+/** 提交样式根属性变更。 @param patch 样式局部变更 */
 function writeStyle(patch: Partial<Omit<Twin2dNodeStyle, 'id'>>): void {
   if (fieldsChanged({ ...props.nodeStyle }, { ...patch })) {
     emit('change', patched(patch))
   }
 }
 
+/** 提交可合并撤销的样式根属性变更。 @param patch 样式局部变更 @param field 字段标识 */
 function writeStyleMerged(
   patch: Partial<Omit<Twin2dNodeStyle, 'id'>>,
   field: string,
@@ -194,6 +196,7 @@ function writeStyleMerged(
   }
 }
 
+/** 更新样式默认宽或高。 @param axis 尺寸轴向 @param value 目标尺寸值 */
 function writeSize(axis: 'w' | 'h', value: number): void {
   const cur = props.nodeStyle.size
   const size: Twin2dNodeSize =
@@ -203,11 +206,13 @@ function writeSize(axis: 'w' | 'h', value: number): void {
   }
 }
 
+/** 设置连接轮廓类型。 @param kind 目标轮廓类型 */
 function setOutlineKind(kind: Twin2dOutlineKind): void {
   if (kind === props.nodeStyle.outline.kind) return
   emit('change', patched({ outline: { ...props.nodeStyle.outline, kind } }))
 }
 
+/** 更新圆角连接轮廓半径。 @param r 目标圆角半径 */
 function writeOutlineR(r: number): void {
   if (r === props.nodeStyle.outline.r) return
   emit(
@@ -217,16 +222,19 @@ function writeOutlineR(r: number): void {
   )
 }
 
+/** 设置节点默认运行状态。 @param value 状态值 */
 function setStatus(value: string): void {
   const found = TWIN_2D_DEFAULT_STATUSES.find((item) => item === value)
   if (found !== undefined) writeStyle({ defaultStatus: found })
 }
 
+/** 将当前样式恢复为内置定义。 */
 function restore(): void {
   const next = restoreBuiltinNodeStyle(props.config, props.nodeStyle.id)
   if (next !== props.config) emit('change', next)
 }
 
+/** 提交选中图元修改或当前录制变体的图元差异。 @param next 修改后的图元 */
 function onPrim(next: Twin2dPrim): void {
   const rec = recording.value
   const base = activePrim.value
@@ -242,6 +250,7 @@ function onPrim(next: Twin2dPrim): void {
   }
 }
 
+/** 清除当前图元在录制变体中的属性覆盖。 */
 function onResetPrimPatch(): void {
   const rec = recording.value
   const base = activePrim.value
@@ -251,6 +260,7 @@ function onResetPrimPatch(): void {
   if (updated !== props.config) emit('change', updated)
 }
 
+/** 更新或删除当前选中的单个引脚。 @param ports 编辑后的引脚列表 */
 function onSinglePort(ports: readonly Twin2dPort[]): void {
   const current = activePort.value
   if (current === null) return
@@ -268,6 +278,7 @@ function onSinglePort(ports: readonly Twin2dPort[]): void {
   if (edited.id !== current.id) emit('selectPort', edited.id)
 }
 
+/** 将当前选中引脚移动到指定边的预设中点。 @param side 目标边方向 @param t 轮廓周长位置参数 */
 function applyPortPreset(side: Twin2dPort['side'], t: number): void {
   const current = activePort.value
   if (current === null) return
@@ -278,6 +289,7 @@ function applyPortPreset(side: Twin2dPort['side'], t: number): void {
   emit('change', patched({ ports }))
 }
 
+/** 更新或删除当前选中的单个数据槽。 @param slots 编辑后的数据槽列表 */
 function onSingleSlot(slots: readonly Twin2dSlot[]): void {
   const current = activeSlot.value
   if (current === null) return
@@ -295,6 +307,7 @@ function onSingleSlot(slots: readonly Twin2dSlot[]): void {
   if (edited.key !== current.key) emit('selectSlot', edited.key)
 }
 
+/** 提交状态变体的属性变更。 @param next 更新后的变体 */
 function onVariant(next: Twin2dVariant): void {
   const updated = updateVariant(props.config, props.nodeStyle, next)
   if (updated !== props.config) {

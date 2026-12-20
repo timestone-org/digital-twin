@@ -1,4 +1,4 @@
-"""点位语义索引的可重建派生表及活动空间状态表。"""
+"""定义点位语义向量及其索引状态 ORM 模型。"""
 
 import uuid
 from datetime import datetime
@@ -22,7 +22,7 @@ from platform_server.apps.collect.models.base import Base
 
 
 class CollectPointEmbedding(TimestampMixin, Base):
-    """一个点位当前文本与模型身份对应的归一化向量。"""
+    """点位归一化语义向量表模型。"""
 
     __tablename__ = "collect_point_embeddings"
 
@@ -46,7 +46,7 @@ class CollectPointEmbedding(TimestampMixin, Base):
 
 
 class CollectPointEmbeddingState(TimestampMixin, Base):
-    """点位语义索引当前已确认的空间指纹与手动重建代次（单行）。"""
+    """点位语义索引活动空间状态与重建代次表模型。"""
 
     __tablename__ = "collect_point_embedding_states"
 

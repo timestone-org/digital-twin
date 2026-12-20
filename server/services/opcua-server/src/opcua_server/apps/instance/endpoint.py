@@ -1,15 +1,15 @@
-"""实例通告地址与 opc.tcp URL。"""
+"""提供实例通告主机名校验与连接地址拼装能力。"""
 
 import re
 from ipaddress import IPv6Address, ip_address
 
-_DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
-_MAX_DNS_LENGTH = 253
-_IPV4_OCTETS = 4
+_DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")  # DNS 标签规则
+_MAX_DNS_LENGTH = 253  # DNS 名称最大长度
+_IPV4_OCTETS = 4  # IPv4 段数
 
 
 def advertised_hostname(value: str | None) -> str | None:
-    """解析可选的 DNS 名或 IP 地址。Args: value。"""
+    """校验并规范化可选的通告主机名。Args: value。"""
     if value is None or not value.strip():
         return None
     host = value.strip()
@@ -31,6 +31,7 @@ def advertised_hostname(value: str | None) -> str | None:
 
 
 def _dns_hostname(host: str) -> str:
+    """校验并规范化 DNS 主机名。Args: host。"""
     try:
         dns = host.removesuffix(".").encode("idna").decode("ascii").lower()
     except UnicodeError as exc:
@@ -49,6 +50,6 @@ def _dns_hostname(host: str) -> str:
 
 
 def endpoint_url(host: str, port: int, path: str) -> str:
-    """用主机、端口与绝对路径组成连接地址。Args: host, port, path。"""
+    """由主机、端口与路径拼装连接地址。Args: host, port, path。"""
     authority = f"[{host}]" if ":" in host else host
     return f"opc.tcp://{authority}:{port}{path}"

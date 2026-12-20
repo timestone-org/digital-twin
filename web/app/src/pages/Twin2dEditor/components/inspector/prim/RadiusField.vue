@@ -1,14 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 一格圆角三形：一个数、药丸、或四角分别给（顺序 tl / tr / br / bl）。
- *
- * ⚠ 三形不是「一个数加两个花样」：药丸是**跟着高度走**的（CSS `9999px` 那一档），
- *   拿一个大数顶替它，盒一变高就露出直边，而每一处取值单看都对。
- * ⚠ 换形时把当下这个数带过去（四角同值 / 取第一角）：换一下就清零的话，微调圆角
- *   要从头再填一遍四个格子。
- * ⚠ 四角的次序是 tl / tr / br / bl，与 CSS `border-radius` 逐字相同——调换两项
- *   在方形上看不出来，一到长条盒就整个歪掉。
- * ⚠ 控件自己不碰文档，只 emit；合并撤销的时机由检查器定（见 `blur`）。
+ * @fileoverview 圆角属性编辑控件，支持统一圆角、胶囊形与四角独立半径三种形式。
  */
 import type { Twin2dRadius } from '@dt/twin2d'
 import { DtNumberInput, DtSelect } from '@dt/ui'
@@ -18,18 +10,19 @@ const props = defineProps<{ modelValue: Twin2dRadius; label?: string }>()
 
 const emit = defineEmits<{ 'update:modelValue': [Twin2dRadius]; blur: [] }>()
 
-/** 三形各自的档名；`corners` 只在控件里用，文档里是一个四元组。 */
+/** 圆角编辑形态类型。 */
 type RadiusForm = 'one' | 'pill' | 'corners'
 
-const RANGE = { min: 0, step: 1 }
+const RANGE = { min: 0, step: 1 } // 圆角半径输入范围
 
+// 圆角形态下拉选项
 const FORM_OPTIONS = [
   { value: 'one', label: '统一圆角' },
   { value: 'pill', label: '胶囊形（按高度自适应）' },
   { value: 'corners', label: '分别设置四角' },
 ]
 
-/** 四角的次序与 CSS `border-radius` 逐字相同。 */
+// 四角圆角字段配置
 const CORNER_CELLS = [
   { key: 0, label: '左上' },
   { key: 1, label: '右上' },
@@ -46,15 +39,14 @@ const form = computed<RadiusForm>(() => {
   return corners.value === null ? 'one' : 'corners'
 })
 
-/** 当下这一格能带去别形的那个数：四角形取左上角。 */
 const one = computed(() => {
   if (typeof props.modelValue === 'number') return props.modelValue
   return corners.value?.[0] ?? 0
 })
 
 /**
- * 换形；当下这个数跟着过去。
- * @param next 下拉当前值
+ * 切换圆角形态并保留当前半径值。
+ * @param next 目标圆角形态值
  */
 function writeForm(next: string): void {
   if (next === form.value) return
@@ -67,8 +59,8 @@ function writeForm(next: string): void {
 }
 
 /**
- * 改四角里的一角；元组整份换，就地改下标不换引用等于没改。
- * @param seat 第几角，顺序 tl / tr / br / bl
+ * 更新指定角的圆角半径。
+ * @param seat 角索引，顺序为左上、右上、右下、左下
  * @param value 新的圆角半径
  */
 function writeCorner(seat: number, value: number): void {

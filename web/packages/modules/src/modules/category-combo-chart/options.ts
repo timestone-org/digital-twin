@@ -1,4 +1,4 @@
-/** @fileoverview 将声明式类目与系列转换成图表选项，保留缺测和独立坐标轴。 */
+/** @fileoverview 将类目组合图配置转换为图表渲染选项。 */
 import type { BarSeriesOption, LineSeriesOption } from 'echarts/charts'
 import type { YAXisComponentOption } from 'echarts'
 import type { ColorResolver } from '../../shared/chart/chartKit'
@@ -12,11 +12,18 @@ import {
   readText,
 } from '../../shared/config'
 
+/** 模块配置记录类型。 */
 type Config = Record<string, unknown>
 
-const NOOP_RESOLVER: ColorResolver = () => ''
+/** 默认空颜色解析函数。 */
+const NOOP_RESOLVER: ColorResolver = () => '' // 默认空颜色解析函数
 
-/** 解析颜色配置：解出 CSS 变量（`var(--x)` 与 `--x`），空串或未定义变量回落兜底色。 */
+/**
+ * 解析颜色配置，未解析出有效颜色时使用回退色。
+ * @param raw 原始颜色配置值
+ * @param fallback 回退颜色值
+ * @param resolve 颜色变量解析函数
+ */
 function readColor(
   raw: unknown,
   fallback: string,
@@ -25,9 +32,19 @@ function readColor(
   const value = typeof raw === 'string' ? resolveColor(raw, resolve) : ''
   return value || fallback
 }
+/**
+ * 提取有限数值，非有限数返回未定义。
+ * @param value 待校验的输入值
+ */
 function numeric(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
+/**
+ * 生成系列垂直渐变颜色配置。
+ * @param top 起始颜色
+ * @param bottom 结束颜色
+ * @param row 系列配置记录
+ */
 function gradient(top: string, bottom: string, row: Config) {
   const start = Math.min(1, Math.max(0, readNumber(row.gradientStart, 0)))
   const end = Math.min(1, Math.max(start, readNumber(row.gradientEnd, 1)))
@@ -44,6 +61,11 @@ function gradient(top: string, bottom: string, row: Config) {
     ],
   }
 }
+/**
+ * 按类目数量解析系列的数值序列。
+ * @param raw 逗号分隔的读数文本
+ * @param count 类目数量
+ */
 function seriesData(raw: unknown, count: number) {
   const source = readText(raw).split(',')
   return Array.from({ length: count }, (_, i) => {
@@ -52,6 +74,12 @@ function seriesData(raw: unknown, count: number) {
     return cell && Number.isFinite(value) ? value : null
   })
 }
+/**
+ * 将单条系列配置转换为图表系列选项。
+ * @param row 系列配置记录
+ * @param count 类目数量
+ * @param resolve 颜色变量解析函数
+ */
 function makeSeries(
   row: Config,
   count: number,
@@ -103,6 +131,13 @@ function makeSeries(
       : {}),
   }
 }
+/**
+ * 构建指定方向的数值坐标轴选项。
+ * @param config 模块配置记录
+ * @param side 坐标轴所在侧
+ * @param gridSide 显示网格线的坐标轴侧
+ * @param resolve 颜色变量解析函数
+ */
 function axis(
   config: Config,
   side: 'left' | 'right',
@@ -149,6 +184,11 @@ function axis(
     },
   }
 }
+/**
+ * 根据模块配置生成类目组合图的完整图表选项。
+ * @param config 模块配置记录
+ * @param resolve 颜色变量解析函数
+ */
 export function categoryOption(
   config: Config,
   resolve: ColorResolver = NOOP_RESOLVER,

@@ -1,8 +1,5 @@
 /**
- * @fileoverview 契约：运行参数的 URL 形状与 section 的闭合窄化。
- *
- * ⚠ 「恢复默认」是删掉覆盖行的动作端点，不是写回一份默认值：环境变量是永久
- * 默认值，抄一份进库之后运维改 .env 就再也不生效了。
+ * @fileoverview 运行参数接口路径、分组路由、恢复默认动作与线形映射测试。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -10,11 +7,9 @@ import * as client from '@/api/client'
 import * as runtimeParams from '@/api/runtimeParams'
 import { toRuntimeParamItem } from '@/api/runtimeParamsWire'
 
-const PLATFORM_PREFIX = '/api/v1/platform'
+const PLATFORM_PREFIX = '/api/v1/platform' // 平台服务接口前缀
 
-// ⚠ 字段名以 openapi 的 RuntimeParamOut 为准（default_value / is_overridden）：
-// 此前这里的假件写的是 `default` / `overridden`，与后端从未一致——假件与线形
-// 一起漂，单测因此全绿而弹窗在真环境里读不到默认值
+// 测试用运行参数线形样本
 const ITEM_WIRE = {
   section: 'dashboard',
   key: 'publish_window_ms',
@@ -49,22 +44,27 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 获取最近一次模拟请求的路径与参数对象。 */
 function call(): [string, Record<string, unknown>] {
   const args = requestMock.mock.calls.at(-1)
   return [args?.[0] as string, (args?.[1] ?? {}) as Record<string, unknown>]
 }
 
+/** 运行参数线形映射测试。 */
 describe('线形映射', () => {
+  /** 验证缺失账号显示名时对应字段保持空值。 */
   it('旧出参没有可展示账号名时保持空值', () => {
     expect(toRuntimeParamItem(ITEM_WIRE)).toHaveProperty('updatedByName', null)
   })
 
+  /** 验证提供账号显示名时与用户标识分别保留。 */
   it('服务端提供账号名时保持 ID 与显示名独立', () => {
     expect(
       toRuntimeParamItem({ ...ITEM_WIRE, updated_by_name: 'operator' }),
     ).toMatchObject({ updatedBy: 'admin', updatedByName: 'operator' })
   })
 
+  /** 验证线形字段正确转换为小驼峰结构。 */
   it('字段名转成 camelCase，默认值落在 defaultValue 上', () => {
     expect(toRuntimeParamItem(ITEM_WIRE)).toEqual({
       section: 'dashboard',
@@ -90,6 +90,7 @@ describe('线形映射', () => {
     })
   })
 
+  /** 验证未覆盖参数项的更新人与更新时间为空。 */
   it('没被覆盖过的项，改动人与改动时刻是 null', () => {
     expect(
       toRuntimeParamItem({
@@ -102,6 +103,7 @@ describe('线形映射', () => {
     ).toMatchObject({ overridden: false, updatedBy: null, updatedAt: null })
   })
 
+  /** 验证遇到未知参数分组时抛出传输错误。 */
   it('认不出的 section 当场抛——目录漂了会让人在错的页面上改错的旋钮', () => {
     expect(() =>
       toRuntimeParamItem({ ...ITEM_WIRE, section: 'dashboards' }),
@@ -109,7 +111,9 @@ describe('线形映射', () => {
   })
 })
 
+/** 运行参数读写与重置接口测试。 */
 describe('读写与恢复默认', () => {
+  /** 验证读取参数透传取消信号并保留分组与前缀。 */
   it('读取使用调用方的取消信号，保留分组与平台前缀', async () => {
     const controller = new AbortController()
     await runtimeParams.listRuntimeParams('dataset', controller.signal)
@@ -121,6 +125,7 @@ describe('读写与恢复默认', () => {
     expect(options.signal).toBe(controller.signal)
   })
 
+  /** 验证按分组过滤读取参数并走平台服务前缀。 */
   it('读按 section 过滤，打在 platform 前缀上', async () => {
     const items = await runtimeParams.listRuntimeParams('dashboard')
     const [path, options] = call()
@@ -131,6 +136,7 @@ describe('读写与恢复默认', () => {
     expect(items[0]?.key).toBe('publish_window_ms')
   })
 
+  /** 验证保存参数使用 PUT 方法并包裹值映射对象。 */
   it('写整组走 PUT，只提交要改的项', async () => {
     await runtimeParams.saveRuntimeParams('dashboard', {
       publish_window_ms: 500,
@@ -142,6 +148,7 @@ describe('读写与恢复默认', () => {
     expect(options.body).toEqual({ values: { publish_window_ms: 500 } })
   })
 
+  /** 验证恢复默认调用重置动作端点并返回参数列表。 */
   it('恢复默认是动作端点 `:reset`，出参是恢复后的全量状态', async () => {
     const items = await runtimeParams.resetRuntimeParams('dashboard')
     const [path, options] = call()
@@ -152,7 +159,9 @@ describe('读写与恢复默认', () => {
   })
 })
 
+/** 采集参数分组路由测试。 */
 describe('采集分组走自己的路由', () => {
+  /** 验证采集与归档分组使用独立参数路由。 */
   it('collect / archive 打在 /collect-runtime-params 上——写码不同，发错前缀就是 400', async () => {
     await runtimeParams.listRuntimeParams('archive')
     const [listPath] = call()
@@ -168,7 +177,9 @@ describe('采集分组走自己的路由', () => {
   })
 })
 
+/** 台账参数分组路由测试。 */
 describe('台账分组走自己的路由', () => {
+  /** 验证台账分组挂载在数据表资源路径下。 */
   it('⚠ dataset 挂在 `dataset-tables/` 之下：另起顶层段会掉进按方法兜底的规则里', async () => {
     await runtimeParams.listRuntimeParams('dataset')
     const [listPath] = call()
@@ -186,7 +197,9 @@ describe('台账分组走自己的路由', () => {
   })
 })
 
+/** OPC UA 参数分组路由测试。 */
 describe('OPC UA 推送参数走 opcua 服务前缀', () => {
+  /** 验证 OPC UA 参数读写与重置使用对应服务前缀且不带冗余查询参数。 */
   it('读写和恢复默认都打在 /api/v1/opcua 上，列表不附带多余 section 查询参数', async () => {
     const controller = new AbortController()
     await runtimeParams.listRuntimeParams('opcua', controller.signal)
@@ -210,12 +223,15 @@ describe('OPC UA 推送参数走 opcua 服务前缀', () => {
   })
 })
 
+/** 运行参数错误码常量测试。 */
 describe('错误码', () => {
+  /** 验证未知参数键错误码取值。 */
   it('提交了目录里没有的键有自己的码，按码分支不按文案', () => {
     expect(runtimeParams.RUNTIME_PARAM_UNKNOWN_CODE).toBe(41020)
   })
 })
 
+/** 验证各运行参数分组按所属服务前缀发起读写与重置请求。 */
 it.each([
   ['opcua', 'opcua', '/runtime-params', false],
   ['report', 'platform', '/report-schedules/runtime-params', true],

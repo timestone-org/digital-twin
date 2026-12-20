@@ -19,11 +19,13 @@ from llmcore.ports import ModelChoice
 async def test_assistant_sse_disconnect_cancels_model_immediately(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """ASGI 2.3 在 send() 阻塞时断连，后台 stream_context 立即取消。"""
+    """验证助手 SSE 对话断连时立即取消模型调用。Args: monkeypatch。"""
     model_cancelled = asyncio.Event()
     body_sent = asyncio.Event()
 
     class _SlowModel:
+        """模拟持续阻塞响应的模型桩。"""
+
         async def respond(
             self,
             *,
@@ -32,6 +34,10 @@ async def test_assistant_sse_disconnect_cancels_model_immediately(
             tools: Any,
             on_delta: Any = None,
         ) -> Any:
+            """输出首段文本并等待取消。
+
+            Args: choice, messages, tools, on_delta。
+            """
             del choice, messages, tools
             if on_delta is not None:
                 on_delta("text", "first-token")
@@ -43,9 +49,11 @@ async def test_assistant_sse_disconnect_cancels_model_immediately(
 
     @asynccontextmanager
     async def _sessions() -> AsyncGenerator[Any]:
+        """提供假异步会话上下文。"""
         yield object()
 
     async def _fake_load(*_args: object, **_kwargs: object) -> Any:
+        """返回空对话上下文。Args: _args, _kwargs。"""
         return advance_service.LoadedContext(
             rows=[],
             plan=None,
@@ -54,10 +62,12 @@ async def test_assistant_sse_disconnect_cancels_model_immediately(
         )
 
     async def _fake_summary(*_args: object, **_kwargs: object) -> None:
-        return None
+        """忽略摘要读取。Args: _args, _kwargs。"""
+        return None  # noqa: RET501
 
     async def _fake_invalidate(*_args: object, **_kwargs: object) -> None:
-        return None
+        """忽略待写状态失效。Args: _args, _kwargs。"""
+        return None  # noqa: RET501
 
     monkeypatch.setattr(advance_service, "load_context", _fake_load)
     monkeypatch.setattr(advance_service, "_summary_of", _fake_summary)
@@ -80,11 +90,13 @@ async def test_assistant_sse_disconnect_cancels_model_immediately(
     )
 
     async def _send(message: Any) -> None:
+        """记录响应体发送并延迟返回。Args: message。"""
         if message["type"] == "http.response.body":
             body_sent.set()
             await asyncio.sleep(5)
 
     async def _receive() -> dict[str, Any]:
+        """在响应发送后返回断连事件。"""
         await body_sent.wait()
         return {"type": "http.disconnect"}
 

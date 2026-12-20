@@ -1,4 +1,4 @@
-"""点位面的入参与出参。"""
+"""定义点位管理相关的请求与响应模型及常量。"""
 
 import uuid
 
@@ -17,24 +17,17 @@ from platform_server.apps.collect.schemas.common import (
     Utc,
 )
 
-# 一次批量建点的上限。⚠ 有上限不是为了省内存，是因为整批要在一次寻址串校验
-# 的往返里带过去，太长会把那次往返拖过预算
-MAX_BATCH = 200
-# 一次批量删点的上限。⚠ 与列表单页上限同值：界面上一次最多勾中一整页
-MAX_DELETE_BATCH = 200
-# 心跳归档的默认值：稳态段每分钟至少落一条，曲线才不会断
-DEFAULT_ARCHIVE_MAX_INTERVAL_MS = 60_000
+MAX_BATCH = 200  # 单次批量建点数量上限
+MAX_DELETE_BATCH = 200  # 单次批量删点数量上限
+DEFAULT_ARCHIVE_MAX_INTERVAL_MS = 60_000  # 默认归档心跳间隔（毫秒）
 
-# 寻址串校验的三档结论
-CHECK_PASSED = "passed"
-CHECK_REJECTED = "rejected"
-# ⚠ 「没校验成」不许显示成「通过」：超时、采集侧离线、动作不被支持都落这一档，
-# 用户看到它才知道这条寻址串还没有被现场确认过
-CHECK_UNVERIFIED = "unverified"
+CHECK_PASSED = "passed"  # 寻址校验通过
+CHECK_REJECTED = "rejected"  # 寻址校验被拒绝
+CHECK_UNVERIFIED = "unverified"  # 寻址未完成校验
 
 
 class PointOut(OutputModel):
-    """一个点位。`node_key` 是它在全系统里的身份。"""
+    """点位信息响应模型。"""
 
     id: uuid.UUID
     source_id: uuid.UUID
@@ -55,7 +48,7 @@ class PointOut(OutputModel):
 
 
 class PointItemIn(InputModel):
-    """批量里的一个点位。数据源在批的层面上给，一批只对一个源。"""
+    """批量建点中的单个点位请求项。"""
 
     code: PointCode
     name: Label
@@ -81,24 +74,16 @@ class PointItemIn(InputModel):
 
 
 class PointCreateIn(InputModel):
-    """批量建点。
-
-    ⚠ 一批只能对一个数据源：寻址串校验要按数据源问采集侧，混着多个源就得发
-    多次往返，而其中一次超时会让这一批处于「一半校过一半没校」的状态。
-    """
+    """批量创建点位请求模型。"""
 
     source_id: uuid.UUID
     items: list[PointItemIn] = Field(min_length=1, max_length=MAX_BATCH)
 
 
 class PointUpdateIn(UpdateModel):
-    """改点位。缺省的字段不动。
+    """更新单个点位请求模型。"""
 
-    ⚠ `code` 不在这里：它是点位的身份，改名等于换身份，历史归旧编码
-    （docs/COLLECT_DESIGN.md §2）。
-    """
-
-    NON_NULLABLE = frozenset(
+    NON_NULLABLE = frozenset(  # 不允许置空的字段名集合
         {
             "name",
             "address",
@@ -125,12 +110,7 @@ class PointUpdateIn(UpdateModel):
 
 
 class PointDeleteIn(InputModel):
-    """批量删点。
-
-    ⚠ 整批要么全删要么全不删：部分成功之后，界面上剩下的那几条看着像「没勾
-    中」，而它们其实是被绑定守卫拦下来的——于是用户再勾一次、再删一次，
-    永远删不掉也永远看不出原因。
-    """
+    """批量删除点位请求模型。"""
 
     point_ids: list[uuid.UUID] = Field(
         min_length=1, max_length=MAX_DELETE_BATCH
@@ -139,7 +119,7 @@ class PointDeleteIn(InputModel):
 
 
 class AddressCheckOut(OutputModel):
-    """一条寻址串在现场的校验结论。"""
+    """单条寻址串校验结果响应模型。"""
 
     address: str
     status: str
@@ -147,18 +127,14 @@ class AddressCheckOut(OutputModel):
 
 
 class PointBatchOut(OutputModel):
-    """一次批量建点的结果。
-
-    ⚠ `address_checks` 每条寻址串都有一项，没结论的那些标 `unverified`：
-    漏掉它们，界面就分不清「校过且没问题」与「根本没校成」。
-    """
+    """批量创建点位结果响应模型。"""
 
     items: list[PointOut]
     address_checks: list[AddressCheckOut]
 
 
 class PointSavedOut(OutputModel):
-    """一次改点位的结果，带这次寻址串校验的结论。"""
+    """更新点位结果响应模型。"""
 
     point: PointOut
     address_check: AddressCheckOut | None

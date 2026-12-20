@@ -57,12 +57,16 @@ from platform_server.apps.modeling.services.operator_audit import (
 )
 from platform_server.apps.modeling.services.pipeline_service import Actor
 
-COMMANDS = "/api/v1/platform/modeling-commands"
+COMMANDS = "/api/v1/platform/modeling-commands"  # 命令查询接口路径
 
 
 async def test_pending_http_command_returns_recovery_headers_and_envelope(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证进行中命令返回恢复响应头与标准信封。
+
+    Args: app_client, db_session。
+    """
     template = await make_template(app_client)
     payload = {
         "template_id": template["id"],
@@ -100,6 +104,7 @@ async def test_pending_http_command_returns_recovery_headers_and_envelope(
 
 
 async def submit_instance(client, *, headers=None, code="recoverable"):
+    """创建模板并提交建模实例。Args: client, headers, code。"""
     template = await make_template(client)
     return await client.post(
         INSTANCES,
@@ -109,6 +114,7 @@ async def submit_instance(client, *, headers=None, code="recoverable"):
 
 
 async def test_reusing_key_for_changed_payload_is_conflict(app_client):
+    """验证相同幂等键变更请求体返回冲突错误。Args: app_client。"""
     template = await make_template(app_client)
     payload = {
         "template_id": template["id"],
@@ -128,6 +134,10 @@ async def test_reusing_key_for_changed_payload_is_conflict(app_client):
 async def test_committed_command_is_recoverable_after_losing_response(
     app_client: httpx.AsyncClient,
 ):
+    """验证已提交命令在响应丢失后可查询恢复且不回显原键。
+
+    Args: app_client。
+    """
     template = await make_template(app_client)
     headers = {"Idempotency-Key": "do-not-log-raw-key"}
     submitted = await app_client.post(
@@ -154,6 +164,7 @@ async def test_committed_command_is_recoverable_after_losing_response(
 async def test_command_result_only_belongs_to_authenticated_account(
     app_client, sign
 ):
+    """验证命令结果仅对所属认证账号可见。Args: app_client, sign。"""
     headers = {"Idempotency-Key": "private-command"}
     created = await submit_instance(app_client, headers=headers)
     command_id = created.headers["modeling-command-id"]
@@ -170,6 +181,7 @@ async def test_command_result_only_belongs_to_authenticated_account(
 async def test_same_account_needs_original_operation_permission(
     app_client, sign
 ):
+    """验证同账号查询命令结果仍需原始操作权限。Args: app_client, sign。"""
     created = await submit_instance(
         app_client, headers={"Idempotency-Key": "permission-check"}
     )
@@ -185,6 +197,10 @@ async def test_same_account_needs_original_operation_permission(
 async def test_success_remains_recoverable_after_24_hours(
     app_client, db_session
 ):
+    """验证超过 24 小时的成功命令仍可恢复查询。
+
+    Args: app_client, db_session。
+    """
     headers = {"Idempotency-Key": "permanent-result"}
     created = await submit_instance(app_client, headers=headers)
     command_id = uuid.UUID(created.headers["modeling-command-id"])
@@ -201,10 +217,13 @@ async def test_success_remains_recoverable_after_24_hours(
 
 
 class CommandProbe(BaseModel):
+    """测试命令探测响应模型。"""
+
     value: int
 
 
 def probe_gate(database, session, caller):
+    """构造测试用持久命令闸门。Args: database, session, caller。"""
     return DurableModelingGate(
         idempotency=IdempotencyStore(InMemoryCache(), "test"),
         idempotency_key="missing-template",
@@ -221,6 +240,10 @@ def probe_gate(database, session, caller):
 async def test_failed_command_survives_separate_request_rollback(
     app_context, settings
 ):
+    """验证失败命令结果在请求回滚后仍被持久化。
+
+    Args: app_context, settings。
+    """
     del app_context
     database = Database(dsn=settings.dsn())
     caller = CallerContext(
@@ -231,6 +254,7 @@ async def test_failed_command_survives_separate_request_rollback(
     )
 
     async def rejected():
+        """模拟模板不存在的业务拒绝错误。"""
         raise TemplateNotFound("建模模板不存在")
 
     try:
@@ -263,6 +287,7 @@ async def test_failed_command_survives_separate_request_rollback(
 
 
 async def test_external_operator_header_is_not_an_identity_override(app_client):
+    """验证未受信任请求携带外部操作者头会被拒绝。Args: app_client。"""
     template = await make_template(app_client)
     response = await app_client.post(
         INSTANCES,
@@ -280,6 +305,10 @@ async def test_external_operator_header_is_not_an_identity_override(app_client):
 async def test_replay_keeps_one_transactional_operator_audit(
     app_client, db_session
 ):
+    """验证命令幂等重放仅保留一条操作审计。
+
+    Args: app_client, db_session。
+    """
     template = await make_template(app_client)
     headers = {"Idempotency-Key": "audit-once"}
     payload = {
@@ -309,6 +338,10 @@ async def test_replay_keeps_one_transactional_operator_audit(
 async def test_trusted_gateway_audits_operator_without_replacing_account(
     app_client, db_session
 ):
+    """验证受信任网关记录外部操作者而不替换认证账号。
+
+    Args: app_client, db_session。
+    """
     application = app_client._transport.app
     original = application.state.container
     account_id = uuid.UUID(app_client.headers["x-auth-user-id"])
@@ -338,11 +371,13 @@ async def test_trusted_gateway_audits_operator_without_replacing_account(
 
 
 async def test_legacy_cache_key_cannot_execute_another_action(app_client):
+    """验证旧缓存中已存在的幂等键不会被用于执行新操作。Args: app_client。"""
     instance = await submit_instance(app_client)
     container = app_client._transport.app.state.container
     caller_id = uuid.UUID(app_client.headers["x-auth-user-id"])
 
     async def previous_success():
+        """返回先前已成功创建的实例结果。"""
         return ModelingInstanceOut.model_validate(data_of(instance))
 
     await container.idempotency.run_once(
@@ -368,13 +403,17 @@ async def test_legacy_cache_key_cannot_execute_another_action(app_client):
 
 
 class UnavailableCache(InMemoryCache):
+    """模拟不可用的缓存实现。"""
+
     async def get_json(self, _key):
+        """抛出缓存不可达错误。Args: _key。"""
         raise ConnectionError("cache unavailable")
 
 
 async def test_legacy_result_lookup_failure_never_executes_new_action(
     app_client,
 ):
+    """验证旧缓存查询失败时不继续执行新操作。Args: app_client。"""
     template = await make_template(app_client)
     application = app_client._transport.app
     original = application.state.container
@@ -395,6 +434,7 @@ async def test_legacy_result_lookup_failure_never_executes_new_action(
 
 
 async def test_durable_replay_does_not_require_legacy_cache(app_client):
+    """验证持久命令重放不依赖旧缓存可用性。Args: app_client。"""
     template = await make_template(app_client)
     payload = {
         "template_id": template["id"],
@@ -417,6 +457,10 @@ async def test_private_archive_and_restore_preserve_model_identity(
     app_client: httpx.AsyncClient,
     db_session: AsyncSession,
 ) -> None:
+    """验证实例与版本归档恢复保持资源标识不变。
+
+    Args: app_client, db_session。
+    """
     identity, versions = await seed_versions(app_client, db_session)
     actor = Actor(user_id=str(uuid.uuid4()), name="私有管理测试")
     moment = datetime(2026, 10, 30, 4, tzinfo=UTC)
@@ -451,6 +495,10 @@ async def test_private_switch_and_rollback_preserve_service_and_history(
     app_client: httpx.AsyncClient,
     db_session: AsyncSession,
 ) -> None:
+    """验证部署版本切换与回滚保留服务标识与切换历史。
+
+    Args: app_client, db_session。
+    """
     _, versions = await seed_versions(app_client, db_session)
     response = await app_client.post(
         "/api/v1/platform/modeling-deployments",
@@ -493,6 +541,7 @@ async def test_private_switch_and_rollback_preserve_service_and_history(
 async def test_duplicate_operator_headers_are_rejected_before_execution(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证重复的外部操作者请求头在执行前被拒绝。Args: app_client。"""
     template = await make_template(app_client)
     response = await app_client.post(
         INSTANCES,
@@ -514,4 +563,5 @@ async def test_duplicate_operator_headers_are_rejected_before_execution(
 def test_delete_command_receipts_preserve_http_no_content(
     operation: Literal["retire_version", "delete_deployment"],
 ) -> None:
+    """验证删除类命令回执保留 204 状态码。Args: operation。"""
     assert choose_operation(operation, uuid.uuid4()).http_status == 204

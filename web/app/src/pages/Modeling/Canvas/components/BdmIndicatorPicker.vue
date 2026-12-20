@@ -28,6 +28,11 @@ const choices = computed(() =>
   })),
 )
 
+/**
+ * 将可查询的指标来源属性添加到选择结果中。
+ * @param indicator 所属指标信息
+ * @param source 待添加的来源属性
+ */
 function add(
   indicator: Pick<ModelingBdmIndicator, 'name'>,
   source: ModelingBdmIndicatorSource,

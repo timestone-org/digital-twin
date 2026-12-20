@@ -1,11 +1,4 @@
-/**
- * @fileoverview 契约：槽位表的增删改——键是寻址键所以走草稿、失焦才落；换到派生档时
- * 当场给一条算式；取值映射一行一条且键恒为字符串。
- *
- * ⚠ 派生而算式为空的槽会被归一化降级成实时槽，于是「我明明选了派生」在存一次之后自己
- * 变了回去，且零报错——所以换档那一下就得给一条算得出值的算式。
- * ⚠ 映射表的键是字符串：JSON 的键永远是字符串，标成数字时与数值读数比较会静默不相等。
- */
+/** @fileoverview SlotList 槽位列表编辑组件单元测试，验证增删、键名草稿校验、来源/类型/格式、派生算式与取值映射契约。 */
 import { TWIN_2D_SLOT_KINDS, TWIN_2D_VALUE_FORMATS } from '@dt/twin2d'
 import type { Twin2dSlot } from '@dt/twin2d'
 import { BINDING_DATA_TYPES } from '@dt/contracts'
@@ -16,6 +9,10 @@ import { describe, expect, it } from 'vitest'
 
 import SlotList from '@/pages/Twin2dEditor/components/fields/SlotList.vue'
 
+/**
+ * 构造示例槽位配置。
+ * @param over 覆盖默认字段的取值
+ */
 function slot(over: Partial<Twin2dSlot> = {}): Twin2dSlot {
   return {
     key: 'heat',
@@ -33,6 +30,11 @@ function slot(over: Partial<Twin2dSlot> = {}): Twin2dSlot {
   }
 }
 
+/**
+ * 挂载 SlotList 测试实例。
+ * @param rows 初始槽位列表
+ * @param usage 各槽位被引用的次数
+ */
 function mountList(
   rows: readonly Twin2dSlot[],
   usage?: Readonly<Record<string, number>>,
@@ -43,14 +45,24 @@ function mountList(
   })
 }
 
+/** SlotList 挂载封装类型。 */
 type Wrapper = ReturnType<typeof mountList>
 
+/**
+ * 读取最近一次回写的槽位列表。
+ * @param wrapper 组件挂载封装
+ */
 function lastWrite(wrapper: Wrapper): readonly Twin2dSlot[] {
   const events = wrapper.emitted('update:modelValue')
   if (!events?.length) throw new Error('没有写回槽位表')
   return events[events.length - 1]?.[0] as readonly Twin2dSlot[]
 }
 
+/**
+ * 按可见标签查找对应的下拉组件。
+ * @param wrapper 组件挂载封装
+ * @param label 下拉标签文本
+ */
 function selectBy(wrapper: Wrapper, label: string) {
   const found = wrapper
     .findAllComponents(DtSelect)
@@ -59,7 +71,9 @@ function selectBy(wrapper: Wrapper, label: string) {
   return found
 }
 
+/** 验证槽位列表的空态、新增与删除交互。 */
 describe('增删', () => {
+  /** 验证空列表渲染空态提示与新增按钮。 */
   it('一个槽位都没有时给空态与新增键', () => {
     const wrapper = mountList([])
 
@@ -67,6 +81,7 @@ describe('增删', () => {
     expect(wrapper.find('[data-test="slot-add"]').exists()).toBe(true)
   })
 
+  /** 验证新增槽位追加至末尾并生成唯一键名。 */
   it('新增一条落在末尾，键不与已有的重名', async () => {
     const wrapper = mountList([slot({ key: 'slot1' })])
 
@@ -78,6 +93,7 @@ describe('增删', () => {
     expect(rows[1]?.key).not.toBe('')
   })
 
+  /** 验证新增槽位默认处于实时档且无算式。 */
   it('新槽位是实时档、没有算式', async () => {
     const wrapper = mountList([])
 
@@ -86,6 +102,7 @@ describe('增删', () => {
     expect(lastWrite(wrapper)[0]).toMatchObject({ kind: 'live', expr: null })
   })
 
+  /** 验证删除操作仅移除目标槽位。 */
   it('删除只删被点名的那一条', async () => {
     const wrapper = mountList([slot(), slot({ key: 'plan' })])
 
@@ -95,7 +112,9 @@ describe('增删', () => {
   })
 })
 
+/** 验证槽位键名草稿、失焦提交、冲突校验与引用提示。 */
 describe('改键', () => {
+  /** 验证键名输入期间不直接触发回写。 */
   it('逐键只写草稿，一个字都不写回文档', async () => {
     const wrapper = mountList([slot()])
 
@@ -104,6 +123,7 @@ describe('改键', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
+  /** 验证失焦时提交去除空白后的键名。 */
   it('失焦才落', async () => {
     const wrapper = mountList([slot()])
     const box = wrapper.find('[data-test="slot-key-heat"]')
@@ -114,6 +134,7 @@ describe('改键', () => {
     expect(lastWrite(wrapper)[0]?.key).toBe('heat2')
   })
 
+  /** 验证键名重复时展示错误提示且失焦不提交。 */
   it('改成另一条已经占着的键时落不下去且当场标红', async () => {
     const wrapper = mountList([slot(), slot({ key: 'plan' })])
     const box = wrapper.find('[data-test="slot-key-heat"]')
@@ -125,6 +146,7 @@ describe('改键', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
+  /** 验证键名为空时展示错误提示且失焦不提交。 */
   it('改成空的时候落不下去且当场标红', async () => {
     const wrapper = mountList([slot()])
     const box = wrapper.find('[data-test="slot-key-heat"]')
@@ -136,10 +158,12 @@ describe('改键', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
+  /** 验证存在引用时展示引用数量提示。 */
   it('旁边写着现在有几处引用着', () => {
     expect(mountList([slot()], { heat: 2 }).text()).toContain('有 2 处引用')
   })
 
+  /** 验证无引用时展示安全改键提示。 */
   it('一处都没引用时明说改键是安全的', () => {
     expect(mountList([slot()], { heat: 0 }).text()).toContain(
       '当前槽位暂无引用',
@@ -147,7 +171,9 @@ describe('改键', () => {
   })
 })
 
+/** 验证来源、数据类型与显示格式三个下拉的选项与写回行为。 */
 describe('闭合取值的三个下拉', () => {
+  /** 验证来源下拉包含全部枚举项。 */
   it('来源两档一档不少', () => {
     const options: readonly DtSelectOption[] = selectBy(
       mountList([slot()]),
@@ -159,6 +185,7 @@ describe('闭合取值的三个下拉', () => {
     ])
   })
 
+  /** 验证数据类型下拉包含全部枚举项。 */
   it('数据类型四档一档不少', () => {
     const options: readonly DtSelectOption[] = selectBy(
       mountList([slot()]),
@@ -170,6 +197,7 @@ describe('闭合取值的三个下拉', () => {
     ])
   })
 
+  /** 验证显示格式下拉包含全部枚举项。 */
   it('显示格式四档一档不少，自动那一档排头', () => {
     const options: readonly DtSelectOption[] = selectBy(
       mountList([slot()]),
@@ -181,6 +209,7 @@ describe('闭合取值的三个下拉', () => {
     ])
   })
 
+  /** 验证数据类型与显示格式各自独立写回并忽略未知值。 */
   it('换数据类型与换显示格式各写各的，认不出的取值不写回', () => {
     const wrapper = mountList([slot()])
 
@@ -192,14 +221,16 @@ describe('闭合取值的三个下拉', () => {
   })
 })
 
+/** 验证派生槽切换、算式编辑与降级告警。 */
 describe('派生档与算式', () => {
+  /** 验证实时档不渲染算式编辑器。 */
   it('实时档不摆算式面', () => {
     expect(mountList([slot()]).find('[data-test="expr-kind"]').exists()).toBe(
       false,
     )
   })
 
-  // ⚠ 派生而算式为空会被降级成实时槽，「我明明选了派生」存一次就自己变回去
+  /** 验证切换到派生档时提供默认可用算式。 */
   it('换到派生档时当场给一条算得出值的算式', () => {
     const wrapper = mountList([slot()])
 
@@ -212,6 +243,7 @@ describe('派生档与算式', () => {
     })
   })
 
+  /** 验证切换回实时档时清空算式。 */
   it('换回实时档时把算式清掉', () => {
     const wrapper = mountList([
       slot({ kind: 'derived', expr: { kind: 'lit', value: 1 } }),
@@ -222,6 +254,7 @@ describe('派生档与算式', () => {
     expect(lastWrite(wrapper)[0]).toMatchObject({ kind: 'live', expr: null })
   })
 
+  /** 验证未知来源值不触发回写。 */
   it('认不出的来源档不写回', () => {
     const wrapper = mountList([slot()])
 
@@ -230,7 +263,7 @@ describe('派生档与算式', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
-  // ⚠ 判据只借 normalizeExpr 一把尺，面板上标的与落盘时丢的必须是同一件事
+  /** 验证无效派生算式展示降级警告提示。 */
   it('算式落不了盘时当场说明这个槽会降级', () => {
     const wrapper = mountList([
       slot({ kind: 'derived', expr: { kind: 'slot', slot: '' } }),
@@ -241,6 +274,7 @@ describe('派生档与算式', () => {
     )
   })
 
+  /** 验证有效派生算式不展示告警提示。 */
   it('算式落得了盘时不报警', () => {
     const wrapper = mountList([
       slot({ kind: 'derived', expr: { kind: 'lit', value: 1 } }),
@@ -251,6 +285,7 @@ describe('派生档与算式', () => {
     )
   })
 
+  /** 验证修改算式回写到目标槽位。 */
   it('改算式写回这一条槽位', () => {
     const wrapper = mountList([
       slot({ kind: 'derived', expr: { kind: 'lit', value: 1 } }),
@@ -262,7 +297,9 @@ describe('派生档与算式', () => {
   })
 })
 
+/** 验证枚举取值映射文本解析、去重与输入同步。 */
 describe('取值映射', () => {
+  /** 验证已有映射按行回显为键值文本。 */
   it('一行一条读出来', () => {
     const wrapper = mountList([slot({ enumMap: { 1: '运行', 0: '停机' } })])
     const box = wrapper.find('[data-test="slot-enum-heat"]')
@@ -270,6 +307,7 @@ describe('取值映射', () => {
     expect((box.element as HTMLTextAreaElement).value).toContain('1 = 运行')
   })
 
+  /** 验证按行解析映射文本并忽略缺少等号的行。 */
   it('一行一条写回去，没有等号的行丢掉', async () => {
     const wrapper = mountList([slot()])
 
@@ -280,6 +318,7 @@ describe('取值映射', () => {
     expect(lastWrite(wrapper)[0]?.enumMap).toEqual({ 1: '运行', 0: '停机' })
   })
 
+  /** 验证重复键仅保留首次出现的映射项。 */
   it('同键只留最先那一条', async () => {
     const wrapper = mountList([slot()])
 
@@ -290,7 +329,7 @@ describe('取值映射', () => {
     expect(lastWrite(wrapper)[0]?.enumMap).toEqual({ 1: '运行' })
   })
 
-  // ⚠ 直接往对象字面量上赋这个键会改到原型而不是加一个属性
+  /** 验证原型属性名作为普通映射键处理而不污染原型。 */
   it('原型那个键只是一条普通映射，不会改到原型上', async () => {
     const wrapper = mountList([slot()])
 
@@ -303,6 +342,7 @@ describe('取值映射', () => {
     expect(Object.getPrototypeOf(map)).toBe(Object.prototype)
   })
 
+  /** 验证编辑期间保留原始文本并在失焦时同步为文档值。 */
   it('框里留用户敲的原文，失焦才拨回文档里的值', async () => {
     const wrapper = mountList([slot()])
     const box = wrapper.find('[data-test="slot-enum-heat"]')
@@ -315,7 +355,9 @@ describe('取值映射', () => {
   })
 })
 
+/** 验证槽位显示名、单位、占位符、小数位与主读数开关。 */
 describe('其余几格', () => {
+  /** 验证显示名、单位与占位符逐键写回。 */
   it('显示名、单位与占位符逐键写回', async () => {
     const wrapper = mountList([slot()])
 
@@ -329,6 +371,7 @@ describe('其余几格', () => {
     expect(lastWrite(wrapper)[0]?.placeholder).toBe('无')
   })
 
+  /** 验证填写小数位数时写回对应数值。 */
   it('小数位给了就定点', async () => {
     const wrapper = mountList([slot()])
 
@@ -337,6 +380,7 @@ describe('其余几格', () => {
     expect(lastWrite(wrapper)[0]?.precision).toBe(2)
   })
 
+  /** 验证清空小数位数时写回 null。 */
   it('小数位留空是「不定点」而不是零位', async () => {
     const wrapper = mountList([slot({ precision: 2 })])
 
@@ -345,6 +389,7 @@ describe('其余几格', () => {
     expect(lastWrite(wrapper)[0]?.precision).toBeNull()
   })
 
+  /** 验证切换主读数开关触发回写。 */
   it('主读数是一个开关', async () => {
     const wrapper = mountList([slot()])
 

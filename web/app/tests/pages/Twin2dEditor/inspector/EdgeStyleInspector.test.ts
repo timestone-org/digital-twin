@@ -1,12 +1,5 @@
 /**
- * @fileoverview 契约：连线样式检查器把一份连线样式的整体面摆全，改动只以整份新配置
- * 往上抛；预置样式在面上说清「改一项 = 在本图里落一份覆盖」，而「恢复内置」删的是
- * 那条覆盖，**不是**把预置数据写进文档。
- *
- * ⚠ 只有落了覆盖的那一档才给「恢复内置」：预置那一档本来就不在文档里，摆一枚按下去
- * 什么都不做的键比没有更糟。
- * ⚠ 标签底板是「有 / 没有」两档（`box` 为 null 即不画），不是一堆恒存在的格子：
- * 塞一份空底板进去会在每条线的标签后面留一块看不见却占位的板。
+ * @fileoverview 连线样式检查器契约测试，覆盖预置覆盖提示、字段读写、流动动画、端点标记与标签设置。
  */
 import { TWIN_2D_EDGE_PRESETS, normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Twin2dConfig, Twin2dEdgeStyle } from '@dt/twin2d'
@@ -24,9 +17,9 @@ function throwMissing(): never {
   throw new Error('预置连线样式库是空的')
 }
 
-const PRESET_ID = (TWIN_2D_EDGE_PRESETS[0] ?? throwMissing()).id
+const PRESET_ID = (TWIN_2D_EDGE_PRESETS[0] ?? throwMissing()).id // 预置连线样式标识
 
-/** 自建的一份，外加两条用它的线。 */
+// 自建样式及引用它的两条连线夹具
 const OWN: Twin2dConfig = normalizeTwin2dConfig({
   edgeStyles: [{ id: 'wire', name: '我的线', cornerRadius: 4 }],
   nodes: [{ id: 'n1' }, { id: 'n2' }],
@@ -36,12 +29,12 @@ const OWN: Twin2dConfig = normalizeTwin2dConfig({
   ],
 })
 
-/** 文档里压着一份同 id 的预置覆盖。 */
+// 包含同 id 预置覆盖的配置夹具
 const OVERRIDE: Twin2dConfig = normalizeTwin2dConfig({
   edgeStyles: [{ id: PRESET_ID, name: '改过的' }],
 })
 
-/** 一条覆盖都没有的干净配置。 */
+// 不含覆盖的默认配置夹具
 const CLEAN: Twin2dConfig = normalizeTwin2dConfig({})
 
 /**
@@ -55,6 +48,7 @@ function mountInspector(config: Twin2dConfig, id: string) {
   return mount(EdgeStyleInspector, { props: { config, edgeStyle: style } })
 }
 
+/** 检查器挂载包装类型。 */
 type Wrapper = ReturnType<typeof mountInspector>
 
 /**
@@ -73,13 +67,10 @@ function styleAfter(
 }
 
 /**
- * 按 data-test 取一个下拉或勾选框。
- * ⚠ 两种控件写成联合会被 `no-duplicate-type-constituents` 误判成重复（两者的
- * `DefineComponent` 大得让规则比不出差别，其实一个抛 string 一个抛 boolean）；
- * 本件只按 `data-test` 认人、不碰各自的 props，所以收一个泛的组件就够。
+ * 按 data-test 查找指定控件实例。
  * @param wrapper 挂好的检查器
- * @param what 组件
- * @param test 那一格的 data-test
+ * @param what 目标组件类型
+ * @param test 目标控件的 data-test
  */
 function cell(wrapper: Wrapper, what: Component, test: string) {
   const found = wrapper
@@ -90,11 +81,10 @@ function cell(wrapper: Wrapper, what: Component, test: string) {
 }
 
 /**
- * 数字框：改文本再落定，走的是控件自己的解析与夹取。
- * ⚠ `data-test` 落在 DtNumberInput 内部那个 input 上，从组件那一层取不到。
+ * 向数字框填入文本并提交变更。
  * @param wrapper 挂好的检查器
- * @param test 那一格的 data-test
- * @param text 敲进去的文本
+ * @param test 目标输入框的 data-test
+ * @param text 输入文本
  */
 async function typeNumber(
   wrapper: Wrapper,
@@ -106,7 +96,9 @@ async function typeNumber(
   await input.trigger('change')
 }
 
+/** 验证样式来源提示、引用计数与恢复内置行为。 */
 describe('来路', () => {
+  /** 验证预置样式显示覆盖提示且不显示恢复按钮。 */
   it('预置那一档把「改一项就是落一份覆盖」说在面上', () => {
     const wrapper = mountInspector(CLEAN, PRESET_ID)
 
@@ -116,6 +108,7 @@ describe('来路', () => {
     )
   })
 
+  /** 验证自建样式不显示覆盖提示与恢复按钮。 */
   it('自建那一档既不提示覆盖也不给恢复', () => {
     const wrapper = mountInspector(OWN, 'wire')
 
@@ -127,6 +120,7 @@ describe('来路', () => {
     )
   })
 
+  /** 验证展示引用当前样式的连线数量。 */
   it('数得出有几条线在用', () => {
     const wrapper = mountInspector(OWN, 'wire')
 
@@ -135,7 +129,7 @@ describe('来路', () => {
     )
   })
 
-  // ⚠ 写死预置数据的话，预置库将来升级就再也修不到这张图
+  /** 验证恢复内置会移除样式覆盖记录。 */
   it('恢复内置删的是那条覆盖，样式表里不再有那个 id', async () => {
     const wrapper = mountInspector(OVERRIDE, PRESET_ID)
 
@@ -146,7 +140,9 @@ describe('来路', () => {
   })
 })
 
+/** 验证基础字段的读写与撤销事件分发。 */
 describe('几格直读直写', () => {
+  /** 验证修改样式名通过合并事件提交并携带样式标识。 */
   it('改名走合并撤销，合并键带着样式 id', async () => {
     const wrapper = mountInspector(OWN, 'wire')
 
@@ -156,6 +152,7 @@ describe('几格直读直写', () => {
     expect(styleAfter(wrapper).name).toBe('冷水管')
   })
 
+  /** 验证切换走线模式提交单步变更。 */
   it('换走线档落一步撤销', async () => {
     const wrapper = mountInspector(OWN, 'wire')
 
@@ -168,6 +165,7 @@ describe('几格直读直写', () => {
     expect(styleAfter(wrapper, 'change').route).toBe('bezier')
   })
 
+  /** 验证忽略无效走线模式值。 */
   it('认不出的走线档一步不写', async () => {
     const wrapper = mountInspector(OWN, 'wire')
 
@@ -180,7 +178,7 @@ describe('几格直读直写', () => {
     expect(wrapper.emitted('change')).toBeUndefined()
   })
 
-  // ⚠ 数字框每次失焦都回抛一次当前值，不比一遍就白记一帧撤销
+  /** 验证拐角半径未变化时不触发变更事件。 */
   it('拐角半径写回同一个数时不记帧', async () => {
     const wrapper = mountInspector(OWN, 'wire')
 
@@ -189,6 +187,7 @@ describe('几格直读直写', () => {
     expect(wrapper.emitted('change')).toBeUndefined()
   })
 
+  /** 验证拐角半径变化时提交单步变更。 */
   it('拐角半径换一个数就落一帧', async () => {
     const wrapper = mountInspector(OWN, 'wire')
 
@@ -198,7 +197,9 @@ describe('几格直读直写', () => {
   })
 })
 
+/** 验证流动动画与非活跃状态配置。 */
 describe('流动与非活跃', () => {
+  /** 验证启用流动动画更新对应字段。 */
   it('开流动动画', async () => {
     const wrapper = mountInspector(OWN, 'wire')
 
@@ -211,6 +212,7 @@ describe('流动与非活跃', () => {
     expect(styleAfter(wrapper).flow.enabled).toBe(true)
   })
 
+  /** 验证虚线节奏解析并过滤无效片段。 */
   it('虚线节奏逐键解析，认不出的那一段丢掉', async () => {
     const wrapper = mountInspector(OWN, 'wire')
 
@@ -221,6 +223,7 @@ describe('流动与非活跃', () => {
     expect(styleAfter(wrapper).flow.dash).toEqual([6, 4, 2])
   })
 
+  /** 验证开启非活跃时拉直成实线。 */
   it('非活跃拉直成实线', async () => {
     const wrapper = mountInspector(OWN, 'wire')
 
@@ -234,7 +237,9 @@ describe('流动与非活跃', () => {
   })
 })
 
+/** 验证端点标记与标签排版配置。 */
 describe('端点标记与标签', () => {
+  /** 验证切换起点标记提交单步变更。 */
   it('把起点标记换成箭头', async () => {
     const wrapper = mountInspector(OWN, 'wire')
     const markers = wrapper.findAllComponents(EdgeMarkerField)
@@ -245,8 +250,7 @@ describe('端点标记与标签', () => {
     expect(styleAfter(wrapper, 'change').startMarker.kind).toBe('arrow')
   })
 
-  // ⚠ 只 setValue 不 trigger('change')：本件不把值喂回去，控件在 change 那一下会
-  // 按 prop 拨回原值再回抛一次，末尾那一笔就成了「清空」
+  /** 验证修改标签字号更新对应配置。 */
   it('改标签字号', async () => {
     const wrapper = mountInspector(OWN, 'wire')
 
@@ -255,7 +259,7 @@ describe('端点标记与标签', () => {
     expect(styleAfter(wrapper).label.font.size).toBe(15)
   })
 
-  // ⚠ 缺席才是「跟随排版」：写一个显式 undefined 进去与缺席是两回事
+  /** 验证清空字号时移除该键。 */
   it('清空字号是把这个键删掉', async () => {
     const wrapper = mountInspector(OWN, 'wire')
 
@@ -264,7 +268,7 @@ describe('端点标记与标签', () => {
     expect('size' in styleAfter(wrapper).label.font).toBe(false)
   })
 
-  // ⚠ `box` 为 null 才是「不画底板」那一档
+  /** 验证开关标签底板在对象与 null 间切换。 */
   it('打开底板给一份带缺省的，再关掉是 null', async () => {
     const wrapper = mountInspector(OWN, 'wire')
     const box = cell(wrapper, DtCheckbox, 'edge-style-label-box')
@@ -278,6 +282,7 @@ describe('端点标记与标签', () => {
     expect(styleAfter(wrapper).label.box).toBeNull()
   })
 
+  /** 验证根节点失焦触发合并段结束事件。 */
   it('根节点失焦就断段', async () => {
     const wrapper = mountInspector(OWN, 'wire')
 

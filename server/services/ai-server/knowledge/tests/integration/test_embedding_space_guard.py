@@ -30,6 +30,10 @@ async def test_legacy_vector_search_is_explicit_until_generation_is_published(
     db_sessions: Sessions,
     db_dimensions: int,
 ) -> None:
+    """验证新代际发布前向量检索会显式提示不可用并在发布后恢复。
+
+    Args: db_sessions, db_dimensions。
+    """
     base, _, _ = await corpus(db_sessions)
     embedder = LocalEmbedder(db_dimensions)
     pair = build_indexes(db_dimensions)

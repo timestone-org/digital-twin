@@ -1,4 +1,4 @@
-"""任务提交、读取与下载；生成只在 worker 执行。"""
+"""提供报告生成与导入任务的提交、查询及成品下载服务。"""
 
 import asyncio
 import hashlib
@@ -60,21 +60,20 @@ from platform_server.apps.report.services.template_service import (
     require_valid,
 )
 
-CONTENT_TYPE = (
+CONTENT_TYPE = (  # 报告成品 MIME 类型
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 )
-GROUP = REPORT_GROUP
-MAX_KEY_LENGTH = 200
-MAX_PENDING_RENDERS = 100
-# 文件名里放不进的字符：路径分隔、Windows 保留字符与控制字符
-_UNSAFE_FILENAME = str.maketrans(
+GROUP = REPORT_GROUP  # 报告任务消费组名称
+MAX_KEY_LENGTH = 200  # 幂等键最大长度
+MAX_PENDING_RENDERS = 100  # 允许排队的最大待处理任务数
+_UNSAFE_FILENAME = str.maketrans(  # 文件名非法字符替换表
     dict.fromkeys('\\/:*?"<>|' + "".join(map(chr, range(32))), "_")
 )
 
 
 @dataclass(frozen=True)
 class RenderContext:
-    """提交者与队列。"""
+    """报告任务提交的上下文信息。"""
 
     actor: str
     stream: StreamLike
@@ -83,6 +82,7 @@ class RenderContext:
 
 
 def output(row: ReportRender) -> RenderOut:
+    """将报告生成记录转换为对外输出结构。Args: row。"""
     return RenderOut.model_validate(
         {
             **{
@@ -98,7 +98,7 @@ def output(row: ReportRender) -> RenderOut:
 async def start_render(
     session: AsyncSession, payload: RenderCreateIn, context: RenderContext
 ) -> RenderOut:
-    """冻结模板并创建幂等任务。Args: session, payload, context。"""
+    """校验模板与报告期并创建报告生成任务。Args: session, payload, context。"""
     cached = await cached_request(
         session, payload.model_dump(mode="json"), context, "render"
     )
@@ -138,6 +138,7 @@ async def _save_request(
     payload: dict[str, object],
     context: RenderContext,
 ) -> RenderOut:
+    """持久化任务请求并安排提交后投递。Args: session, row, payload, context。"""
     identity = request_identity(payload, context, row.kind)
     if identity is not None:
         row.request_key, row.request_hash = identity
@@ -165,6 +166,7 @@ async def _save_request(
 
 
 def accepted_output(row: ReportRender) -> RenderOut:
+    """构造任务刚受理时的初始状态输出。Args: row。"""
     return output(row).model_copy(
         update={
             "status": "pending",
@@ -182,6 +184,10 @@ async def cached_request(
     context: RenderContext,
     kind: str,
 ) -> RenderOut | None:
+    """按幂等键查询已存在的任务请求结果。
+
+    Args: session, payload, context, kind。
+    """
     identity = request_identity(payload, context, kind)
     if identity is None:
         return None
@@ -197,10 +203,8 @@ async def cached_request(
 def request_identity(
     payload: dict[str, object], context: RenderContext, kind: str
 ) -> tuple[str, str] | None:
-    """幂等键派生出的 (request_key, 参数摘要)；没带键给 None。
+    """根据幂等键与请求载荷计算任务唯一标识与参数摘要。
 
-    ⚠ 只此一份：查缓存与落库各算一遍的话，两边漂开时重试拿到的是 409 或第二个
-    任务。存量行的 request_key 按这条式子落的库，改式子等于废掉全部旧键。
     Args: payload, context, kind。
     """
     key = context.idempotency_key
@@ -220,11 +224,12 @@ def request_identity(
 def enqueue(
     session: AsyncSession, row: ReportRender, stream: StreamLike
 ) -> None:
+    """准备任务初始载荷并安排异步投递。Args: session, row, stream。"""
     fields = message_fields(row.id, row.traceparent)
     row.result_json = initial_payload(row.created_at or datetime.now(UTC))
 
     async def publish() -> None:
-        """提交后投递带 traceparent 的任务信封。"""
+        """向任务队列投递携带 traceparent 的报告任务消息。"""
         async with asyncio.timeout(PUBLISH_TIMEOUT_S):
             await stream.publish(STREAM, fields)
 
@@ -234,6 +239,10 @@ def enqueue(
 async def read_render(
     session: AsyncSession, render_id: uuid.UUID, caller: CallerContext
 ) -> RenderDetailOut:
+    """查询报告任务详情及当前调用者可见的结果。
+
+    Args: session, render_id, caller。
+    """
     row = await require_render(session, render_id)
     details = RenderDetailOut(**output(row).model_dump())
     if row.status == "succeeded" and row.result_json:
@@ -253,6 +262,10 @@ async def read_render(
 async def require_render(
     session: AsyncSession, render_id: uuid.UUID
 ) -> ReportRender:
+    """按标识获取报告任务记录，不存在时抛出未找到错误。
+
+    Args: session, render_id。
+    """
     row = await renders.get(session, render_id)
     if row is None:
         raise ReportNotFound("生成记录不存在")
@@ -262,6 +275,7 @@ async def require_render(
 async def list_renders(
     session: AsyncSession, template_id: uuid.UUID | None, page: CursorParams
 ) -> CursorPage[RenderOut]:
+    """按游标分页列出报告任务记录。Args: session, template_id, page。"""
     anchor = _anchor(page.after)
     rows = await renders.page(session, template_id, anchor, page.limit)
     has_more = len(rows) > page.limit
@@ -279,6 +293,7 @@ async def list_renders(
 
 
 def _anchor(after: str | None) -> tuple[datetime, uuid.UUID] | None:
+    """将分页游标解析为锚点时间与任务标识。Args: after。"""
     if after is None:
         return None
     payload = decode_cursor(after)
@@ -293,7 +308,7 @@ def _anchor(after: str | None) -> tuple[datetime, uuid.UUID] | None:
 
 @dataclass(frozen=True)
 class RenderFile:
-    """一份可下载的成品：正文字节 + 给人看的文件名。"""
+    """可下载或在线预览的报告文件载荷与文件名。"""
 
     payload: bytes
     filename: str
@@ -302,7 +317,10 @@ class RenderFile:
 async def download(
     session: AsyncSession, render_id: uuid.UUID, store: ObjectStore, actor: str
 ) -> RenderFile:
-    """事务外下载并写下载审计。Args: session, render_id, store, actor。"""
+    """下载已成功生成的报告成品并记录下载审计。
+
+    Args: session, render_id, store, actor。
+    """
     row = await require_render(session, render_id)
     if row.status != "succeeded" or row.kind != "render" or not row.object_key:
         raise ReportUnavailable("报告尚未生成成功")
@@ -318,7 +336,10 @@ async def download(
 async def preview_file(
     session: AsyncSession, render_id: uuid.UUID, store: ObjectStore
 ) -> RenderFile:
-    """只读在线预览原件，不写下载审计日志。Args: session, render_id, store。"""
+    """读取已成功生成的报告原件用于在线预览。
+
+    Args: session, render_id, store。
+    """
     row = await require_render(session, render_id)
     if row.status != "succeeded" or row.kind != "render" or not row.object_key:
         raise ReportUnavailable("报告尚未生成成功")
@@ -331,6 +352,7 @@ async def preview_file(
 
 
 def _period_sort_key(row: ReportRender) -> tuple[datetime, datetime, str]:
+    """计算报告记录用于最新成品筛选的排序键。Args: row。"""
     fallback = row.finished_at or row.created_at
     try:
         zone = ZoneInfo(row.timezone)
@@ -346,6 +368,7 @@ def _period_sort_key(row: ReportRender) -> tuple[datetime, datetime, str]:
 
 
 def _extract_watermark(snapshot: dict[str, object]) -> str | None:
+    """从模板快照中提取水印文本。Args: snapshot。"""
     page = snapshot.get("page_json")
     if not isinstance(page, Mapping):
         return None
@@ -363,7 +386,7 @@ async def latest_render(
     template_id: uuid.UUID | None = None,
     order_by: Literal["period", "created_at"] = "period",
 ) -> LatestRenderOut:
-    """查询最新已成功生成的报告摘要（默认按报告期降序，避免补出历史期倒退）。
+    """查询最新已成功生成的报告摘要。
 
     Args: session, template_code, template_id, order_by。
     """
@@ -419,10 +442,7 @@ async def latest_render(
 
 
 def _filename_of(row: ReportRender) -> str:
-    """「模板名-报告期.docx」；快照里取不到模板名时用记录 id。
-
-    Args: row。
-    """
+    """生成报告成品的下载文件名。Args: row。"""
     name = row.snapshot_json.get("name")
     stem = (
         f"{name}-{row.period}"
@@ -435,7 +455,7 @@ def _filename_of(row: ReportRender) -> str:
 async def start_import(
     session: AsyncSession, source_key: str, context: RenderContext
 ) -> RenderOut:
-    """登记已校验原件的导入任务。Args: session, source_key, context。"""
+    """登记已校验 Word 原件的导入任务。Args: session, source_key, context。"""
     cached = await cached_request(
         session, {"object_key": source_key}, context, "import"
     )

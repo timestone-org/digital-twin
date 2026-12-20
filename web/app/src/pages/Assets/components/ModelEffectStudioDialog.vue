@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 模型特效方案配置台入口：异步委托至统一特效工作台完成多槽位编排。
+ * @fileoverview 模型特效方案配置台入口，打开统一特效工作台进行多槽位编排。
  */
 import type { ModelEffect } from '@dt/contracts'
 import { DtSpinner } from '@dt/ui'

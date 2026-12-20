@@ -1,10 +1,13 @@
-/** @fileoverview 将三列驾驶舱布局与用户填写的标题组装成标准导入包。 */
+/** @fileoverview 将三列驾驶舱预设布局与标题组装为新大屏配置包。 */
 import type { DashboardExportPayload } from '@dt/contracts'
 
 import layout from '@/assets/dashboards/cockpit-layout.json'
 import { GLASS_STYLE } from '@/features/dashboard/cardStyleVariants'
 
-/** 为新大屏创建独立的布局、主题和卡片配置。 */
+/**
+ * 为新大屏生成包含驾驶舱预设布局与主题的配置包。
+ * @param name 大屏名称
+ */
 export function cockpitStarter(name: string): DashboardExportPayload {
   return {
     name,

@@ -37,6 +37,7 @@ from collectwire.opcua import CertificateDiscoveryIn
 
 
 def _spec(code: str, address: str, data_type: str = "float") -> PointSpec:
+    """构造测试用点位规格。Args: code, address, data_type。"""
     return PointSpec(
         point_code=code,
         address=address,
@@ -46,6 +47,8 @@ def _spec(code: str, address: str, data_type: str = "float") -> PointSpec:
 
 
 class _FakeResponse:
+    """模拟 Modbus 响应对象的测试替身。"""
+
     def __init__(
         self,
         *,
@@ -53,26 +56,38 @@ class _FakeResponse:
         bits: Any = None,
         is_error: bool = False,
     ) -> None:
+        """初始化模拟响应寄存器、位与错误标志。
+
+        Args: registers, bits, is_error。
+        """
         self.registers = [] if registers is None else registers
         self.bits = [] if bits is None else bits
         self._is_error = is_error
 
     def is_error(self) -> bool:
+        """返回响应是否标记为错误。"""
         return self._is_error
 
     def __getattr__(self, name: str) -> object:
+        """兼容 pymodbus 旧版属性名访问。Args: name。"""
         if name == "isError":
             return self.is_error
         raise AttributeError(name)
 
 
 class _StubClient:
+    """模拟 Modbus 客户端调用与预设响应。"""
+
     def __init__(
         self,
         *,
         is_connect_ok: bool = True,
         responses: dict[str, list[Any]] | None = None,
     ) -> None:
+        """初始化客户端连接结果与区域响应队列。
+
+        Args: is_connect_ok, responses。
+        """
         self.connected = False
         self.is_connect_ok = is_connect_ok
         self.closed = 0
@@ -80,14 +95,17 @@ class _StubClient:
         self.areas: list[str] = []
 
     async def connect(self) -> bool:
+        """模拟建立 Modbus 连接。"""
         self.connected = self.is_connect_ok
         return self.is_connect_ok
 
     def close(self) -> None:
+        """模拟关闭连接并累计关闭次数。"""
         self.connected = False
         self.closed += 1
 
     async def _pop(self, area: str) -> Any:
+        """记录读取区域并返回或抛出预设结果。Args: area。"""
         self.areas.append(area)
         item = self.responses[area].pop(0)
         if isinstance(item, BaseException):
@@ -95,15 +113,19 @@ class _StubClient:
         return item
 
     def read_coils(self, _address: int, **_kwargs: object) -> Any:
+        """模拟读取线圈区。Args: _address, **_kwargs。"""
         return self._pop("coil")
 
     def read_discrete_inputs(self, _address: int, **_kwargs: object) -> Any:
+        """模拟读取离散输入区。Args: _address, **_kwargs。"""
         return self._pop("discrete")
 
     def read_holding_registers(self, _address: int, **_kwargs: object) -> Any:
+        """模拟读取保持寄存器区。Args: _address, **_kwargs。"""
         return self._pop("holding")
 
     def read_input_registers(self, _address: int, **_kwargs: object) -> Any:
+        """模拟读取输入寄存器区。Args: _address, **_kwargs。"""
         return self._pop("input")
 
 
@@ -115,6 +137,10 @@ def _conn(
     net_enabled: bool = True,
     username: str | None = None,
 ) -> DriverConnection:
+    """构造测试用 Modbus 连接配置。
+
+    Args: endpoint, options, allowed, net_enabled, username。
+    """
     return DriverConnection(
         endpoint=endpoint,
         options=options or {},
@@ -142,6 +168,10 @@ def _conn(
 async def test_modbus_connect_rejects_invalid_or_disallowed_targets(
     endpoint: str, net_enabled: bool, allowed: frozenset[str]
 ) -> None:
+    """验证非法或未授权目标地址会被拒绝。
+
+    Args: endpoint, net_enabled, allowed。
+    """
     driver = ModbusTcpDriver(
         connection=_conn(
             endpoint=endpoint, net_enabled=net_enabled, allowed=allowed
@@ -164,6 +194,7 @@ async def test_modbus_connect_rejects_invalid_or_disallowed_targets(
 async def test_modbus_options_validation_and_little_order(
     options: dict[str, str],
 ) -> None:
+    """验证非法选项被拒绝且错误分类正确。Args: options。"""
     invalid = ModbusTcpDriver(connection=_conn(options=options))
     with pytest.raises(AddressInvalid):
         await invalid.connect()
@@ -179,6 +210,7 @@ async def test_modbus_options_validation_and_little_order(
 
 
 async def test_modbus_connect_errors_revoke_and_healthcheck() -> None:
+    """验证建连凭据拒绝、吊销、连接失败与心跳检查。"""
     with_cred = ModbusTcpDriver(
         connection=_conn(username="u"),
         client=cast(ModbusClient, _StubClient()),
@@ -209,6 +241,7 @@ async def test_modbus_connect_errors_revoke_and_healthcheck() -> None:
 
 
 async def test_modbus_areas_decode_errors_and_unsupported_ops() -> None:
+    """验证四类寄存器区读取、宽点位拒收与异常样本处理。"""
     stub = _StubClient(
         responses={
             "coil": [_FakeResponse(bits=[True])],
@@ -231,7 +264,6 @@ async def test_modbus_areas_decode_errors_and_unsupported_ops() -> None:
     )
     await driver.connect()
     await driver.healthcheck()
-    # float32 宽 2 寄存器超过 max_registers_per_request=1，被拒收
     loaded = driver.load_points(
         [
             _spec("wide", "holding:0:float32", "float"),
@@ -254,6 +286,7 @@ async def test_modbus_areas_decode_errors_and_unsupported_ops() -> None:
 
 
 async def test_modbus_unsupported_subscribe_and_unsubscribe() -> None:
+    """验证 Modbus 驱动不支持订阅且退订返回零。"""
     driver = ModbusTcpDriver(
         connection=_conn(),
         client=cast(ModbusClient, _StubClient()),
@@ -264,6 +297,7 @@ async def test_modbus_unsupported_subscribe_and_unsubscribe() -> None:
 
 
 async def test_modbus_read_without_client_records_disconnect() -> None:
+    """验证未建连读取会抛出 DriverNotConnected。"""
     driver = ModbusTcpDriver(connection=_conn(), client=None)
     driver.load_points([_spec("h0", "holding:0:uint16", "int")])
     with pytest.raises(DriverNotConnected):
@@ -271,6 +305,7 @@ async def test_modbus_read_without_client_records_disconnect() -> None:
 
 
 def test_leaf_certificate_parses_short_long_and_rejects_malformed() -> None:
+    """验证叶子证书解析支持短长长度并拒绝畸形输入。"""
     assert _leaf_certificate(b"\x30\x02\xaa\xbb\xcc") == b"\x30\x02\xaa\xbb"
     payload = b"\x01" * 130
     long_der = b"\x30\x81\x82" + payload + b"\xff"
@@ -291,6 +326,7 @@ def test_leaf_certificate_parses_short_long_and_rejects_malformed() -> None:
 async def test_discovery_client_socket_rejects_missing_port_or_dns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证发现客户端拒绝缺少端口或 DNS 无结果的目标。Args: monkeypatch。"""
     client = _DiscoveryClient("opc.tcp://example.com")
     monkeypatch.setattr(
         _DiscoveryClient,
@@ -312,6 +348,7 @@ async def test_discovery_client_socket_rejects_missing_port_or_dns(
     )
 
     async def empty_getaddrinfo(*_args: object, **_kwargs: object) -> list[Any]:
+        """返回空地址列表以模拟 DNS 解析失败。Args: *_args, **_kwargs。"""
         return []
 
     monkeypatch.setattr(
@@ -324,14 +361,17 @@ async def test_discovery_client_socket_rejects_missing_port_or_dns(
 async def test_discover_certificate_handles_empty_candidates_and_errors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证证书发现在空候选或传输异常时断开并报错。Args: monkeypatch。"""
     disconnected: list[bool] = []
 
     async def no_endpoints(
         _self: _DiscoveryClient,
     ) -> list[ua.EndpointDescription]:
+        """返回空端点列表。Args: _self。"""
         return []
 
     def mark_disconnect(_self: _DiscoveryClient) -> None:
+        """记录断开连接调用。Args: _self。"""
         disconnected.append(True)
 
     monkeypatch.setattr(
@@ -350,6 +390,7 @@ async def test_discover_certificate_handles_empty_candidates_and_errors(
     async def raise_os_error(
         _self: _DiscoveryClient,
     ) -> list[ua.EndpointDescription]:
+        """抛出模拟网络错误。Args: _self。"""
         raise OSError("refused")
 
     monkeypatch.setattr(

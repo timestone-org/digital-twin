@@ -1,10 +1,4 @@
-/**
- * @fileoverview 覆盖层的合集：部件、锚点、箭头、信息牌、能量流、场景特效。
- *
- * 把它们收成一个对象，是为了让「建 / 喂值 / 换体量 / 推进一帧 / 释放」这五件事
- * 各只有一处写法。散在宿主组件里时，加一层就要在五个地方各补一行，
- * ⚠ 而漏掉的最常是 `dispose` 那一行——它不报错，只是越用越卡。
- */
+/** @fileoverview 统一管理部件、锚点、箭头、信息牌、能量流与场景特效覆盖层的生命周期与更新。 */
 import type {
   TwinPart,
   TwinAnchorValues,
@@ -29,9 +23,9 @@ import { PanelLayer } from './panelLayer'
 import { PartsLayer } from './partsLayer'
 import { SceneEffectsLayer } from './sceneEffects'
 
-/** 六路实时值，缺席的那一路由调用方填空引用。 */
+/** 各覆盖层消费的实时值集合。 */
 export interface SceneLayerValues {
-  /** 部件状态染色用；只有配了染色的部件在里面。 */
+  /** 部件实时值。 */
   parts: TwinPartValues
   effectParts?: TwinPartEffectValues
   anchors: TwinAnchorValues
@@ -40,18 +34,9 @@ export interface SceneLayerValues {
   flows: TwinFlowValues
 }
 
-/** 一套覆盖层。宿主挂载时建一份，卸载时 `dispose`。 */
+/** 聚合管理场景全部覆盖层的构建、取值更新、距离规则与销毁。 */
 export class SceneLayers {
-  /**
-   * 五个组的共同父节点，**CSS2D 与 CSS3D 两个渲染器只遍历它**。
-   *
-   * ⚠ 这不是收纳：那两个渲染器每帧都会把传进去的那棵树整个走一遍（还各自
-   * 再 `updateMatrixWorld` 一次）。传整个 scene 的话，一棵几千节点的模型每帧
-   * 要被白走四遍——而它只在「模型一大就掉帧」时才看得出来，看不出是谁干的。
-   * ⚠ 类型是 `Scene` 不是 `Group`：三方那两个渲染器的签名要 `Scene`，而运行期
-   * 它们只当普通 `Object3D` 用。嵌在主场景里的 `Scene` 对 WebGL 渲染器也只是
-   * 一个节点（背景与雾只认最外层那一份），所以这样接得上、也不用写断言。
-   */
+  /** 覆盖层共享根节点。 */
   readonly root = new THREE.Scene()
 
   readonly anchors: AnchorLayer
@@ -59,21 +44,23 @@ export class SceneLayers {
   readonly panels: PanelLayer
   readonly flows: FlowLayer
   readonly effects: SceneEffectsLayer
-  /** 部件的显隐、透明度与染色；它不往场景里加对象，改的是模型自己的节点。 */
+  /** 部件状态与外观控制层。 */
   readonly parts: PartsLayer
 
-  /** 宿主元素，CSS2D 标签与主题色解析都要用它。 */
+  /** 用于标签挂载与主题色解析的宿主元素。 */
   private readonly host: HTMLElement | null
 
-  /**
-   * 上一次真算过距离规则时的取景状态。镜头没动、值也没变的那些帧整帧跳过。
-   * ⚠ 初值是 NaN：NaN 与谁比都不等，所以第一帧一定会算。
-   */
+  /** 上次执行距离规则时的相机位置。 */
   private readonly lastCamera = new THREE.Vector3(NaN, NaN, NaN)
   private readonly lastTarget = new THREE.Vector3(NaN, NaN, NaN)
-  /** 配置或实时值刚变过，下一帧必须算一次，与镜头动没动无关。 */
+  /** 标记数据变化，要求下次更新重新应用距离规则。 */
   private distanceDirty = true
 
+  /**
+   * 创建覆盖层集合实例。
+   * @param host 宿主元素
+   * @param openPartDetail 打开部件详情的回调
+   */
   constructor(
     host: HTMLElement | null,
     private readonly openPartDetail?: (part: TwinPart) => void,
@@ -88,7 +75,10 @@ export class SceneLayers {
     this.effects = new SceneEffectsLayer()
   }
 
-  /** 五个组一次性挂进场景，共用一个覆盖层根。 */
+  /**
+   * 将全部覆盖层挂载到目标场景。
+   * @param scene 目标三维场景
+   */
   addTo(scene: THREE.Scene): void {
     this.root.add(
       this.anchors.group,
@@ -101,9 +91,10 @@ export class SceneLayers {
   }
 
   /**
-   * 按配置重建全部覆盖层，并立刻喂一次值。
+   * 按配置重建所有覆盖层并应用初始实时值。
    * @param config 归一化后的孪生配置
-   * @param values 六路实时值
+   * @param values 各覆盖层实时值集合
+   * @param nodeIndex 模型节点名称索引
    */
   build(
     config: TwinConfig,
@@ -126,7 +117,12 @@ export class SceneLayers {
     this.setValues(values)
   }
 
-  /** 只重建新视点的信息牌，模型和相机保持原位。 */
+  /**
+   * 仅重建信息牌图层并应用最新取值。
+   * @param panels 信息牌配置列表
+   * @param anchors 锚点配置列表
+   * @param values 信息牌实时值
+   */
   rebuildPanels(
     panels: readonly TwinPanel[],
     anchors: readonly TwinAnchor[],
@@ -138,12 +134,10 @@ export class SceneLayers {
   }
 
   /**
-   * 只换值不重建。
-   * @param values 六路实时值
+   * 更新各覆盖层的实时值而不重建图层对象。
+   * @param values 各覆盖层实时值集合
    */
   setValues(values: SceneLayerValues): void {
-    // ⚠ 部件的染色是从值来的，不是从距离来的：漏了这一句，镜头停着不动时
-    //   点位再怎么变，部件的颜色都不会跟着走
     this.distanceDirty = true
     this.parts.setValues(values.parts)
     this.parts.setEffectValues(values.effectParts ?? {})
@@ -154,8 +148,8 @@ export class SceneLayers {
   }
 
   /**
-   * 换一份结构树手动藏起来的对象；下一帧按它重算部件显隐。
-   * @param objects 结构树勾掉的模型节点
+   * 设置手动隐藏的节点集合。
+   * @param objects 需要强制隐藏的对象集合
    */
   setForcedHidden(objects: ReadonlySet<THREE.Object3D>): void {
     this.distanceDirty = true
@@ -163,19 +157,10 @@ export class SceneLayers {
   }
 
   /**
-   * 按这一帧的取景状态更新各处的距离显隐与淡出。
-   *
-   * ⚠ 每帧都调，故这里只算距离、不重建任何对象。配置变了走 `build`。
-   * ⚠ 少调一处，那一类元素上配的距离规则就完全不生效——而它既不报错，
-   * 也不会在别处露出任何痕迹。
-   * ⚠ 镜头没动且值没变的那些帧整帧跳过：结果与上一帧逐字相同，算了也是原样
-   * 写回去。判据里的「值没变」一条不能少，否则镜头停着时染色就冻住了。
-   *
-   * @param context 这一帧的相机与轨道中心
+   * 按当前视距上下文更新各覆盖层的距离显隐与渐变规则。
+   * @param context 当前帧相机与目标点上下文
    */
   applyDistanceRules(context: DistanceContext): void {
-    // ⚠ 镜头没动、值也没变时这一整趟的结果与上一帧逐字相同：几百个部件各算一遍
-    //   显隐与外观，算完再原样写回去。跳过它不改变任何一帧的画面
     const still =
       !this.distanceDirty &&
       this.lastCamera.equals(context.cameraPosition) &&
@@ -192,17 +177,15 @@ export class SceneLayers {
   }
 
   /**
-   * 坐标基准的原点变了。
-   * ⚠ 只有场景特效吃它：锚点、箭头、信息牌、能量流存的都是世界坐标，
-   * 再减一次原点就等于把它们整片挪走。
-   * @param origin 基准原点，世界坐标
+   * 更新场景特效层使用的世界坐标基准原点。
+   * @param origin 基准原点坐标
    */
   setFrameOrigin(origin: Vec3): void {
     this.effects.setOrigin(origin)
   }
 
   /**
-   * 模型体量变了，跟着换尺寸。
+   * 按模型体量同步各覆盖层的基准缩放比例。
    * @param modelDiagonal 模型包围盒对角线长度
    */
   setWorldScale(modelDiagonal: number): void {
@@ -214,15 +197,9 @@ export class SceneLayers {
   }
 
   /**
-   * 推进一帧：会动的两层各走一步，信息牌按当前相机重摆朝向。
-   *
-   * ⚠ 朝向挂在这里而不是 `applyDistanceRules`：编辑视口**有意不套距离规则**
-   * （编辑时镜头到处飞，套上规则会让刚配好的东西一转镜头就不见了），挂在那边
-   * 的话编辑器里的牌永远不转，而它既不报错也没有别的痕迹。
-   * ⚠ 时长为 0 也要走完：那是刚建完还没跑起来的第一帧，牌的朝向得先摆对。
-   *
-   * @param deltaSeconds 这一帧的时长，秒
-   * @param camera 当前相机
+   * 推进动态图层动画并更新信息牌朝向。
+   * @param deltaSeconds 本帧经过秒数
+   * @param camera 当前场景相机
    */
   update(deltaSeconds: number, camera: THREE.Camera): void {
     this.parts.update(deltaSeconds)
@@ -233,7 +210,7 @@ export class SceneLayers {
     this.panels.faceCamera(camera)
   }
 
-  /** 六层全部释放。⚠ 少一行就是一处只在「用久了变卡」时才看得见的泄漏。 */
+  /** 释放所有覆盖层占用的资源。 */
   dispose(): void {
     this.parts.dispose()
     this.anchors.dispose()

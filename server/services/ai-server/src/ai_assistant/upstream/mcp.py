@@ -1,18 +1,4 @@
-"""打外部 MCP server 的瘦客户端与工具目录。
-
-⚠ **只接 HTTP 传输，不接 stdio**（ADR-0031 决策一）。stdio 要每个副本起一个子
-进程，而 api 角色无状态且要水平扩；子进程的生命周期、崩溃恢复、优雅关停都得
-重新回答一遍。HTTP 这条与 `upstream/platform.py` 同构，超时与断路都现成。
-
-⚠ 这一层**不重试**。一条链路只有一层负责重试，而那一层是编排层
-（runtime-resilience §4.2）。
-
-⚠ **一个 server 一个断路器。** 共用一个的话，一个 server 挂掉会把其余几路一起
-短路，而它们本来好好的——这正是模型断路器上刚踩过的那个形状。
-
-⚠ 这一层不认 `ToolSpec`：`upstream` 不许 import `apps`。它只回自己的
-`McpToolInfo`，翻成工具规格是 `services/tools/providers/mcp.py` 的事。
-"""
+"""提供外部 MCP 服务器客户端与工具目录管理能力。"""
 
 import asyncio
 import json
@@ -26,74 +12,59 @@ from lib.resilience import CircuitBreaker
 
 _logger = get_logger("assistant.upstream.mcp")
 
-# MCP 的两个方法名
-_DISCOVER = "tools/list"
-_INVOKE = "tools/call"
-
-# 只读标记在这一格。⚠ 没有这一格就当成写操作，见 `McpToolInfo.is_read_only`
-_ANNOTATIONS = "annotations"
-_READ_ONLY_HINT = "readOnlyHint"
+_DISCOVER = "tools/list"  # 获取工具列表方法名
+_INVOKE = "tools/call"  # 调用工具方法名
+_ANNOTATIONS = "annotations"  # 工具注解字段名
+_READ_ONLY_HINT = "readOnlyHint"  # 只读提示字段名
 
 
 class McpUnavailable(RuntimeError):
-    """这一路 MCP server 此刻问不到。
-
-    ⚠ 不继承 `DependencyUnavailable`：它不该冒成一条 5xx。某个 server 连不上时
-    正确的行为是**这一轮它的工具不下发**，其余照常（ADR-0031 决策五）。
-    """
+    """表示指定 MCP 服务器当前不可用。"""
 
 
 @dataclass(frozen=True)
 class McpServer:
-    """配置里的一路 MCP server。"""
+    """描述一路外部 MCP 服务器配置。"""
 
     name: str
     url: str
-    # 要不要带鉴权头。⚠ 为真却没配令牌 = 启动即失败，不留到第一次调用
-    is_auth_required: bool = False
+    is_auth_required: bool = False  # 是否需要携带鉴权头
 
 
 @dataclass(frozen=True)
 class McpToolInfo:
-    """server 报出来的一个工具。"""
+    """描述 MCP 服务器声明的单个工具元数据。"""
 
     server: str
     tool: str
     description: str
     input_schema: dict[str, Any]
-    # server 有没有明说它只读
-    has_read_only_hint: bool = False
+    has_read_only_hint: bool = False  # 是否声明为只读
 
     @property
     def is_read_only(self) -> bool:
-        """这个工具算不算只读。
-
-        ⚠ **说不清就当成写操作**：MCP 的 `readOnlyHint` 是可选的，缺了这一格
-        的工具可能删东西。默认放行的代价是不可逆的，默认拦下的代价只是要在
-        白名单里补一行。
-        """
+        """判断该工具是否明确声明为只读。"""
         return self.has_read_only_hint
 
 
 class McpClient:
-    """按 JSON-RPC over HTTP 打一路 MCP server。构造不连网。"""
+    """通过 HTTP 调用外部 MCP 服务器。"""
 
     def __init__(self, *, timeout_s: float) -> None:
-        """Args: timeout_s。"""
+        """初始化客户端超时配置。Args: timeout_s。"""
         self._timeout_s = timeout_s
-        # 传输层留成可替换的：用例验的是调用形状与失败处置，不是 httpx 本身
         self._transport: httpx.AsyncBaseTransport | None = None
         self._http: httpx.AsyncClient | None = None
 
     def use_transport(self, transport: httpx.AsyncBaseTransport) -> None:
-        """换掉传输层。只给测试用；必须在第一次调用之前换。
+        """替换底层传输层供测试注入，须在首次调用前设置。
 
         Args: transport。
         """
         self._transport = transport
 
     async def close(self) -> None:
-        """关连接池。装了就要关，否则退出时留下一组还开着的 socket。"""
+        """关闭客户端并释放占用的网络资源。"""
         http, self._http = self._http, None
         if http is not None:
             await http.aclose()
@@ -101,9 +72,9 @@ class McpClient:
     async def list_tools(
         self, server: McpServer, token: str | None
     ) -> list[McpToolInfo]:
-        """问这一路报了哪些工具。
+        """查询指定服务器提供的工具清单。
 
-        Args: server, token（`is_auth_required` 为真时必给）。
+        Args: server, token。
         """
         body = await self._rpc(server, token, _DISCOVER, {})
         listed = body.get("tools")
@@ -121,9 +92,9 @@ class McpClient:
         tool: str,
         arguments: dict[str, Any],
     ) -> Any:
-        """跑一个。
+        """调用指定服务器上的工具并返回执行结果。
 
-        Args: server, token, tool（server 自己那一侧的名字）, arguments。
+        Args: server, token, tool, arguments。
         """
         return await self._rpc(
             server, token, _INVOKE, {"name": tool, "arguments": arguments}
@@ -136,13 +107,12 @@ class McpClient:
         method: str,
         params: dict[str, Any],
     ) -> dict[str, Any]:
-        """一次 JSON-RPC 往返。
+        """向指定服务器发起单次 RPC 调用并返回结果对象。
 
         Args: server, token, method, params。
         """
         client = self._client()
         headers = {"content-type": "application/json"}
-        # ⚠ 令牌走独立的头，绝不拼进 URL：URL 会进日志、进链路追踪、进错误消息
         if token:
             headers["authorization"] = f"Bearer {token}"
         payload = {
@@ -170,6 +140,7 @@ class McpClient:
         return cast("dict[str, Any]", result)
 
     def _client(self) -> httpx.AsyncClient:
+        """获取已配置的异步 HTTP 客户端实例。"""
         if self._http is None:
             self._http = httpx.AsyncClient(
                 timeout=self._timeout_s, transport=self._transport
@@ -179,29 +150,18 @@ class McpClient:
 
 @dataclass
 class McpCatalog:
-    """这套部署接了哪几路 MCP，以及它们此刻报出来的工具。
-
-    ⚠ 一个进程一份、长活：连接池与断路器都要跨请求活着，每次现造一个的话
-    断路器永远停在「closed」，等于没有断路器。
-    """
+    """维护已接入的 MCP 服务器及其可用工具目录。"""
 
     client: McpClient
     servers: tuple[McpServer, ...]
     tokens: dict[str, str]
     breakers: dict[str, CircuitBreaker]
-    # 上一次问到的工具，按 server 名分组
-    _found: dict[str, tuple[McpToolInfo, ...]] = field(
+    _found: dict[str, tuple[McpToolInfo, ...]] = field(  # 已发现工具缓存
         default_factory=dict[str, tuple[McpToolInfo, ...]]
     )
 
     async def refresh(self) -> None:
-        """各路同时重问一遍。
-
-        ⚠ **一路问不到只丢它自己**：其余照常，整个助手照常起
-        （ADR-0031 决策五）。断路器打开期间连问都不问，直接当它这一轮缺席。
-        ⚠ 同时问而不是逐路问：逐路问时一路慢的会让每一步推进多等 k 倍超时。
-        `_ask` 自己收住失败，`gather` 不会因一路出错丢掉别的。
-        """
+        """刷新全部已配置服务器的工具目录。"""
         answers = await asyncio.gather(
             *(self._ask(server) for server in self.servers)
         )
@@ -209,7 +169,7 @@ class McpCatalog:
             self._found[server.name] = found
 
     async def refresh_server(self, name: str) -> None:
-        """仅复核当前调用的服务器，不等待其他独立依赖。
+        """仅刷新指定服务器的工具目录。
 
         Args: name。
         """
@@ -217,7 +177,7 @@ class McpCatalog:
         self._found[name] = () if server is None else await self._ask(server)
 
     def tools(self) -> tuple[McpToolInfo, ...]:
-        """此刻问得到的全部工具，按配置里的 server 次序。"""
+        """返回当前已发现的全部工具。"""
         return tuple(
             info
             for server in self.servers
@@ -225,7 +185,7 @@ class McpCatalog:
         )
 
     def find(self, server: str, tool: str) -> McpToolInfo | None:
-        """按 server 与工具名取一条；没有给 `None`。
+        """按服务器名和工具名查找工具定义。
 
         Args: server, tool。
         """
@@ -237,7 +197,7 @@ class McpCatalog:
     async def call(
         self, server: str, tool: str, arguments: dict[str, Any]
     ) -> Any:
-        """跑一路上的一个工具。
+        """调用指定服务器上的工具。
 
         Args: server, tool, arguments。
         """
@@ -260,7 +220,7 @@ class McpCatalog:
         return reply
 
     async def _ask(self, server: McpServer) -> tuple[McpToolInfo, ...]:
-        """问一路；问不到就当它这一轮缺席，并留下上一次的空表。
+        """查询单路服务器的工具列表，失败时返回空元组。
 
         Args: server。
         """
@@ -274,8 +234,6 @@ class McpCatalog:
             )
         except McpUnavailable:
             breaker.record_failure("list")
-            # ⚠ 只记 server 名，**不记回包正文与工具描述**：那是外部可控的
-            # 长文本，记全文既胀日志，又把可能的注入内容搬进另一条链路
             _logger.warning(
                 "mcp_list_failed", "MCP 工具目录拉取失败", server=server.name
             )
@@ -288,9 +246,7 @@ class McpCatalog:
 
 
 def _hand_back(breaker: CircuitBreaker, *, probe_token: int | None) -> None:
-    """没记成败就退出（被取消、意料外的异常）时交还本次探测租约。
-
-    ⚠ 只交还本次持有的归属令牌，防止合上调用或过期慢探测误清别人手上的探测。
+    """在未记录成败退出时归还本次探测租约。
 
     Args: breaker, probe_token。
     """
@@ -299,7 +255,7 @@ def _hand_back(breaker: CircuitBreaker, *, probe_token: int | None) -> None:
 
 
 def _tool_of(server: str, row: object) -> McpToolInfo | None:
-    """把 server 报的一行翻成一个工具；形状不对给 `None`。
+    """将服务器返回的工具记录解析为工具信息，格式无效时返回 None。
 
     Args: server, row。
     """
@@ -311,8 +267,6 @@ def _tool_of(server: str, row: object) -> McpToolInfo | None:
         return None
     schema = raw.get("inputSchema")
     annotations = raw.get(_ANNOTATIONS)
-    # ⚠ 先收窄再取值：`isinstance` 从 `Any` narrow 出来的是
-    # `dict[Unknown, Unknown]`，直接 `.get` 会把未知类型一路带下去
     marks = (
         cast("dict[str, Any]", annotations)
         if isinstance(annotations, dict)

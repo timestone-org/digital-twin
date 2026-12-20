@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 已发布的模型版本一览。
- *
- * ⚠ 「不可用」要**说出原因**：一个版本可能因为算子不支持取数、也可能因为训练那
- * 次的特征列已经不在台账里，两者的补救办法完全不同。
- */
+/** @fileoverview 展示已发布的模型版本列表及其可用状态与操作入口。 */
 import type {
   DtDataColumn,
   DtDataViewMode,
@@ -25,7 +20,7 @@ import PermGuard from '@/components/PermGuard.vue'
 import { formatDateTime } from '@/utils/datetime'
 import { taskLabel } from '../../scripts/taskPresentation'
 
-// ⚠ 仅名称列留弹性，配合充足 minWidth 既防止窄屏被挤成 0，也避免宽屏按比例拉伸操作列留白
+// 模型版本表格列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '名称', card: 'title' },
   {
@@ -49,6 +44,7 @@ const COLUMNS: readonly DtDataColumn[] = [
   },
 ]
 
+// 模型版本空状态文案
 const EMPTY = {
   title: '暂无已训练的模型',
   hint: '成功训练后自动保存可服务模型，可直接发布或绑定公式。',
@@ -79,6 +75,7 @@ const emit = defineEmits<{
   deploy: [row: ModelingVersionSummary]
 }>()
 
+// 更多操作菜单项
 const MORE_ITEMS: readonly DtMenuItem[] = [
   { value: 'rename', label: '改名', icon: 'pencil' },
   { value: 'move', label: '移动到文件夹', icon: 'folder' },
@@ -86,6 +83,11 @@ const MORE_ITEMS: readonly DtMenuItem[] = [
   { value: 'remove', label: '删除', icon: 'trash', danger: true },
 ]
 
+/**
+ * 分发模型版本的更多操作菜单事件。
+ * @param row 目标模型版本
+ * @param item 被选中的菜单项
+ */
 function onMoreAction(row: ModelingVersionSummary, item: DtMenuItem): void {
   if (item.value === 'rename') emit('rename', row)
   else if (item.value === 'move') emit('move', row)

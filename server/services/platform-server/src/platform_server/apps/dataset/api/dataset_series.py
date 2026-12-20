@@ -1,8 +1,4 @@
-"""取数面：最后一行与时间序列。重算任务在 `dataset_recompute.py`。
-
-⚠ 「取最后一条」「取序列」只能做成**子资源**而不是动作端点：末段带 `:` 的路径
-全部方法必须是 POST（api-contract §1），写成 `GET …:latest` 会直接红。
-"""
+"""提供台账最新记录与时间序列查询接口。"""
 
 import uuid
 from typing import Annotated
@@ -39,7 +35,7 @@ KeysDep = Annotated[list[str], Query(max_length=MAX_SERIES_KEYS)]
 async def read_latest(
     table_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[LatestOut]:
-    """最后一行的值。⚠ 给的是 effective：大屏显示的必须是修正之后那个数。
+    """查询指定台账的最新一条记录。
 
     Args: table_id, session, _viewer。
     """
@@ -59,9 +55,9 @@ async def read_series(
     since: Annotated[str | None, Query()] = None,
     until: Annotated[str | None, Query()] = None,
 ) -> ApiResponse[SeriesOut]:
-    """按列取序列，时刻升序。触顶时留下的是**最新**那批，回执会说出来。
+    """按列查询指定台账的时间序列数据。
 
-    Args: table_id, session, keys, _viewer, since / until。
+    Args: table_id, session, keys, _viewer, since, until。
     """
     return ok(
         await record_read.read_series(

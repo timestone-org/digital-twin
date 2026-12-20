@@ -1,17 +1,4 @@
-/**
- * @fileoverview 一个数据源的点位实时值：订 `collect:{sourceId}` 一个主题，
- * 收到的一帧里是整份点位清单的条目，按 `node_key` 存进一张表供表格逐行取。
- *
- * ⚠ 三件事必须在这里做掉，散到页面里必然漏：
- * 1. **卸载时退订**——不退的话，切走的页面仍在收消息并更新已经不在的状态。
- * 2. **切数据源时先退旧的再订新的**——两个主题同时挂着，旧源的值会盖在新源
- *    的表格上，而 `node_key` 前缀不同并不会拦住它（表是按键写的）。
- * 3. **首帧就是全量**——publisher 认出新观看者时补一帧全量，所以这里不必再
- *    发一次 HTTP 读初值（DASHBOARD_DESIGN §6.1）。
- *
- * ⚠ 主题一订就是整个数据源，不按可见行细分：hub 只认「一个不透明的主题」，
- * 一个点位一个主题会让一屏几十行变成几十次订阅往返。
- */
+/** @fileoverview 管理数据源点位实时值的订阅、切换清理与新鲜度状态。 */
 import {
   onBeforeUnmount,
   ref,
@@ -26,18 +13,19 @@ import { useRealtimeChannel } from '@/composables/useRealtimeChannel'
 import { useSampleFreshness } from './useSampleFreshness'
 import { collectTopic, decodePointItems } from '@/runtime/pointFrames'
 
+/** 数据源点位实时值订阅状态。 */
 export interface LiveValues {
-  /** 按 `node_key` 索引的最新读数。没收到过的点位不在表里。 */
+  /** 按点位键索引的最新读数。 */
   samples: Ref<Map<string, PointSample>>
   lastGood: ReadonlyMap<string, PointReadingSample>
-  /** WS 通道此刻通不通。断了要在界面上说出来，不能让旧值冒充现值。 */
+  /** 实时通道当前是否已连接。 */
   isConnected: Ref<boolean>
   staleKeys: ComputedRef<Set<string>>
 }
 
 /**
- * 订一个数据源的实时值。
- * @param sourceId 数据源 id；为空串表示还没选中任何数据源
+ * 订阅指定数据源的点位实时值。
+ * @param sourceId 数据源 ID 引用，为空串表示未选中
  */
 export function useLiveValues(sourceId: Ref<string>): LiveValues {
   const channel = useRealtimeChannel()
@@ -46,15 +34,18 @@ export function useLiveValues(sourceId: Ref<string>): LiveValues {
   const freshness = useSampleFreshness(channel.isConnected)
   let unsubscribe: (() => void) | null = null
 
+  /** 取消当前实时值订阅。 */
   function stop(): void {
     unsubscribe?.()
     unsubscribe = null
   }
 
+  /**
+   * 切换并订阅指定数据源的实时值。
+   * @param id 目标数据源 ID
+   */
   function start(id: string): void {
     stop()
-    // ⚠ 换源时连同旧值一起丢：留着的话，新源那些还没收到值的行会摆着上一个
-    // 源的读数，而两者在界面上完全分不出来
     samples.value = new Map()
     lastGood.clear()
     freshness.reset()

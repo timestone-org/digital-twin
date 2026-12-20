@@ -38,13 +38,16 @@ const summary = {
   source_table_codes: [],
   node_count: 3,
 }
+/** 获取最近一次创建工作流请求提交的工作流图。 */
 function submittedGraph() {
   const graph = vi.mocked(createModelingPipeline).mock.lastCall?.[0].graph
   if (!graph) throw new Error('expected create payload')
   return graph
 }
 beforeEach(() => vi.clearAllMocks())
+/** 房间默认工作流模板与查询契约测试。 */
 describe('房间默认工作流', () => {
+  /** 验证开机默认工作流复用观测批次并按房间作用域校验。 */
   it('从开机配置复用组合、时间权重和同一观测批次', async () => {
     await createStudioWorkflow({ ...draft, target: 'hvac_startup' })
     const graph = submittedGraph()
@@ -61,6 +64,7 @@ describe('房间默认工作流', () => {
     ).toBe(false)
     expect(() => frozenPrediction(graph, 'another')).toThrow('当前房间')
   })
+  /** 验证关机工作流仅使用首次失标目标且不继承开机配置。 */
   it('关机工作流只使用可观察的首次失标目标且不继承开机配置', async () => {
     await createStudioWorkflow({ ...draft, target: 'hvac_shutdown_loss' })
     const graph = submittedGraph()
@@ -79,6 +83,7 @@ describe('房间默认工作流', () => {
     source.config['target'] = 'hold_minutes'
     expect(() => frozenPrediction(graph, room.id)).toThrow('首次失标')
   })
+  /** 验证每次创建的默认图相互独立且不继承历史参数。 */
   it('每次创建独立图，默认参数不会继承上次的批次或组合', async () => {
     await createStudioWorkflow({ ...draft, target: 'hvac_startup' })
     await createStudioWorkflow({
@@ -94,6 +99,7 @@ describe('房间默认工作流', () => {
       'precomputed_batch_id',
     )
   })
+  /** 验证列表查询按房间维度翻页读取全部关联工作流。 */
   it('按图中观测源房间翻页读取工作流，包括导入或改过房间的工作流', async () => {
     vi.mocked(listModelingPipelines)
       .mockResolvedValueOnce({ items: [summary], total: 2, page: 1, size: 1 })

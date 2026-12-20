@@ -1,4 +1,4 @@
-"""用未参与拟合的共同样本比较两个空调模型。"""
+"""提供基于共同保留样本比较新旧空调模型的训练评估能力。"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -22,13 +22,13 @@ from platform_server.apps.hvac.modeling.features import (
 )
 from platform_server.apps.hvac.rooms import RoomUnit
 
-_MIN_VALIDATION_ROWS = 5
-_MAX_VALIDATION_ROWS = 100
+_MIN_VALIDATION_ROWS = 5  # 最少验证样本数
+_MAX_VALIDATION_ROWS = 100  # 最多验证样本数
 
 
 @dataclass(frozen=True)
 class FitSettings:
-    """一次拟合需要的业务参数。"""
+    """封装单次模型拟合所需的业务配置参数。"""
 
     units: Sequence[RoomUnit]
     timezone: str
@@ -38,7 +38,7 @@ class FitSettings:
 
 @dataclass(frozen=True)
 class Incumbent:
-    """目前在服务的工件及其已见数据窗口。"""
+    """封装现用模型工件及其已覆盖的数据窗口边界。"""
 
     artifact: SealedArtifact
     window_end: datetime
@@ -46,7 +46,7 @@ class Incumbent:
 
 @dataclass(frozen=True)
 class Comparison:
-    """同一验证集上的热行 P50 绝对与平方误差。"""
+    """表示新旧模型在同一验证集上的误差对比结果。"""
 
     sample_count: int
     incumbent_mae: float
@@ -56,7 +56,7 @@ class Comparison:
 
     @property
     def is_improved(self) -> bool:
-        """平均绝对误差下降且均方误差没有变大才可替换。"""
+        """判断候选模型误差是否优于现用模型。"""
         return (
             self.candidate_mae < self.incumbent_mae - 1e-9
             and self.candidate_mse <= self.incumbent_mse + 1e-9
@@ -65,7 +65,7 @@ class Comparison:
 
 @dataclass(frozen=True)
 class FitResult:
-    """可启用工件及自动评估结论。"""
+    """封装候选拟合产出及其自动评估结论。"""
 
     trained: TrainedModel | None
     comparison: Comparison | None = None
@@ -77,7 +77,10 @@ def fit_candidate(
     settings: FitSettings,
     incumbent: Incumbent | None,
 ) -> FitResult:
-    """训练候选，留出新样本并在同一批数据上做评估。"""
+    """训练候选模型并在必要时与现用模型对比评估。
+
+    Args: samples, settings, incumbent。
+    """
     training = samples
     validation: Sequence[EpisodeSample] = ()
     if incumbent is not None:
@@ -114,6 +117,10 @@ def _holdout(
     settings: FitSettings,
     window_end: datetime,
 ) -> list[EpisodeSample]:
+    """筛选用于对比评估的新增保留样本。
+
+    Args: samples, settings, window_end。
+    """
     eligible_sets = {set_key(group) for group in settings.serving_sets}
     fresh = [
         sample
@@ -137,7 +144,10 @@ def compare(
     incumbent: SealedArtifact,
     candidate: SealedArtifact,
 ) -> Comparison:
-    """对相同的真实条件和目标计算两份已封存工件的 MAE。"""
+    """计算两份已封存工件在同一验证集上的误差对比。
+
+    Args: samples, incumbent, candidate。
+    """
     old = _open_bundle(incumbent)
     new = _open_bundle(candidate)
     if old.units != new.units or old.timezone != new.timezone:
@@ -154,10 +164,14 @@ def compare(
 
 
 class CandidateNotComparable(Exception):
-    """至少一份工件无法比较，继续保留现用工件。"""
+    """表示模型工件之间无法进行有效对比的异常。"""
 
 
 def _open_bundle(artifact: SealedArtifact) -> ModelBundle:
+    """加载并打开已封存的模型工件。
+
+    Args: artifact。
+    """
     return load(
         artifact.payload,
         digest=artifact.digest,
@@ -169,6 +183,10 @@ def _open_bundle(artifact: SealedArtifact) -> ModelBundle:
 def _absolute_errors(
     bundle: ModelBundle, samples: Sequence[EpisodeSample]
 ) -> list[float]:
+    """计算模型对指定样本集的绝对预测误差列表。
+
+    Args: bundle, samples。
+    """
     return [
         abs(_p50(bundle, sample) - sample.duration_minutes)
         for sample in samples
@@ -176,6 +194,10 @@ def _absolute_errors(
 
 
 def _p50(bundle: ModelBundle, sample: EpisodeSample) -> float:
+    """计算模型对单个样本的中位时长预测值。
+
+    Args: bundle, sample。
+    """
     conditions = prediction_conditions(
         sample.conditions, should_keep_idle=False
     )

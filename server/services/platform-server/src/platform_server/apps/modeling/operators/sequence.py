@@ -30,6 +30,7 @@ from platform_server.apps.modeling.operators.tabular import (
 
 
 def _ordered(frame: Frame) -> None:
+    """校验时间索引严格递增且唯一。Args: frame。"""
     if frame.index is not None and any(
         right <= left for left, right in pairwise(frame.index)
     ):
@@ -73,15 +74,19 @@ class DifferenceConfig(OperatorConfig):
 
 @register_operator
 class Difference(FrameOperator):
-    CODE = "difference"
-    NAME = "差分与增长率"
+    """按行间隔计算差分、增长率或比值特征。"""
+
+    CODE = "difference"  # 算子标识
+    NAME = "差分与增长率"  # 算子名称
+    # 算子描述
     DESCRIPTION = "按有序观测计算变化；不足间隔或任一值缺失时保持为空"
-    CATEGORY = "feature"
-    ICON = "ruler"
-    CONFIG_MODEL = DifferenceConfig
-    SERVING_NEEDS_WINDOW = True
+    CATEGORY = "feature"  # 算子分类
+    ICON = "ruler"  # 算子图标
+    CONFIG_MODEL = DifferenceConfig  # 配置模型
+    SERVING_NEEDS_WINDOW = True  # 推理是否需要历史窗口
 
     def transform(self, inputs: dict[str, object]) -> Frame:
+        """计算并追加差分或变化率列。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         _ordered(frame)
         config = DifferenceConfig.model_validate(self.config.model_dump())
@@ -106,6 +111,7 @@ class Difference(FrameOperator):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
+        """声明差分算子输出列清单。Args: config, inputs。"""
         parsed = DifferenceConfig.model_validate(config.model_dump())
         return _derived_keys(inputs, parsed.columns, parsed.suffix)
 
@@ -113,6 +119,7 @@ class Difference(FrameOperator):
 def _differences(
     values: list[float | None], config: DifferenceConfig
 ) -> list[CellValue]:
+    """按配置计算序列的差分或相对变化。Args: values, config。"""
     result: list[CellValue] = []
     for seat, current in enumerate(values):
         previous = (
@@ -130,6 +137,7 @@ def _differences(
 def _relative_change(
     current: float, previous: float, config: DifferenceConfig
 ) -> float | None:
+    """计算两期之间的增长率或比值。Args: current, previous, config。"""
     if previous == 0:
         if config.on_zero == "error":
             raise OperatorError("增长率或比值的前值为零")
@@ -163,15 +171,19 @@ class CumulativeStatsConfig(OperatorConfig):
 
 @register_operator
 class CumulativeStats(FrameOperator):
-    CODE = "cumulative_stats"
-    NAME = "累计统计"
+    """沿行序计算累计统计特征。"""
+
+    CODE = "cumulative_stats"  # 算子标识
+    NAME = "累计统计"  # 算子名称
+    # 算子描述
     DESCRIPTION = "从首行向后累计有效观测，不使用未来数据；缺失行不伪造读数"
-    CATEGORY = "feature"
-    ICON = "ruler"
-    CONFIG_MODEL = CumulativeStatsConfig
-    SERVING_NEEDS_WINDOW = True
+    CATEGORY = "feature"  # 算子分类
+    ICON = "ruler"  # 算子图标
+    CONFIG_MODEL = CumulativeStatsConfig  # 配置模型
+    SERVING_NEEDS_WINDOW = True  # 推理是否需要历史窗口
 
     def transform(self, inputs: dict[str, object]) -> Frame:
+        """计算并追加累计统计列。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         _ordered(frame)
         config = CumulativeStatsConfig.model_validate(self.config.model_dump())
@@ -190,6 +202,7 @@ class CumulativeStats(FrameOperator):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
+        """声明累计统计输出列清单。Args: config, inputs。"""
         parsed = CumulativeStatsConfig.model_validate(config.model_dump())
         return _derived_keys(inputs, parsed.columns, parsed.suffix)
 
@@ -197,6 +210,7 @@ class CumulativeStats(FrameOperator):
 def _cumulative(
     values: list[float | None], config: CumulativeStatsConfig
 ) -> list[CellValue]:
+    """沿序列按缺失策略计算累计值。Args: values, config。"""
     output: list[CellValue] = []
     total: float | None = None
     count = 0
@@ -218,6 +232,7 @@ def _cumulative(
 def _next_cumulative(
     total: float, value: float, count: int, method: str
 ) -> float | None:
+    """根据当前观测更新累计统计值。Args: total, value, count, method。"""
     if method == "sum":
         return finite(total + value)
     if method == "mean":
@@ -228,6 +243,7 @@ def _next_cumulative(
 
 
 def _derived(frame: Frame, key: str, suffix: str, unit: str) -> FrameColumn:
+    """构造派生数值列元信息。Args: frame, key, suffix, unit。"""
     return FrameColumn(
         key=f"{key}{suffix}",
         name=f"{frame.column_of(key).name}{suffix}",
@@ -239,6 +255,7 @@ def _derived(frame: Frame, key: str, suffix: str, unit: str) -> FrameColumn:
 def _derived_keys(
     inputs: ColumnsByPort, keys: list[str], suffix: str
 ) -> ColumnsByPort:
+    """推导追加后缀列后的输出列键。Args: inputs, keys, suffix。"""
     source = inputs.get("frame")
     return {
         "frame": (
@@ -271,17 +288,21 @@ class RankRowsConfig(OperatorConfig):
 
 @register_operator
 class RankRows(FrameOperator):
-    CODE = "rank_rows"
-    NAME = "分组排名"
+    """按整表或分组计算数值列排名。"""
+
+    CODE = "rank_rows"  # 算子标识
+    NAME = "分组排名"  # 算子名称
+    # 算子描述
     DESCRIPTION = (
         "按整份输入或分组排名并保留行序；空值不参与排名，适用于统计分析"
     )
-    CATEGORY = "feature"
-    ICON = "list-checks"
-    CONFIG_MODEL = RankRowsConfig
-    SERVING_NEEDS_WINDOW = True
+    CATEGORY = "feature"  # 算子分类
+    ICON = "list-checks"  # 算子图标
+    CONFIG_MODEL = RankRowsConfig  # 配置模型
+    SERVING_NEEDS_WINDOW = True  # 推理是否需要历史窗口
 
     def transform(self, inputs: dict[str, object]) -> Frame:
+        """计算并追加排名列。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         config = RankRowsConfig.model_validate(self.config.model_dump())
         values = numbers_of(frame, config.column)
@@ -313,6 +334,7 @@ class RankRows(FrameOperator):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
+        """声明排名算子输出列清单。Args: config, inputs。"""
         parsed = RankRowsConfig.model_validate(config.model_dump())
         source = inputs.get("frame")
         return {
@@ -326,6 +348,7 @@ def _rank_group(
     ranks: list[CellValue],
     config: RankRowsConfig,
 ) -> None:
+    """计算单个分组内的并列名次。Args: seats, values, ranks, config。"""
     ordered = sorted(
         seats,
         key=lambda seat: _rank_value(values[seat]),
@@ -354,4 +377,5 @@ def _rank_group(
 
 
 def _rank_value(value: float | None) -> float:
+    """提取用于排名比较的数值。Args: value。"""
     return value if value is not None else 0.0

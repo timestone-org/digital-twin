@@ -1,20 +1,4 @@
-"""按结构切：同一个标题下的块攒成一段，攒够了才在标题边界断开。
-
-⚠ **只在块边界上断**，绝不在句子中间下刀。定长切法切出来的块有一半从半句话
-开始，而那半句话在向量空间里几乎没有区分度——表现是「这一段明明有，就是搜不到」。
-单块本身就超窗时另说：那时只能在句读处断，见 `sentences.py`。
-
-⚠ 换了标题**不一定断**：还要攒够 `min_tokens`。只有一行标题的块又短又泛，
-与任何查询都有中等相似度，专挤名次。本部署实测过：一份 14 块的报告里有 3 块
-是 25/29/32 字的光秃秃标题行。
-
-⚠ 攒过了小节的块，标题路径取这几块的**公共祖先**。取第一块或最后一块的路径
-都会让引用指向其中一节，而正文里明明有两节；取祖先只是说得粗一点，从不指错。
-每一节自己的标题行仍然留在正文里，读的人看得见。
-
-⚠ 标题路径拼进每一块的开头。不拼的话，一块「出口温度不得高于 65 ℃」读不出
-它说的是哪台设备，而模型会拿它去回答另一台的问题。
-"""
+"""提供按标题层级与长度预算聚合文档块的结构化切分器。"""
 
 from dataclasses import dataclass, replace
 
@@ -34,12 +18,11 @@ from knowledge_server.apps.knowledge.services.parsing import (
     ParsedDocument,
 )
 
-# 标题行与重叠尾巴后面各拼一个换行，一个换行至多折一个 token
-_FRAME_SEPARATORS = 2
+_FRAME_SEPARATORS = 2  # 标题与重叠文本预留换行计数
 
 
 def path_label(locator: Locator) -> str:
-    """标题路径摊成一句（不超过数据库列上限）。
+    """将定位信息的标题路径格式化为受长度限制的标签。
 
     Args: locator。
     """
@@ -49,7 +32,7 @@ def path_label(locator: Locator) -> str:
 def bounded_heading(
     path: tuple[str, ...], max_tokens: int | None = None
 ) -> str:
-    """标题路径截断至列上限，且在给定窗口预算内留足正文空间。
+    """将标题路径格式化并截断至长度与 token 预算以内。
 
     Args: path, max_tokens。
     """
@@ -68,14 +51,7 @@ def bounded_heading(
 
 
 def sized_blocks(blocks: tuple[Block, ...], max_tokens: int) -> list[Block]:
-    """把每一个本身就超窗的块在句读处断成几块。
-
-    ⚠ 排在攒块之前：不断开的话，「只在块边界上下刀」这条规矩对一个两千字的
-    段落无能为力——切出来仍是一块超窗的，而超出的那一截被嵌入端点悄悄丢掉。
-
-    ⚠ 预算里先扣掉标题路径：它会拼进块的开头，一起进向量。不扣的话，
-    正文刚好卡在窗口上的那一块会因为顶着一行标题而超出去。标题与尾巴后面
-    那两个换行同理。
+    """过滤空块并将超限文本块拆分为符合预算的块序列。
 
     Args: blocks, max_tokens。
     """
@@ -97,14 +73,14 @@ def sized_blocks(blocks: tuple[Block, ...], max_tokens: int) -> list[Block]:
 
 @dataclass(frozen=True)
 class StructuralChunker:
-    """按标题分段，攒够了才断，段内按上限断开。"""
+    """按标题结构与长度上下限切分文档的切分器。"""
 
     name: str = "structural"
 
     def split(
         self, document: ParsedDocument, limits: ChunkLimits
     ) -> tuple[Chunk, ...]:
-        """同一条标题路径下的块攒成一段，攒够下限才在标题边界断开。
+        """按标题边界与容量预算将文档切分为检索块序列。
 
         Args: document, limits。
         """
@@ -112,21 +88,13 @@ class StructuralChunker:
         pending: list[Block] = []
         carry = ""
         tokens = 0
-        # ⚠ 预算里先扣掉重叠：上一块带下来的那段尾巴会拼在这一块开头，
-        # 一起进向量。不扣的话，正文刚好卡在窗口上的那一块会因为顶着一段
-        # 尾巴而超出去——而超出的那一截没有任何一处报错
         room = max(1, limits.max_tokens - limits.overlap_chars)
         for block in sized_blocks(document.blocks, room):
-            # ⚠ 连同拼在它前面的那个换行一起算：一行一块的日志攒上几百块，
-            # 漏算的换行足以把一块顶出窗口
             cost = estimated(block.text) + 1
             if pending and _cuts_here(pending[-1], block, tokens, cost, limits):
                 flushed = _flushed(pending, carry, len(made), room)
                 if flushed is not None:
                     made.append(flushed)
-                # ⚠ 只有「同一节里太长了」这一种断法才往下带尾巴。换节还带的
-                # 话，新块的开头会挂着上一节的结论，而那正是「引用指错地方」
-                # 的来路
                 carry = (
                     _carried(pending, limits.overlap_chars)
                     if _same_section(pending[-1], block)
@@ -134,8 +102,6 @@ class StructuralChunker:
                 )
                 pending, tokens = [], estimated(carry)
             if not pending:
-                # 标题路径会拼进这一块的开头，先把它的位子占上。⚠ 按首块的
-                # 路径预留：最后拼上去的是这几块的公共祖先，而祖先只会更短
                 heading = bounded_heading(block.locator.path, room)
                 if heading:
                     tokens += estimated(heading) + _FRAME_SEPARATORS
@@ -149,7 +115,7 @@ class StructuralChunker:
 
 
 def _same_section(previous: Block, current: Block) -> bool:
-    """这两块还在同一节里吗。
+    """判断两个文档块是否属于同一章节。
 
     Args: previous, current。
     """
@@ -166,12 +132,9 @@ def _cuts_here(
     cost: int,
     limits: ChunkLimits,
 ) -> bool:
-    """这两块之间该不该断开。
+    """判断相邻两个文档块之间是否应执行切分。
 
-    ⚠ 换了标题路径**且攒够了**才断。只看标题的话，「标题 → 紧接着下级标题」
-    会切出一个只有标题的块；只看长度的话，两节的规定会混进同一块。
-
-    Args: previous, current, tokens（已攒的）, cost（这一块的）, limits。
+    Args: previous, current, tokens, cost, limits。
     """
     if tokens + cost > limits.max_tokens:
         return True
@@ -181,7 +144,7 @@ def _cuts_here(
 
 
 def _common_path(rows: list[Block]) -> tuple[str, ...]:
-    """这几块共同的标题路径（公共祖先）。
+    """计算多个文档块的公共标题路径。
 
     Args: rows。
     """
@@ -196,11 +159,7 @@ def _common_path(rows: list[Block]) -> tuple[str, ...]:
 
 
 def _carried(rows: list[Block], overlap: int) -> str:
-    """断开时往下一块带一段尾巴，按**字符**截，尽量从一句话的开头起。
-
-    ⚠ 带的是文本尾巴而不是「最后那一整块」。带整块的写法在尾块比重叠长时
-    一个字都不带——于是重叠这件事在多数情况下根本没发生，而它看起来只是
-    「这个问题模型不会」。
+    """从前一组块末尾提取用于下一块衔接的重叠文本。
 
     Args: rows, overlap。
     """
@@ -216,9 +175,9 @@ def _carried(rows: list[Block], overlap: int) -> str:
 def _flushed(
     rows: list[Block], carry: str, start: int, max_tokens: int
 ) -> Chunk | None:
-    """把攒着的那几块收成一个 chunk；正文与标题均为空时返回 None。
+    """将一组文档块与衔接文本合并为单个检索块。
 
-    Args: rows, carry（上一块带下来的尾巴）, start（已经收了几个）, max_tokens。
+    Args: rows, carry, start, max_tokens。
     """
     path = _common_path(rows)
     heading = bounded_heading(path, max_tokens)
@@ -233,8 +192,6 @@ def _flushed(
         ordinal=start,
         text=text,
         heading_path=heading,
-        # ⚠ 起页取首块、止页取末块：只报首页的引用会让人翻到第 4 页却找不到
-        # 那句话——它在第 6 页
         locator=replace(rows[0].locator, path=path, page_end=_last_page(rows)),
         token_count=estimated(text),
         figure_refs=_figure_refs(rows),
@@ -242,13 +199,9 @@ def _flushed(
 
 
 def _without_echo(rows: list[Block], path: tuple[str, ...]) -> list[Block]:
-    """开头那一块若正是标题路径的最后一节，就别让它在正文里再念一遍。
+    """移除正文开头与公共标题路径末尾重复的标题块。
 
-    ⚠ 不去掉的话，一块的正文会是「二、运行参数\n二、运行参数\n下表为…」：
-    前缀已经拼过一次，标题块自己又是一块。它既白占窗口预算，又把同一句话在
-    向量里加权两次——而两处单看都是对的。
-
-    Args: rows, path（这几块的公共标题路径）。
+    Args: rows, path。
     """
     if not rows or not path or rows[0].kind != "heading":
         return rows
@@ -256,9 +209,7 @@ def _without_echo(rows: list[Block], path: tuple[str, ...]) -> list[Block]:
 
 
 def _figure_refs(rows: list[Block]) -> tuple[str, ...]:
-    """这几块里出现过哪几张图，按出现序去重。
-
-    ⚠ 去重但保序：同一张图在一块里被引两次是解析后端的事，而引用面按序展示。
+    """按出现顺序提取一组块中去重后的图片引用。
 
     Args: rows。
     """
@@ -270,7 +221,7 @@ def _figure_refs(rows: list[Block]) -> tuple[str, ...]:
 
 
 def _last_page(rows: list[Block]) -> int | None:
-    """这几块里最后一个有页码的块在第几页；都没有页码就给 `None`。
+    """获取一组块中最后一个有效页码。
 
     Args: rows。
     """

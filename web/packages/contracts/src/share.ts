@@ -1,12 +1,7 @@
-/**
- * @fileoverview 大屏发布态与匿名可读的公开视图。
- */
+/** @fileoverview 大屏发布态与匿名公开视图契约。 */
 import type { DashboardNodeView } from './dashboard'
 
-/**
- * 一张屏的发布态。
- * ⚠ 每次发布都换一个新令牌：取消发布再发布必须让旧链接失效，否则「撤回」是假的。
- */
+/** 大屏公开发布状态与访问令牌。 */
 export interface DashboardPublication {
   dashboardId: string
   isPublic: boolean
@@ -14,12 +9,7 @@ export interface DashboardPublication {
   publicToken: string | null
 }
 
-/**
- * 按公开令牌匿名读到的一张屏，只有渲染要用的字段。
- *
- * ⚠ 这里**没有 `id`**，也没有 `projectId` / `rowVersion`：公开面不回任何能定位
- * 它在库里位置的信息（ADR-0014）。要一个稳定键时用令牌本身。
- */
+/** 匿名公开访问的大屏渲染载荷，不包含内部标识与版本字段。 */
 export interface PublicDashboardPayload {
   name: string
   description: string | null
@@ -28,13 +18,8 @@ export interface PublicDashboardPayload {
   schemaVersion: number
   themeJson: Record<string, unknown>
   chromeJson: Record<string, unknown>
-  /**
-   * 这份文档的更新时刻，也是「通道没连上时画面停在哪一刻」的答案。
-   * ⚠ 公开页现在也接实时推送（ADR-0021），但通道没连上时它**必须**说自己是
-   * 快照并显示这个时刻——一个看起来在跑、实际停在某一刻的大屏，比明说自己是
-   * 快照的危险得多。
-   */
+  /** 大屏文档最新修改时刻，用于离线快照展示时间基准。 */
   updatedAt: string
-  /** 扁平一维数组，树由 `parentId` 重建。比登录态窄，见 `DashboardNodeView`。 */
+  /** 扁平节点列表，通过 parentId 表示父子层级。 */
   nodes: DashboardNodeView[]
 }

@@ -1,11 +1,4 @@
-"""记录的读侧：游标翻页、最新一行、时间序列。
-
-⚠ 时序集合一律游标分页：页码分页在持续写入的表上会静默重复与漏行
-（api-contract §5.1）。
-⚠ 截断口径只有一份（§6.2）：留下的是**最新**那批，触顶靠多查一行判定而不是
-拿 `len(rows) == limit` 猜——恰好只有上限那么多行时数据其实是完整的，猜法会
-把它误报成截断，用户于是被劝去缩小一个根本不需要缩的时间范围。
-"""
+"""提供台账记录分页查询、最新值读取与时间序列查询服务。"""
 
 import uuid
 from dataclasses import dataclass
@@ -38,15 +31,13 @@ from platform_server.apps.dataset.services.effective import (
 from platform_server.apps.dataset.services.presenters import to_record_out
 from platform_server.apps.dataset.services.table_service import require_table
 
-# 游标里的两个锚点键。⚠ 两个都要——同一个 ts 上可以有多行，只锚 ts 会在翻页
-# 时重复或漏掉其中一行
-_CURSOR_TS = "ts"
-_CURSOR_ROW = "row_id"
+_CURSOR_TS = "ts"  # 分页游标时间戳键
+_CURSOR_ROW = "row_id"  # 分页游标行标识键
 
 
 @dataclass(frozen=True)
 class RecordFilters:
-    """记录列表的时间过滤。两端都留空就是不限。"""
+    """台账记录查询的时间范围过滤条件。"""
 
     since: datetime | None = None
     until: datetime | None = None
@@ -54,11 +45,7 @@ class RecordFilters:
 
 @dataclass(frozen=True)
 class WindowScan:
-    """一次窗口扫描的结果。
-
-    `rows` 是 **ts 倒序**（最新在前）：反扫是截断口径的一部分而不是实现细节，
-    触顶时留下的必须是最新那批。要正序的调用方自己反转。
-    """
+    """时间窗口记录扫描结果及截断状态。"""
 
     rows: list[DatasetRecord]
     is_truncated: bool
@@ -66,7 +53,7 @@ class WindowScan:
 
 
 def parse_filters(*, since: str | None, until: str | None) -> RecordFilters:
-    """把两个时间过滤参数解成时刻。写错格式当场 400，不静默当成不限。
+    """解析起止时间查询参数并构造记录过滤条件。
 
     Args: since, until。
     """
@@ -77,10 +64,8 @@ def parse_filters(*, since: str | None, until: str | None) -> RecordFilters:
 
 
 def _parse_moment(raw: str | None, field: str) -> datetime | None:
-    """把 query 里的时刻串解成 UTC aware 的时刻。
+    """将时间字符串参数解析为 UTC 时间戳。
 
-    ⚠ 解不动就是 400 而不是当成没给：当成没给的话，一个写错了格式的时间范围
-    会静默退化成「不限」，而用户以为自己筛过了。
     Args: raw, field。
     """
     if raw is None:
@@ -107,7 +92,7 @@ async def list_records(
     filters: RecordFilters,
     page: CursorParams,
 ) -> CursorPage[RecordOut]:
-    """按数据时间倒序翻一页。
+    """按时间倒序分页查询指定台账的数据记录。
 
     Args: session, table_id, filters, page。
     """
@@ -129,7 +114,7 @@ async def list_records(
 async def scan_window(
     session: AsyncSession, *, window: RecordWindow, limit: int
 ) -> WindowScan:
-    """窗口扫描的**唯一**实现：反扫取最新的 `limit` 行，多查一行判触顶。
+    """按时间窗口读取最新的一批记录并判断是否发生截断。
 
     Args: session, window, limit。
     """
@@ -141,7 +126,7 @@ async def scan_window(
 
 @dataclass(frozen=True)
 class EffectiveRow:
-    """一行的生效值，纯数据。跨模块取数只经这个形状，ORM 实例不出本模块。"""
+    """单条台账记录的生效值数据视图。"""
 
     ts: datetime
     source: str
@@ -150,7 +135,7 @@ class EffectiveRow:
 
 @dataclass(frozen=True)
 class EffectiveScan:
-    """一段时间窗上的生效值。`rows` 按 ts **正序**，最早的在前。"""
+    """时间窗口内按时间升序排列的生效值扫描结果。"""
 
     rows: tuple[EffectiveRow, ...]
     is_truncated: bool
@@ -158,7 +143,7 @@ class EffectiveScan:
 
 @dataclass(frozen=True)
 class EffectiveWindow:
-    """整段取数的边界。`sources` 空元组表示不限来源。"""
+    """批量读取生效值时的台账、时间与来源边界。"""
 
     table_id: uuid.UUID
     since: datetime | None = None
@@ -169,13 +154,8 @@ class EffectiveWindow:
 async def scan_effective(
     session: AsyncSession, *, window: EffectiveWindow, limit: int
 ) -> EffectiveScan:
-    """按时间窗取一段行的**生效值**，供台账之外的模块整段取数用。
+    """按时间窗口读取台账记录的生效值及截断标识。
 
-    ⚠ 取的是 `effective_merged`：人工修正优先、公式结果覆盖同名键。跨模块自己
-    拼一份 `values ∪ overrides` 的现象是「拿去算的是原值、界面上看的是修正值」，
-    两边各自自洽，排查时几乎不会怀疑到取值口径上（§11.2 D8）。
-    ⚠ 触顶时留下的是**最新**那批，与 `scan_window` 同一口径；`is_truncated`
-    必须被调用方如实往上传，不许吞掉。
     Args: session, window, limit。
     """
     table = await require_table(session, window.table_id)
@@ -203,9 +183,8 @@ async def scan_effective(
 async def read_latest(
     session: AsyncSession, *, table_id: uuid.UUID
 ) -> LatestOut:
-    """最后一行的值。一行都没有时 `ts` 为空、两份值都是空字典。
+    """读取指定台账最新一条记录的生效值与计算值。
 
-    ⚠ 给的是 effective：大屏上显示的必须是人工修正之后的那个数。
     Args: session, table_id。
     """
     table = await require_table(session, table_id)
@@ -221,7 +200,7 @@ async def read_latest(
 
 @dataclass(frozen=True)
 class LatestByCode:
-    """一张台账最新生效值及其采集时效，不携带内部标识。"""
+    """按台账编码查询到的最新生效值与采集状态。"""
 
     ts: datetime | None
     values: dict[str, object]
@@ -234,7 +213,10 @@ class LatestByCode:
 async def read_latest_by_code(
     session: AsyncSession, *, code: str
 ) -> LatestByCode | None:
-    """按稳定编码读取最新生效值及采集时效。Args: session, code。"""
+    """按台账编码读取最新生效值及采集配置信息。
+
+    Args: session, code。
+    """
     table = await table_crud.get_by_code(session, code)
     if table is None:
         return None
@@ -257,7 +239,7 @@ async def read_series(
     keys: list[str],
     filters: RecordFilters,
 ) -> SeriesOut:
-    """若干列的时间序列，按 ts 升序。
+    """查询指定列在时间范围内按升序排列的时间序列。
 
     Args: session, table_id, keys, filters。
     """
@@ -272,7 +254,6 @@ async def read_series(
         limit=MAX_SERIES_ROWS,
     )
     series: dict[str, list[DatasetSeriesPointOut]] = {key: [] for key in wanted}
-    # 反扫取的是最新 N 行（多一行判触顶），对外契约按时刻升序
     for row in reversed(fetched[:MAX_SERIES_ROWS]):
         merged = merge_effective(row.values, row.overrides, row.computed)
         for key in wanted:
@@ -289,7 +270,7 @@ async def read_series(
 
 
 def _require_keys(keys: list[str]) -> list[str]:
-    """列 key 至少要点名一个。
+    """校验并清理请求的列名列表，至少包含一个有效列名。
 
     Args: keys。
     """
@@ -309,9 +290,8 @@ def _require_keys(keys: list[str]) -> list[str]:
 
 
 def _next_cursor(scan: WindowScan) -> str | None:
-    """下一页的锚点；没有下一页给 None。
+    """根据扫描结果生成下一页分页游标。
 
-    ⚠ 锚点保留微秒：ts 列是微秒精度，截到毫秒会跳过同一毫秒内排在其后的行。
     Args: scan。
     """
     if not scan.is_truncated or not scan.rows:
@@ -323,9 +303,8 @@ def _next_cursor(scan: WindowScan) -> str | None:
 
 
 def _anchor_of(after: str | None) -> tuple[datetime, uuid.UUID] | None:
-    """把不透明游标解回锚点。
+    """将分页游标字符串解析为时间戳与行标识锚点。
 
-    ⚠ 游标是客户端可以随手改的入参，任何一条解析失败的路径漏成异常就是 500。
     Args: after。
     """
     if after is None:

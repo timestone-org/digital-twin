@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest'
 
 import EditorSaveStatus from '@/features/dashboard/EditorSaveStatus.vue'
 
+/** 测试保存状态槽在不同保存与冲突状态下的文案与槽位样式。 */
 describe('EditorSaveStatus', () => {
+  /** 验证无改动时常驻槽位展示已保存文案。 */
   it('干净时在常驻状态槽内展示已保存，不含未保存文案', () => {
     const wrapper = mount(EditorSaveStatus, { props: { isDirty: false } })
     const slot = wrapper.get('[data-test="save-status"]')
@@ -18,6 +20,7 @@ describe('EditorSaveStatus', () => {
     expect(slot.classes()).not.toContain('dt-save-status--wide')
   })
 
+  /** 验证存在未保存改动时原地切换为未保存警告标签。 */
   it('有改动时原地切换为未保存警告标签', () => {
     const wrapper = mount(EditorSaveStatus, { props: { isDirty: true } })
 
@@ -25,6 +28,7 @@ describe('EditorSaveStatus', () => {
     expect(wrapper.find('.dt-save-status__saved').exists()).toBe(false)
   })
 
+  /** 验证版本冲突状态优先展示且在允许时启用宽槽位。 */
   it('版本冲突优先于未保存，且允许冲突时启用宽槽位', () => {
     const wrapper = mount(EditorSaveStatus, {
       props: { isDirty: true, hasConflict: true, allowConflict: true },

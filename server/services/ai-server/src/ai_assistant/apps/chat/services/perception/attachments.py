@@ -1,4 +1,4 @@
-"""解析附件并隔离 CPU 密集的解码。"""
+"""提供附件内容的解码与超时隔离解析能力。"""
 
 import asyncio
 import base64
@@ -17,19 +17,26 @@ from ai_assistant.apps.chat.services.perception import (
 )
 from lib.errors import DependencyUnavailable, ValidationFailed
 
-_PARSE_TIMEOUT_S = 15.0
+_PARSE_TIMEOUT_S = 15.0  # 附件解析超时秒数
 
 
 class AttachmentParser:
-    """一个进程池与一个解码执行槽。"""
+    """提供带超时与并发限制的附件解析器。"""
 
     def __init__(self, *, timeout_s: float = _PARSE_TIMEOUT_S) -> None:
+        """初始化附件解析器及单次解析超时配置。
+
+        Args: timeout_s。
+        """
         self._timeout_s = timeout_s
         self._slot = asyncio.Lock()
         self._executor: ProcessPoolExecutor | None = None
 
     async def parse(self, filename: str, content_base64: str) -> AsText:
-        """在同一预算内排队并解码。Args: filename, content_base64。"""
+        """解析 Base64 编码的附件并返回文本结果。
+
+        Args: filename, content_base64。
+        """
         try:
             async with asyncio.timeout(self._timeout_s):
                 async with self._slot:
@@ -40,10 +47,14 @@ class AttachmentParser:
             ) from error
 
     async def close(self) -> None:
-        """释放附件解析进程。"""
+        """关闭解析器并释放其占用的运行资源。"""
         self._discard()
 
     async def _run(self, filename: str, content_base64: str) -> AsText:
+        """执行单次附件解码任务并返回文本结果。
+
+        Args: filename, content_base64。
+        """
         if self._executor is None:
             self._executor = ProcessPoolExecutor(
                 max_workers=1, mp_context=get_context("spawn")
@@ -60,10 +71,10 @@ class AttachmentParser:
             raise DependencyUnavailable("附件解析暂时不可用") from error
 
     def _discard(self) -> None:
+        """销毁当前执行资源并中止未完成任务。"""
         executor, self._executor = self._executor, None
         if executor is None:
             return
-        # shutdown 无法中止正在运行的任务，先终止该独占槽中的进程。
         processes = cast(
             "dict[int, BaseProcess] | None",
             getattr(executor, "_processes", None),
@@ -75,7 +86,10 @@ class AttachmentParser:
 
 
 def decode_attachment(filename: str, content_base64: str) -> AsText:
-    """读取附件文本，并区分编码和格式错误。Args: filename, content_base64。"""
+    """解码 Base64 附件内容为文本结果并校验输入格式。
+
+    Args: filename, content_base64。
+    """
     try:
         content = base64.b64decode(content_base64, validate=True)
     except (binascii.Error, ValueError) as error:

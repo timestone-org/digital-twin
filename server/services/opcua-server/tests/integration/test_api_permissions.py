@@ -1,8 +1,4 @@
-"""闸 2 的放行与拒绝，以及身份头本身的伪造防线。
-
-⚠ 这一层是绕过边缘直连端口时**唯一**还生效的闸。它挂错了，边缘配置正确
-也救不回来——反过来也一样，所以两边的权限码由契约测试单独钉死。
-"""
+"""验证实例接口的身份鉴权、签名防伪造与权限分档控制契约。"""
 
 from collections.abc import Callable
 
@@ -18,14 +14,18 @@ from opcua_server.settings import API_PREFIX
 
 pytestmark = pytest.mark.requires_postgres
 
-INSTANCES = f"{API_PREFIX}/instances"
-UNAUTHORIZED = 401
-FORBIDDEN = 403
-OK = 200
-CREATED = 201
+INSTANCES = f"{API_PREFIX}/instances"  # 实例资源路径
+UNAUTHORIZED = 401  # 未认证状态码
+FORBIDDEN = 403  # 无权限状态码
+OK = 200  # 成功状态码
+CREATED = 201  # 已创建状态码
 
 
 def _payload(name: str) -> dict[str, object]:
+    """构造创建实例的请求体。
+
+    Args: name。
+    """
     return {
         "name": name,
         "namespace_uri": f"urn:test:{name}",
@@ -37,7 +37,7 @@ def _payload(name: str) -> dict[str, object]:
 async def test_missing_identity_headers_are_rejected(
     client: httpx.AsyncClient,
 ) -> None:
-    """没有身份头一律 401——直连端口不等于免鉴权。
+    """验证缺少身份头时返回 401 拒绝访问。
 
     Args: client。
     """
@@ -50,17 +50,12 @@ async def test_missing_identity_headers_are_rejected(
 async def test_forged_signature_is_rejected(
     client: httpx.AsyncClient, sign_headers: Callable[..., dict[str, str]]
 ) -> None:
-    """签名被改一个字符就拒。
-
-    ⚠ 这条守的是「头可以伪造、签名不能」这个前提。它一旦失效，任何人
-    自己发一组 X-Auth-* 头就能拿到全部权限。
+    """验证篡改签名后请求返回 401 拒绝访问。
 
     Args: client, sign_headers。
     """
     headers = sign_headers(PERM_VIEW, PERM_OPERATE, PERM_MANAGE)
     signature = headers["X-Auth-Sig"]
-    # ⚠ 必须保证改出来的字符与原字符不同：签名是 hexdigest，直接写死首位为
-    # "0" 时，本来就以 "0" 开头的那 1/16 会「伪造」成原值，用例随机变绿。
     headers["X-Auth-Sig"] = (
         "1" if signature.startswith("0") else "0"
     ) + signature[1:]
@@ -73,7 +68,7 @@ async def test_forged_signature_is_rejected(
 async def test_tampered_permissions_are_rejected(
     client: httpx.AsyncClient, sign_headers: Callable[..., dict[str, str]]
 ) -> None:
-    """把权限头换成更宽的一份，签名就对不上了。
+    """验证篡改权限头导致签名不匹配时返回 401。
 
     Args: client, sign_headers。
     """
@@ -90,10 +85,7 @@ async def test_tampered_permissions_are_rejected(
 async def test_truncated_permission_header_is_rejected(
     client: httpx.AsyncClient, sign_headers: Callable[..., dict[str, str]]
 ) -> None:
-    """权限头被截断时拒绝，而不是当成空权限继续。
-
-    ⚠ 截断意味着我们不知道调用者有哪些码。按「空权限」处理看似保守，
-    但它会把一个本该 401 的状况变成 403，掩盖掉边缘侧的真问题。
+    """验证权限头被截断时返回 401 拒绝访问。
 
     Args: client, sign_headers。
     """
@@ -107,7 +99,7 @@ async def test_truncated_permission_header_is_rejected(
 async def test_view_cannot_create_instance(
     client: httpx.AsyncClient, sign_headers: Callable[..., dict[str, str]]
 ) -> None:
-    """只读权限建不了实例。
+    """验证仅具只读权限无法创建实例。
 
     Args: client, sign_headers。
     """
@@ -121,7 +113,7 @@ async def test_view_cannot_create_instance(
 async def test_operate_cannot_create_instance(
     client: httpx.AsyncClient, sign_headers: Callable[..., dict[str, str]]
 ) -> None:
-    """起停权限不等于增删权限——它们是两档。
+    """验证仅具启停权限无法创建实例。
 
     Args: client, sign_headers。
     """
@@ -136,7 +128,7 @@ async def test_manage_can_create_instance(
     client: httpx.AsyncClient,
     sign_headers: Callable[..., dict[str, str]],
 ) -> None:
-    """管理权限可以建实例。
+    """验证管理权限可以创建实例。
 
     Args: client, sign_headers。
     """
@@ -151,7 +143,7 @@ async def test_manage_can_create_instance(
 async def test_view_can_list_instances(
     client: httpx.AsyncClient, sign_headers: Callable[..., dict[str, str]]
 ) -> None:
-    """只读权限可以列表。
+    """验证只读权限可以查询实例列表。
 
     Args: client, sign_headers。
     """
@@ -165,9 +157,7 @@ async def test_manage_alone_cannot_start_instance(
     client: httpx.AsyncClient,
     sign_headers: Callable[..., dict[str, str]],
 ) -> None:
-    """起停要的是 `opcua:operate`，`opcua:manage` 不顶用。
-
-    ⚠ 分档的意义就在这里：能改配置的人不自动获得对现场下指令的权限。
+    """验证仅具管理权限无法启动实例。
 
     Args: client, sign_headers。
     """

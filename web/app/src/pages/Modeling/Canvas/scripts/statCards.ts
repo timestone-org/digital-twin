@@ -3,38 +3,40 @@ import type { MetricSpace } from './metricBands'
 import { metricHintOf, labelOf, unitOf } from './metricBands'
 import { metricNumber, niceNumber } from './numbers'
 
-/** ② 区最多摆几张卡；再多要标注截断（规格 §3.2）。 */
-export const MAX_STAT_CARDS = 8
+export const MAX_STAT_CARDS = 8 // 指标卡最大展示数量
 
-/** 算不出来的指标写这四个字，不写 0（规格 §2-P4）。 */
-export const UNDEFINED_TEXT = '无定义'
+export const UNDEFINED_TEXT = '无定义' // 缺值指标的显示文案
 
-/** 要摆上去的一个指标。 */
+/** 待转换的单个指标项。 */
 export interface StatItem {
   key: string
-  /** ⚠ 留 null：算不出来的那一项显示成 0 是假数。 */
+  /** 指标数值；缺失时为空。 */
   value: number | null
-  /** 覆盖 `metricBands` 查出来的中文名；空串 = 用查出来的。 */
+  /** 自定义显示名称。 */
   label?: string | undefined
-  /** 已经排好版的读数（「12,480 行」这类）；给了就不再走 `niceNumber`。 */
+  /** 预格式化读数文本。 */
   text?: string | undefined
-  /** 指标的补充说明，比如「为什么这一项是无定义」。 */
+  /** 指标补充说明。 */
   hint?: string | undefined
 }
 
-/** 一张卡片摆出来的样子，模板里不再做判断。 */
+/** 指标卡展示视图数据。 */
 export interface StatCardView {
   key: string
   label: string
-  /** 读数正文，走 `DtDigits` 锁宽。 */
+  /** 格式化后的读数正文。 */
   text: string
   unit: string
   hint: string
-  /** 无定义的那几张：口径说明直接摊在卡片上，不藏进小问号。 */
+  /** 指标是否处于无定义状态。 */
   isUndefined: boolean
 }
 
-/** 一个读数印成什么。Args: item。 */
+/**
+ * 格式化单个指标的显示读数。
+ * @param item 指标项
+ * @param space 指标命名空间
+ */
 function textOf(item: StatItem, space: MetricSpace): string {
   if (item.text !== undefined && item.text !== '') return item.text
   if (item.value === null) return UNDEFINED_TEXT
@@ -43,6 +45,11 @@ function textOf(item: StatItem, space: MetricSpace): string {
     : metricNumber(item.key, item.value)
 }
 
+/**
+ * 将单个指标项转换为卡片视图。
+ * @param item 指标项
+ * @param space 指标命名空间
+ */
 function cardOf(item: StatItem, space: MetricSpace): StatCardView {
   const isUndefined = item.value === null && item.text === undefined
   const hint = item.hint || metricHintOf(item.key, space)
@@ -60,8 +67,9 @@ function cardOf(item: StatItem, space: MetricSpace): StatCardView {
 }
 
 /**
- * 一组指标折成卡片，超出上限的截掉——截断由 `statCardsMore` 明说。
- * Args: items, space。
+ * 将指标列表转换为上限内的卡片视图数组。
+ * @param items 指标项列表
+ * @param space 指标命名空间
  */
 export function statCardsOf(
   items: readonly StatItem[],
@@ -70,7 +78,10 @@ export function statCardsOf(
   return items.slice(0, MAX_STAT_CARDS).map((item) => cardOf(item, space))
 }
 
-/** 截断必须标注（规格 §2-P5）；没截时给空串。Args: items。 */
+/**
+ * 生成指标数量超出上限时的截断提示文案。
+ * @param items 指标项列表
+ */
 export function statCardsMore(items: readonly StatItem[]): string {
   if (items.length <= MAX_STAT_CARDS) return ''
   return `共 ${niceNumber(items.length)} 项，仅显示前 ${MAX_STAT_CARDS} 项`

@@ -1,9 +1,5 @@
 /**
- * @fileoverview 悬浮卡避让的 DOM 一侧：只挪「静止态透明」的卡片、按舞台缩放换算位移、
- * 箭头跟着对折并镜像、下次进入前复原。节点组件在进入时调用它那一条在 Twin2dNodeBox.spec。
- *
- * ⚠ happy-dom 没有排版引擎，矩形与 offsetHeight 一律手工钉；这里只验换算与挑选，
- * 真实观感靠浏览器里看。
+ * @fileoverview 验证悬浮卡避让逻辑对透明浮层的挑选、缩放位移换算、箭头镜像与复原行为。
  */
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -13,7 +9,7 @@ import {
 } from '../../src/render/hoverPopupFlip'
 import { pin } from '../../src/testing/layoutPin'
 
-/** 舞台 600 高、视口设计高 1200（缩放 0.5）里的一个节点与它的卡片和箭头。 */
+/** 构造包含舞台、视口、节点、悬浮卡、箭头与常显药丸的测试 DOM 结构。 */
 function buildStage(): {
   stage: HTMLElement
   node: HTMLElement
@@ -44,10 +40,8 @@ function buildStage(): {
   pin(stage, 0, 600)
   pin(viewport, 0, 600, 1200)
   pin(node, 500, 60)
-  // 卡片在节点下方 10px、屏幕高 80，越出舞台下沿 50
   pin(popup, 570, 80, 160)
   pin(arrow, 566, 8)
-  // 常显的药丸同样越界，但透明度是 1
   pin(pill, 570, 80)
   return { stage, node, popup, arrow, pill }
 }
@@ -56,28 +50,31 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证 flipHoverPopups 与 resetHoverPopups 的避让和复原行为。 */
 describe('flipHoverPopups', () => {
+  /** 验证越界悬浮卡翻转到节点上方并按舞台缩放换算位移。 */
   it('把越界的卡片翻到节点上方，位移按舞台缩放换回设计像素', () => {
     const { node, popup } = buildStage()
     flipHoverPopups(node)
-    // 屏幕位移 410 - 570 = -160，缩放 0.5 → 设计像素 -320
     expect(popup.style.getPropertyValue('translate')).toBe('0 -320px')
   })
 
+  /** 验证箭头随悬浮卡翻转进行对折位移与竖向镜像。 */
   it('箭头以卡片中线对折并竖向镜像', () => {
     const { node, arrow } = buildStage()
     flipHoverPopups(node)
-    // 卡片屏幕高 80，箭头相对上沿 -4、高 8 → 屏幕位移 80；卡片内部倍率 80/160 → 160
     expect(arrow.style.getPropertyValue('translate')).toBe('0 160px')
     expect(arrow.style.getPropertyValue('scale')).toBe('1 -1')
   })
 
+  /** 验证常显图元不参与悬浮卡避让位移。 */
   it('常显的图元不挪', () => {
     const { node, pill } = buildStage()
     flipHoverPopups(node)
     expect(pill.style.getPropertyValue('translate')).toBe('')
   })
 
+  /** 验证复原操作清除所有避让位移、镜像与标记。 */
   it('复原时摘掉全部挪动', () => {
     const { node, popup, arrow } = buildStage()
     flipHoverPopups(node)
@@ -87,6 +84,7 @@ describe('flipHoverPopups', () => {
     expect(node.querySelector('[data-t2-flipped]')).toBeNull()
   })
 
+  /** 验证节点不在舞台容器内时不执行避让位移。 */
   it('不在舞台里什么都不做', () => {
     const node = document.createElement('div')
     const popup = document.createElement('div')

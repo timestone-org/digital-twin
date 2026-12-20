@@ -1,6 +1,6 @@
-"""大屏面。
+"""提供大屏接口。
 
-读用 `dashboard:view`，建删用 `dashboard:manage`，改内容用 `dashboard:edit`。
+读需 `dashboard:view`，建删需 `dashboard:manage`，编辑需 `dashboard:edit`。
 """
 
 import uuid
@@ -58,7 +58,7 @@ async def list_dashboards(
     q: str | None = None,
     sort: str | None = None,
 ) -> ApiResponse[Page[DashboardSummaryOut]]:
-    """分页列出大屏，不带节点树。
+    """分页列出大屏摘要信息（不含节点树）。
 
     Args: session, page, _viewer, project_id, q, sort。
     """
@@ -81,7 +81,7 @@ async def create_dashboard(
     response: Response,
     write: ManageDep,
 ) -> ApiResponse[DashboardOut]:
-    """建大屏。支持 `Idempotency-Key`。
+    """创建大屏，支持 `Idempotency-Key` 幂等控制。
 
     Args: payload, session, response, write。
     """
@@ -104,7 +104,7 @@ async def create_dashboard(
 async def read_dashboard(
     dashboard_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[DashboardOut]:
-    """加载一张大屏，运行时与编辑器共用。
+    """加载指定大屏完整数据。
 
     Args: dashboard_id, session, _viewer。
     """
@@ -122,7 +122,7 @@ async def update_dashboard(
     session: SessionDep,
     _write: EditDep,
 ) -> ApiResponse[DashboardOut]:
-    """改大屏元数据。
+    """更新指定大屏元数据。
 
     Args: dashboard_id, payload, session, _write。
     """
@@ -140,7 +140,7 @@ async def update_dashboard(
 async def delete_dashboard(
     dashboard_id: uuid.UUID, session: SessionDep, _write: ManageDep
 ) -> Response:
-    """删大屏，节点与绑定一并消失。
+    """删除指定大屏及其节点与绑定。
 
     Args: dashboard_id, session, _write。
     """
@@ -159,7 +159,7 @@ async def replace_layout(
     session: SessionDep,
     write: EditDep,
 ) -> ApiResponse[DashboardOut]:
-    """整棵树替换，必带 `expected_version`。
+    """整树替换大屏布局，须携带 `expected_version`。
 
     Args: dashboard_id, payload, session, write。
     """
@@ -183,7 +183,7 @@ async def validate_dashboard(
     context: ContextDep,
     _viewer: ViewDep,
 ) -> ApiResponse[ValidationReportOut]:
-    """列出这张大屏上全部悬空引用，不改任何东西。
+    """自检大屏中的悬空引用，不修改数据。
 
     Args: dashboard_id, session, context, _viewer。
     """

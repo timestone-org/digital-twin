@@ -1,28 +1,24 @@
-/**
- * @fileoverview 这条 WebSocket 该拿什么去握手：登录态的 access token，还是
- * 一枚公开令牌（ADR-0021）。
- *
- * ⚠ 两种凭据各有自己的**标记**，且服务端只认「标记之后的那一个」这种固定形状。
- * 试探式的鉴权（先当 token 试、不行再当票据试）会让一次形状变化静默地走进
- * 另一条路径。
- * ⚠ 公开票据是模块级状态：一个应用同一时刻只连一条，而那条连接的授权在握手
- * 那一刻就定死了。
- */
+/** @fileoverview 管理实时连接握手所使用的认证令牌与公开访问票据。 */
 
 import {
   REALTIME_AUTH_SUBPROTOCOL,
   REALTIME_PUBLIC_SUBPROTOCOL,
 } from '@dt/contracts'
 
-/** 一次握手要报的两个子协议。 */
+/** 实时连接握手凭据。 */
 export interface RealtimeCredential {
+  /** 凭据类型标记。 */
   marker: string
+  /** 凭据内容。 */
   token: string
 }
 
 let ticket: string | null = null
 
-/** 空串与纯空白视为无票据，避免向 hub 发送空子协议触发 1008 永久拒绝。 */
+/**
+ * 规范化公开票据，将空字符串或纯空白视作无票据。
+ * @param raw 原始公开票据字符串
+ */
 function normalizeTicket(raw: string | null): string | null {
   if (raw === null) return null
   const trimmed = raw.trim()
@@ -30,8 +26,8 @@ function normalizeTicket(raw: string | null): string | null {
 }
 
 /**
- * 改用一枚公开令牌握手；传 null 或空白回到无公开票据状态。
- * @param next 公开令牌
+ * 设置或清除公开访问票据，返回状态是否发生变化。
+ * @param next 新的公开票据，传入 null 或空白表示清除
  */
 export function setPublicTicket(next: string | null): boolean {
   const normalized = normalizeTicket(next)
@@ -40,14 +36,14 @@ export function setPublicTicket(next: string | null): boolean {
   return true
 }
 
-/** 现在这条连接是不是走公开令牌。 */
+/** 判断当前是否已配置公开访问票据。 */
 export function hasPublicTicket(): boolean {
   return ticket !== null
 }
 
 /**
- * 当前该拿什么去握手；一样都没有时给 null（此时**不该**建连接）。
- * @param accessToken 登录态的访问令牌，没登录给 null
+ * 获取当前实时连接握手凭据，无可用凭据时返回 null。
+ * @param accessToken 当前登录态访问令牌
  */
 export function currentCredential(
   accessToken: string | null,

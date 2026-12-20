@@ -1,8 +1,5 @@
 /**
- * @fileoverview 绑定求值：`BindingView[]` → 注入渲染组件的 `values`。**纯函数**，
- * 清单绑定槽与「读一条绑定」的能力都由调用方注入，本文件不查任何注册表、不发任何请求。
- * ⚠ 它也不认识来源种类：派生槽由 `computeJson` 这条**声明**认出来，
- * 加一种来源不必碰这里（docs/DASHBOARD_DESIGN.md §5.5）。
+ * @fileoverview 模块绑定求值器，将节点绑定列表通过注入的读取器求值并转换后输出为组件值对象、逐槽元信息及状态计数。
  */
 import type {
   BindingView,
@@ -12,50 +9,34 @@ import type {
   ModuleSlotMeta,
 } from '@dt/contracts'
 
-/**
- * 一条绑定当前的取数结果。
- * ⚠ 没有「空」这一档：取不到就说取不到，空值冒充「这段时间没数据」正是本设计
- * 要消灭的静默故障（DASHBOARD_DESIGN §4.3）。
- */
+/** 单条绑定的读取结果联合类型。 */
 export type BindingSlot =
   | {
       state: 'ok'
       value: unknown
-      /**
-       * 采样或台账桶起点，UTC 毫秒。
-       * ⚠ 历史序列的时刻只在 points 里；HTTP 标量必须同时声明
-       * dependsOnRealtime=false，避免通道断开时误判过期。
-       */
+      /** 采样或统计桶时间戳（UTC 毫秒）。 */
       timestampMs?: number
-      /** HTTP 台账标量带时刻，但不随实时通道断开而过期。 */
+      /** 是否随实时通道断开而标记陈旧。 */
       dependsOnRealtime?: boolean
-      /**
-       * 时序槽的历史序列，按时刻升序。
-       * ⚠ 缺席 ≠ 空序列：取不到就让 `state` 落 `error`，缺席时这一格一个点
-       * 都不注入。空数组是「取到了，窗内确实没数据」，两者在屏上要长得不一样。
-       */
+      /** 历史数据点序列。 */
       points?: readonly HistoryPoint[]
-      /** 窗内还有更多点，只取回了上限那一批。 */
+      /** 历史序列是否被截断。 */
       isTruncated?: boolean
-      /**
-       * 触顶砍掉的是哪一头。
-       * ⚠ 必须跟着 `isTruncated` 一路透到模块：两个读侧砍的方向相反，
-       * 模块只拿得到「截断了」这一位时就只写得出一句通用的话。
-       */
+      /** 历史序列截断方向。 */
       truncatedSide?: 'early' | 'late'
-      /** 值来自降级路径。 */
+      /** 当前值是否来自陈旧降级结果。 */
       isStale?: boolean
     }
-  /** 还没有首帧。 */
+  /** 尚未收到首帧数据。 */
   | { state: 'pending' }
-  /** 取不到，且说得出为什么。 */
+  /** 读取失败及错误说明。 */
   | { state: 'error'; message: string }
 
 /**
- * 读一条绑定当前值的注入口——运行态的取数全部从这里进来。
- * @param binding 要读的绑定
- * @param siblings 同节点内已求值的槽，键是 `fieldKey`，供派生槽运算
- * @param siblingSlots 同节点内已求值槽的状态元信息，供派生槽透传失败、等待与陈旧状态
+ * 读取单条绑定当前值的函数类型。
+ * @param binding 目标绑定定义
+ * @param siblings 同节点已求值槽的展示值映射
+ * @param siblingSlots 同节点已求值槽的元信息映射
  */
 export type BindingValueReader = (
   binding: BindingView,
@@ -63,58 +44,51 @@ export type BindingValueReader = (
   siblingSlots?: Readonly<Record<string, ModuleSlotMeta>>,
 ) => BindingSlot
 
-/** 各档槽的计数。模块状态只看这些数，不看来源种类。 */
+/** 模块各档绑定槽的数量统计。 */
 export interface ModuleValuesTally {
-  /** 配了来源的绑定数。 */
+  /** 已配置绑定总数。 */
   bound: number
-  /** 取到了非空值。 */
+  /** 成功取得非空值的槽数量。 */
   ok: number
-  /**
-   * 取到了非空值、且带采样时刻的槽数。
-   * ⚠ 这不是「哪种来源」——本文件仍对来源无感知：带采样时刻就是「有人在往这条
-   * 槽里推值」，通道一断它们就全成了最后已知值，`stale` 一档据此推。
-   */
+  /** 带实时采样依赖且取得非空值的槽数量。 */
   sampled: number
-  /** 取到了，但值是空。 */
+  /** 读取成功但值为空的槽数量。 */
   empty: number
-  /** 还在等首帧。 */
+  /** 等待首帧数据的槽数量。 */
   pending: number
-  /** 取不到。 */
+  /** 读取失败的槽数量。 */
   error: number
 }
 
-/** 一次求值的全部产物。 */
+/** 模块一次绑定求值的输出结果。 */
 export interface ModuleValues {
-  /** 注入组件的 `values`，键是 `BindingSpec.key`，数组槽展开成行数组。 */
+  /** 传递给模块的渲染值对象。 */
   values: Record<string, unknown>
-  /** 逐槽的失败原因，键是 `fieldKey`。 */
+  /** 各失败槽对应的错误信息映射。 */
   errors: Record<string, string>
-  /**
-   * 逐槽的取数结论，键是 `fieldKey`。
-   * ⚠ 只有**配过来源**的槽在这里有键：没配的槽压根不是一条绑定，
-   * 「这一格没接数据源」与「接了但取不到」因此靠键在不在分得开。
-   */
+  /** 已配置槽的元信息映射。 */
   slots: Record<string, ModuleSlotMeta>
   tally: ModuleValuesTally
-  /** 这批值里最新的采样时刻，UTC 毫秒；一个都没有则 null。 */
+  /** 所有结果中最新的采样时间戳，无则返回 null。 */
   valueTimeMs: number | null
 }
 
+/** 模块绑定求值的输入参数。 */
 export interface ModuleValuesInput {
-  /** 模块清单声明的绑定槽（注入，不查注册表）。 */
+  /** 模块清单声明的绑定槽列表。 */
   specs: readonly BindingSpec[]
-  /** 该节点的全部绑定。 */
+  /** 节点已配置的绑定列表。 */
   bindings: readonly BindingView[]
   read: BindingValueReader
 }
 
-/** 派生绑定的输入互相引用、收敛不了时的原因。 */
-const CYCLE_MESSAGE = '派生绑定的输入成环，收敛不了'
+const CYCLE_MESSAGE = '派生绑定的输入成环，收敛不了' // 派生绑定循环依赖错误提示
 
-/** 数组槽的 `fieldKey`：`rows[0]` 或 `rows[0].value`。 */
+// 数组槽位键格式匹配正则
 const ARRAY_FIELD_KEY =
   /^(?<key>[A-Za-z_$][\w$-]*)\[(?<index>\d+)\](?:\.(?<sub>[A-Za-z_$][\w$-]*))?$/
 
+/** 绑定求值过程中的累计状态对象。 */
 interface EvaluationState {
   values: Record<string, unknown>
   errors: Record<string, string>
@@ -124,19 +98,27 @@ interface EvaluationState {
   valueTimeMs: number | null
 }
 
+/**
+ * 判断未知值是否为数组。
+ * @param value 待判断的值
+ */
 function isUnknownArray(value: unknown): value is unknown[] {
   return Array.isArray(value)
 }
 
+/**
+ * 判断未知值是否为普通键值对象。
+ * @param value 待判断的值
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**
- * 按 `fieldKey` 把值放进 values：普通键直写，数组槽展开回 `rows[0].value`。
- * @param values 注入袋
- * @param fieldKey 绑定的槽键
- * @param value 求值结果
+ * 按槽键路径将值写入目标值对象，支持数组行与子槽位路径。
+ * @param values 目标值对象
+ * @param fieldKey 绑定槽键路径
+ * @param value 待写入的值
  */
 export function injectFieldValue(
   values: Record<string, unknown>,
@@ -157,6 +139,11 @@ export function injectFieldValue(
   else ensureRow(rows, at)[sub] = value
 }
 
+/**
+ * 获取或初始化目标对象上指定键对应的数组。
+ * @param bag 目标对象
+ * @param key 数组字段键名
+ */
 function ensureArray(bag: Record<string, unknown>, key: string): unknown[] {
   const current = bag[key]
   if (isUnknownArray(current)) return current
@@ -165,6 +152,11 @@ function ensureArray(bag: Record<string, unknown>, key: string): unknown[] {
   return created
 }
 
+/**
+ * 获取或初始化数组指定下标处的行对象。
+ * @param rows 目标数组
+ * @param index 行下标
+ */
 function ensureRow(rows: unknown[], index: number): Record<string, unknown> {
   const current = rows[index]
   if (isRecord(current)) return current
@@ -174,14 +166,8 @@ function ensureRow(rows: unknown[], index: number): Record<string, unknown> {
 }
 
 /**
- * 时序槽的伴生序列键：`rows[0].series` → 同一行的 `rows[0].seriesPoints`。
- * 不是数组行子槽的槽键给 `undefined`。
- *
- * ⚠ 序列只能落在行内，顶层槽一律不注入：`manifests.contract.spec.ts` 那条
- * 「绑定槽键两侧逐一对上」按模块目录扫 `values.<键>` 并要求与清单声明的槽键
- * 逐一相等，顶层槽 `foo` 的伴生键 `fooPoints` 会被判成暗键、当场红；行对象
- * 里的键不参与那次扫描。
- * @param fieldKey 绑定的槽键
+ * 获取数组行子槽对应的伴生历史序列槽键名，非数组子槽返回 undefined。
+ * @param fieldKey 绑定槽键路径
  */
 export function pointsFieldKeyOf(fieldKey: string): string | undefined {
   const groups = ARRAY_FIELD_KEY.exec(fieldKey)?.groups
@@ -189,9 +175,9 @@ export function pointsFieldKeyOf(fieldKey: string): string | undefined {
 }
 
 /**
- * 找 `fieldKey` 对应的绑定槽声明，数组槽落到行内子槽上。
- * @param specs 模块清单声明的绑定槽
- * @param fieldKey 绑定的槽键
+ * 根据绑定槽键路径查找对应的绑定槽声明。
+ * @param specs 模块清单声明的绑定槽列表
+ * @param fieldKey 绑定槽键路径
  */
 export function resolveBindingSpec(
   specs: readonly BindingSpec[],
@@ -205,10 +191,9 @@ export function resolveBindingSpec(
 }
 
 /**
- * 定值变换：先乘后加再取整。
- * ⚠ 只作用于真正的 `number`：精确小数从后端是字符串，`Number(v)` 之后再算是有损的。
- * @param value 取到的原值
- * @param transform 绑定上的变换；没有则原样返回
+ * 对数值应用绑定的缩放、偏移与舍入变换。
+ * @param value 原始绑定值
+ * @param transform 数值变换配置
  */
 export function applyBindingTransform(
   value: unknown,
@@ -226,12 +211,9 @@ export function applyBindingTransform(
 }
 
 /**
- * 逐点跑同一份定值变换。
- * ⚠ 序列必须跟着标量一起换算：配了 `scale: 0.001` 的系列只换末值不换曲线，
- * 得到的是「Y 轴与曲线是帕、末值与提示框是千帕」，差三个数量级且零报错。
- * `applyEnumMap` 反过来对数值序列没有意义，不跑。
- * @param points 取回的原始序列
- * @param transform 绑定上的变换；没有则原样返回同一个数组
+ * 对历史序列的每个数据点应用定值变换。
+ * @param points 原始历史数据点列表
+ * @param transform 数值变换配置
  */
 function transformPoints(
   points: readonly HistoryPoint[],
@@ -245,9 +227,9 @@ function transformPoints(
 }
 
 /**
- * enum 槽的数值 → 清单声明的语义值；映射里没有的数值原样保留。
- * @param value 定值变换之后的取值
- * @param spec 这条绑定的槽声明；没有则原样返回
+ * 按绑定槽声明的枚举映射将数值转换为展示语义值。
+ * @param value 变换后的绑定值
+ * @param spec 绑定槽声明
  */
 export function applyEnumMap(
   value: unknown,
@@ -255,11 +237,15 @@ export function applyEnumMap(
 ): unknown {
   const enumMap = spec?.enumMap
   if (enumMap === undefined || typeof value !== 'number') return value
-  // ⚠ 显式转字符串：映射的键来自 JSON，永远是字符串
   return enumMap[String(value)] ?? value
 }
 
-/** 将原始绑定值转换为渲染值；Args: value, binding, spec。 */
+/**
+ * 将原始绑定值经定值变换与枚举映射转换为最终渲染值。
+ * @param value 原始绑定值
+ * @param binding 绑定配置对象
+ * @param spec 绑定槽声明
+ */
 export function bindingDisplayValue(
   value: unknown,
   binding: BindingView,
@@ -269,8 +255,8 @@ export function bindingDisplayValue(
 }
 
 /**
- * 求一个模块实例的全部绑定。
- * @param input 绑定槽声明、绑定列表与注入的读取器
+ * 执行模块全部普通绑定与派生绑定的求值与汇总。
+ * @param input 求值输入参数
  */
 export function computeModuleValues(input: ModuleValuesInput): ModuleValues {
   const state: EvaluationState = {
@@ -296,7 +282,12 @@ export function computeModuleValues(input: ModuleValuesInput): ModuleValues {
   }
 }
 
-/** 读一条绑定并把结果记进各档计数。 */
+/**
+ * 读取并求值单条绑定，同时更新累计结果与统计计数。
+ * @param binding 目标绑定配置
+ * @param input 求值输入参数
+ * @param state 求值累计状态
+ */
 function resolveBinding(
   binding: BindingView,
   input: ModuleValuesInput,
@@ -334,7 +325,12 @@ function resolveBinding(
   injectFieldValue(state.values, binding.fieldKey, value)
 }
 
-/** 派生值继承输入最早的采样时刻与陈旧标记，保留读取器的其余结论。 */
+/**
+ * 为派生绑定合并其输入槽的时间戳、陈旧标记与实时依赖元信息。
+ * @param binding 目标绑定配置
+ * @param slot 读取器返回的绑定结果
+ * @param siblings 同节点已求值槽的元信息映射
+ */
 function withInputMetadata(
   binding: BindingView,
   slot: BindingSlot,
@@ -359,7 +355,12 @@ function withInputMetadata(
   }
 }
 
-/** 任何实时输入都会使派生值依赖通道，纯 HTTP 输入保留 false。 */
+/**
+ * 汇总派生绑定及其输入槽的实时通道依赖标志。
+ * @param slot 读取器返回的成功结果
+ * @param inputs 派生绑定的输入槽键列表
+ * @param siblings 同节点已求值槽的元信息映射
+ */
 function realtimeDependencyOf(
   slot: Extract<BindingSlot, { state: 'ok' }>,
   inputs: readonly string[],
@@ -375,7 +376,11 @@ function realtimeDependencyOf(
   return dependency
 }
 
-/** 取已有采样时刻中的最早值，两侧都缺席时仍缺席。 */
+/**
+ * 返回两个可选时间戳中的较早值。
+ * @param left 左侧时间戳
+ * @param right 右侧时间戳
+ */
 function earlierTimestamp(
   left: number | undefined,
   right: number | undefined,
@@ -385,11 +390,8 @@ function earlierTimestamp(
 }
 
 /**
- * `ok` 档的逐槽结论。可选的三样一律「有才写」——缺席与显式 `undefined`
- * 在读侧不是一回事。
- * ⚠ 逐槽各带各的时刻：整块只留最新的那一个，而多点位模块里「哪一格不动了」
- * 正是要靠各自的时刻才看得出来。
- * @param slot 读取器给出的 `ok` 结果
+ * 提取成功绑定结果对应的槽元信息对象。
+ * @param slot 成功状态的绑定读取结果
  */
 function okSlotMeta(
   slot: Extract<BindingSlot, { state: 'ok' }>,
@@ -411,10 +413,10 @@ function okSlotMeta(
 }
 
 /**
- * 把序列注入到同一行的伴生键上，逐点跑绑定自己的定值变换。
- * @param values 注入袋
- * @param binding 这条绑定，变换与槽键都从它来
- * @param points 读取器给出的序列；缺席就一个点都不写
+ * 将变换后的历史序列写入对应的伴生槽键。
+ * @param values 目标值对象
+ * @param binding 目标绑定配置
+ * @param points 原始历史序列
  */
 function injectPoints(
   values: Record<string, unknown>,
@@ -427,6 +429,11 @@ function injectPoints(
   injectFieldValue(values, key, transformPoints(points, binding.transformJson))
 }
 
+/**
+ * 更新累计状态中的最新采样时间戳。
+ * @param state 求值累计状态
+ * @param timestampMs 当前绑定的采样时间戳
+ */
 function noteTimestamp(
   state: EvaluationState,
   timestampMs: number | undefined,
@@ -439,8 +446,10 @@ function noteTimestamp(
 }
 
 /**
- * 迭代求解派生槽：每一轮解掉输入已就绪的那些，直到没有进展。
- * 派生槽可以引用派生槽，所以不能一遍过；剩下的就是成环。
+ * 按依赖就绪顺序迭代求解派生绑定，并将无法收敛的项标记为成环错误。
+ * @param derived 待求解的派生绑定列表
+ * @param input 求值输入参数
+ * @param state 求值累计状态
  */
 function resolveDerived(
   derived: readonly BindingView[],
@@ -466,6 +475,11 @@ function resolveDerived(
   for (const binding of pending) reportCycle(binding, state)
 }
 
+/**
+ * 判断派生绑定是否仍依赖尚未求解的同节点槽。
+ * @param binding 派生绑定配置
+ * @param unresolved 未求解的槽键集合
+ */
 function waitsForSibling(
   binding: BindingView,
   unresolved: ReadonlySet<string>,
@@ -473,7 +487,11 @@ function waitsForSibling(
   return (binding.computeJson?.inputs ?? []).some((key) => unresolved.has(key))
 }
 
-/** 成环的槽诚实给 null，并把原因写进 errors——空着看上去和「本来就没值」一样。 */
+/**
+ * 将成环的派生绑定记录为错误并写入空值。
+ * @param binding 成环的派生绑定配置
+ * @param state 求值累计状态
+ */
 function reportCycle(binding: BindingView, state: EvaluationState): void {
   state.tally.bound += 1
   state.tally.error += 1

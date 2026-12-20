@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * @fileoverview 样式工作台的按槽模拟抽屉：按每个数据槽分别拉动数值滑杆、切换枚举/布尔
- * 或一键置空，并实时回显派生槽计算结果，方便验证多槽排版与阈值变体。
+ * @fileoverview 节点样式工作台的按槽模拟抽屉，支持按数据槽调整数值、切换枚举或布尔值、
+ * 置空测试并实时查看派生槽计算结果。
  */
 import { formatSlotValue } from '@dt/twin2d'
 import type { Twin2dSlot } from '@dt/twin2d'
@@ -11,7 +11,8 @@ import { computed } from 'vue'
 import { defaultSlotSimValue } from '../scripts/stylePreview'
 import type { Twin2dPreviewShot } from '../scripts/stylePreview'
 
-const DEFAULT_MAX = 120
+const DEFAULT_MAX = 120 // 数值模拟滑杆默认最大值
+// 布尔槽模拟下拉选项
 const BOOL_OPTIONS = [
   { value: '1', label: '1 · 开' },
   { value: '0', label: '0 · 关' },
@@ -37,6 +38,10 @@ const derivedSlots = computed(() =>
 )
 const overrideCount = computed(() => Object.keys(props.overrides).length)
 
+/**
+ * 获取指定数据槽当前生效的模拟值。
+ * @param slot 数据槽定义
+ */
 function currentValue(slot: Twin2dSlot): unknown {
   if (Object.hasOwn(props.overrides, slot.key)) {
     return props.overrides[slot.key] ?? null
@@ -44,16 +49,28 @@ function currentValue(slot: Twin2dSlot): unknown {
   return defaultSlotSimValue(slot, props.sample)
 }
 
+/**
+ * 将指定数据槽当前模拟值转换为有限数值。
+ * @param slot 数据槽定义
+ */
 function numericOf(slot: Twin2dSlot): number | undefined {
   const value = currentValue(slot)
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
+/**
+ * 计算指定数值数据槽模拟滑杆的上限值。
+ * @param slot 数据槽定义
+ */
 function sliderMaxOf(slot: Twin2dSlot): number {
   const value = numericOf(slot) ?? 0
   return value > DEFAULT_MAX ? Math.ceil(value / 20) * 20 : DEFAULT_MAX
 }
 
+/**
+ * 生成指定数据槽枚举模拟下拉选项。
+ * @param slot 数据槽定义
+ */
 function enumOptionsOf(slot: Twin2dSlot) {
   return Object.entries(slot.enumMap).map(([key, label]) => ({
     value: key,
@@ -61,14 +78,27 @@ function enumOptionsOf(slot: Twin2dSlot) {
   }))
 }
 
+/**
+ * 判断数据槽是否配置了枚举映射。
+ * @param slot 数据槽定义
+ */
 function hasEnum(slot: Twin2dSlot): boolean {
   return Object.keys(slot.enumMap).length > 0
 }
 
+/**
+ * 写入指定数据槽的模拟覆盖值。
+ * @param key 数据槽键名
+ * @param value 模拟值
+ */
 function setSlotValue(key: string, value: unknown): void {
   emit('update:overrides', { ...props.overrides, [key]: value })
 }
 
+/**
+ * 切换指定数据槽的置空模拟状态。
+ * @param slot 数据槽定义
+ */
 function toggleNull(slot: Twin2dSlot): void {
   const isNull = currentValue(slot) === null
   if (!isNull) {
@@ -81,11 +111,21 @@ function toggleNull(slot: Twin2dSlot): void {
   emit('update:overrides', rest)
 }
 
+/**
+ * 处理枚举或布尔模拟下拉选项变更。
+ * @param slot 数据槽定义
+ * @param raw 选中的原始字符串值
+ */
 function onEnumChange(slot: Twin2dSlot, raw: string): void {
   const asNum = Number(raw)
   setSlotValue(slot.key, Number.isFinite(asNum) && raw !== '' ? asNum : raw)
 }
 
+/**
+ * 处理数值模拟滑杆输入事件。
+ * @param slot 数据槽定义
+ * @param event 输入事件对象
+ */
 function onRangeInput(slot: Twin2dSlot, event: Event): void {
   const input = event.target
   if (!(input instanceof HTMLInputElement)) return
@@ -93,10 +133,19 @@ function onRangeInput(slot: Twin2dSlot, event: Event): void {
   if (Number.isFinite(next)) setSlotValue(slot.key, next)
 }
 
+/**
+ * 处理数值模拟输入框变更。
+ * @param slot 数据槽定义
+ * @param next 新的数值或空值
+ */
 function onNumberChange(slot: Twin2dSlot, next: number | undefined): void {
   setSlotValue(slot.key, next ?? null)
 }
 
+/**
+ * 获取派生数据槽当前模拟读数的展示文本。
+ * @param slot 派生数据槽定义
+ */
 function derivedText(slot: Twin2dSlot): string {
   const read = props.shot?.readSlot(slot.key)
   if (read === null || read === undefined) return slot.placeholder || '—'

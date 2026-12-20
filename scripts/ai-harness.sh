@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# AI 服务离线回归。只连接本次启动的 PostgreSQL 和 Redis。
+# 运行 AI 服务离线回归校验，覆盖全量与无 AI 两种模式。
 set -euo pipefail
-mode=${1:-full}
+mode=${1:-full} # 运行模式：full 或 --no-ai。
 if [[ $# -gt 1 || ( "$mode" != full && "$mode" != --no-ai ) ]]; then
   echo "用法: bash scripts/ai-harness.sh [--no-ai]" >&2
   exit 2
 fi
-root=$(git rev-parse --show-toplevel)
+root=$(git rev-parse --show-toplevel) # 仓库根目录。
 cd "$root"
 uv sync --project server --all-packages --frozen
-python="$root/server/.venv/bin/python"
-reports=$(mktemp -d "${TMPDIR:-/tmp}/dt-ai-harness.XXXXXXXX")
+python="$root/server/.venv/bin/python" # 服务端 Python 解释器路径。
+reports=$(mktemp -d "${TMPDIR:-/tmp}/dt-ai-harness.XXXXXXXX") # 日志与测试报告临时目录。
 printf '验收日志和 JUnit 报告保存在 %s\n' "$reports"
-database=''
-redis=''
+database='' # 临时数据库容器 ID。
+redis='' # 临时缓存容器 ID。
+# 停止并清理本次启动的临时数据库与缓存容器。
 stop_fixtures() {
   local status=$?
   if [[ -n "$redis" ]]; then docker stop "$redis" >/dev/null 2>&1 || true; fi
@@ -22,39 +23,39 @@ stop_fixtures() {
 }
 trap stop_fixtures EXIT
 trap 'exit 130' INT TERM
-# 随机端口只发布到本机，不读项目的 Compose 环境，不使用已有卷。
-pg_image=timescale/timescaledb:2.17.2-pg16
+pg_image=timescale/timescaledb:2.17.2-pg16 # 数据库容器镜像。
 if [[ "$mode" == --no-ai ]]; then
   pg_image=$(awk '/^  postgres:$/ {db=1; next} db && $1=="image:" {print $2; exit}' docker/compose.without_ai.yml)
   [[ "$pg_image" == timescale/timescaledb:*@sha256:* ]]
 fi
-password=$("$python" -c 'import secrets; print(secrets.token_hex(24))')
+password=$("$python" -c 'import secrets; print(secrets.token_hex(24))') # 临时环境随机凭证。
 database=$(docker run -d --rm -p 127.0.0.1::5432 \
   -e POSTGRES_USER=fixture -e POSTGRES_PASSWORD="$password" \
   -e POSTGRES_DB=ai_harness "$pg_image")
 redis=$(docker run -d --rm -p 127.0.0.1::6379 redis:7.4-alpine)
-pg_address=$(docker port "$database" 5432/tcp)
-redis_address=$(docker port "$redis" 6379/tcp)
+pg_address=$(docker port "$database" 5432/tcp) # 数据库映射地址。
+redis_address=$(docker port "$redis" 6379/tcp) # 缓存映射地址。
 [[ "$pg_address" =~ ^127\.0\.0\.1:[0-9]+$ && "$redis_address" =~ ^127\.0\.0\.1:[0-9]+$ ]]
-pg_port=${pg_address##*:}
-redis_port=${redis_address##*:}
-# 在空目录启动子进程，避免 Settings 加载开发机的 .env。
+pg_port=${pg_address##*:} # 数据库本机端口。
+redis_port=${redis_address##*:} # 缓存本机端口。
 cd "$reports"
 export PATH="$root/server/.venv/bin:$PATH"
+# 在隔离环境中执行指定命令。
 run_fixture() {
   env -i "PATH=$PATH" "HOME=$HOME" "LANG=${LANG:-en_US.UTF-8}" \
     "PYTHONPATH=$root/scripts:$root/scripts/gates:$root/server" \
     "${fixture_env[@]}" "$@"
 }
+# 回归环境共享变量。
 fixture_env=(
   PLATFORM_SQLSERVER_HOST=sql.invalid PLATFORM_SQLSERVER_DATABASE=test
   PLATFORM_SQLSERVER_USER=test PLATFORM_SQLSERVER_PASSWORD="$password"
   PLATFORM_COLLECT_CREDENTIAL_SECRET="$password"
   PLATFORM_POSTGRES_STATEMENT_TIMEOUT_MS=10000
 )
-owners=(PLATFORM COLLECT REALTIME AUTH)
-stores=(PLATFORM)
-units=(platform-server collector-server realtime-hub)
+owners=(PLATFORM COLLECT REALTIME AUTH) # 需配置数据库与缓存的服务前缀。
+stores=(PLATFORM) # 需配置对象存储的服务前缀。
+units=(platform-server collector-server realtime-hub) # 需执行迁移的服务单元。
 if [[ "$mode" == --no-ai ]]; then
   fixture_env+=(PLATFORM_AI_BASE_URL=null)
 else
@@ -82,7 +83,7 @@ fixture_env+=("REALTIME_JWT_SECRET=$password" "AUTH_JWT_SECRET=$password" "AUTH_
 run_fixture "$python" "$root/scripts/wait_for_deps.py" \
   "postgresql+asyncpg://fixture:$password@127.0.0.1:$pg_port/ai_harness" \
   "redis://127.0.0.1:$redis_port/0"
-services="$root/server/services"
+services="$root/server/services" # 服务端服务目录根路径。
 for unit in "${units[@]}"; do
   mkdir -p "$reports/$unit"
   ln -s "$services/$unit/migrations" "$reports/$unit/migrations"
@@ -91,6 +92,7 @@ for unit in "${units[@]}"; do
     run_fixture "$python" -m alembic -c "$services/$unit/alembic.ini" upgrade head
   )
 done
+# 执行指定测试套件并校验运行结果。
 run_suite() {
   local name=$1
   shift
@@ -99,12 +101,14 @@ run_suite() {
   run_fixture "$python" "$root/scripts/gates/check_pytest_run.py" \
     "$reports/$name.xml" "$reports/$name.log"
 }
-platform="$services/platform-server/tests"
+platform="$services/platform-server/tests" # 平台服务测试目录。
 run_fixture "$python" "$services/platform-server/scripts/export_openapi.py" --check
+# 无 AI 模式下的点位测试集合。
 point_tests=("$platform/integration/collect/test_point_no_ai.py"
   "$platform/integration/collect/test_point_semantic.py"
   "$platform/integration/collect/test_point_search_limits.py"
   "$platform/integration/collect/test_point_search_timeouts.py")
+# 校验无 AI 模式下未创建 AI 相关 schema 与扩展。
 assert_no_ai_schema() {
   local dependencies
   dependencies=$(docker exec "$database" psql -U fixture -d ai_harness -At -v ON_ERROR_STOP=1 -c \
@@ -126,7 +130,7 @@ fi
 run_suite platform "$platform/unit/test_ai_client.py" "$platform/unit/test_point_index_worker.py" \
   "$platform/unit/test_worker_wiring.py" "$platform/integration/test_ai_gateway.py" "${point_tests[@]}"
 if [[ "$mode" == --no-ai ]]; then assert_no_ai_schema; fi
-auth="$services/auth-server/tests/contract"
+auth="$services/auth-server/tests/contract" # 认证服务契约测试目录。
 run_suite auth "$auth/test_edge_gateway.py" "$auth/test_knowledge_route_matrix.py" \
   "$auth/test_llm_route_matrix.py" "$auth/test_modeling_workflow_routes.py"
 run_suite deploy "$root/server/deploy/tests" "$root/scripts/gates/tests/test_no_ai_compose.py" \

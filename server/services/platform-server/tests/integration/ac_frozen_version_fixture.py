@@ -1,4 +1,4 @@
-"""为点位和路由测试提供确定的冻结工作流；训练另由真实运行集成测试覆盖。"""
+"""为点位与路由测试提供固定的冻结工作流版本夹具。"""
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +20,10 @@ async def seed_workflow_version(
     *,
     feature: str = "hour_sin",
 ) -> None:
+    """为测试模型写入全局与指定机组的工作流绑定记录。
+
+    Args: session, model, fingerprint, running_set, feature。
+    """
     for serial in (None, running_set[0]):
         version = await _version(session, model, fingerprint, serial, feature)
         session.add(
@@ -41,6 +45,10 @@ async def _version(
     serial: str | None,
     feature: str,
 ) -> ModelingModelVersion:
+    """创建并返回一条已成功的模型运行与冻结版本记录。
+
+    Args: session, model, fingerprint, serial, feature。
+    """
     run = ModelingRun(
         pipeline_id=model.training_pipeline_id,
         status="succeeded",
@@ -77,6 +85,10 @@ async def _version(
 def _serving(
     model: AcModel, fingerprint: str, serial: str | None, feature: str
 ) -> dict[str, object]:
+    """构造冻结工作流版本的推理服务描述字典。
+
+    Args: model, fingerprint, serial, feature。
+    """
     source = {
         "kind": "hvac_startup",
         "room_id": str(model.room_id),

@@ -11,11 +11,13 @@ import {
   ModelingBatchSkipped,
 } from '@/pages/Modeling/scripts/modelingBatch'
 
+/** 测试用表格行数据结构。 */
 interface Row {
   id: string
   name: string
 }
-const wrappers: ReturnType<typeof mount>[] = []
+const wrappers: ReturnType<typeof mount>[] = [] // 已挂载的测试宿主列表
+/** 挂载使用建模批量操作组合函数的测试宿主组件。 */
 function host() {
   const rows = ref<Row[]>([
     { id: 'a', name: '甲' },
@@ -25,6 +27,7 @@ function host() {
   let result: ReturnType<typeof useModelingBatch<Row>> | undefined
   const wrapper = mount(
     defineComponent({
+      /** 初始化批量操作状态并返回空渲染函数。 */
       setup() {
         result = useModelingBatch(
           () => rows.value,
@@ -39,6 +42,10 @@ function host() {
   if (!result) throw new Error('未创建批量状态')
   return { batch: result, rows, scope, wrapper }
 }
+/**
+ * 构造测试用批量操作配置对象。
+ * @param action 单行异步执行回调
+ */
 function operation(
   action: ModelingBatchAction<Row>['action'],
 ): ModelingBatchAction<Row> {
@@ -51,6 +58,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证批次完成后变更范围仍保留完整结果与失败原因。 */
 it('批次结束后末页修正或重新检索仍保留完整结果，避免失败原因随翻页消失', async () => {
   const { batch, scope } = host()
   batch.selectedIds.value = ['a', 'b']
@@ -75,6 +83,7 @@ it('批次结束后末页修正或重新检索仍保留完整结果，避免失�
   expect(batch.state.value.total).toBe(2)
 })
 
+/** 验证空选择或取消确认时不提交并防止重复触发。 */
 it('没有选择或用户取消时不提交，确认时冻结目标并防重复提交', async () => {
   const { batch } = host()
   const action = vi.fn(async () => {})
@@ -100,6 +109,7 @@ it('没有选择或用户取消时不提交，确认时冻结目标并防重复�
   expect(batch.selectedIds.value).toEqual(['a', 'b'])
 })
 
+/** 验证部分成功时仅移除成功项并保留失败项及原因。 */
 it('成功项移出选择，失败项及其具体原因保留', async () => {
   const { batch } = host()
   batch.selectedIds.value = ['a', 'b']
@@ -116,6 +126,7 @@ it('成功项移出选择，失败项及其具体原因保留', async () => {
   expect(batch.canRun.value).toBe(true)
 })
 
+/** 验证出现未知结果时阻塞重试直至显式清除选择。 */
 it('未知结果不会允许直接重试，清除选择后才开始新批次', async () => {
   const { batch } = host()
   batch.selectedIds.value = ['a', 'b']
@@ -131,6 +142,7 @@ it('未知结果不会允许直接重试，清除选择后才开始新批次', a
   expect(batch.isBlocked.value).toBe(false)
 })
 
+/** 验证列表刷新仅剔除失效项而切换范围清空全量选择。 */
 it('刷新仅裁剪已消失的项，改变分页筛选清空整个选择', async () => {
   const { batch, rows, scope } = host()
   batch.selectedIds.value = ['a', 'b']
@@ -142,6 +154,7 @@ it('刷新仅裁剪已消失的项，改变分页筛选清空整个选择', asyn
   expect(batch.selectedCount.value).toBe(0)
 })
 
+/** 验证读取阶段切换范围或卸载时中止读取并跳过写入。 */
 it.each(['unmount', 'filter'])(
   '读取中%s会中止读取且不写入旧对象',
   async (kind) => {
@@ -176,6 +189,7 @@ it.each(['unmount', 'filter'])(
   },
 )
 
+/** 验证手动停止不中断在途请求但阻止提交后续项。 */
 it('手动停止不撤销已提交请求，也不提交下一项', async () => {
   const { batch } = host()
   batch.selectedIds.value = ['a', 'b']
@@ -198,6 +212,7 @@ it('手动停止不撤销已提交请求，也不提交下一项', async () => {
   expect(batch.isBusy.value).toBe(false)
 })
 
+/** 验证已确认操作不重复弹出二次确认框。 */
 it('已有显式表单确认时不再打开第二次确认', async () => {
   const { batch } = host()
   batch.selectedIds.value = ['a']
@@ -210,6 +225,7 @@ it('已有显式表单确认时不再打开第二次确认', async () => {
   expect(batch.selectedIds.value).toEqual([])
 })
 
+/** 验证确认时冻结执行目标且后续勾选变化不影响当前批次。 */
 it('确认冻结目标，新勾选项不进入已经确认的批次', async () => {
   const { batch } = host()
   batch.selectedIds.value = ['a', 'unknown']
@@ -224,6 +240,7 @@ it('确认冻结目标，新勾选项不进入已经确认的批次', async () =
   expect(batch.selectedIds.value).toEqual(['b'])
 })
 
+/** 验证本地拒绝与跳过均保留选中态并记录各自说明。 */
 it('本地拒绝和正常跳过保留选中项及各自原因', async () => {
   const { batch } = host()
   batch.selectedIds.value = ['a', 'b']
@@ -248,6 +265,7 @@ it('本地拒绝和正常跳过保留选中项及各自原因', async () => {
   expect(batch.canRun.value).toBe(true)
 })
 
+/** 验证未知结果后更换勾选仍阻断执行直至清除结果。 */
 it('未知结果更换勾选后仍阻止重试，清除后允许明确的新批次', async () => {
   const { batch } = host()
   batch.selectedIds.value = ['a']
@@ -270,6 +288,7 @@ it('未知结果更换勾选后仍阻止重试，清除后允许明确的新批�
   expect(action).toHaveBeenCalledTimes(1)
 })
 
+/** 验证等待确认期间切换范围或卸载时取消弹窗并复位忙态。 */
 it.each(['filter', 'unmount'] as const)(
   '等待确认时%s立即取消自己的弹窗，不留下忙状态',
   async (kind) => {
@@ -288,6 +307,7 @@ it.each(['filter', 'unmount'] as const)(
   },
 )
 
+/** 验证停止旧批次不会误关后续打开的其他确认弹窗。 */
 it('停止旧批次不会关闭后来打开的其他确认', async () => {
   const { batch, wrapper } = host()
   batch.selectedIds.value = ['a']
@@ -302,6 +322,7 @@ it('停止旧批次不会关闭后来打开的其他确认', async () => {
   expect(await other).toBe(false)
 })
 
+/** 验证读取阶段手动停止会中止读取且忽略迟到结果。 */
 it('读取中手动停止会取消读取，迟到的读取结果不能继续写入', async () => {
   const { batch } = host()
   batch.selectedIds.value = ['a', 'b']
@@ -330,6 +351,7 @@ it('读取中手动停止会取消读取，迟到的读取结果不能继续写�
   expect(batch.selectedIds.value).toEqual(['a', 'b'])
 })
 
+/** 验证写入已提交后切换范围或卸载时等待收尾并停止后续提交。 */
 it.each(['filter', 'unmount'] as const)(
   '已提交写入后%s等待其结束，后续项不再提交或污染结果',
   async (kind) => {
@@ -363,6 +385,7 @@ it.each(['filter', 'unmount'] as const)(
   },
 )
 
+/** 验证范围切换取消旧选择后可正常执行新批次。 */
 it('scope切换取消后可以选择新结果并运行新批次', async () => {
   const { batch, scope } = host()
   batch.selectedIds.value = ['a']
@@ -375,6 +398,7 @@ it('scope切换取消后可以选择新结果并运行新批次', async () => {
   expect(batch.state.value.outcomes.map((row) => row.id)).toEqual(['b'])
 })
 
+/** 验证前置读取失败仅记为失败且不触发未知结果阻断。 */
 it.each([
   {
     error: new TransportError(0, '读取定时规则失败'),
@@ -422,6 +446,7 @@ it.each([
   },
 )
 
+/** 验证无返回值的前置读取成功不会被误判为停止。 */
 it('成功但不返回值的前置读取不会被误当成停止', async () => {
   const { batch } = host()
   batch.selectedIds.value = ['a']
@@ -438,6 +463,7 @@ it('成功但不返回值的前置读取不会被误当成停止', async () => {
   expect(write).toHaveBeenCalledTimes(1)
 })
 
+/** 验证未知结果在切换范围后仍需显式清除才能解除阻断。 */
 it('未知结果换scope后仍需显式清除才能解除阻断', async () => {
   const { batch, scope } = host()
   batch.selectedIds.value = ['a', 'b']
@@ -462,6 +488,7 @@ it('未知结果换scope后仍需显式清除才能解除阻断', async () => {
   expect(batch.isBlocked.value).toBe(false)
 })
 
+/** 验证旧范围在途写入返回未知结果时仍保留阻断与提示。 */
 it('旧scope已提交写入迟到的未知结果仍保留核查提示和阻断', async () => {
   const { batch, scope } = host()
   batch.selectedIds.value = ['a', 'b']
@@ -493,6 +520,7 @@ it('旧scope已提交写入迟到的未知结果仍保留核查提示和阻断',
   expect(batch.canRun.value).toBe(false)
 })
 
+/** 验证卸载后迟到的未知写入结果不会更新状态。 */
 it('组件卸载后迟到的未知写入结果不更新已释放的状态', async () => {
   const { batch, wrapper } = host()
   batch.selectedIds.value = ['a', 'b']
@@ -514,6 +542,7 @@ it('组件卸载后迟到的未知写入结果不更新已释放的状态', asyn
   expect(batch.state.value).toBe(before)
 })
 
+/** 验证预处理读取完成后按返回的确认标志决定是否弹窗。 */
 it.each([true, false])(
   '准备读取后按返回的影响和确认要求推进批次 (%s)',
   async (needsConfirmation) => {
@@ -539,6 +568,7 @@ it.each([true, false])(
   },
 )
 
+/** 验证范围变化会关闭逐项确认并终止后续提交。 */
 it('批次范围变化会关闭逐项确认并停止后续提交', async () => {
   const { batch, scope } = host()
   batch.selectedIds.value = ['a', 'b']

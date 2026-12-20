@@ -1,5 +1,7 @@
 <script setup lang="ts">
-/** @fileoverview 外观预设的缩略图，使用模块实际渲染组件和当前画布主题。 */
+/**
+ * @fileoverview 外观预设缩略图选择器，按当前画布主题预览并切换预设。
+ */
 import type { ConfigPreset, ModuleManifest } from '@dt/contracts'
 import { DtIcon, DtTooltip } from '@dt/ui'
 import { computed, defineAsyncComponent, ref } from 'vue'

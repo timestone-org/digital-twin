@@ -1,23 +1,17 @@
-/**
- * @fileoverview 图层树的拖拽换父：把「指针落在这一行的哪一段」换算成一次 `move`。
- * 落点判定与合法性在 `layerTree.ts`，这里只管事件与那一点点拖拽态。
- */
+/** @fileoverview 管理图层树节点的拖拽状态并计算有效的换父与排序落点。 */
 import type { DashboardNodePayload } from '@dt/contracts'
 import { ref, type Ref } from 'vue'
 
 import { dropPosition, resolveDrop } from './layerTree'
 import type { DropPos, LayerRow } from './layerTree'
 
-/**
- * 图层树自己的拖拽载荷类型：用自定义 MIME 而不是 text/plain，
- * 否则从别处拖进来的任意文本都会被当成一次换父。
- */
-const LAYER_DRAG_MIME = 'application/x-dt-layer-node'
+const LAYER_DRAG_MIME = 'application/x-dt-layer-node' // 图层节点专属拖拽载荷类型
 
+/** 图层树拖拽状态与事件处理接口。 */
 export interface LayerDrag {
-  /** 正悬停在哪一行的哪一段，用来画插入线；没在拖是 null。 */
+  /** 当前悬停的行与落点分段，未拖拽时为 null。 */
   dropAt: Ref<{ id: string; pos: DropPos } | null>
-  /** 当前拖入事件是否来自本图层树的有效图层拖拽。 */
+  /** 判断当前拖入事件是否来自本图层树的有效拖拽。 */
   canDropRoot: (event: DragEvent) => boolean
   onDragStart: (event: DragEvent, nodeId: string) => void
   onDragOver: (event: DragEvent, row: LayerRow) => void
@@ -25,25 +19,37 @@ export interface LayerDrag {
   onDragEnd: () => void
   onDrop: (event: DragEvent, row: LayerRow) => void
   onRootDragOver: (event: DragEvent) => void
-  /** 拖到列表末尾的落区：移出所有容器，回到顶层。 */
+  /** 将拖拽节点移至顶层根节点集合。 */
   onRootDrop: (event: DragEvent) => void
 }
 
-/** 仅接受来自图层树自身的拖拽载荷；未提供 `types` 的简易测试桩放行给 `dragId` 守卫。 */
+/**
+ * 判断拖拽事件是否携带本图层树的有效载荷。
+ * @param event 拖拽事件
+ */
 function isLayerDrag(event: DragEvent): boolean {
   const types = event.dataTransfer?.types
   if (types === undefined) return true
   return Array.from(types).includes(LAYER_DRAG_MIME)
 }
 
-/** 指针落在这一行的哪一段；行高得当场量，happy-dom 之外才有真实布局。 */
+/**
+ * 计算指针在目标图层行中的相对落点分段。
+ * @param event 拖拽事件
+ * @param row 目标图层行信息
+ */
 function posOf(event: DragEvent, row: LayerRow): DropPos {
-  // currentTarget 是挂着本 handler 的行元素，恒为 HTMLElement；类型上只是 EventTarget | null
   const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
   return dropPosition(event.clientY - box.top, box.height, row.isContainer)
 }
 
-/** 这一次落点换算成 `move` 的入参；落点不合法给 null。 */
+/**
+ * 将图层拖拽落点解析为合法的换父与位置参数，非法时返回 null。
+ * @param nodes 当前节点列表
+ * @param moving 正在拖动的节点 ID
+ * @param row 目标图层行信息
+ * @param pos 目标行上的落点分段
+ */
 function targetOf(
   nodes: readonly DashboardNodePayload[],
   moving: string,
@@ -59,8 +65,9 @@ function targetOf(
 }
 
 /**
- * @param nodes 当前节点表，落点合法性要按它判（不能把父拖进自己的子树）
- * @param onMove 判定出一次合法换父后调用
+ * 提供图层树拖拽换父与排序所需的状态及事件处理器。
+ * @param nodes 获取当前节点列表的函数
+ * @param onMove 确认合法落点后的节点移动回调
  */
 export function useLayerDrag(
   nodes: () => readonly DashboardNodePayload[],
@@ -69,11 +76,16 @@ export function useLayerDrag(
   const dragId = ref<string | null>(null)
   const dropAt = ref<{ id: string; pos: DropPos } | null>(null)
 
+  /** 重置当前拖拽节点与悬停落点状态。 */
   function clearDrag(): void {
     dropAt.value = null
     dragId.value = null
   }
 
+  /**
+   * 判断当前拖入事件是否允许释放到顶层根区域。
+   * @param event 拖拽事件
+   */
   function canDropRoot(event: DragEvent): boolean {
     return dragId.value !== null && isLayerDrag(event)
   }

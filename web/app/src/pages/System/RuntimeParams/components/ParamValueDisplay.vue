@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 运行参数取值展示：开关走语义标签，数值与文本走等宽数字对比。 */
+/** @fileoverview 运行参数值展示组件，区分当前生效值与环境默认值。 */
 import { computed } from 'vue'
 import type { RuntimeParamItem } from '@dt/contracts'
 import { DtTag } from '@dt/ui'

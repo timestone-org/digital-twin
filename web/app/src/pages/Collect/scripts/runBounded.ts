@@ -1,16 +1,12 @@
-/**
- * @fileoverview 限并发地逐个跑异步任务，结果按输入顺序给回。
- * 批量改点位每个 PATCH 都会触发一次重新下发采集计划，一次全打出去就是一阵计划风暴。
- */
+/** @fileoverview 按并发上限执行异步任务，并按输入顺序返回各项结算结果。 */
 
-/** 同时在跑的任务数。 */
-export const BATCH_CONCURRENCY = 4
+export const BATCH_CONCURRENCY = 4 // 默认并发执行上限
 
 /**
- * 限并发跑完全部任务，单个失败不影响其余。
- * @param items 输入
- * @param task 对每个输入要做的事
- * @param limit 同时在跑的上限
+ * 限并发执行全部异步任务，单项失败不影响其余任务。
+ * @param items 输入项列表
+ * @param task 单项异步处理函数
+ * @param limit 同时执行的最大任务数
  */
 export async function runBounded<T, R>(
   items: readonly T[],
@@ -18,8 +14,8 @@ export async function runBounded<T, R>(
   limit: number = BATCH_CONCURRENCY,
 ): Promise<PromiseSettledResult<R>[]> {
   const results = new Array<PromiseSettledResult<R>>(items.length)
-  // 几个 worker 共用同一个迭代器，各自取下一个，天然不重不漏
   const queue = items.entries()
+  /** 持续领取并执行尚未处理的待办任务。 */
   async function worker(): Promise<void> {
     for (const [index, item] of queue) {
       try {

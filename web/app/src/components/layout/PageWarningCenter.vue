@@ -13,7 +13,7 @@ import { DtBadge, DtButton, DtIcon, DtPopover, DtProgress } from '@dt/ui'
 import { useEmbedContext } from '@/features/embed/context'
 import { usePageWarnings, type PageWarningItem } from './pageWarnings'
 
-const PREVIEW_MS = 5000
+const PREVIEW_MS = 5000 // 最新警告预览展示毫秒数
 const props = defineProps<{ compact: boolean }>()
 const embed = useEmbedContext()
 const atEdge = computed(() => props.compact || embed.isEmbedded.value)
@@ -25,11 +25,16 @@ const isOpen = ref(false)
 let active = true
 let timer: ReturnType<typeof setTimeout> | undefined
 
+/** 关闭当前警告预览并清理计时。 */
 function hidePreview(): void {
   clearTimeout(timer)
   preview.value = undefined
 }
 
+/**
+ * 设置警告列表弹层的开关状态。
+ * @param open 目标开关状态
+ */
 function setOpen(open: boolean): void {
   hidePreview()
   isOpen.value = open
@@ -41,7 +46,6 @@ watch(
     const latest = items?.[0]
     if (!latest) return setOpen(false)
     if (preview.value && !items.includes(preview.value)) hidePreview()
-    // ⚠ 撤下最新一条时，余下的旧警告不应再次弹出。
     if (!active || isOpen.value || previous?.includes(latest)) return
     hidePreview()
     preview.value = latest

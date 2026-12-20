@@ -1,8 +1,4 @@
-"""模型三张表的持久层用例，打真实 Postgres。
-
-守的是：JSONB/数组/字节的往返、级联删除、分页游标，以及库里那几条 CHECK
-的拒绝路径——绕开应用直接改库也不该能摆出一个说谎的状态。
-"""
+"""验证空调模型相关数据表的存取、级联删除、分页与约束契约。"""
 
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -30,14 +26,11 @@ from platform_server.apps.hvac.models import (
 
 pytestmark = pytest.mark.requires_postgres
 
-BASE = datetime(2026, 3, 1, 0, 0, tzinfo=UTC)
+BASE = datetime(2026, 3, 1, 0, 0, tzinfo=UTC)  # 测试基准时刻
 
 
 async def make_room(session: AsyncSession, label: str) -> uuid.UUID:
-    """建一个车间与一个房间，返回房间 id。
-
-    Args: session, label。
-    """
+    """创建测试车间与房间并返回房间编号。Args: session, label。"""
     workshop = Workshop(name=f"{label}车间{uuid.uuid4().hex[:8]}")
     session.add(workshop)
     await session.flush()
@@ -48,10 +41,7 @@ async def make_room(session: AsyncSession, label: str) -> uuid.UUID:
 
 
 def make_model(room_id: uuid.UUID, *, name: str = "默认模型") -> AcModel:
-    """造一个刚入队的模型。
-
-    Args: room_id, name。
-    """
+    """构造待入队的测试模型记录。Args: room_id, name。"""
     return AcModel(
         room_id=room_id,
         name=name,
@@ -64,10 +54,7 @@ def make_model(room_id: uuid.UUID, *, name: str = "默认模型") -> AcModel:
 def make_prediction(
     model_id: uuid.UUID, *, minute: int, p50: float = 30.0
 ) -> AcModelPrediction:
-    """造一条折外预测。
-
-    Args: model_id, minute, p50。
-    """
+    """构造一条折外预测测试记录。Args: model_id, minute, p50。"""
     return AcModelPrediction(
         model_id=model_id,
         started_at=BASE + timedelta(minutes=minute),
@@ -83,7 +70,7 @@ def make_prediction(
 async def test_serving_sets_round_trip_as_nested_arrays(
     db_session: AsyncSession,
 ) -> None:
-    """服务组合是组合的列表，JSONB 往返不走样。"""
+    """验证服务组合嵌套列表读写保持一致。Args: db_session。"""
     room_id = await make_room(db_session, "往返")
     model = make_model(room_id)
     db_session.add(model)
@@ -97,7 +84,7 @@ async def test_serving_sets_round_trip_as_nested_arrays(
 async def test_the_same_name_can_repeat_across_rooms_only(
     db_session: AsyncSession,
 ) -> None:
-    """名字在房间内唯一，跨房间可以重复。"""
+    """验证模型名称仅在同一房间内限制唯一。Args: db_session。"""
     first = await make_room(db_session, "甲")
     second = await make_room(db_session, "乙")
     db_session.add(make_model(first, name="同名"))
@@ -111,7 +98,7 @@ async def test_the_same_name_can_repeat_across_rooms_only(
 async def test_a_failed_model_must_carry_a_reason(
     db_session: AsyncSession,
 ) -> None:
-    """⚠ 失败必须留人话原因：静默失败在库里就无法表示。"""
+    """验证失败状态的模型必须包含错误原因。Args: db_session。"""
     room_id = await make_room(db_session, "失败")
     model = make_model(room_id)
     model.status = MODEL_STATUS_FAILED
@@ -123,7 +110,7 @@ async def test_a_failed_model_must_carry_a_reason(
 async def test_ready_requires_training_output(
     db_session: AsyncSession,
 ) -> None:
-    """⚠ ready 必然训练过：没有评估的 ready 是在对页面撒谎。"""
+    """验证就绪状态的模型必须包含训练产出信息。Args: db_session。"""
     room_id = await make_room(db_session, "就绪")
     model = make_model(room_id)
     model.status = MODEL_STATUS_READY
@@ -135,7 +122,7 @@ async def test_ready_requires_training_output(
 async def test_deleting_a_model_takes_artifact_and_predictions(
     db_session: AsyncSession,
 ) -> None:
-    """级联删除：模型没了，工件与折外预测不留孤儿。"""
+    """验证删除模型时级联清理工件与预测记录。Args: db_session。"""
     room_id = await make_room(db_session, "级联")
     model = make_model(room_id)
     db_session.add(model)
@@ -167,7 +154,7 @@ async def test_deleting_a_model_takes_artifact_and_predictions(
 async def test_replacing_predictions_is_wholesale(
     db_session: AsyncSession,
 ) -> None:
-    """折外预测是派生数据：重训整体换掉，不残留上一次的行。"""
+    """验证替换预测记录会整体覆盖旧数据。Args: db_session。"""
     room_id = await make_room(db_session, "重放")
     model = make_model(room_id)
     db_session.add(model)
@@ -191,7 +178,7 @@ async def test_replacing_predictions_is_wholesale(
 async def test_prediction_pages_follow_the_offset(
     db_session: AsyncSession,
 ) -> None:
-    """按起始时刻倒序翻页，偏移接着上一页走，不重复不漏行；总数可知。"""
+    """验证预测分页按起始时刻倒序且偏移准确。Args: db_session。"""
     room_id = await make_room(db_session, "翻页")
     model = make_model(room_id)
     db_session.add(model)
@@ -221,7 +208,7 @@ async def test_prediction_pages_follow_the_offset(
 async def test_crossed_quantiles_are_rejected_by_the_table(
     db_session: AsyncSession,
 ) -> None:
-    """⚠ 分位交叉在库里也拒绝：坏一行就坏一页对比。"""
+    """验证交叉分位数的预测记录会被存储层拒绝。Args: db_session。"""
     room_id = await make_room(db_session, "交叉")
     model = make_model(room_id)
     db_session.add(model)
@@ -236,7 +223,7 @@ async def test_crossed_quantiles_are_rejected_by_the_table(
 async def test_the_artifact_write_is_an_overwrite(
     db_session: AsyncSession,
 ) -> None:
-    """工件覆盖式写入：一个模型永远只有最近一次成功训练的那份。"""
+    """验证写入模型工件会覆盖原有记录。Args: db_session。"""
     room_id = await make_room(db_session, "工件")
     model = make_model(room_id)
     db_session.add(model)

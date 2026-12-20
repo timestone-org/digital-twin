@@ -1,8 +1,4 @@
-"""寻址串校验的三档结论。
-
-守的是「没校验成绝不当作通过」这条口径：超时、离线、动作不被支持都落
-`unverified`，被现场明确拒掉的才 400。
-"""
+"""验证寻址串校验的三档结论与拒绝报错契约。"""
 
 import uuid
 
@@ -26,7 +22,7 @@ from unit.collect_fakes import (
     unreachable_transport,
 )
 
-SOURCE_ID = uuid.UUID("0192f0c0-0000-7000-8000-0000000000b1")
+SOURCE_ID = uuid.UUID("0192f0c0-0000-7000-8000-0000000000b1")  # 测试数据源 ID
 
 
 def build_bus(transport: FakeCommandTransport) -> CommandBus:
@@ -43,6 +39,7 @@ def build_bus(transport: FakeCommandTransport) -> CommandBus:
 
 
 async def test_no_reply_marks_every_address_unverified() -> None:
+    """验证无应答时所有寻址串均标记为未核验。"""
     checks = await check_addresses(
         build_bus(FakeCommandTransport()),
         source_id=SOURCE_ID,
@@ -67,6 +64,10 @@ async def test_no_reply_marks_every_address_unverified() -> None:
 async def test_an_error_reply_reports_the_reason_without_passing(
     reason: str, message: str
 ) -> None:
+    """验证错误应答返回对应原因且不会判定为通过。
+
+    Args: reason, message。
+    """
     transport = FakeCommandTransport(
         replies={ACTION_VALIDATE: {"status": "error", "reason": reason}}
     )
@@ -79,6 +80,7 @@ async def test_an_error_reply_reports_the_reason_without_passing(
 
 
 async def test_transport_failure_reports_an_unavailable_bus() -> None:
+    """验证传输失败时标记未核验并提示总线不可用。"""
     [check] = await check_addresses(
         build_bus(unreachable_transport()),
         source_id=SOURCE_ID,
@@ -90,6 +92,7 @@ async def test_transport_failure_reports_an_unavailable_bus() -> None:
 
 
 async def test_a_valid_verdict_becomes_passed() -> None:
+    """验证有效校验结论映射为通过状态。"""
     transport = FakeCommandTransport(
         replies={
             ACTION_VALIDATE: {
@@ -107,6 +110,7 @@ async def test_a_valid_verdict_becomes_passed() -> None:
 
 
 async def test_an_invalid_verdict_becomes_rejected() -> None:
+    """验证无效校验结论映射为拒绝状态并保留详情。"""
     transport = FakeCommandTransport(
         replies={
             ACTION_VALIDATE: {
@@ -131,6 +135,7 @@ async def test_an_invalid_verdict_becomes_rejected() -> None:
 
 
 async def test_an_address_the_reply_never_mentions_stays_unverified() -> None:
+    """验证应答中未提及的寻址串保持未核验状态。"""
     transport = FakeCommandTransport(
         replies={
             ACTION_VALIDATE: {
@@ -151,6 +156,7 @@ async def test_an_address_the_reply_never_mentions_stays_unverified() -> None:
 
 
 async def test_a_repeated_address_is_asked_about_only_once() -> None:
+    """验证重复寻址串仅下发一次校验请求。"""
     transport = FakeCommandTransport(
         replies={ACTION_VALIDATE: {"status": "ok", "data": {"results": []}}}
     )
@@ -164,6 +170,7 @@ async def test_a_repeated_address_is_asked_about_only_once() -> None:
 
 
 def test_rejections_point_at_the_field_that_carried_them() -> None:
+    """验证拒绝错误定位到对应的请求字段路径。"""
     checks = [
         AddressCheckOut(
             address="ns=2;s=A", status=CHECK_REJECTED, detail="现场不认识"
@@ -177,6 +184,7 @@ def test_rejections_point_at_the_field_that_carried_them() -> None:
 
 
 def test_a_rejection_without_a_mapped_field_falls_back_to_address() -> None:
+    """验证缺少字段映射时拒绝错误回退到 address 字段。"""
     checks = [
         AddressCheckOut(address="ns=2;s=A", status=CHECK_REJECTED, detail=None)
     ]
@@ -187,6 +195,7 @@ def test_a_rejection_without_a_mapped_field_falls_back_to_address() -> None:
 
 
 def test_unverified_checks_do_not_block_the_save() -> None:
+    """验证未核验结果不会阻断保存流程。"""
     checks = [
         AddressCheckOut(
             address="ns=2;s=A", status=CHECK_UNVERIFIED, detail=None

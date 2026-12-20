@@ -1,4 +1,4 @@
-"""每次模型调用前压缩输入投影并报告容量，完整历史不删改。"""
+"""模型调用前的上下文投影压缩与容量上报。"""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -30,12 +30,12 @@ from llmcore.skills import SkillManifest
 from llmcore.skills.context import restored_from_messages
 from llmcore.turn.ports import Responder
 
-DELTA_USAGE_STEP_TOKENS = 128
+DELTA_USAGE_STEP_TOKENS = 128  # 流式输出容量上报步长
 
 
 @dataclass
 class ContextModel:
-    """回合内复用同一份摘要与切点。"""
+    """管理回合内的上下文容量控制、摘要压缩与用量上报。"""
 
     model: Responder
     summarizer: Summarizer
@@ -50,13 +50,16 @@ class ContextModel:
 
     @property
     def budget(self) -> int:
-        """保留输出空间后的输入高水位。"""
+        """计算预留输出空间后的输入容量高水位。"""
         return int((self.max_tokens - min(4096, self.max_tokens // 4)) * 0.85)
 
     def remaining_tool_chars(
         self, messages: Sequence[BaseMessage], schemas: Sequence[dict[str, Any]]
     ) -> int:
-        """计算本次工具可用空间。Args: messages, schemas。"""
+        """计算当前工具结果可用的剩余容量。
+
+        Args: messages, schemas。
+        """
         limit = int(self.budget / self.ratio)
         projected = self._project(messages)
         restored = restored_from_messages(
@@ -75,7 +78,10 @@ class ContextModel:
         tools: Sequence[dict[str, Any] | BaseTool],
         on_delta: DeltaSink | None = None,
     ) -> AIMessage:
-        """压缩后调用当前步骤；Args: choice, messages, tools, on_delta。"""
+        """在容量预算内调用模型并返回本步响应。
+
+        Args: choice, messages, tools, on_delta。
+        """
         projected = self._project(messages)
         projected = await self._prepare(projected, tools, should_force=False)
         projected = self._fit(messages, projected, tools)
@@ -115,7 +121,7 @@ class ContextModel:
         projected: list[BaseMessage],
         tools: Sequence[dict[str, Any] | BaseTool],
     ) -> list[BaseMessage]:
-        """检查最终送出的输入。
+        """裁切并校验最终发送给模型的消息列表。
 
         Args: original, projected, tools。
         """
@@ -156,7 +162,10 @@ class ContextModel:
         return projected
 
     def _project(self, messages: Sequence[BaseMessage]) -> list[BaseMessage]:
-        """复用切点并替换内部摘要；Args: messages。"""
+        """按当前摘要与已剔除记录投影消息列表。
+
+        Args: messages。
+        """
         kept = [
             message
             for message in messages
@@ -173,7 +182,10 @@ class ContextModel:
         *,
         should_force: bool,
     ) -> list[BaseMessage]:
-        """压缩完整批次；Args: messages, tools, should_force。"""
+        """在超出容量预算或强制触发时压缩历史消息。
+
+        Args: messages, tools, should_force。
+        """
         used = tokens_of(messages, tools)
         if not should_force and used * self.ratio <= self.budget:
             return messages
@@ -206,7 +218,10 @@ class ContextModel:
         return projected
 
     def _answered(self, reply: AIMessage, estimated: int) -> None:
-        """报告完整回包用量并校准估算；Args: reply, estimated。"""
+        """上报完整响应的 token 用量并校准估算比例。
+
+        Args: reply, estimated。
+        """
         usage = reply.usage_metadata
         if usage is None:
             self._emit(estimated + tokens_of([reply]), "ready")
@@ -223,7 +238,10 @@ class ContextModel:
         *,
         is_estimated: bool = True,
     ) -> None:
-        """推送当前容量与压缩状态；Args: used, state, is_estimated。"""
+        """上报当前上下文容量与压缩状态。
+
+        Args: used, state, is_estimated。
+        """
         used = round(used * self.ratio) if is_estimated else used
         self.report(
             ContextPayload(
@@ -239,6 +257,8 @@ class ContextModel:
 
 @dataclass
 class _Progress:
+    """跟踪流式输出进度并定期上报增量用量。"""
+
     sink: DeltaSink | None
     report: Callable[[int], None]
     has_output: bool = False
@@ -246,7 +266,10 @@ class _Progress:
     reported: int = 0
 
     def emit(self, channel: DeltaChannel, text: str) -> None:
-        """转发增量并按输出步长报告用量；Args: channel, text。"""
+        """转发流式增量并在达到步长时上报用量。
+
+        Args: channel, text。
+        """
         self.has_output = self.has_output or bool(text)
         self.generated += text_tokens(text)
         if self.generated - self.reported >= DELTA_USAGE_STEP_TOKENS:
@@ -259,7 +282,10 @@ class _Progress:
 def _with_summary(
     messages: list[BaseMessage], summary: Summary
 ) -> list[BaseMessage]:
-    """仅替换内部标记的摘要，保留用户原文；Args: messages, summary。"""
+    """用最新摘要替换消息列表中的既有摘要。
+
+    Args: messages, summary。
+    """
     kept = [
         message
         for message in messages
@@ -270,12 +296,18 @@ def _with_summary(
 
 
 def _key(message: BaseMessage) -> str:
-    """使用持久身份或本次投影的对象身份；Args: message。"""
+    """获取消息的去重标识键。
+
+    Args: message。
+    """
     return message.id or str(id(message))
 
 
 def _overflow(error: ModelRejected) -> bool:
-    """仅识别上游结构化容量拒绝；Args: error。"""
+    """判断模型拒绝异常是否属于上下文容量超限。
+
+    Args: error。
+    """
     cause = error.__cause__
     if not isinstance(cause, OpenAIError):
         return False

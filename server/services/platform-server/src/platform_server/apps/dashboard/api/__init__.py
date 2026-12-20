@@ -1,4 +1,4 @@
-"""HTTP 路由。业务不写在这里，路由函数只做取参 → 调 service → 包封。"""
+"""汇总大屏子应用对外暴露的 HTTP 路由集合。"""
 
 from fastapi import APIRouter
 
@@ -17,7 +17,7 @@ from platform_server.apps.dashboard.api import (
     public_dashboards,
 )
 
-ROUTERS: tuple[APIRouter, ...] = (
+ROUTERS: tuple[APIRouter, ...] = (  # 大屏模块路由集合
     dashboard_projects.router,
     project_themes.router,
     dashboards.router,
@@ -29,8 +29,6 @@ ROUTERS: tuple[APIRouter, ...] = (
     dashboard_bindings.router,
     dashboard_templates.router,
     module_types.router,
-    # ⚠ 公开面排在最后且单独一条：它是本服务唯一不带鉴权的路由，
-    # 混进上面那串会让「哪些路径匿名可达」在评审时看不出来
     public_dashboards.router,
 )
 

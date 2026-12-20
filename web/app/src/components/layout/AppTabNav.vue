@@ -1,12 +1,10 @@
 <script setup lang="ts">
-/**
- * @fileoverview 页内分区的链接页签，负责导航样式与可访问性。
- * 选用规则见 docs/agents/project-structure-typescript.md §4.2。
- */
+/** @fileoverview 页内分区的链接页签导航组件。 */
 import { RouterLink, useRoute } from 'vue-router'
 
 import { DtIcon } from '@dt/ui'
 
+/** 页内分区页签项。 */
 export interface AppTabItem {
   key: string
   label: string
@@ -16,11 +14,7 @@ export interface AppTabItem {
 
 defineProps<{
   items: readonly AppTabItem[]
-  /**
-   * 无可见标题时给整条页签命名，屏幕阅读器靠它区分页面上的多个 nav。
-   * ⚠ 不叫 `ariaLabel`：那个名字与 DOM 的 `aria-label` 属性同名，模板里写
-   * `aria-label="…"` 到底是喂 prop 还是喂属性会变得含糊。
-   */
+  /** 供辅助技术识别页签导航区的名称。 */
   label: string
 }>()
 

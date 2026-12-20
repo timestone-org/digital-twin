@@ -43,10 +43,10 @@ from platform_server.apps.modeling.operators.reporting import (
     rows_block,
 )
 
-TASK_ANOMALY = "anomaly_detection"
-ANOMALY_THRESHOLD = 1.0
-SCORE_KEY = "anomaly_score"
-FLAG_KEY = "is_anomaly"
+TASK_ANOMALY = "anomaly_detection"  # 异常检测任务标识
+ANOMALY_THRESHOLD = 1.0  # 相对异常判定阈值
+SCORE_KEY = "anomaly_score"  # 异常分数输出列名
+FLAG_KEY = "is_anomaly"  # 异常判定输出列名
 
 
 class SplitSamplesConfig(OperatorConfig):
@@ -75,27 +75,30 @@ class SplitSamplesConfig(OperatorConfig):
 class SplitSamples(OperatorBase):
     """无监督数据按时间顺序切分，不伪造目标列。"""
 
-    CODE = "split_samples"
-    NAME = "无监督样本切分"
-    DESCRIPTION = "按时间顺序切出训练与测试段，不需要目标列"
-    CATEGORY = "model"
-    ICON = "layers"
-    CONFIG_MODEL = SplitSamplesConfig
+    CODE = "split_samples"  # 算子唯一编码
+    NAME = "无监督样本切分"  # 算子显示名称
+    DESCRIPTION = "按时间顺序切出训练与测试段，不需要目标列"  # 算子功能简介
+    CATEGORY = "model"  # 算子所属分类
+    ICON = "layers"  # 算子面板图标名
+    CONFIG_MODEL = SplitSamplesConfig  # 算子参数模型
+    # 输入端口
     INPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="样本"),)
-    OUTPUTS = (
+    OUTPUTS = (  # 输出端口
         PortSpec(name="train", contract=CONTRACT_FRAME, label="训练"),
         PortSpec(name="test", contract=CONTRACT_FRAME, label="测试"),
     )
-    ENABLED_IN_SERVING = False
-    CHANGES_ROW_COUNT = True
-    PROVIDES_SPLIT_PLAN = True
+    ENABLED_IN_SERVING = False  # 推理阶段不启用
+    CHANGES_ROW_COUNT = True  # 会改变输出行数
+    PROVIDES_SPLIT_PLAN = True  # 提供样本切分计划
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化无监督样本切分算子。Args: config。"""
         super().__init__(config)
         self._split = SplitSamplesConfig.model_validate(config.model_dump())
         self._counts: tuple[int, int] | None = None
 
     def run(self, inputs: dict[str, object]) -> dict[str, Frame]:
+        """按时间顺序将输入样本切分为训练段与测试段。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         _check_order(frame)
         config = self._split
@@ -116,6 +119,7 @@ class SplitSamples(OperatorBase):
         }
 
     def report(self) -> tuple[ReportBlock, ...]:
+        """生成样本切分统计报告块。"""
         if self._counts is None:
             return ()
         train, test = self._counts
@@ -159,28 +163,30 @@ class AnomalyDistanceConfig(OperatorConfig):
 
 @register_operator
 class AnomalyDistance(OperatorBase):
-    """学习正常工况的联合分布，返回可发布的异常分数模型。"""
+    """基于正常工况样本拟合异常检测模型并输出异常分数与判定。"""
 
-    CODE = "anomaly_distance"
-    MODEL_TASK = TASK_ANOMALY
-    NAME = "设备工况异常检测"
+    CODE = "anomaly_distance"  # 算子唯一编码
+    MODEL_TASK = TASK_ANOMALY  # 对应模型任务类型
+    NAME = "设备工况异常检测"  # 算子显示名称
+    # 算子功能简介
     DESCRIPTION = "用正常样本学习多变量关系，分数大于 1 判异常；无需故障标签"
-    CATEGORY = "model"
-    ICON = "activity"
-    CONFIG_MODEL = AnomalyDistanceConfig
-    INPUTS = (
+    CATEGORY = "model"  # 算子所属分类
+    ICON = "activity"  # 算子面板图标名
+    CONFIG_MODEL = AnomalyDistanceConfig  # 算子参数模型
+    INPUTS = (  # 输入端口
         PortSpec(name="train", contract=CONTRACT_FRAME, label="正常训练样本"),
         PortSpec(name="test", contract=CONTRACT_FRAME, label="测试样本"),
     )
-    OUTPUTS = (
+    OUTPUTS = (  # 输出端口
         PortSpec(name="model", contract=CONTRACT_MODEL, label="模型"),
         PortSpec(name="scored", contract=CONTRACT_FRAME, label="异常判定"),
         PortSpec(name="metrics", contract=CONTRACT_METRICS, label="测试概况"),
     )
-    REQUIRES_FIT = True
-    SERVING_CHANNEL = "json"
+    REQUIRES_FIT = True  # 需要训练拟合
+    SERVING_CHANNEL = "json"  # 推理发布通道
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化设备工况异常检测算子。Args: config。"""
         super().__init__(config)
         self._anomaly = AnomalyDistanceConfig.model_validate(
             config.model_dump()
@@ -192,10 +198,12 @@ class AnomalyDistance(OperatorBase):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
+        """声明异常判定输出端口的固定列名。Args: config, inputs。"""
         del config, inputs
         return {"scored": (SCORE_KEY, FLAG_KEY)}
 
     def run(self, inputs: dict[str, object]) -> dict[str, object]:
+        """拟合正常工况模型并对测试样本生成异常判定与指标。Args: inputs。"""
         train, test = frame_input(inputs, "train"), frame_input(inputs, "test")
         _check_pair(train, test)
         config = self._anomaly
@@ -239,11 +247,13 @@ class AnomalyDistance(OperatorBase):
         }
 
     def predict_rows(self, frame: Frame) -> list[float]:
+        """计算输入样本帧各行的异常分数。Args: frame。"""
         if self._profile is None:
             raise OperatorError("异常检测模型尚未训练")
         return score_frame(self._profile, frame)
 
     def dump_fitted(self) -> dict[str, Any]:
+        """导出已拟合的异常检测参数。"""
         return (
             {}
             if self._profile is None
@@ -251,13 +261,16 @@ class AnomalyDistance(OperatorBase):
         )
 
     def load_fitted(self, params: dict[str, Any]) -> None:
+        """加载已拟合的异常检测参数。Args: params。"""
         self._profile = _load_profile(params)
 
     @classmethod
     def validate_fitted(cls, params: dict[str, Any]) -> None:
+        """校验异常检测拟合参数是否合法。Args: params。"""
         _load_profile(params)
 
     def report(self) -> tuple[ReportBlock, ...]:
+        """生成独立测试段异常判定分布报告块。"""
         scores = self._scores
         if scores is None:
             return ()
@@ -290,6 +303,7 @@ class AnomalyDistance(OperatorBase):
 
 
 def _load_profile(params: dict[str, Any]) -> DistanceProfile:
+    """解析并校验异常检测拟合参数。Args: params。"""
     try:
         return DistanceProfile.model_validate(params)
     except ValidationError as error:
@@ -299,6 +313,7 @@ def _load_profile(params: dict[str, Any]) -> DistanceProfile:
 
 
 def _check_order(frame: Frame) -> None:
+    """校验样本帧具备严格递增的时间索引。Args: frame。"""
     if frame.index is None or len(frame.index) != frame.row_count:
         raise OperatorError("无监督时序切分需要每行的时间索引")
     if any(right <= left for left, right in pairwise(frame.index)):
@@ -306,6 +321,7 @@ def _check_order(frame: Frame) -> None:
 
 
 def _check_pair(train: Frame, test: Frame) -> None:
+    """校验训练与测试样本帧的时序顺序与列契约。Args: train, test。"""
     _check_order(train)
     _check_order(test)
     if not train.rows or not test.rows:

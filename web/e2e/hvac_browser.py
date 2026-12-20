@@ -28,10 +28,11 @@ from platform_server.apps.hvac.services.ac_workflow_training import (
     WorkflowTrainer,
 )
 
-WEB = Path(__file__).resolve().parents[1]
+WEB = Path(__file__).resolve().parents[1]  # 前端工程根目录
 
 
 def _minute_samples() -> list[dict[str, object]]:
+    """构造用于回放验收的分钟级采样数据。"""
     now = datetime.now(ZoneInfo("Asia/Shanghai")).replace(
         tzinfo=None, second=0, microsecond=0
     )
@@ -39,6 +40,10 @@ def _minute_samples() -> list[dict[str, object]]:
     def row(
         at: datetime, running: bool, temperature: float
     ) -> dict[str, object]:
+        """生成单条分钟级采样记录。
+
+        Args: at, running, temperature。
+        """
         return {
             "CT": at,
             "fan_frequency": 42.0 if running else 0.0,
@@ -62,11 +67,15 @@ def _minute_samples() -> list[dict[str, object]]:
 
 
 class WindowedAcSource(FakeAcSource):
-    """按真实驱动的半开时窗返回本次回放可见的分钟行。"""
+    """按半开时间窗返回回放可见的分钟级采样数据。"""
 
     async def fetch_all(
         self, sql: str, params: Mapping[str, object]
     ) -> list[dict[str, object]]:
+        """按查询时间窗返回采样记录。
+
+        Args: sql, params。
+        """
         start = params.get("anchor")
         stop = params.get("range_end")
         if not isinstance(start, datetime) or not isinstance(stop, datetime):
@@ -82,10 +91,15 @@ class WindowedAcSource(FakeAcSource):
 
 @pytest.fixture
 def ac_source() -> FakeAcSource:
+    """提供带时间窗过滤的空调采样数据源夹具。"""
     return WindowedAcSource(samples=_minute_samples())
 
 
 def _model_routes(model: str) -> set[tuple[str, str]]:
+    """返回指定模型允许代理的路由集合。
+
+    Args: model。
+    """
     return {
         ("GET", f"ac-models/{model}"),
         ("GET", f"ac-models/{model}/predictions"),
@@ -101,6 +115,10 @@ def _model_routes(model: str) -> set[tuple[str, str]]:
 
 
 def _bridge(context: AppContext, model: str, rooms: tuple[str, str]) -> FastAPI:
+    """构建将浏览器请求转发至隔离平台应用的服务。
+
+    Args: context, model, rooms。
+    """
     app = FastAPI()
     prefix = "/api/v1/platform/"
     allowed = _model_routes(model) | {
@@ -123,6 +141,10 @@ def _bridge(context: AppContext, model: str, rooms: tuple[str, str]) -> FastAPI:
         prefix + "{path:path}", methods=["GET", "POST", "PUT", "DELETE"]
     )
     async def forward(path: str, request: Request) -> Response:
+        """校验并转发受允许的平台接口请求。
+
+        Args: path, request。
+        """
         modeling_read = request.method == "GET" and path.split("/", maxsplit=1)[
             0
         ] in {
@@ -135,7 +157,6 @@ def _bridge(context: AppContext, model: str, rooms: tuple[str, str]) -> FastAPI:
         headers = {"content-type": "application/json"}
         if key := request.headers.get("Idempotency-Key"):
             headers["Idempotency-Key"] = key
-        # 集成夹具的所有会话共用一条回滚连接。
         async with lock:
             result = await context.client.request(
                 request.method,
@@ -177,6 +198,10 @@ async def test_hvac_browser(
     ac_source: FakeAcSource,
     node_writer: FakeNodeWriter,
 ) -> None:
+    """验证 HVAC 预测全流程的浏览器交互与点位下发结果。
+
+    Args: app_context, sign, ac_source, node_writer。
+    """
     room = await seed_room(app_context.session)
     shutdown_room = await seed_room(
         app_context.session, has_startup_batch=False

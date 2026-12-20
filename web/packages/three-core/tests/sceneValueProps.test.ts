@@ -1,9 +1,4 @@
-/**
- * @fileoverview 六路实时值的可选 prop 补齐。
- *
- * ⚠ 缺席的那一路必须换成同一个空引用：每次新建一个空对象，会让下游的 watch
- * 每帧都判成「变了」，一条绑定都没配的孪生模块也跟着空转重建覆盖层。
- */
+/** @fileoverview 实时值各通道缺失属性补齐为稳定空引用的契约测试。 */
 import {
   EMPTY_ANCHOR_VALUES,
   EMPTY_ARROW_VALUES,
@@ -16,7 +11,9 @@ import { describe, expect, it } from 'vitest'
 
 import { partFieldValuesOf, sceneValuesOf } from '../src/sceneValueProps'
 
+/** 验证缺失的实时值通道均回退到同一批稳定空引用。 */
 describe('实时值 prop 的补齐', () => {
+  /** 验证未传入任何实时值时各通道使用对应默认空引用。 */
   it('一路都没给时六路各自是那一份稳定空引用', () => {
     expect(sceneValuesOf({})).toEqual({
       parts: EMPTY_PART_VALUES,
@@ -28,17 +25,20 @@ describe('实时值 prop 的补齐', () => {
     })
   })
 
+  /** 验证重复调用时返回相同的空引用实例。 */
   it('两次调用给回同一批空引用，不每次新建对象', () => {
     expect(sceneValuesOf({}).parts).toBe(sceneValuesOf({}).parts)
     expect(sceneValuesOf({}).effectParts).toBe(sceneValuesOf({}).effectParts)
   })
 
+  /** 验证已提供的实时值通道保持原引用透传。 */
   it('给了的那一路原样带过去', () => {
     const parts = { p1: { value: 3 } }
 
     expect(sceneValuesOf({ values: { parts } }).parts).toBe(parts)
   })
 
+  /** 验证显式传入的空对象不会被默认空引用替换。 */
   it('空表也算给过：不拿空引用顶掉它', () => {
     const empty = {}
 
@@ -46,11 +46,14 @@ describe('实时值 prop 的补齐', () => {
   })
 })
 
+/** 验证部件详情字段实时值的缺省补齐与透传行为。 */
 describe('详情字段那一路', () => {
+  /** 验证未传入详情字段值时返回稳定空引用。 */
   it('缺席时给同一个空引用', () => {
     expect(partFieldValuesOf({})).toBe(partFieldValuesOf({ values: {} }))
   })
 
+  /** 验证已传入详情字段值时保持原引用透传。 */
   it('给了的原样带过去', () => {
     const fields = { 'p1::temp': { value: 7 } }
 

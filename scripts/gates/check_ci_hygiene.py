@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""供应链与仓库卫生闸：engineering-workflow.md §5.4、§6.1，docker-build.md §6。
-
-⚠ 第三方 Action 按 tag 固定等于任意代码执行——tag 可以被重新指向。
-⚠ `latest` 让「线上跑的到底是哪个版本」变成不可回答的问题，回滚也就不可能。
-"""
+"""校验供应链安全与仓库卫生约束。"""
 
 from __future__ import annotations
 
@@ -25,50 +21,56 @@ from _report import (
     run_git,
 )
 
-WORKFLOWS = ROOT / ".github" / "workflows"
-ACTIONS = ROOT / ".github" / "actions"
-GATES = ROOT / "scripts" / "gates"
-LOCKFILES = (
+WORKFLOWS = ROOT / ".github" / "workflows"  # 工作流配置目录
+ACTIONS = ROOT / ".github" / "actions"  # 自定义 Action 目录
+GATES = ROOT / "scripts" / "gates"  # 门禁脚本目录
+LOCKFILES = (  # 必须入仓的依赖锁文件
     "server/uv.lock",
     "web/pnpm-lock.yaml",
     "server/services/platform-server/nodetools/package-lock.json",
 )
 
-USES = re.compile(r"^\s*(?:-\s*)?uses:\s*(?P<ref>\S+)")
+USES = re.compile(r"^\s*(?:-\s*)?uses:\s*(?P<ref>\S+)")  # Action 引用模式
+# 固定到 40 位提交 SHA 的外部 Action 引用
 PINNED = re.compile(r"^[\w.-]+/[\w.-]+(?:/[\w.-]+)*@[0-9a-f]{40}$")
-LOCAL_ACTION = re.compile(r"^\./")
+LOCAL_ACTION = re.compile(r"^\./")  # 本地相对路径 Action 模式
+# Compose 中的镜像引用匹配模式
 DOCKER_IMAGE = re.compile(r"^\s*image:\s+(?P<image>[\w./-]+:?[\w.-]*)")
-DOCKER_FROM = re.compile(
+DOCKER_FROM = re.compile(  # Dockerfile FROM 指令匹配模式
     r"^\s*FROM\s+(?:--platform=\S+\s+)?"
     r"(?P<image>[\w./-]+:?[\w.-]*)(?:@\S+)?"
     r"(?:\s+AS\s+(?P<stage>[\w.-]+))?",
     re.IGNORECASE,
 )
-# 重试会把不确定性藏起来；测试偶发失败一律按 P1 缺陷处理
+# CI 自动重试配置匹配模式
 RETRY_MARKERS = re.compile(
     r"continue-on-error:\s*true|nick-fields/retry|retry-on-failure|--reruns"
 )
-YAML = frozenset({".yml", ".yaml"})
+YAML = frozenset({".yml", ".yaml"})  # YAML 文件后缀集合
 
 
 def _workflows() -> list[Path]:
+    """列出仓库中的工作流配置文件。"""
     return list(iter_files(WORKFLOWS, YAML))
 
 
 def _action_files() -> list[Path]:
+    """列出仓库中的自定义 Action 配置文件。"""
     return list(iter_files(ACTIONS, YAML))
 
 
 def _ci_yaml_files() -> list[Path]:
+    """列出全部工作流与自定义 Action 配置文件。"""
     return [*_workflows(), *_action_files()]
 
 
 def _tracked_files() -> set[str]:
+    """获取版本库已跟踪的文件路径集合。"""
     return set(run_git("ls-files").splitlines())
 
 
 def check_actions_are_pinned_by_sha() -> list[Violation]:
-    """第三方 Action 按 commit SHA 固定，不按 tag。"""
+    """校验第三方 Action 均已固定到完整提交 SHA。"""
     found: list[Violation] = []
     for path in _ci_yaml_files():
         for number, line in enumerate(read(path).splitlines(), start=1):
@@ -89,7 +91,7 @@ def check_actions_are_pinned_by_sha() -> list[Violation]:
 
 
 def check_no_latest_tag() -> list[Violation]:
-    """镜像 tag 用版本号 + commit SHA，不用 `latest`。"""
+    """校验所有镜像引用均固定版本且未使用 latest 标签。"""
     found: list[Violation] = []
     targets = [*_ci_yaml_files(), *_dockerfiles(), *_compose_files()]
     for path in targets:
@@ -110,7 +112,10 @@ def check_no_latest_tag() -> list[Violation]:
 
 
 def _read_image_reference(line: str, stages: set[str]) -> str | None:
-    """读取外部镜像并登记本文件先前声明的构建阶段。Args: line, stages。"""
+    """提取外部镜像引用并登记已声明的构建阶段。
+
+    Args: line, stages。
+    """
     match = DOCKER_FROM.match(line)
     if match is None:
         match = DOCKER_IMAGE.match(line)
@@ -124,6 +129,7 @@ def _read_image_reference(line: str, stages: set[str]) -> str | None:
 
 
 def _dockerfiles() -> list[Path]:
+    """列出仓库中除依赖目录外的全部 Dockerfile。"""
     names = run_git("ls-files", "--cached", "--others", "--exclude-standard")
     return sorted(
         path
@@ -135,11 +141,12 @@ def _dockerfiles() -> list[Path]:
 
 
 def _compose_files() -> list[Path]:
+    """列出 docker 目录下的 Compose 配置文件。"""
     return sorted((ROOT / "docker").glob("compose*.y*ml"))
 
 
 def check_lockfiles_are_committed() -> list[Violation]:
-    """`uv.lock` 与 `pnpm-lock.yaml` 必须提交，CI 用 `--frozen` 安装。"""
+    """校验各依赖锁文件均已提交至版本库。"""
     tracked = _tracked_files()
     return [
         Violation("锁文件必须提交进仓", at(ROOT / name), name)
@@ -149,7 +156,7 @@ def check_lockfiles_are_committed() -> list[Violation]:
 
 
 def check_no_secret_files_tracked() -> list[Violation]:
-    """`.env` 不进版本库——模板是 `.env.example`，那份可以提交。"""
+    """校验非模板环境密钥文件未被提交至版本库。"""
     return [
         Violation("密钥文件不许进版本库", at(ROOT / name), name)
         for name in sorted(_tracked_files())
@@ -158,12 +165,15 @@ def check_no_secret_files_tracked() -> list[Violation]:
     ]
 
 
-STAGE_FROM = re.compile(r"^\s*FROM\b", re.IGNORECASE)
-STAGE_USER = re.compile(r"^\s*USER\s+(\S+)", re.IGNORECASE)
+STAGE_FROM = re.compile(r"^\s*FROM\b", re.IGNORECASE)  # 构建阶段起始指令
+STAGE_USER = re.compile(r"^\s*USER\s+(\S+)", re.IGNORECASE)  # 阶段用户指令
 
 
 def _final_stage_user(text: str) -> str | None:
-    """提取 Dockerfile 最终阶段里最后一条 USER 指令的用户部分。Args: text。"""
+    """提取 Dockerfile 最终阶段生效的运行用户。
+
+    Args: text。
+    """
     current_user: str | None = None
     for raw_line in text.splitlines():
         line = raw_line.strip()
@@ -179,6 +189,10 @@ def _final_stage_user(text: str) -> str | None:
 
 
 def _is_root_user(spec: str) -> bool:
+    """判断用户声明是否指向 root 或 UID 0。
+
+    Args: spec。
+    """
     user = spec.split(":", 1)[0].strip().lower()
     if not user or user == "root":
         return True
@@ -186,10 +200,7 @@ def _is_root_user(spec: str) -> bool:
 
 
 def check_images_run_as_non_root() -> list[Violation]:
-    """镜像不以 root 运行，且不把 `.env` 烘进镜像层。
-
-    ⚠ 镜像层不可删除：某层 COPY 进来、后层 rm 掉，文件仍在历史层里可被提取。
-    """
+    """校验镜像最终阶段以非 root 用户运行且未打包 .env 文件。"""
     found: list[Violation] = []
     for path in _dockerfiles():
         text = read(path)
@@ -220,7 +231,7 @@ def check_images_run_as_non_root() -> list[Violation]:
 
 
 def check_ci_has_no_retries() -> list[Violation]:
-    """CI 不配置自动重试——重试会把不确定性藏起来。"""
+    """校验 CI 配置未启用自动重试。"""
     found: list[Violation] = []
     for path in _ci_yaml_files():
         for number, line in enumerate(read(path).splitlines(), start=1):
@@ -237,7 +248,7 @@ def check_ci_has_no_retries() -> list[Violation]:
 
 
 def check_every_push_is_covered() -> list[Violation]:
-    """至少有一条流水线在每次 push 上跑，否则闸门只是约定。"""
+    """校验至少存在一条在 push 事件触发的 CI 工作流。"""
     if not WORKFLOWS.is_dir():
         return [Violation("缺 .github/workflows", at(ROOT), "CI 必须存在")]
     for path in _workflows():
@@ -254,7 +265,7 @@ def check_every_push_is_covered() -> list[Violation]:
 
 
 def _is_subprocess_run(call: ast.Call) -> bool:
-    """这次调用是不是 `subprocess.run`。
+    """判断调用节点是否为 subprocess.run。
 
     Args: call。
     """
@@ -268,7 +279,7 @@ def _is_subprocess_run(call: ast.Call) -> bool:
 
 
 def _checks_by_flag(call: ast.Call) -> bool:
-    """这次调用显式传了 `check=True`，失败会自己抛。
+    """判断外部命令调用是否显式开启失败抛错标志。
 
     Args: call。
     """
@@ -281,7 +292,7 @@ def _checks_by_flag(call: ast.Call) -> bool:
 
 
 def _swallows_failure(node: FuncDef) -> bool:
-    """跑了外部命令，却既没 `check=True` 也没读 `returncode`。
+    """判断函数内是否存在未校验退出状态的外部命令调用。
 
     Args: node。
     """
@@ -299,12 +310,7 @@ def _swallows_failure(node: FuncDef) -> bool:
 
 
 def check_gates_do_not_swallow_command_failures() -> list[Violation]:
-    """闸门跑外部命令必须查退出码。
-
-    ⚠ 吞掉失败的方向是**假绿**：`git ls-files` 挂掉时返回空集合，
-    「.env 不许进版本库」这类遍历式检查就变成遍历空集合、无条件通过。
-    worktree 里跑 act 就会真实触发——容器里 `.git` 指向宿主机路径。
-    """
+    """校验所有门禁脚本均检查外部命令的执行结果。"""
     found: list[Violation] = []
     for path in iter_files(GATES, PY):
         tree = parse(path)
@@ -320,7 +326,7 @@ def check_gates_do_not_swallow_command_failures() -> list[Violation]:
     return found
 
 
-CHECKS = (
+CHECKS = (  # 本门禁启用的全部检查项
     check_actions_are_pinned_by_sha,
     check_no_latest_tag,
     check_lockfiles_are_committed,

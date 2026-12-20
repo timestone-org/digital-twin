@@ -1,8 +1,4 @@
-/**
- * @fileoverview 契约：挑点面板的搜索防竞态——关键字是连着敲出来的，
- * 先发后回的那次不许把结果覆盖成上一个关键字的；以及数据源清单取不到时
- * 退化成「只能按关键字搜」，而不是把整个面板堵死。
- */
+/** @fileoverview 验证点位选择器的列表搜索、防竞态、数据源筛选、分页判断及语义搜索与候选核对行为。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Page, PointMatchesOut, PointMatchOut } from '@dt/contracts'
 
@@ -12,6 +8,10 @@ import type { CollectPoint, CollectSource } from '@dt/contracts'
 import { BizError } from '@/api/client'
 import { usePointPicker } from '@/composables/usePointPicker'
 
+/**
+ * 构造采集点位夹具对象。
+ * @param code 点位编码
+ */
 function point(code: string): CollectPoint {
   return {
     id: code,
@@ -32,10 +32,19 @@ function point(code: string): CollectPoint {
   }
 }
 
+/**
+ * 构造采集点位分页响应夹具。
+ * @param items 当前页点位列表
+ * @param total 点位总数
+ */
 function page(items: CollectPoint[], total = items.length): Page<CollectPoint> {
   return { items, total, page: 1, size: 50 }
 }
 
+/**
+ * 构造采集数据源夹具对象。
+ * @param over 需要覆盖的字段
+ */
 function source(over: Partial<CollectSource> = {}): CollectSource {
   return {
     id: 's1',
@@ -66,11 +75,17 @@ function source(over: Partial<CollectSource> = {}): CollectSource {
   }
 }
 
+/**
+ * 构造采集数据源分页响应夹具。
+ * @param items 数据源列表
+ */
 function sourcePage(items: CollectSource[]): Page<CollectSource> {
   return { items, total: items.length, page: 1, size: 200 }
 }
 
+/** 创建可外部手动兑现的延迟 Promise 控制器。 */
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  /** 兑现当前延迟 Promise。 */
   let resolve: (value: T) => void = () => undefined
   const promise = new Promise<T>((done) => {
     resolve = done
@@ -82,7 +97,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 点位列表搜索行为测试。 */
 describe('搜索', () => {
+  /** 验证空关键字与未选数据源时按无筛选条件发起请求。 */
   it('把关键字与数据源传给接口，空串按不筛处理', async () => {
     const list = vi
       .spyOn(collectApi, 'listPoints')
@@ -99,6 +116,7 @@ describe('搜索', () => {
     expect(picker.items.value).toHaveLength(1)
   })
 
+  /** 验证传递去首尾空白后的关键字与所选数据源。 */
   it('关键字与数据源都传下去', async () => {
     const list = vi.spyOn(collectApi, 'listPoints').mockResolvedValue(page([]))
     const picker = usePointPicker()
@@ -113,6 +131,7 @@ describe('搜索', () => {
     })
   })
 
+  /** 验证并发搜索乱序返回时仅采纳最后一次请求结果。 */
   it('乱序返回时只有最后一次能写结果', async () => {
     const slow = deferred<Page<CollectPoint>>()
     const quick = deferred<Page<CollectPoint>>()
@@ -130,6 +149,7 @@ describe('搜索', () => {
     expect(picker.items.value.map((item) => item.code)).toEqual(['new'])
   })
 
+  /** 验证搜索失败时清空列表、展示错误文案并结束加载态。 */
   it('失败时清空列表并给出一句能看的话', async () => {
     vi.spyOn(collectApi, 'listPoints').mockRejectedValue(
       new BizError(40300, '没有权限', 403, 't'),
@@ -143,6 +163,7 @@ describe('搜索', () => {
     expect(picker.loading.value).toBe(false)
   })
 
+  /** 验证销毁选择器后在途请求失败不再写回错误状态。 */
   it('掐掉在途请求之后，那一次的失败不再写状态', async () => {
     const pending = deferred<Page<CollectPoint>>()
     vi.spyOn(collectApi, 'listPoints').mockReturnValue(
@@ -161,7 +182,9 @@ describe('搜索', () => {
   })
 })
 
+/** 数据源清单加载与名称映射测试。 */
 describe('数据源清单', () => {
+  /** 验证加载数据源前后下拉选项包含默认全部项及对应协议标签。 */
   it('缺省只有「全部数据源」一档，拉回来之后每个源一档并带上协议', async () => {
     vi.spyOn(collectApi, 'listSources').mockResolvedValue(
       sourcePage([source()]),
@@ -179,6 +202,7 @@ describe('数据源清单', () => {
     })
   })
 
+  /** 验证能按 ID 解析数据源名称且未知 ID 返回空字符串。 */
   it('认得出点位归哪个源；不在清单里的给空串，绝不瞎猜一个名字', async () => {
     vi.spyOn(collectApi, 'listSources').mockResolvedValue(
       sourcePage([source()]),
@@ -190,8 +214,7 @@ describe('数据源清单', () => {
     expect(picker.sourceName('s9')).toBe('')
   })
 
-  // ⚠ 数据源清单是筛选与认人用的，不是挑点的前置条件：它失败时把原因说出来，
-  // 但点位照搜不误
+  /** 验证数据源清单加载失败时记录错误并保留默认全部选项。 */
   it('拉不到清单时留下原因，档位退回只剩「全部数据源」', async () => {
     vi.spyOn(collectApi, 'listSources').mockRejectedValue(
       new BizError(50000, '炸了', 500, 't'),
@@ -205,7 +228,9 @@ describe('数据源清单', () => {
   })
 })
 
+/** 分页完整性标识测试。 */
 describe('列没列全', () => {
+  /** 验证总数大于当前页数量时标记存在更多结果。 */
   it('总数比这一页多就是没列全', async () => {
     vi.spyOn(collectApi, 'listPoints').mockResolvedValue(
       page([point('t1')], 120),
@@ -217,6 +242,7 @@ describe('列没列全', () => {
     expect(picker.hasMore.value).toBe(true)
   })
 
+  /** 验证当前页已包含全部结果时标记无更多结果。 */
   it('列全了就不算没列全', async () => {
     vi.spyOn(collectApi, 'listPoints').mockResolvedValue(page([point('t1')]))
     const picker = usePointPicker()
@@ -227,6 +253,10 @@ describe('列没列全', () => {
   })
 })
 
+/**
+ * 构造语义搜索候选点位夹具。
+ * @param code 点位编码
+ */
 function match(code = 'temp'): PointMatchOut {
   return {
     id: code,
@@ -243,11 +273,17 @@ function match(code = 'temp'): PointMatchOut {
     score: 0.9,
   }
 }
+/**
+ * 构造语义搜索响应夹具。
+ * @param code 候选点位编码
+ */
 function matches(code = 'temp'): PointMatchesOut {
   return { items: [match(code)], mode: 'hybrid', pending_count: 0 }
 }
 
+/** 语义搜索与候选精确核对行为测试。 */
 describe('语义搜索与候选核对', () => {
+  /** 验证语义搜索传递自然语言描述与数据源并保留索引提示信息。 */
   it('传递自然语言与数据源，返回相关性候选而不伪造总数', async () => {
     const search = vi
       .spyOn(searchApi, 'searchCollectPoints')
@@ -271,6 +307,7 @@ describe('语义搜索与候选核对', () => {
     expect(picker.hasMore.value).toBe(false)
   })
 
+  /** 验证空输入切换回列表搜索且滞后语义响应不会覆盖结果。 */
   it('空输入走列表；切回关键词时旧语义响应不覆盖列表', async () => {
     const slow = deferred<PointMatchesOut>()
     vi.spyOn(searchApi, 'searchCollectPoints').mockReturnValue(slow.promise)
@@ -286,6 +323,7 @@ describe('语义搜索与候选核对', () => {
     expect(picker.items.value[0]?.code).toBe('new')
   })
 
+  /** 验证乱序返回的语义搜索结果不会覆盖最新结果与模式状态。 */
   it('乱序语义响应不能覆盖最近结果与状态', async () => {
     const slow = deferred<PointMatchesOut>()
     vi.spyOn(searchApi, 'searchCollectPoints')
@@ -302,6 +340,7 @@ describe('语义搜索与候选核对', () => {
     expect(picker.matches.value?.mode).toBe('hybrid')
   })
 
+  /** 验证输入超过长度限制时给出错误提示且不发起请求。 */
   it('超长输入显示明确原因，不请求模型', async () => {
     const search = vi.spyOn(searchApi, 'searchCollectPoints')
     const picker = usePointPicker(true)
@@ -311,6 +350,7 @@ describe('语义搜索与候选核对', () => {
     expect(search).not.toHaveBeenCalled()
   })
 
+  /** 验证语义搜索被拒绝时清空候选列表并展示错误原因。 */
   it('搜索被拒绝时清空候选并展示原因', async () => {
     vi.spyOn(searchApi, 'searchCollectPoints')
       .mockResolvedValueOnce(matches())
@@ -323,6 +363,7 @@ describe('语义搜索与候选核对', () => {
     expect(picker.error.value).toBe('没有权限')
   })
 
+  /** 验证核对候选完整配置时跳过相似编码并继续翻页精确匹配。 */
   it('核对完整配置时跳过相似编码并继续翻页精确匹配身份', async () => {
     vi.spyOn(collectApi, 'listPoints')
       .mockResolvedValueOnce({ ...page([point('temp1')], 201), size: 200 })
@@ -339,6 +380,7 @@ describe('语义搜索与候选核对', () => {
     )
   })
 
+  /** 验证目标点位不存在时返回空值并提示重新搜索而非回填相似项。 */
   it('候选已删除时不回填相似点位', async () => {
     vi.spyOn(collectApi, 'listPoints').mockResolvedValue(page([point('temp1')]))
     const picker = usePointPicker(true)
@@ -346,6 +388,7 @@ describe('语义搜索与候选核对', () => {
     expect(picker.error.value).toBe('点位已不存在，请重新搜索')
   })
 
+  /** 验证关闭面板或重新搜索会取消在途核对且不写回结果或错误。 */
   it.each(['关闭', '重搜'])('%s时取消在途选择，不回填绑定', async (action) => {
     const pending = deferred<Page<CollectPoint>>()
     vi.spyOn(collectApi, 'listPoints')

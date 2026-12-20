@@ -1,11 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 一个已训练模型的结果视图：算法、特征列、超参、系数与权重条。
- *
- * ⚠ 「没训练出模型」与「摘要太大被截掉了系数」要分开说：后端在撑爆字节预算时
- * 会把拟合参数整个摘掉（`preview.py::_stripped`），把两者混作一处会让一个跑成功
- * 的模型在界面上被说成没训出来。走通道 B 的模型两者都不是——它的参数本来就不进
- * JSON，判据见 `scripts/preview.ts` 的 `isFitted`。
+ * @fileoverview 已训练模型的结果视图，展示算法、目标列、特征列、可服务性、超参以及权重分布。
  */
 import { DtNotice, DtTag } from '@dt/ui'
 import type { ModelingOperator } from '@dt/contracts'
@@ -26,6 +21,7 @@ const props = defineProps<{
   config?: Readonly<Record<string, unknown>> | undefined
 }>()
 
+// 任务类型中文名
 const TASK_LABELS: Record<string, string> = {
   regression: '回归',
   classification: '分类',
@@ -67,13 +63,7 @@ const hyperParameters = computed(() => {
     })
 })
 
-/**
- * 可服务性：这一版能不能配到台账公式里去。
- *
- * ⚠ 通道 B 一样能上线：发布那一侧判的是「二进制产物在不在」，不是「拟合参数空
- * 不空」（`services/publish_service.py::_channel_refusal`）。产物在不在这一步
- * 的摘要里看不出来，所以只说明形态、不打包票。
- */
+// 模型可服务性状态说明
 const SERVING = computed(() => {
   if (!props.preview.isFitted && !props.preview.isFittedTrimmed) {
     return {
@@ -99,19 +89,12 @@ const SERVING = computed(() => {
   return { intent: 'neutral' as const, text: '当前步骤不生成可发布的模型' }
 })
 
-/** 按权重绝对值从大到小排——用户想知道的是「哪几列说了算」。 */
 const ranked = computed(() =>
   [...props.preview.coefficients].sort(
     (left, right) => Math.abs(right[1]) - Math.abs(left[1]),
   ),
 )
 
-/**
- * 条子的基准。
- *
- * ⚠ 基准必须是**实际最大绝对值**：钉死成 1 的话，未标准化的原始量纲上系数常常
- * 全都小于 1，整排条子缩成看不见的一丝，读起来像「哪一列都不重要」。
- */
 const widest = computed(() => {
   const peak = Math.max(
     0,
@@ -120,12 +103,6 @@ const widest = computed(() => {
   return peak > 0 ? peak : 1
 })
 
-/**
- * 每根权重条画在哪。零线在正中，正权重往右长、负权重往左长。
- *
- * ⚠ 条子用 HTML 而不是 SVG：名字与数值要跟着条子对齐，还要能 `text-overflow`，
- * 用 SVG 就得自己算基线与截断。
- */
 const bars = computed(() =>
   ranked.value.map(([key, weight]) => {
     const share = (Math.abs(weight) / widest.value) * 50
@@ -287,7 +264,6 @@ const bars = computed(() =>
     border-radius: var(--radius-sm);
     background: var(--surface-sunken);
 
-    // 零线画在正中，条子从这儿往两边长
     &::before {
       position: absolute;
       top: 0;

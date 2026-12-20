@@ -1,10 +1,6 @@
-"""连真库的 fixture：整装应用包在一条回滚事务里。
+"""提供连接真实数据库的集成测试 fixture 与进程内替身。
 
-L2 打真实 Postgres——SQLite 上全绿的迁移与查询可以在生产直接失败。缺配置或
-连不上就跳过，本机因此不必常备一套知识库的库。
-
-⚠ fixture 名一律带 `db_` 前缀：同目录下不连库的用例吃的是根 conftest 那份占位
-配置，同名覆盖会把它们一起拖进「必须有真库」。
+所有 fixture 名称均以 `db_` 为前缀，避免覆盖同目录无库用例的占位配置。
 """
 
 import os
@@ -34,11 +30,12 @@ from lib.testing import InMemoryCache
 HeaderFactory = Callable[..., dict[str, str]]
 SessionMaker = async_sessionmaker[AsyncSession]
 
-CONNECT_PROBE_TIMEOUT_S = 2
-REQUEST_TIMEOUT_S = 30
+CONNECT_PROBE_TIMEOUT_S = 2  # 服务连通性探测超时秒数
+REQUEST_TIMEOUT_S = 30  # 测试客户端请求超时秒数
 
 
 def _reachable(host: str, port: int) -> bool:
+    """探测目标地址与端口是否可连接。Args: host, port。"""
     try:
         with socket.create_connection(
             (host, port), timeout=CONNECT_PROBE_TIMEOUT_S
@@ -51,12 +48,10 @@ def _reachable(host: str, port: int) -> bool:
 def _session_override(
     maker: SessionMaker,
 ) -> Callable[[], AsyncIterator[AsyncSession]]:
-    """每个请求一个会话，与生产同构：失败即回滚到保存点。
-
-    Args: maker。
-    """
+    """生成按请求隔离并支持回滚的数据库会话覆盖函数。Args: maker。"""
 
     async def override() -> AsyncIterator[AsyncSession]:
+        """为单次请求提供受控生命周期的异步数据库会话。"""
         async with maker() as opened:
             try:
                 yield opened
@@ -71,13 +66,10 @@ def _session_override(
 
 
 class _NoStore:
-    """不打网络的假对象存储。
-
-    ⚠ 用例不许打网络，而这一层的 CI 里没有对象存储。真正验直传那几步的用例
-    自己塞一个记账的替身进去。
-    """
+    """提供不访问外部网络的内存对象存储替身。"""
 
     def __init__(self) -> None:
+        """初始化内存对象表及操作记录。"""
         self.objects: dict[str, bytes] = {}
         self.deleted: list[str] = []
         self.signed: list[str] = []
@@ -90,9 +82,12 @@ class _NoStore:
         limits: UploadLimits,
         ttl_s: int,
     ) -> PresignedPost:
+        """生成预置测试对象的直传凭证。
+
+        Args: key, content_type, limits, ttl_s。
+        """
         del content_type, limits
         self.signed.append(key)
-        # 用例把「浏览器传上去了」模拟成直接落一份字节
         self.objects[key] = "# 标题\n正文".encode()
         return PresignedPost(
             url="http://objectstore/ci-bucket",
@@ -102,16 +97,20 @@ class _NoStore:
         )
 
     async def get_bytes(self, key: str) -> bytes:
+        """读取指定键对应的内存字节内容。Args: key。"""
         return self.objects.get(key, b"")
 
     async def copy(self, source_key: str, target_key: str) -> None:
+        """将源键内容复制到目标键。Args: source_key, target_key。"""
         self.objects[target_key] = self.objects.get(source_key, b"")
 
     async def delete(self, key: str) -> None:
+        """删除指定键并记录删除操作。Args: key。"""
         self.deleted.append(key)
         self.objects.pop(key, None)
 
     async def delete_prefix(self, prefix: str) -> int:
+        """删除指定前缀下的全部对象并记录操作。Args: prefix。"""
         hit = [one for one in self.objects if one.startswith(prefix)]
         for one in hit:
             del self.objects[one]
@@ -120,25 +119,21 @@ class _NoStore:
 
 
 class _NoStream:
-    """不打网络的假队列，记下投了什么。"""
+    """提供不访问外部网络的消息流替身并记录已发送消息。"""
 
     def __init__(self) -> None:
+        """初始化已发送消息列表。"""
         self.sent: list[dict[str, str]] = []
 
     async def publish(self, stream: str, fields: dict[str, str]) -> str:
+        """记录待发布的消息字段并返回固定消息标识。Args: stream, fields。"""
         del stream
         self.sent.append(dict(fields))
         return "1-0"
 
 
 def _wire(application: FastAPI, connection: AsyncConnection) -> SessionMaker:
-    """把事务件换成用例那条连接，外部依赖换成进程内替身。
-
-    ⚠ `join_transaction_mode="create_savepoint"`：请求内的 commit 只落到保存
-    点，外层事务最后整体回滚，跨请求可见但不留痕。
-
-    Args: application, connection。
-    """
+    """将应用依赖绑定到测试连接与进程内替身。Args: application, connection。"""
     built: Container = application.state.container
     maker = async_sessionmaker(
         bind=connection,
@@ -160,10 +155,7 @@ def _wire(application: FastAPI, connection: AsyncConnection) -> SessionMaker:
 
 @pytest.fixture
 def db_settings(settings: Settings) -> Settings:
-    """真库配置。边缘密钥沿用不连库那份，`sign` 造的头对两个应用都有效。
-
-    Args: settings。
-    """
+    """提供真实数据库配置并复用边缘鉴权密钥。Args: settings。"""
     try:
         loaded = load_settings(Settings)
     except Exception as error:
@@ -178,7 +170,7 @@ def db_settings(settings: Settings) -> Settings:
 
 @pytest.fixture
 def redis_settings(settings: Settings) -> Settings:
-    """只连接测试 Redis，保留其它依赖的占位配置。"""
+    """提供连接测试 Redis 的配置。Args: settings。"""
     host = os.environ.get("KNOWLEDGE_REDIS_HOST", "")
     port = int(os.environ.get("KNOWLEDGE_REDIS_PORT", "6379"))
     if not host or not _reachable(host, port):
@@ -188,11 +180,7 @@ def redis_settings(settings: Settings) -> Settings:
 
 @dataclass(frozen=True)
 class DbStack:
-    """一条用例手上的整装应用与它的客户端。
-
-    ⚠ 把应用也交出去，是因为有些用例还要往容器里换件。只给客户端的话，
-    那种用例只能去掏 transport 的私有字段。
-    """
+    """封装集成测试使用的应用实例、客户端与会话工厂。"""
 
     client: httpx.AsyncClient
     app: FastAPI
@@ -203,10 +191,7 @@ class DbStack:
 async def db_stack(
     db_settings: Settings, sign: HeaderFactory
 ) -> AsyncIterator[DbStack]:
-    """整装应用 + 客户端，每条用例一个回滚事务，用完不留痕。
-
-    Args: db_settings, sign。
-    """
+    """提供按用例回滚事务的整装应用与客户端。Args: db_settings, sign。"""
     if not _reachable(db_settings.postgres_host, db_settings.postgres_port):
         pytest.skip("本机连不到 Postgres")
     application = build_app(db_settings)
@@ -229,32 +214,26 @@ async def db_stack(
 
 @pytest.fixture
 async def db_client(db_stack: DbStack) -> httpx.AsyncClient:
-    """整装应用的客户端。
-
-    Args: db_stack。
-    """
+    """提供绑定测试事务的异步 HTTP 客户端。Args: db_stack。"""
     return db_stack.client
 
 
 class CommittingSession:
-    """一个会话的上下文管理器：正常出块提交，异常回滚。
-
-    ⚠ 必须**提交**：`AsyncSession.__aexit__` 只关不提交，照搬它的话被测代码
-    写下去的每一笔都在出块时被丢掉——而用例看到的现象是「状态一直停在
-    pending」，与「这段代码根本没跑」长得一模一样。生产那一侧的
-    `Database.session()` 是提交的，这里要与它同构。
-    """
+    """提供退出时自动提交或异常回滚的异步会话上下文管理器。"""
 
     def __init__(self, maker: SessionMaker) -> None:
+        """初始化会话上下文管理器。Args: maker。"""
         self._maker = maker
         self._opened: AsyncSession | None = None
 
     async def __aenter__(self) -> AsyncSession:
+        """打开并返回新的异步会话。"""
         opened = self._maker()
         self._opened = opened
         return opened
 
     async def __aexit__(self, kind: object, *_rest: object) -> None:
+        """按执行结果提交或回滚并关闭会话。Args: kind, _rest。"""
         opened = self._opened
         if opened is None:  # pragma: no cover - 进得来就一定开过
             return
@@ -275,15 +254,10 @@ class CommittingSession:
 def db_sessions(
     db_stack: DbStack,
 ) -> Callable[[], CommittingSession]:
-    """开一个新事务的口子，与生产的 `Database.session` 同构。
-
-    ⚠ 跨事务的被测代码（摄取管线每一段自己一个事务）只能用它验：给一个
-    现成的会话，那些代码会在自己的 `async with` 里把它关掉。
-
-    Args: db_stack。
-    """
+    """提供创建独立提交会话的工厂函数。Args: db_stack。"""
 
     def make() -> CommittingSession:
+        """创建一个新的提交会话上下文管理器。"""
         return CommittingSession(db_stack.sessions)
 
     return make

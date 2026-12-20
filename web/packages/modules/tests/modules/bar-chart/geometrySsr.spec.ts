@@ -1,14 +1,5 @@
 /**
- * @fileoverview 拿**真** echarts 跑一遍 SSR，量出横向条形档开着缩放条时，
- * 竖着摆在右侧的滑块底下没有压着任何文字。
- *
- * ⚠ 这一条是别处抓不到的：本族其余用例断言的是 option 对象的形状，而让错边这件事
- * 形状上完全合法——`grid.bottom` 加得再大，值轴刻度与柱面读数照旧画到最右，被竖滑块
- * 整条盖住，没有任何报错。
- * ⚠ 断言量的是每段文字的落点（SVG 把它写在 transform 上），与滑块图元的左沿比：
- * 滑块那几个图元画在一套转了 90° 的坐标里（`matrix(0,d,d,0,tx,ty)`），tx 就是左沿。
- * ⚠ 这里显式 `use` 一遍组件而不是走 `shared/chart/echarts.ts`：那一份只装了
- * CanvasRenderer，而 SSR 要的是 SVGRenderer；装配点本身另有用例守着。
+ * @fileoverview 验证横向条形图缩放滑块不遮挡文字及峰形柱图顶点与基线对齐的渲染几何契约。
  */
 import { BarChart, LineChart, PictorialBarChart } from 'echarts/charts'
 import {
@@ -43,7 +34,7 @@ echarts.use([
   SVGRenderer,
 ])
 
-/** 真 echarts 要量得出字宽，主题色给的是真色串。 */
+// 渲染测试主题色表
 const THEME: ChartTheme = {
   palette: ['#3366cc', '#33aa77', '#ddaa33'],
   text: '#222222',
@@ -56,8 +47,9 @@ const THEME: ChartTheme = {
   tooltipBorder: '#dddddd',
 }
 
-const SIZE = { width: 720, height: 460 }
+const SIZE = { width: 720, height: 460 } // 渲染画布尺寸
 
+// 横向条形图基础配置
 const CONFIG = {
   [BAR_ITEMS_KEY]: [
     { name: '1# 线', unit: 't' },
@@ -69,14 +61,17 @@ const CONFIG = {
   precision: 0,
 }
 
-/** 读数取到六位数：柱面标签越长，被滑块压住的那一截越明显。 */
-const READINGS = [128_000, 96_000]
+const READINGS = [128_000, 96_000] // 用于验证文字边界的大数值读数
 
+/** 占位颜色解析器。 */
 function resolve(): string {
   return ''
 }
 
-/** 一整块画出来的 SVG 串。 */
+/**
+ * 渲染横向条形图并返回 SVG 字符串。
+ * @param grid 可选的绘图区边距覆盖项
+ */
 function render(grid: Record<string, unknown> = {}): string {
   const slots = Object.fromEntries(
     READINGS.map((_, index) => [
@@ -104,7 +99,10 @@ function render(grid: Record<string, unknown> = {}): string {
   return svg
 }
 
-/** 竖滑块那一条带子的左沿。 */
+/**
+ * 提取竖向缩放滑块的左边界横坐标。
+ * @param svg 渲染得到的 SVG 字符串
+ */
 function sliderLeft(svg: string): number {
   const shapes = [
     ...svg.matchAll(/transform="matrix\(0,[\d.]+,[\d.]+,0,([\d.]+),[\d.]+\)"/g),
@@ -112,21 +110,19 @@ function sliderLeft(svg: string): number {
   return Math.min(...shapes)
 }
 
-/** 一段文字画出来的左右两沿。 */
+/** 文本元素渲染的左右水平边界。 */
 interface Ink {
   left: number
   right: number
   text: string
 }
 
-/** 中日韩字符按一个字宽算，其余按 0.55 个字宽——SVG 串里没有字宽，只能估。 */
-const CJK = /[\u3000-\u9fff\uff00-\uffef]/
+const CJK = /[\u3000-\u9fff\uff00-\uffef]/ // 中日韩全角字符正则
 
 /**
- * 一段文字占多宽。
- * ⚠ 估宽偏小的那一头是保守的：它只会让本文件漏报，不会误报一次不存在的重叠。
- * @param text 这一段文字
- * @param size 字号
+ * 估算单段文本的渲染像素宽度。
+ * @param text 文本内容
+ * @param size 字体大小
  */
 function inkWidth(text: string, size: number): number {
   return [...text].reduce(
@@ -135,16 +131,18 @@ function inkWidth(text: string, size: number): number {
   )
 }
 
-/** 一个属性的值；没写这个属性给空串。 */
+/**
+ * 读取 SVG 标签中的指定属性值。
+ * @param tag 标签属性文本
+ * @param name 属性名称
+ */
 function attrOf(tag: string, name: string): string {
   return new RegExp(`${name}="([^"]*)"`).exec(tag)?.[1] ?? ''
 }
 
 /**
- * 每一段文字画在哪。
- * ⚠ 落点写在 transform 上，`x` 属性是在它之上再挪一段（图例的文字就靠它避开色块）；
- * 三种 `text-anchor` 各自决定落点是左沿、中点还是右沿——逐个属性去问，
- * 拿一条正则一把梭会因为属性次序不同而静默把 anchor 读成缺省的 start。
+ * 解析 SVG 中所有文本元素的水平边界信息。
+ * @param svg 渲染得到的 SVG 字符串
  */
 function inks(svg: string): Ink[] {
   return [...svg.matchAll(/<text([^>]*)>([^<]*)</g)].map((hit) => {
@@ -162,13 +160,18 @@ function inks(svg: string): Ink[] {
   })
 }
 
-/** 伸到滑块底下去的那几段文字。 */
+/**
+ * 筛选右边界超出滑块左沿的文本元素。
+ * @param svg 渲染得到的 SVG 字符串
+ */
 function covered(svg: string): Ink[] {
   const left = sliderLeft(svg)
   return inks(svg).filter((ink) => ink.right > left)
 }
 
+/** 验证横向条形图竖滑块布局与防遮挡契约。 */
 describe('横向条形档的竖滑块', () => {
+  /** 验证横向条形图生成位于右侧的竖向滑块。 */
   it('真画出一条竖滑块，而不是在底下摆一条横的', () => {
     const svg = render()
 
@@ -176,6 +179,7 @@ describe('横向条形档的竖滑块', () => {
     expect(sliderLeft(svg)).toBeGreaterThan(SIZE.width / 2)
   })
 
+  /** 验证默认右侧留白下无文本被滑块遮挡。 */
   it('滑块底下一段文字都没压着：值轴刻度与柱面读数都收在它左边', () => {
     const svg = render()
 
@@ -183,11 +187,13 @@ describe('横向条形档的竖滑块', () => {
     expect(covered(svg)).toEqual([])
   })
 
+  /** 验证右侧留白不足时检测到刻度被滑块遮挡。 */
   it('反证：右边只让 16 时，最右那一档刻度被压在滑块下', () => {
     expect(covered(render({ right: 16 })).length).toBeGreaterThan(0)
   })
 })
 
+/** 验证峰形柱图顶点与底部基线精确落在对应像素坐标。 */
 it('峰顶落在实际读数的像素坐标，峰底与零线重合', () => {
   const samples = [
     { value: 92, color: '#3468dc' },

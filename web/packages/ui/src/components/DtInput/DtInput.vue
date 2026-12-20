@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtInput —— 文本输入（v-model:string）。leading / trailing
- * 具名插槽放前后置图标或密码显隐开关。
- */
+/** @fileoverview 文本输入组件，支持双向绑定与前后置插槽。 */
 import { computed, ref } from 'vue'
 import { DT_CONTROL_DEFAULT_SIZE } from '@dt/contracts'
 import type { DtSize } from '@dt/contracts'
@@ -12,9 +9,6 @@ import DtField from '../DtField/DtField.vue'
 
 defineOptions({ inheritAttrs: false })
 
-// ⚠ placeholder / name / autocomplete / readonly 刻意不声明成 prop：
-// 它们是原生 input 属性，由下面的 `v-bind="nativeAttrs"` 直接落到 <input> 上。
-// 声明一遍只是把同一件事写两份，还会把 props 数量推过上限。
 withDefaults(
   defineProps<{
     modelValue?: string | undefined
@@ -23,8 +17,6 @@ withDefaults(
     hint?: string | undefined
     error?: string | undefined
     type?: 'text' | 'password' | 'email' | 'search' | 'tel'
-    // ⚠ 显式 `| undefined`：exactOptionalPropertyTypes 下 withDefaults 不收窄读取端，
-    // 上游组件原样转发自己的 size / disabled 时必然带着 undefined（同 DtField）
     size?: DtSize | undefined
     disabled?: boolean | undefined
     required?: boolean | undefined
@@ -44,27 +36,38 @@ const emit = defineEmits<{
   keystate: [event: KeyboardEvent]
 }>()
 
-// class / style 归外壳、其余原生属性归 <input>；混作一处的后果见 useHostAttrs
 const { hostClass, hostStyle, nativeAttrs } = useHostAttrs()
 
 const inputEl = ref<HTMLInputElement | null>(null)
 let isComposing = false
 
-/** IME 组合输入期间不 emit，否则拼音的半成品会写进 v-model。 */
+/** 标记组合输入开始。 */
 function onCompositionStart(): void {
   isComposing = true
 }
 
+/**
+ * 结束组合输入并派发当前输入值。
+ * @param event 组合输入结束事件
+ */
 function onCompositionEnd(event: Event): void {
   isComposing = false
   emit('update:modelValue', (event.target as HTMLInputElement).value)
 }
 
+/**
+ * 处理输入变更并在非组合输入期间派发值。
+ * @param event 输入事件
+ */
 function onInput(event: Event): void {
   if (isComposing) return
   emit('update:modelValue', (event.target as HTMLInputElement).value)
 }
 
+/**
+ * 转发按键状态并在有效回车时派发提交事件。
+ * @param event 键盘事件
+ */
 function onKeydown(event: KeyboardEvent): void {
   emit('keystate', event)
   if (event.key === 'Enter' && !isComposing && !isImeKeydown(event)) {
@@ -181,7 +184,6 @@ defineExpose({ inputEl: exposed })
     @include ctl.control-box($size);
   }
 
-  // 字号挂在 __el 而不是根：根还承载前后置插槽，字号只该作用于文本本身
   .dt-input--#{$size} .dt-input__el {
     @include ctl.control-font($size);
   }

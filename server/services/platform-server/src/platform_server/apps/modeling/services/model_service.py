@@ -1,4 +1,4 @@
-"""模型版本与绑定的读写。事务边界在这一层。"""
+"""提供模型版本与公式绑定的读写服务。"""
 
 import asyncio
 import uuid
@@ -93,8 +93,7 @@ if TYPE_CHECKING:
     )
     from platform_server.apps.modeling.services.run_pool import NodePool
 
-# 模型版本冻结的评估指标来源
-PUBLISHED_METRIC_OPERATORS = frozenset(
+PUBLISHED_METRIC_OPERATORS = frozenset(  # 发布指标来源算子
     {
         "regression_metrics",
         "classification_metrics",
@@ -106,6 +105,8 @@ PUBLISHED_METRIC_OPERATORS = frozenset(
 
 @dataclass(frozen=True)
 class RunSnapshot:
+    """记录发布模型版本所需的运行快照信息。"""
+
     id: uuid.UUID
     pipeline_id: uuid.UUID
     row_count: int | None
@@ -114,6 +115,8 @@ class RunSnapshot:
 
 @dataclass(frozen=True)
 class VersionSource:
+    """封装发布模型版本所需的运行、节点记录与图定义。"""
+
     run: RunSnapshot
     records: dict[str, NodeRecord]
     graph: PipelineGraph
@@ -121,17 +124,21 @@ class VersionSource:
 
 @dataclass(frozen=True)
 class PreparedVersion:
+    """封装已完成校验的待落库版本草稿与产物元信息。"""
+
     draft: "_Draft"
     artifact: dict[str, Any]
 
     @property
     def object_key(self) -> str:
+        """返回准备产物对应的对象键。"""
         return as_text(self.artifact.get("object_key"))
 
 
 async def load_version_source(
     session: AsyncSession, run_id: uuid.UUID
 ) -> VersionSource:
+    """读取发布版本所需的运行快照与节点记录。Args: session, run_id。"""
     run = await require_publishable_run(session, run_id)
     return VersionSource(
         run=RunSnapshot(
@@ -151,7 +158,7 @@ async def prepare_version(
     inference: "InferencePool | None" = None,
     pool: "NodePool | None" = None,
 ) -> PreparedVersion:
-    """准备产物并校验可服务性。
+    """准备版本产物并校验可服务性。
 
     Args: source, payload, actor, store, inference, pool。
     """
@@ -187,7 +194,7 @@ async def save_prepared_version(
     is_reusing_existing: bool = False,
     store: ObjectStore | None = None,
 ) -> ModelVersionOut:
-    """落版本行与产物行；搬好却没用上的字节在提交后删掉。
+    """保存已准备的模型版本及产物记录，并清理未使用的对象。
 
     Args: session, prepared, is_reusing_existing, store。
     """
@@ -218,7 +225,7 @@ async def save_prepared_version(
 
 @dataclass(frozen=True)
 class _Draft:
-    """要落成一行版本的一整包。打成一包是因为形参上限是 5。"""
+    """封装创建模型版本记录所需的字段。"""
 
     version_id: uuid.UUID
     version: int
@@ -230,12 +237,7 @@ class _Draft:
 
 
 def _version_row(draft: _Draft) -> ModelVersion:
-    """一行不可变的模型版本。
-
-    ⚠ 版本 id 是**外面铸好的**：通道 B 的对象键按它拼，而字节要在这一行落库
-    之前就搬到位。
-    Args: draft。
-    """
+    """构造待落库的模型版本记录。Args: draft。"""
     verdict = draft.verdict
     if not verdict.target_key and verdict.task not in {
         "anomaly_detection",
@@ -273,12 +275,7 @@ def _version_row(draft: _Draft) -> ModelVersion:
 
 
 def _refused_if(verdict: Publishable, reason: str) -> Publishable:
-    """产物那一侧的理由**盖过**图那一侧的结论。
-
-    ⚠ 顺序不能反：字节取不回来时，图看上去仍然完全正常，`inspect_run` 会给出
-    一个「可上线」——而那个版本上线后每一格都是空的。
-    Args: verdict, reason。
-    """
+    """在存在拒绝原因时将发布结论转为不可服务。Args: verdict, reason。"""
     if not reason:
         return verdict
     return Publishable(
@@ -295,7 +292,7 @@ def _refused_if(verdict: Publishable, reason: str) -> Publishable:
 
 @dataclass(frozen=True)
 class _InspectExecutors:
-    """二进制产物核验与发布试算用的隔离执行器。"""
+    """封装二进制产物核验与发布试算所用的执行器。"""
 
     inference: "InferencePool | None" = None
     pool: "NodePool | None" = None
@@ -307,7 +304,7 @@ def inspect_binary_run(
     meta: dict[str, Any],
     payload: bytes,
 ) -> tuple[Publishable, bool]:
-    """在独立工作进程内核验二进制产物并完成发布试算（ADR-0048）。
+    """核验二进制产物并评估对应运行的可服务性。
 
     Args: graph, records, meta, payload。
     """
@@ -341,7 +338,10 @@ async def _run_binary_inspection(
     payload: bytes,
     executors: _InspectExecutors,
 ) -> tuple[Publishable, bool]:
-    """将二进制校验与试算投递至进程池；无池时退回工作线程，避免阻塞事件循环。"""
+    """执行二进制产物核验与发布试算。
+
+    Args: source, meta, payload, executors。
+    """
     work = partial(
         inspect_binary_run, source.graph, source.records, meta, payload
     )
@@ -359,7 +359,10 @@ async def _inspect_and_promote(
     *,
     executors: _InspectExecutors,
 ) -> tuple[Publishable, dict[str, Any]]:
-    """检查运行可服务性；通道 B 离开事件循环验完字节后再搬到版本自己的键下。"""
+    """评估运行可服务性并校验及提升二进制产物。
+
+    Args: store, source, version_id, executors。
+    """
     meta = model_artifact(source.graph, source.records)
     if not meta:
         return inspect_run(source.graph, source.records, None), {}
@@ -399,6 +402,7 @@ async def _inspect_and_promote(
 def _artifact_row(
     version_id: uuid.UUID, meta: dict[str, Any]
 ) -> ModelingModelArtifact:
+    """构造待落库的模型产物元信息记录。Args: version_id, meta。"""
     return ModelingModelArtifact(
         model_version_id=version_id,
         object_key=as_text(meta.get("object_key")),
@@ -412,7 +416,7 @@ def _artifact_row(
 async def register_formula(
     session: AsyncSession, *, version_id: uuid.UUID, fx_code: str, actor: Actor
 ) -> ModelFormulaOut:
-    """一键把一个版本注册成库公式并绑上。两件事在同一个事务里。
+    """将指定模型版本注册为库公式并建立绑定。
 
     Args: session, version_id, fx_code, actor。
     """
@@ -448,10 +452,7 @@ async def update_version_metadata(
 async def get_version(
     session: AsyncSession, version_id: uuid.UUID
 ) -> ModelVersionOut:
-    """版本详情。
-
-    Args: session, version_id。
-    """
+    """查询单个模型版本详情。Args: session, version_id。"""
     row = await require_version(session, version_id)
     instances = await query_crud.instance_ids(session, [row.pipeline_id])
     deployments = await query_crud.deployment_counts(session, [row.id])
@@ -469,10 +470,7 @@ async def get_version(
 
 
 async def retire_version(session: AsyncSession, version_id: uuid.UUID) -> None:
-    """退役一个版本。还有绑定指着它时 409。
-
-    Args: session, version_id。
-    """
+    """退役未被引用且允许移除的模型版本。Args: session, version_id。"""
     row = await require_version(session, version_id)
     await pipeline_crud.lock(session, row.pipeline_id)
     await state_crud.lock_instance(session, row.pipeline_id)
@@ -499,7 +497,7 @@ async def retire_version_command(
     version_id: uuid.UUID,
     store: ObjectStore | None = None,
 ) -> CommandResourceOut:
-    """退役一个版本，提交后连它在对象存储里的字节一起删。
+    """退役指定模型版本并在提交后清理对应产物对象。
 
     Args: session, version_id, store。
     """
@@ -513,10 +511,7 @@ async def retire_version_command(
 async def bind(
     session: AsyncSession, *, draft: binding_service.BindingDraft, actor: Actor
 ) -> ModelBindingOut:
-    """建一条绑定。
-
-    Args: session, draft, actor。
-    """
+    """创建模型版本与公式之间的绑定。Args: session, draft, actor。"""
     row = await binding_service.create_binding(
         session, draft=draft, actor=actor
     )
@@ -530,7 +525,7 @@ async def update_binding(
     payload: ModelBindingUpdateIn,
     actor: Actor,
 ) -> ModelBindingImpactOut:
-    """换版本 / 启停，回执带影响面。
+    """更新绑定版本或启停状态并返回影响面。
 
     Args: session, binding_id, payload, actor。
     """
@@ -565,10 +560,7 @@ async def update_binding(
 async def _records_of(
     session: AsyncSession, run_id: uuid.UUID
 ) -> dict[str, NodeRecord]:
-    """逐节点取回发布要用的三样东西。
-
-    Args: session, run_id。
-    """
+    """按节点读取发布所需的运行记录摘要。Args: session, run_id。"""
     rows = await node_run_crud.list_by_run(session, run_id)
     return {
         row.node_id: NodeRecord(
@@ -584,14 +576,7 @@ async def _records_of(
 def published_metrics_of(
     graph: PipelineGraph, records: dict[str, NodeRecord]
 ) -> dict[str, Any]:
-    """发布时冻结的指标。找不到评估节点时给空字典，不编数。
-
-    ⚠ 判据必须兼看算子与图连通性：五个评估算子输出端口都叫 `metrics`，
-    只认端口会把残差统计量冻成模型指标；不查连通性会在多模型或孤立评估节点上
-    把别的模型的指标张冠李戴（docs/MODELING_RESULT_VIEW_DESIGN.md R-19）。
-    ⚠ 按图上的节点序走，不按记录字典序：同一次运行两次发布要冻出同一份指标。
-    Args: graph, records。
-    """
+    """提取发布时冻结的模型评估指标。Args: graph, records。"""
     model_nodes = model_nodes_of(graph)
     allowed = downstream_of(graph, model_nodes[0]) if model_nodes else None
     for node in graph.nodes:
@@ -613,11 +598,12 @@ _metrics_of = published_metrics_of
 
 
 def _table_codes_of(run: Any) -> list[str]:
-    """这次运行用到的台账，与流水线的来源台账同一份口径。Args: run。"""
+    """提取运行所依赖的来源台账编码列表。Args: run。"""
     return list(source_table_codes(graph_of_run(run)))
 
 
 def to_version_summary(row: ModelVersion) -> ModelVersionSummaryOut:
+    """将模型版本记录转换为摘要输出。Args: row。"""
     return ModelVersionSummaryOut(
         id=row.id,
         pipeline_id=row.pipeline_id,
@@ -639,6 +625,7 @@ def to_version_summary(row: ModelVersion) -> ModelVersionSummaryOut:
 
 
 def _to_version_out(row: ModelVersion) -> ModelVersionOut:
+    """将模型版本记录转换为详情输出。Args: row。"""
     return ModelVersionOut(
         **to_version_summary(row).model_dump(),
         metrics={
@@ -655,6 +642,7 @@ def _to_version_out(row: ModelVersion) -> ModelVersionOut:
 
 
 def _as_number(value: Any) -> float | None:
+    """将数值型字段安全转换为浮点数。Args: value。"""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value)
@@ -663,6 +651,7 @@ def _as_number(value: Any) -> float | None:
 def to_binding_out(
     row: ModelingBinding, *, is_orphaned: bool
 ) -> ModelBindingOut:
+    """将模型绑定记录转换为对外输出。Args: row, is_orphaned。"""
     return ModelBindingOut(
         id=row.id,
         fx_code=row.fx_code,

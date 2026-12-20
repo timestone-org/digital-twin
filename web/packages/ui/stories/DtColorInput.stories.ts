@@ -1,12 +1,12 @@
 /**
- * @fileoverview DtColorInput 的展示：取色块 + 文本 + 预设色板三件套，
- * 以及「取值可以是 token」这条本组件独有的能力。
+ * @fileoverview 颜色取值组件（DtColorInput）的展示场景，涵盖预设色板、多种取值格式、仅取色块模式、尺寸与状态。
  */
 import { ref } from 'vue'
 import { DT_SIZES } from '@dt/contracts'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { DtColorInput } from '../src'
 
+// 主题语义色令牌预设色板
 const TOKEN_SWATCHES = [
   '--accent-primary',
   '--accent-secondary',
@@ -16,6 +16,7 @@ const TOKEN_SWATCHES = [
   '--text-secondary',
 ]
 
+// 固定十六进制预设色板
 const HEX_SWATCHES = [
   '#00cefc',
   '#45d3fd',
@@ -69,11 +70,13 @@ const meta = {
 } satisfies Meta<typeof DtColorInput>
 
 export default meta
+/** 颜色取值组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtColorInput },
+    /** 初始化演练场当前颜色值。 */
     setup() {
       const color = ref('#00cefc')
       return { args, color }
@@ -91,6 +94,7 @@ export const 演练场: Story = {
 export const 预设色板: Story = {
   render: (args) => ({
     components: { DtColorInput },
+    /** 初始化不同预设色板示例的颜色状态。 */
     setup() {
       const byToken = ref('--accent-primary')
       const byHex = ref('#14e144')
@@ -160,6 +164,7 @@ export const 取值写法: Story = {
 export const 只留取色块: Story = {
   render: (args) => ({
     components: { DtColorInput },
+    /** 初始化仅显示取色块的示例列表数据。 */
     setup() {
       const rows = ref([
         { id: 'temp', name: '温度', color: '--state-danger' },

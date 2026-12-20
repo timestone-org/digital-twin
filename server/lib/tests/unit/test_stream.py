@@ -1,8 +1,4 @@
-"""Redis Stream 适配层的用例：回包形状、异常收敛、消费组已存在。
-
-⚠ 最容易写错的是回包剥层：XREADGROUP 按流分组回，只有一条流也要先剥一层，
-不剥就会把 `(流名, 消息表)` 这个元组当成一条消息。
-"""
+"""验证 Redis Stream 适配层的消息解析、消费组操作及异常收敛契约。"""
 
 from typing import Any
 
@@ -19,14 +15,18 @@ from lib.stream import (
     _from_read,
 )
 
-TARGET = StreamGroup(stream="s", group="g", consumer="c")
-FIELDS = {"month": "2026-01", "traceparent": "00-abc-def-01"}
+TARGET = StreamGroup(stream="s", group="g", consumer="c")  # 示例消费组目标
+FIELDS = {"month": "2026-01", "traceparent": "00-abc-def-01"}  # 示例消息字段
 
 
 class FakeRedis:
-    """记下调用并按脚本回包的假驱动。"""
+    """记录调用并按预设回包的内存流驱动替身。"""
 
     def __init__(self, *, failure: Exception | None = None) -> None:
+        """初始化流驱动替身。
+
+        Args: failure。
+        """
         self.failure = failure
         self.calls: list[tuple[str, tuple[Any, ...]]] = []
         self.read_reply: Any = []
@@ -34,49 +34,79 @@ class FakeRedis:
         self.touch_reply: int = 1
 
     def _record(self, name: str, *args: Any) -> None:
+        """记录调用并在配置了故障时抛出异常。
+
+        Args: name, args。
+        """
         self.calls.append((name, args))
         if self.failure is not None:
             raise self.failure
 
     async def ping(self) -> bool:
+        """模拟连通性检查。"""
         self._record("ping")
         return True
 
     async def xadd(self, stream: str, fields: Any) -> str:
+        """模拟追加流消息并返回条目 ID。
+
+        Args: stream, fields。
+        """
         self._record("xadd", stream, fields)
         return "5-0"
 
     async def xgroup_create(
         self, stream: str, group: str, **options: object
     ) -> None:
+        """模拟创建消费组。
+
+        Args: stream, group, options。
+        """
         self._record("xgroup_create", stream, group, options)
 
     async def xreadgroup(
         self, group: str, consumer: str, streams: dict[str, str], **kw: object
     ) -> Any:
+        """模拟按消费组读取消息。
+
+        Args: group, consumer, streams, kw。
+        """
         self._record("xreadgroup", group, consumer, streams, kw)
         return self.read_reply
 
     async def xautoclaim(
         self, stream: str, group: str, consumer: str, **kw: object
     ) -> Any:
+        """模拟认领滞留消息。
+
+        Args: stream, group, consumer, kw。
+        """
         self._record("xautoclaim", stream, group, consumer, kw)
         return self.claim_reply
 
     async def xack(self, stream: str, group: str, entry_id: str) -> int:
+        """模拟确认消息消费。
+
+        Args: stream, group, entry_id。
+        """
         self._record("xack", stream, group, entry_id)
         return 1
 
     async def eval(self, script: str, keys: int, *args: str) -> int:
+        """模拟执行原子脚本并返回结果。
+
+        Args: script, keys, args。
+        """
         self._record("eval", script, keys, *args)
         return self.touch_reply
 
     async def aclose(self) -> None:
+        """模拟关闭连接。"""
         self._record("aclose")
 
 
 def build_stream(fake: FakeRedis) -> RedisStream:
-    """一个把驱动换成假件的客户端。
+    """构建注入驱动替身的流客户端。
 
     Args: fake。
     """
@@ -86,25 +116,25 @@ def build_stream(fake: FakeRedis) -> RedisStream:
 
 
 def test_a_read_reply_is_unwrapped_from_its_stream_grouping() -> None:
-    """⚠ 回包按流分组，一条流也要先剥一层。"""
+    """验证读取回包会按流分组解包为条目列表。"""
     reply = [["s", [("1-0", FIELDS), ("2-0", FIELDS)]]]
     assert [item.entry_id for item in _from_read(reply)] == ["1-0", "2-0"]
 
 
 def test_an_empty_read_reply_yields_nothing() -> None:
-    """阻塞到超时会回一个空表，不是错误。"""
+    """验证空读取回包返回空列表。"""
     assert _from_read(None) == []
     assert _from_read([]) == []
 
 
 def test_a_claim_reply_takes_the_middle_section() -> None:
-    """XAUTOCLAIM 回的是「下一个游标 / 消息表 / 已删表」三段。"""
+    """验证认领回包会提取其中的消息条目列表。"""
     reply = ("0-0", [("7-0", FIELDS)], [])
     assert [item.entry_id for item in _claim_page(reply)[1]] == ["7-0"]
 
 
 def test_a_short_claim_reply_yields_nothing() -> None:
-    """形状不符的回包按空处理，不抛。"""
+    """验证结构不完整的认领回包返回空列表。"""
     assert _claim_page(["0-0"])[1] == []
 
 
@@ -114,39 +144,42 @@ def test_a_short_claim_reply_yields_nothing() -> None:
     ids=["none", "short-pair", "non-dict-fields"],
 )
 def test_malformed_entries_are_skipped(messages: Any) -> None:
-    """形状不符的条目跳过，不让半条消息流进业务层。"""
+    """验证畸形消息条目会被跳过。
+
+    Args: messages。
+    """
     assert _entries(messages) == []
 
 
 def test_entry_fields_come_back_as_text() -> None:
-    """键值一律收成字符串，消费端不必再判类型。"""
+    """验证消息字段值统一转换为字符串。"""
     found = _entries([("1-0", {"month": "2026-01", "count": 3})])
     assert found[0].fields == {"month": "2026-01", "count": "3"}
 
 
 async def test_publishing_returns_the_entry_id() -> None:
-    """投递回条目 id，调用方据此在日志里对齐。"""
+    """验证发布消息会返回生成的条目 ID。"""
     fake = FakeRedis()
     assert await build_stream(fake).publish("s", FIELDS) == "5-0"
     assert fake.calls[0][0] == "xadd"
 
 
 async def test_creating_a_group_makes_the_stream_when_missing() -> None:
-    """⚠ mkstream 不能省：流还没消息时建组直接报错，而全新部署正是这样。"""
+    """验证创建消费组时会同时允许自动建流。"""
     fake = FakeRedis()
     await build_stream(fake).ensure_group(TARGET)
     assert fake.calls[0][1][2] == {"id": "0", "mkstream": True}
 
 
 async def test_an_existing_group_is_treated_as_ready() -> None:
-    """组已存在不是错误——多副本 worker 都会抢着建它。"""
+    """验证消费组已存在时视为就绪且不抛出异常。"""
     fake = FakeRedis(failure=ResponseError("BUSYGROUP already exists"))
     await build_stream(fake).ensure_group(TARGET)
     assert fake.calls[0][0] == "xgroup_create"
 
 
 async def test_another_group_error_becomes_unavailable() -> None:
-    """别的建组错误一律收敛成依赖不可用，不裸露驱动异常。"""
+    """验证其他建组错误收敛为依赖不可用异常。"""
     fake = FakeRedis(failure=ResponseError("WRONGTYPE"))
     with pytest.raises(DependencyUnavailable):
         await build_stream(fake).ensure_group(TARGET)
@@ -155,14 +188,14 @@ async def test_another_group_error_becomes_unavailable() -> None:
 async def test_a_connection_failure_while_creating_a_group_is_converted() -> (
     None
 ):
-    """连不上时同样收敛成依赖不可用。"""
+    """验证建组连接异常收敛为依赖不可用异常。"""
     fake = FakeRedis(failure=RedisConnectionError("down"))
     with pytest.raises(DependencyUnavailable):
         await build_stream(fake).ensure_group(TARGET)
 
 
 async def test_reading_passes_the_new_messages_marker() -> None:
-    """只取还没派出去的新消息，待确认的那些走认领。"""
+    """验证读取操作会请求未派发的新消息。"""
     fake = FakeRedis()
     fake.read_reply = [["s", [("1-0", FIELDS)]]]
     found = await build_stream(fake).read_group(TARGET, count=4, block_ms=10)
@@ -171,7 +204,7 @@ async def test_reading_passes_the_new_messages_marker() -> None:
 
 
 async def test_claiming_passes_the_idle_threshold() -> None:
-    """认领要带上「多久没确认才算滞留」。"""
+    """验证认领操作会传递最小空闲时间阈值。"""
     fake = FakeRedis()
     fake.claim_reply = ("0-0", [("1-0", FIELDS)], [])
     found = await build_stream(fake).claim_stale(
@@ -182,7 +215,7 @@ async def test_claiming_passes_the_idle_threshold() -> None:
 
 
 async def test_claiming_continues_from_the_returned_cursor() -> None:
-    """前缀消息仍活跃时，不能每轮都从头扫描而饿死后面的 stale 消息。"""
+    """验证后续认领会从上一轮返回的游标继续扫描。"""
     fake = FakeRedis()
     stream = build_stream(fake)
     fake.claim_reply = ("11-0", [], [])
@@ -198,13 +231,14 @@ async def test_claiming_continues_from_the_returned_cursor() -> None:
 
 
 async def test_acking_names_the_stream_and_group() -> None:
-    """确认要指明是哪条流哪个组的哪一条。"""
+    """验证确认消息时会传递流名、消费组名与条目 ID。"""
     fake = FakeRedis()
     await build_stream(fake).ack(TARGET, "1-0")
     assert fake.calls[0] == ("xack", ("s", "g", "1-0"))
 
 
 async def test_touching_resets_pending_idle_without_loading_the_body() -> None:
+    """验证续期待确认消息会执行归属校验与空闲重置。"""
     fake = FakeRedis()
     assert await build_stream(fake).touch(TARGET, "1-0") is True
     name, args = fake.calls[0]
@@ -215,12 +249,14 @@ async def test_touching_resets_pending_idle_without_loading_the_body() -> None:
 
 
 async def test_touching_reports_lost_ownership() -> None:
+    """验证失去消息归属时续期返回假。"""
     fake = FakeRedis()
     fake.touch_reply = 0
     assert await build_stream(fake).touch(TARGET, "1-0") is False
 
 
 async def test_owned_ack_checks_owner_and_acks_in_one_script() -> None:
+    """验证带归属校验的确认操作会核对持有者并完成确认。"""
     fake = FakeRedis()
     assert await build_stream(fake).ack_if_owned(TARGET, "1-0") is True
     name, args = fake.calls[0]
@@ -231,36 +267,37 @@ async def test_owned_ack_checks_owner_and_acks_in_one_script() -> None:
 
 
 async def test_owned_ack_reports_lost_ownership() -> None:
+    """验证失去消息归属时带校验确认返回假。"""
     fake = FakeRedis()
     fake.touch_reply = 0
     assert await build_stream(fake).ack_if_owned(TARGET, "1-0") is False
 
 
 async def test_a_driver_error_becomes_dependency_unavailable() -> None:
-    """驱动异常不裸露给上层，业务层不必认识第三方异常类型。"""
+    """验证驱动异常会收敛为依赖不可用错误。"""
     fake = FakeRedis(failure=RedisConnectionError("down"))
     with pytest.raises(DependencyUnavailable):
         await build_stream(fake).publish("s", FIELDS)
 
 
 async def test_ping_reports_unreachable_without_raising() -> None:
-    """自检只回答通不通，不抛——它要能进启动流程而不阻断启动。"""
+    """验证依赖不可达时探活返回假而不抛出异常。"""
     fake = FakeRedis(failure=RedisConnectionError("down"))
     assert await build_stream(fake).ping() is False
 
 
 async def test_ping_reports_reachable() -> None:
-    """连得上就是 True。"""
+    """验证依赖可达时探活返回真。"""
     assert await build_stream(FakeRedis()).ping() is True
 
 
 async def test_closing_releases_the_pool() -> None:
-    """关掉连接池。"""
+    """验证关闭操作会释放底层连接资源。"""
     fake = FakeRedis()
     await build_stream(fake).close()
     assert fake.calls[0][0] == "aclose"
 
 
 def test_a_malformed_stream_grouping_is_skipped() -> None:
-    """回包里形状不符的那一组跳过，不让半条消息流进业务层。"""
+    """验证畸形的流分组会被跳过。"""
     assert _from_read([["s"]]) == []

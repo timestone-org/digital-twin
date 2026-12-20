@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 分类这一屏：混淆矩阵 + 真实占比对预测占比 + 逐类总账 + 正类判定
- * （设计规格 §5-21）。指标卡在派发外壳 `MetricsView.vue` 上。
- *
- * ⚠ 矩阵与总账各答各的问题，不许互相复述：矩阵读的是「这一类的行数流向哪儿」，
- * 精确率与召回率分别贴在列脚与行尾，位置本身就是口径；总账读的是「哪一类最
- * 弱」，给的是矩阵横扫半天也读不出的 F1、最常错判去向，并且能排序、能复制。
- */
+/** @fileoverview 展示分类评估的混淆矩阵、类别占比对比、逐类明细与正类说明。 */
 import type { DtTableColumn, DtTableSort } from '@dt/contracts'
 import { DtCard, DtNotice, DtTable, DtTag } from '@dt/ui'
 import { computed, ref } from 'vue'
@@ -34,6 +27,7 @@ const props = withDefaults(
   { positiveLabel: null },
 )
 
+// 逐类明细表列定义
 const LEDGER_COLUMNS: readonly DtTableColumn[] = [
   { key: 'label', label: '类目', width: '11rem', align: 'left' },
   {
@@ -53,6 +47,7 @@ const LEDGER_COLUMNS: readonly DtTableColumn[] = [
   },
 ]
 
+/** 逐类明细表的行展示数据。 */
 interface LedgerView {
   readonly id: string
   readonly label: string
@@ -93,7 +88,6 @@ const rows = computed<LedgerView[]>(() =>
   })),
 )
 
-/** 真实占比与预测占比并排：模型是不是全押多数类，一看就穿帮。 */
 const shares = computed<BarListItem[]>(() =>
   stats.value.classes.map((item) => ({
     name: item.label,
@@ -102,12 +96,12 @@ const shares = computed<BarListItem[]>(() =>
   })),
 )
 
-const SHARE_LABELS: readonly [string, string] = ['真实占比', '预测占比']
+const SHARE_LABELS: readonly [string, string] = ['真实占比', '预测占比'] // 占比对比系列标签
 
+// 混淆矩阵图注说明
 const MATRIX_CAPTION =
   '行代表实际类别，列代表预测类别。对角线颜色越深，召回率越高。其他单元格颜色越深，误分类样本越多。矩阵显示本次评估的实际结果，调整试算阈值不会改变该矩阵。'
 
-/** 测试集一行都没有时四个指标与矩阵一起没有，这不是「模型很差」。 */
 const isEmptyTest = computed(
   () => stats.value.issue === '' && stats.value.total === 0,
 )
@@ -133,7 +127,6 @@ const positiveText = computed(
     <DtNotice v-if="isEmptyTest" intent="warning">
       测试集为空，无法计算分类指标和混淆矩阵。
     </DtNotice>
-    <!-- ⚠ 旧运行没有冻结正类参数时，才按指标反查；对不上不猜。 -->
     <p v-if="positive.kind === 'found'" class="dt-ml-clf__positive">
       <DtTag intent="primary" size="sm">{{ positiveText }}</DtTag>
     </p>
@@ -144,8 +137,6 @@ const positiveText = computed(
       多个类别的精确率和召回率相同，无法从摘要确定正类。
     </DtNotice>
     <div class="dt-ml-clf__stack">
-      <!-- ⚠ 一屏上可能有两张矩阵：概率侧的滑杆会另摆一张随阈值走的。这一句
-           把这一张钉在打分结果上，且它在多分类（没有阈值可言）上同样为真 -->
       <MatrixTable
         :labels="props.preview.labels"
         :matrix="props.preview.matrix"
@@ -201,9 +192,6 @@ const positiveText = computed(
     margin-right: 0.375rem;
   }
 
-  // 三块摞在一起要读成一块：矩阵有多宽，占比条与逐类总账就跟着多宽。
-  // ⚠ 宽度只能由矩阵这一头定：热力表按列宽自然排布（`MatrixTable` 的 `__board`
-  // 是 fit-content），另两块若各自铺满整屏，右边缘就会从矩阵旁边探出一大截
   &__stack {
     display: flex;
     flex-direction: column;
@@ -216,13 +204,11 @@ const positiveText = computed(
     overflow: hidden;
   }
 
-  // 完整数据区不许把弹窗顶到十几屏高（规格 §3.1）
   &__ledger {
     overflow: auto;
     max-height: 28rem;
   }
 
-  // 行高跟着矩阵的格子走：两块摞在一起时，行距不一样最先露馅
   &__ledger :deep(.dt-table td) {
     padding: 6px 12px;
   }

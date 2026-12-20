@@ -17,6 +17,7 @@ import type {
 import * as dataset from '@/api/dataset'
 import NodeDialog from '@/pages/Reports/Editor/components/NodeDialog.vue'
 
+// 测试用 API 数据源列表
 const API_SOURCES: NonNullable<ReportBody['api_sources']> = [
   {
     code: 'energy',
@@ -31,7 +32,8 @@ const API_SOURCES: NonNullable<ReportBody['api_sources']> = [
   },
 ]
 
-const STAMP = '2026-09-01T00:00:00Z'
+const STAMP = '2026-09-01T00:00:00Z' // 测试固定时间戳
+/** 构造测试用台账表摘要数据。 */
 function table(): DatasetTableSummary {
   return {
     id: 't1',
@@ -48,6 +50,11 @@ function table(): DatasetTableSummary {
     updated_at: STAMP,
   }
 }
+/**
+ * 构造测试用台账列定义。
+ * @param key 列编码。
+ * @param name 列显示名称。
+ */
 function column(key: string, name: string): DatasetColumn {
   return {
     id: key,
@@ -80,12 +87,21 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 
+/**
+ * 挂载数据内容编辑弹窗。
+ * @param props 额外传入的组件属性。
+ */
 function open(props: Record<string, unknown> = {}): VueWrapper {
   return mount(NodeDialog, {
     props: { modelValue: true, metrics: [], apiSources: API_SOURCES, ...props },
     global: { stubs: { teleport: true } },
   })
 }
+/**
+ * 按标签查找所有匹配的下拉组件。
+ * @param wrapper 组件测试包装器。
+ * @param label 下拉框标签。
+ */
 function select(wrapper: VueWrapper, label: string) {
   const found = wrapper
     .findAllComponents(DtSelect)
@@ -93,6 +109,13 @@ function select(wrapper: VueWrapper, label: string) {
   if (!found.length) throw new Error(`没有「${label}」下拉`)
   return found
 }
+/**
+ * 为指定标签的第 index 个下拉组件选择值。
+ * @param wrapper 组件测试包装器。
+ * @param label 下拉框标签。
+ * @param value 选中的值。
+ * @param index 同名下拉框序号。
+ */
 async function choose(
   wrapper: VueWrapper,
   label: string,
@@ -102,15 +125,29 @@ async function choose(
   select(wrapper, label)[index]?.vm.$emit('update:modelValue', value)
   await flushPromises()
 }
+/**
+ * 切换内容类型分段控件。
+ * @param wrapper 组件测试包装器。
+ * @param value 目标类型值。
+ */
 async function kind(wrapper: VueWrapper, value: string): Promise<void> {
   wrapper.findComponent(DtSegmented).vm.$emit('update:modelValue', value)
   await flushPromises()
 }
+/**
+ * 按标签查找按钮组件。
+ * @param wrapper 组件测试包装器。
+ * @param label 按钮文字。
+ */
 function button(wrapper: VueWrapper, label: string) {
   return wrapper
     .findAllComponents(DtButton)
     .find((item) => item.text() === label)
 }
+/**
+ * 提取选项列表中的值数组。
+ * @param options 下拉选项列表。
+ */
 function values(options: unknown): unknown[] {
   return Array.isArray(options)
     ? options.map((option: unknown) =>
@@ -120,10 +157,16 @@ function values(options: unknown): unknown[] {
       )
     : []
 }
+/**
+ * 读取指定序号的 insert 事件载荷。
+ * @param wrapper 组件测试包装器。
+ * @param index 事件序号。
+ */
 function inserted(wrapper: VueWrapper, index = 0): unknown {
   return wrapper.emitted('insert')?.[index]?.[0]
 }
 
+/** 验证选择 API 来源自动带出数值字段并插入时间趋势图。 */
 it('选 API 来源即带出首个数值字段，可再添加序列并插入时间趋势图', async () => {
   const wrapper = open()
   await kind(wrapper, 'bar')
@@ -155,6 +198,7 @@ it('选 API 来源即带出首个数值字段，可再添加序列并插入时�
   wrapper.unmount()
 })
 
+/** 验证饼图自动切换为按数据字段展示。 */
 it('饼图自动改为按数据字段展示，列表型接口一步出图', async () => {
   const wrapper = open()
   await choose(wrapper, '数据来源', 'api:energy')
@@ -170,6 +214,7 @@ it('饼图自动改为按数据字段展示，列表型接口一步出图', asyn
   wrapper.unmount()
 })
 
+/** 验证按分类展示时校验必填的分类字段。 */
 it('按分类展示必须先选分类字段，未选时说明原因并禁止插入', async () => {
   const wrapper = open()
   await choose(wrapper, '数据来源', 'api:energy')
@@ -188,6 +233,7 @@ it('按分类展示必须先选分类字段，未选时说明原因并禁止插�
   wrapper.unmount()
 })
 
+/** 验证条件文本支持快捷插入常用写法和指标引用。 */
 it('条件文本可点选指标与常用写法，不必手敲花括号', async () => {
   const wrapper = open({
     metrics: [
@@ -220,7 +266,9 @@ it('条件文本可点选指标与常用写法，不必手敲花括号', async (
   wrapper.unmount()
 })
 
+/** 验证台账表格延迟补拉列清单并保存汇总与报告期。 */
 it('台账表格按 code 引用，目录晚到也会补拉列清单并带上汇总与报告期', async () => {
+  /** 释放待决的台账目录请求。 */
   let release: () => void = () => undefined
   vi.mocked(dataset.listDatasetTables).mockReturnValue(
     new Promise((resolve) => {
@@ -256,6 +304,7 @@ it('台账表格按 code 引用，目录晚到也会补拉列清单并带上汇�
   wrapper.unmount()
 })
 
+/** 验证编辑图表时保留原有属性并合并节点级偏移。 */
 it('编辑既有图表保留其余属性，节点级偏移并入各序列，取消不回写', async () => {
   const node = {
     type: 'dsChart',
@@ -300,6 +349,7 @@ it('编辑既有图表保留其余属性，节点级偏移并入各序列，取�
   wrapper.unmount()
 })
 
+/** 验证行内指标精度、单位与表格展示取数选项写入。 */
 it('支持行内指标精度/单位与展示取数选项（标题、时间归并、格式、排序、条数、窗口）写入', async () => {
   const wrapper = open({
     metrics: [{ name: '能耗', table: 'energy', key: 'power' }],
@@ -316,6 +366,10 @@ it('支持行内指标精度/单位与展示取数选项（标题、时间归并
   await flushPromises()
 
   await kind(wrapper, 'dsTable')
+  /**
+   * 按标签查找输入组件。
+   * @param label 输入框标签。
+   */
   const findInput = (label: string) =>
     wrapper.findAllComponents(DtInput).find((i) => i.props('label') === label)
   findInput('表格标题')?.vm.$emit('update:modelValue', '月度能耗表')
@@ -332,6 +386,7 @@ it('支持行内指标精度/单位与展示取数选项（标题、时间归并
   wrapper.unmount()
 })
 
+/** 验证表格列顺序与首列时间开关及图表多源序列切换。 */
 it('表格支持关闭首列时间与调整列顺序，图表支持多源序列切换采集数据源', async () => {
   const wrapper = open({
     collectSources: [

@@ -1,9 +1,4 @@
-"""运行面。读用 `modeling:view`，取消用 `modeling:run`。
-
-⚠ 下载全量结果那一条是本模块**唯一不走统一信封**的端点：它交的是一个文件，
-不是一个结果。它也是唯一要两个权限码的——那份 CSV 里是台账原始数据
-（docs/MODELING_PLATFORM_DESIGN.md D12）。
-"""
+"""提供运行记录查询、取消、部署与结果导出接口。"""
 
 import re
 import uuid
@@ -83,8 +78,6 @@ PublicationDep = Annotated[
     PublicationContext, Depends(get_run_publication_context)
 ]
 StoreDep = Annotated[ObjectStore, Depends(get_object_store)]
-# ⚠ 下载全量结果要**两个**码：那些 CSV 里是台账原始数据，能看不等于能带走
-# （docs/MODELING_PLATFORM_DESIGN.md D12）
 ExportDep = Annotated[
     CallerContext, Depends(require(MODELING_VIEW, DATASET_RECORD_EXPORT))
 ]
@@ -100,6 +93,7 @@ async def list_runs(
     _viewer: ViewDep,
     query: Annotated[RunListQuery, Query()],
 ) -> ApiResponse[Page[RunSummaryOut] | CursorPage[RunSummaryOut]]:
+    """分页列出运行记录。Args: session, _viewer, query。"""
     return ok(await management_queries.list_runs(session, query))
 
 
@@ -111,10 +105,7 @@ async def list_runs(
 async def get_run(
     run_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[RunOut]:
-    """状态 + 节点清单 + 当时那份图。**不含结果摘要**，前端每秒轮询它。
-
-    Args: run_id, session, _viewer。
-    """
+    """查询指定运行记录的状态、节点与图定义。Args: run_id, session, _viewer。"""
     return ok(await run_service.get_run(session, run_id))
 
 
@@ -129,6 +120,10 @@ async def deploy_run(
     write: PublishDep,
     publication: PublicationDep,
 ) -> ApiResponse[ModelDeploymentOut]:
+    """发布并部署本次运行产出的模型。
+
+    Args: run_id, payload, write, publication。
+    """
     command = workflow_publication.RunDeploymentCommand(
         write.session, run_id, payload, publication
     )
@@ -143,6 +138,7 @@ async def deploy_run(
 async def preview_deletion(
     run_id: uuid.UUID, session: SessionDep, caller: ViewDep
 ) -> ApiResponse[ModelingDeletionImpactOut]:
+    """预览删除运行记录的影响范围。Args: run_id, session, caller。"""
     return ok(
         await deletion.preview(session, DeletionTarget("run", run_id), caller)
     )
@@ -154,6 +150,7 @@ async def confirm_deletion(
     payload: ModelingDeletionIn,
     write: PublishDep,
 ) -> None:
+    """确认删除指定运行记录。Args: run_id, payload, write。"""
     await confirm(write, DeletionTarget("run", run_id), payload)
 
 
@@ -164,6 +161,10 @@ async def delete_run(
     write: PublishDep,
     store: StoreDep,
 ) -> Response:
+    """删除运行记录及其关联的未使用模型。
+
+    Args: run_id, session, write, store。
+    """
     await write.run_once(
         endpoint=f"modeling.delete_run.{run_id}",
         model=CommandResourceOut,
@@ -183,10 +184,7 @@ async def get_node_run(
     session: SessionDep,
     _viewer: ViewDep,
 ) -> ApiResponse[NodeRunOut]:
-    """单个节点的中间结果，按节点懒加载。
-
-    Args: run_id, node_id, session, _viewer。
-    """
+    """查询单个节点的运行结果。Args: run_id, node_id, session, _viewer。"""
     return ok(
         await run_service.get_node_run(
             session,
@@ -205,7 +203,7 @@ async def get_node_run(
 async def get_operator_results(
     run_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[RunOperatorResultsOut]:
-    """读取逐步状态与聚合指标。Args: run_id, session, _viewer。"""
+    """读取一次运行的逐算子状态与聚合指标。Args: run_id, session, _viewer。"""
     return ok(
         await operator_results.read_operator_results(
             session, run_id, can_read_hvac=AC_VIEW in _viewer.permissions
@@ -221,10 +219,7 @@ async def get_operator_results(
 async def cancel_run(
     run_id: uuid.UUID, session: SessionDep, write: WriteDep
 ) -> ApiResponse[RunOut]:
-    """请求取消。终态在下一个节点边界才落，中间态是 `cancelling`。
-
-    Args: run_id, session, write。
-    """
+    """请求取消指定运行任务。Args: run_id, session, write。"""
     return canvas_ok(
         await write.run_once(
             endpoint=f"modeling.cancel_run.{run_id}",
@@ -247,7 +242,7 @@ async def download_frame(
     _caller: ExportDep,
     port: str = "frame",
 ) -> Response:
-    """把某个端口那份 CSV 交出去。理由与偏离见 `services/frame_export`。
+    """下载指定节点输出端口的全量结果文件。
 
     Args: run_id, node_id, session, store, _caller, port。
     """
@@ -258,20 +253,17 @@ async def download_frame(
     return _as_download(await frame_export.open_stream(session, store, wanted))
 
 
-_SAFE_FILENAME_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
+_SAFE_FILENAME_CHARS = re.compile(r"[^A-Za-z0-9._-]+")  # 导出文件名非法字符
 
 
 def _safe_download_filename(raw: str) -> str:
-    """净化导出文件名，避免响应头注入与非 ASCII 引发的 500。Args: raw。"""
+    """净化导出文件名以符合响应头安全要求。Args: raw。"""
     cleaned = _SAFE_FILENAME_CHARS.sub("_", raw).strip("._")
     return cleaned or "frame.csv"
 
 
 def _as_download(found: frame_export.DownloadStream) -> StreamingResponse:
-    """把一份 CSV 摆成浏览器会当成下载的流式响应。
-
-    Args: found。
-    """
+    """将导出结果流封装为文件下载响应。Args: found。"""
     filename = _safe_download_filename(found.filename)
     return StreamingResponse(
         found.chunks(),

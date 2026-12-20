@@ -1,8 +1,6 @@
 /**
- * @fileoverview 一道契约闸：关掉 `inheritAttrs` 的控件，调用方写的 class / style
- * 必须落在**外壳**上，而不是跟着 `$attrs` 一起漏进里面的原生元素。
- * ⚠ 漏进去不报错也不红——`class="w-72"` 只把里面的输入框改窄、外壳照旧，
- * 表现是「样式写了不生效」，只能靠这条测试兜。
+ * @fileoverview 验证禁用属性自动继承的表单控件将 class 与 style 派发到外壳，
+ * 其余原生属性透传至内部表单元素。
  */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -14,7 +12,7 @@ import DtNumberInput from '../../src/components/DtNumberInput/DtNumberInput.vue'
 import DtSlider from '../../src/components/DtSlider/DtSlider.vue'
 import DtTextarea from '../../src/components/DtTextarea/DtTextarea.vue'
 
-/** 每一档：组件 + 一份能挂载起来的 props + 里面那个原生元素的选择器。 */
+// 参与透传属性契约验证的控件用例配置
 const CASES: readonly {
   name: string
   component: Component
@@ -53,7 +51,9 @@ const CASES: readonly {
   },
 ]
 
+/** 验证各控件的透传属性分派规则。 */
 describe.each(CASES)('$name 的透传属性分派', (item) => {
+  /** 验证 class 属性应用在组件外壳而非内部原生元素。 */
   it('class 落在外壳上，不落到原生元素上', () => {
     const wrapper = mount(item.component, {
       props: item.props,
@@ -66,6 +66,7 @@ describe.each(CASES)('$name 的透传属性分派', (item) => {
     )
   })
 
+  /** 验证 style 属性应用在组件外壳上。 */
   it('style 落在外壳上', () => {
     const wrapper = mount(item.component, {
       props: item.props,
@@ -75,6 +76,7 @@ describe.each(CASES)('$name 的透传属性分派', (item) => {
     expect(wrapper.attributes('style')).toContain('72px')
   })
 
+  /** 验证其他原生属性透传至内部原生元素。 */
   it('其余原生属性照旧落到原生元素上', () => {
     const wrapper = mount(item.component, {
       props: item.props,

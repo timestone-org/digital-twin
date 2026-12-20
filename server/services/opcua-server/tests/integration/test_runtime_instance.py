@@ -1,9 +1,4 @@
-"""真实起一台 asyncua 服务器，验生命周期、会话追踪与值读写。
-
-⚠ 端口一律从临时池里取，不硬编码——固定端口会让并行跑的用例互相抢。
-⚠ 不用 `sleep` 等状态，用带上限的条件等待：`sleep` 要么让用例慢，要么在
-   慢机器上偶发失败，两者都不接受。
-"""
+"""验证运行实例的生命周期、端口监听探测、会话追踪与值读写契约。"""
 
 import asyncio
 import contextlib
@@ -37,21 +32,20 @@ from opcua_server.apps.instance.runtime.instance import (
 )
 from opcua_server.apps.instance.runtime.pki import PkiStore
 
-# 条件等待的上限：本地回环上的会话注销远快于此，超过即视为真的没发生
-CONDITION_TIMEOUT_S = 5.0
-CONDITION_POLL_S = 0.02
+CONDITION_TIMEOUT_S = 5.0  # 条件等待超时时间
+CONDITION_POLL_S = 0.02  # 条件等待轮询间隔
 
-OPEN_PROFILE = SecurityProfile(
+OPEN_PROFILE = SecurityProfile(  # 开放匿名测试安全配置
     allow_anonymous=True, allow_insecure_transport=True
 )
 
-TEMPERATURE = NodeDefinition(
+TEMPERATURE = NodeDefinition(  # 可写温度测试节点
     identifier="plant.temperature",
     browse_name="Temperature",
     data_type="double",
     initial_value=20.5,
 )
-NAMEPLATE = NodeDefinition(
+NAMEPLATE = NodeDefinition(  # 只读铭牌测试节点
     identifier="plant.nameplate",
     browse_name="Nameplate",
     data_type="string",
@@ -61,14 +55,14 @@ NAMEPLATE = NodeDefinition(
 
 
 def _free_port() -> int:
-    """要一个当前空闲的端口。"""
+    """获取当前可用的回环监听端口。"""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind((LOOPBACK, 0))
         return int(probe.getsockname()[1])
 
 
 async def _eventually(predicate: Callable[[], bool]) -> bool:
-    """等条件成立，最多等 CONDITION_TIMEOUT_S。
+    """轮询等待条件成立直到超时。
 
     Args: predicate。
     """
@@ -82,6 +76,10 @@ async def _eventually(predicate: Callable[[], bool]) -> bool:
 
 
 def _spec(port: int, *, nodes: tuple[NodeDefinition, ...]) -> InstanceSpec:
+    """构造测试运行实例规格。
+
+    Args: port, nodes。
+    """
     return InstanceSpec(
         instance_id=uuid4(),
         name="plant-a",
@@ -95,12 +93,19 @@ def _spec(port: int, *, nodes: tuple[NodeDefinition, ...]) -> InstanceSpec:
 
 @pytest.fixture
 def pki(tmp_path: Path) -> PkiStore:
+    """提供使用临时目录的证书存储。
+
+    Args: tmp_path。
+    """
     return PkiStore(tmp_path, valid_days=30)
 
 
 @pytest.fixture
 async def instance(pki: PkiStore) -> AsyncIterator[RunningInstance]:
-    """一台起好的实例，用完必停——否则端口会漏到后续用例。"""
+    """启动预置温度与铭牌节点的测试实例并在结束后停止。
+
+    Args: pki。
+    """
     running = RunningInstance(
         _spec(_free_port(), nodes=(TEMPERATURE, NAMEPLATE)), pki=pki
     )
@@ -114,11 +119,18 @@ async def instance(pki: PkiStore) -> AsyncIterator[RunningInstance]:
 async def test_started_instance_is_really_listening(
     instance: RunningInstance,
 ) -> None:
-    """⚠ 这条守不变式 5：以端口实况为准，不是读标志位。"""
+    """验证已启动实例的端口处于真实监听状态。
+
+    Args: instance。
+    """
     assert await instance.is_listening()
 
 
 async def test_stopped_instance_stops_listening(pki: PkiStore) -> None:
+    """验证停止实例后端口不再监听。
+
+    Args: pki。
+    """
     running = RunningInstance(_spec(_free_port(), nodes=()), pki=pki)
     await running.start()
     await running.stop()
@@ -128,7 +140,7 @@ async def test_stopped_instance_stops_listening(pki: PkiStore) -> None:
 async def test_a_probe_that_times_out_is_not_read_as_stopped(
     instance: RunningInstance, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """⚠ 机器忙时事件循环晚一拍，一次性探测会把好实例报成「停了」。
+    """验证单次探测超时不会误判运行中实例为已停止。
 
     Args: instance, monkeypatch。
     """
@@ -138,10 +150,13 @@ async def test_a_probe_that_times_out_is_not_read_as_stopped(
     async def hang_once(
         host: str | None = None, port: int | None = None
     ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        """首次连接挂起以模拟超时，后续正常建立连接。
+
+        Args: host, port。
+        """
         nonlocal attempts
         attempts += 1
         if attempts == 1:
-            # 连不上也不被拒——正是忙机器上的那一档
             await asyncio.Event().wait()
         return await opened(host, port)
 
@@ -151,9 +166,7 @@ async def test_a_probe_that_times_out_is_not_read_as_stopped(
 
 
 async def test_a_refused_port_costs_only_one_probe(pki: PkiStore) -> None:
-    """⚠ 只有含糊的那一档才重试：端口真关着必须一次得出结论。
-
-    否则每张列表页都要按实例数乘上整个预算。
+    """验证连接被拒时仅探测一次并快速返回未监听。
 
     Args: pki。
     """
@@ -167,6 +180,10 @@ async def test_a_refused_port_costs_only_one_probe(pki: PkiStore) -> None:
 
 
 async def test_stopping_twice_is_a_no_op(pki: PkiStore) -> None:
+    """验证重复停止实例为空操作。
+
+    Args: pki。
+    """
     running = RunningInstance(_spec(_free_port(), nodes=()), pki=pki)
     await running.start()
     await running.stop()
@@ -175,6 +192,10 @@ async def test_stopping_twice_is_a_no_op(pki: PkiStore) -> None:
 
 
 async def test_starting_twice_is_rejected(instance: RunningInstance) -> None:
+    """验证重复启动运行中实例会被拒绝。
+
+    Args: instance。
+    """
     with pytest.raises(InstanceAlreadyRunning):
         await instance.start()
 
@@ -182,11 +203,9 @@ async def test_starting_twice_is_rejected(instance: RunningInstance) -> None:
 async def test_second_instance_on_a_taken_port_fails_loudly(
     instance: RunningInstance, pki: PkiStore
 ) -> None:
-    """端口被占必须响亮失败，且失败的那台不能留下半个可用的壳。
+    """验证端口已被占用时启动失败且不残留运行状态。
 
-    ⚠ 这里不能断言 `clash.is_listening()` 为假——端口探针回答的是「这个端口
-    有没有人在监听」，而它正被前一台占着。端口的独占由端口池保证，探针只
-    负责回答「这个端点现在能不能连」。
+    Args: instance, pki。
     """
     clash = RunningInstance(_spec(instance.spec.port, nodes=()), pki=pki)
     with pytest.raises(InstanceStartFailed):
@@ -199,7 +218,10 @@ async def test_second_instance_on_a_taken_port_fails_loudly(
 async def test_nodes_are_reachable_by_their_pinned_node_id(
     instance: RunningInstance,
 ) -> None:
-    """⚠ 守不变式 3、4：标识由人给，命名空间索引恒为 2。"""
+    """验证节点可通过固定命名空间索引与标识访问。
+
+    Args: instance。
+    """
     async with Client(url=instance.spec.endpoint_url()) as client:
         node = client.get_node(
             f"ns={CUSTOM_NAMESPACE_INDEX};s={TEMPERATURE.identifier}"
@@ -210,6 +232,10 @@ async def test_nodes_are_reachable_by_their_pinned_node_id(
 async def test_write_is_visible_to_a_connected_client(
     instance: RunningInstance,
 ) -> None:
+    """验证管理面写入的节点值对已连接客户端可见。
+
+    Args: instance。
+    """
     await instance.write_value(TEMPERATURE.identifier, 31.25)
     async with Client(url=instance.spec.endpoint_url()) as client:
         node = client.get_node(
@@ -219,6 +245,10 @@ async def test_write_is_visible_to_a_connected_client(
 
 
 async def test_read_value_round_trips(instance: RunningInstance) -> None:
+    """验证节点写入值后可原样回读。
+
+    Args: instance。
+    """
     await instance.write_value(TEMPERATURE.identifier, 7.5)
     assert await instance.read_value(TEMPERATURE.identifier) == pytest.approx(
         7.5
@@ -228,6 +258,10 @@ async def test_read_value_round_trips(instance: RunningInstance) -> None:
 async def test_write_of_a_wrong_type_is_rejected(
     instance: RunningInstance,
 ) -> None:
+    """验证向节点写入错误数据类型会被拒绝。
+
+    Args: instance。
+    """
     with pytest.raises(NodeValueRejected):
         await instance.write_value(TEMPERATURE.identifier, "热")
 
@@ -235,11 +269,19 @@ async def test_write_of_a_wrong_type_is_rejected(
 async def test_read_only_node_rejects_writes(
     instance: RunningInstance,
 ) -> None:
+    """验证只读节点拒绝管理面写入。
+
+    Args: instance。
+    """
     with pytest.raises(NodeNotWritable):
         await instance.write_value(NAMEPLATE.identifier, "P-02")
 
 
 async def test_unknown_node_is_reported(instance: RunningInstance) -> None:
+    """验证读取未知节点时抛出未找到错误。
+
+    Args: instance。
+    """
     with pytest.raises(NodeNotFound):
         await instance.read_value("nope")
 
@@ -247,7 +289,10 @@ async def test_unknown_node_is_reported(instance: RunningInstance) -> None:
 async def test_values_are_not_persisted_across_restarts(
     pki: PkiStore,
 ) -> None:
-    """⚠ 守不变式 2：重启回初值是明确语义，不是缺陷。"""
+    """验证运行期写入值不会在重启后持久化。
+
+    Args: pki。
+    """
     port = _free_port()
     spec = _spec(port, nodes=(TEMPERATURE,))
     first = RunningInstance(spec, pki=pki)
@@ -268,6 +313,10 @@ async def test_values_are_not_persisted_across_restarts(
 async def test_node_access_on_a_stopped_instance_is_rejected(
     pki: PkiStore,
 ) -> None:
+    """验证访问未运行实例的节点时抛出未运行错误。
+
+    Args: pki。
+    """
     running = RunningInstance(
         _spec(_free_port(), nodes=(TEMPERATURE,)), pki=pki
     )
@@ -278,7 +327,10 @@ async def test_node_access_on_a_stopped_instance_is_rejected(
 async def test_connected_client_shows_up_as_a_session(
     instance: RunningInstance,
 ) -> None:
-    """会话追踪的端到端证明：注入点接上了，对端地址也拿到了。"""
+    """验证已连接客户端被记录为活跃会话并包含对端地址。
+
+    Args: instance。
+    """
     async with Client(url=instance.spec.endpoint_url()):
         assert await _eventually(lambda: instance.registry.count() == 1)
         record = instance.sessions()[0]
@@ -288,6 +340,10 @@ async def test_connected_client_shows_up_as_a_session(
 async def test_disconnected_client_leaves_no_session(
     instance: RunningInstance,
 ) -> None:
+    """验证客户端断开后活跃会话列表归零。
+
+    Args: instance。
+    """
     async with Client(url=instance.spec.endpoint_url()):
         assert await _eventually(lambda: instance.registry.count() == 1)
     assert await _eventually(lambda: instance.registry.count() == 0)
@@ -296,7 +352,10 @@ async def test_disconnected_client_leaves_no_session(
 async def test_sessions_of_two_instances_do_not_mix(
     instance: RunningInstance, pki: PkiStore
 ) -> None:
-    """⚠ 守 CONTEXT §4：连接数绝不跨实例相加。"""
+    """验证不同实例之间的会话计数相互隔离。
+
+    Args: instance, pki。
+    """
     other = RunningInstance(_spec(_free_port(), nodes=()), pki=pki)
     await other.start()
     try:
@@ -310,6 +369,10 @@ async def test_sessions_of_two_instances_do_not_mix(
 async def test_node_identifiers_are_listed(
     instance: RunningInstance,
 ) -> None:
+    """验证实例可列出全部节点标识。
+
+    Args: instance。
+    """
     assert instance.node_identifiers() == [
         NAMEPLATE.identifier,
         TEMPERATURE.identifier,
@@ -317,6 +380,10 @@ async def test_node_identifiers_are_listed(
 
 
 async def test_stopped_instance_forgets_its_nodes(pki: PkiStore) -> None:
+    """验证停止实例后节点标识列表清空。
+
+    Args: pki。
+    """
     running = RunningInstance(
         _spec(_free_port(), nodes=(TEMPERATURE,)), pki=pki
     )
@@ -326,7 +393,10 @@ async def test_stopped_instance_forgets_its_nodes(pki: PkiStore) -> None:
 
 
 async def test_duplicate_identifiers_are_rejected(pki: PkiStore) -> None:
-    """⚠ 标识冲突只能报错，不能自动改名——现场组态里写死了它。"""
+    """验证启动包含重复节点标识的实例时被拒绝。
+
+    Args: pki。
+    """
     twin = NodeDefinition(
         identifier=TEMPERATURE.identifier,
         browse_name="Other",
@@ -350,7 +420,10 @@ async def test_a_certificate_near_expiry_is_warned_at_start(
     valid_days: int,
     is_warned: bool,
 ) -> None:
-    """证书快到期时每次启动都要响亮告警：过期那天上位机会一齐断开。"""
+    """验证证书临近过期时启动过程输出告警日志。
+
+    Args: tmp_path, caplog, valid_days, is_warned。
+    """
     running = RunningInstance(
         _spec(_free_port(), nodes=(TEMPERATURE,)),
         pki=PkiStore(tmp_path, valid_days=valid_days),
@@ -372,7 +445,10 @@ async def test_a_certificate_near_expiry_is_warned_at_start(
 async def test_non_ascii_hostname_starts_cleanly(
     pki: PkiStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """宿主机名为中文等非 ASCII 字符时实例仍能正常签发证书并启动。"""
+    """验证宿主机名为非 ASCII 字符时实例仍可正常启动。
+
+    Args: pki, monkeypatch。
+    """
     monkeypatch.setattr(socket, "gethostname", lambda: "运维主机.local")
     running = RunningInstance(
         _spec(_free_port(), nodes=(TEMPERATURE,)), pki=pki
@@ -387,12 +463,19 @@ async def test_non_ascii_hostname_starts_cleanly(
 async def test_unexpected_assemble_failure_is_wrapped_as_start_failed(
     pki: PkiStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """装配阶段抛出的非领域异常包装为 InstanceStartFailed 并清空内部状态。"""
+    """验证装配阶段未知异常包装为启动失败并清理状态。
+
+    Args: pki, monkeypatch。
+    """
     running = RunningInstance(
         _spec(_free_port(), nodes=(TEMPERATURE,)), pki=pki
     )
 
     async def _boom(_server: object) -> None:
+        """模拟证书装配阶段抛出异常。
+
+        Args: _server。
+        """
         raise ValueError("bad cert material")
 
     monkeypatch.setattr(running, "_apply_certificate", _boom)
@@ -405,7 +488,10 @@ async def test_unexpected_assemble_failure_is_wrapped_as_start_failed(
 async def test_cancellation_during_watch_stops_bound_server(
     pki: PkiStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ValueWatcher.watch 被取消时必须关闭已绑定的监听端口，不泄漏孤儿服务。"""
+    """验证值监听任务被取消时关闭监听端口并清理状态。
+
+    Args: pki, monkeypatch。
+    """
     port = _free_port()
     running = RunningInstance(
         _spec(port, nodes=(TEMPERATURE,)),
@@ -414,6 +500,10 @@ async def test_cancellation_during_watch_stops_bound_server(
     )
 
     async def _cancel_watch(*_args: object, **_kwargs: object) -> None:
+        """模拟值监听过程收到取消信号。
+
+        Args: _args, _kwargs。
+        """
         raise asyncio.CancelledError
 
     assert running._watcher is not None

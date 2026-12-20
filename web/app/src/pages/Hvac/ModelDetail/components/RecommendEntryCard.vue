@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 推荐结果里一个组合的成绩卡：p50、区间、瞬时达标概率与标注。
- */
+/** @fileoverview 推荐结果中单个机组组合的预测卡片。 */
 import type { ModelRecommendEntry } from '@dt/contracts'
 import { DtTag } from '@dt/ui'
 

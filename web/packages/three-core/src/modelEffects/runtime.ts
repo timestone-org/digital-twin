@@ -1,7 +1,4 @@
-/**
- * @fileoverview 模型特效运行时：按声明式特效包、变量绑定与实时读数平滑驱动全部子图层、
- * 适配世界缩放并在卸载时完整释放 GPU 资源。
- */
+/** @fileoverview 模型特效运行时，根据特效包、变量绑定与实时数值驱动各图层与插件实例。 */
 import {
   resolveModelEffectScalar,
   type TwinModelEffect,
@@ -34,6 +31,11 @@ export interface EffectActiveScenario {
   description: string
 }
 
+/**
+ * 判断当前变量值是否满足单条工况条件。
+ * @param cond 工况判断条件
+ * @param readVar 变量读取函数
+ */
 function matchesCondition(
   cond: EffectScenarioCondition,
   readVar: (key: string) => number,
@@ -45,6 +47,11 @@ function matchesCondition(
   return val <= cond.value
 }
 
+/**
+ * 判断当前变量值集合是否匹配指定运行工况。
+ * @param spec 工况规范
+ * @param readVar 变量读取函数
+ */
 function matchesScenario(
   spec: EffectScenarioSpec,
   readVar: (key: string) => number,
@@ -56,6 +63,11 @@ function matchesScenario(
   return allOk && anyOk
 }
 
+/**
+ * 按声明顺序查找首个满足条件的运行工况。
+ * @param scenarios 工况列表
+ * @param readVar 变量读取函数
+ */
 function findMatchingScenario(
   scenarios: readonly EffectScenarioSpec[],
   readVar: (key: string) => number,
@@ -66,7 +78,11 @@ function findMatchingScenario(
   return null
 }
 
-/** 按声明顺序匹配第一个满足条件的运行工况。 */
+/**
+ * 评估并返回首个满足当前变量值的运行工况摘要。
+ * @param scenarios 工况列表
+ * @param readVar 变量读取函数
+ */
 export function evaluateEffectScenario(
   scenarios: readonly EffectScenarioSpec[],
   readVar: (key: string) => number,
@@ -81,6 +97,7 @@ export function evaluateEffectScenario(
   }
 }
 
+/** 特效图层运行时实例联合类型。 */
 type LayerInstance =
   | {
       kind: 'airflow'
@@ -107,6 +124,7 @@ type LayerInstance =
       impl: HoloFloorLayer
     }
 
+/** 根据用户减少动态效果偏好返回动效速率系数。 */
 function reducedMotionScale(): number {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function')
     return 1
@@ -135,6 +153,12 @@ export class ModelEffectRuntime {
   private appliedTheme: ReturnType<ModelThemeController['applyTheme']> = null
   private hasAppliedState = false
 
+  /**
+   * 根据特效包在目标模型上初始化主题控制器、图层与插件实例。
+   * @param pkg 特效包定义
+   * @param modelRoot 模型根节点
+   * @param onPluginDiagnostic 插件诊断状态回调
+   */
   constructor(
     pkg: ModelEffectPackage,
     modelRoot: THREE.Object3D,
@@ -157,6 +181,11 @@ export class ModelEffectRuntime {
     modelRoot.add(this.group)
   }
 
+  /**
+   * 创建并启动单个插件实例运行器。
+   * @param spec 插件实例规范
+   * @param modelRoot 模型根节点
+   */
   private mountPlugin(
     spec: EffectPluginInstanceSpec,
     modelRoot: THREE.Object3D,
@@ -176,11 +205,15 @@ export class ModelEffectRuntime {
     void runner.mount()
   }
 
-  /** 返回 v2 方案中每个插件实例的运行态诊断信息。 */
+  /** 获取当前方案中各插件实例的诊断快照。 */
   pluginDiagnostics(): readonly EffectPluginDiagnostic[] {
     return this.pluginRunners.map((runner) => runner.diagnostic())
   }
 
+  /**
+   * 将局部坐标变换参数应用到特效根容器。
+   * @param ct 坐标变换参数
+   */
   private applyCoordTransform(ct: StageCoordTransform): void {
     this.group.position.set(ct.position[0], ct.position[1], ct.position[2])
     this.group.rotation.set(
@@ -192,12 +225,19 @@ export class ModelEffectRuntime {
     this.group.scale.setScalar(scale)
   }
 
-  /** 就地更新整套特效坐标容器的变换，不重建任何图层或插件槽位。 */
+  /**
+   * 原地更新整套特效容器的局部坐标变换。
+   * @param ct 坐标变换参数
+   */
   setCoordTransform(ct: StageCoordTransform): void {
     this.applyCoordTransform(ct)
   }
 
-  /** 就地热更新指定插件槽位配置；槽位未挂载时返回 false。 */
+  /**
+   * 热更新指定插件槽位的配置。
+   * @param slotKey 插件槽位键名
+   * @param config 最新配置对象
+   */
   applyPluginConfig(
     slotKey: string,
     config: Readonly<Record<string, unknown>>,
@@ -208,7 +248,11 @@ export class ModelEffectRuntime {
     return true
   }
 
-  /** 就地切换指定插件槽位显隐状态；槽位未挂载时返回 false。 */
+  /**
+   * 切换指定插件槽位的可见状态。
+   * @param slotKey 插件槽位键名
+   * @param visible 是否可见
+   */
   setSlotVisible(slotKey: string, visible: boolean): boolean {
     const runner = this.pluginRunners.find((r) => r.spec.key === slotKey)
     if (runner === undefined) return false
@@ -217,6 +261,11 @@ export class ModelEffectRuntime {
     return true
   }
 
+  /**
+   * 创建并挂载单个内置特效图层。
+   * @param spec 图层规范
+   * @param modelRoot 模型根节点
+   */
   private mountLayer(
     spec: ModelEffectPackage['layers'][number],
     modelRoot: THREE.Object3D,
@@ -226,6 +275,11 @@ export class ModelEffectRuntime {
     this.layers.push(entry)
   }
 
+  /**
+   * 根据图层类型创建对应的运行时图层实例。
+   * @param spec 图层规范
+   * @param modelRoot 模型根节点
+   */
   private createLayer(
     spec: ModelEffectPackage['layers'][number],
     modelRoot: THREE.Object3D,
@@ -272,7 +326,12 @@ export class ModelEffectRuntime {
     return this.matchedScenario
   }
 
-  /** 应用配置项（主题、X-Ray、图层显隐与变量目标值）。 */
+  /**
+   * 应用主题、透视开关、图层显隐与运行变量目标值。
+   * @param config 模型特效配置
+   * @param liveValues 实时变量键值表
+   * @param overrides 用户覆盖项
+   */
   applyState(
     config: TwinModelEffect,
     liveValues: TwinModelEffectValues | undefined,
@@ -293,7 +352,12 @@ export class ModelEffectRuntime {
     this.applyLayerVisibility()
   }
 
+  /** 重新匹配当前自动工况并返回是否发生切换。 */
   private refreshScenario(): boolean {
+    /**
+     * 读取指定变量当前的目标值。
+     * @param key 变量键名
+     */
     const readTarget = (key: string): number => this.targets.get(key) ?? 0
     const hit = findMatchingScenario(this.pkg.scenarios, readTarget)
     const prevKey = this.matchedScenario?.key ?? ''
@@ -311,6 +375,11 @@ export class ModelEffectRuntime {
     return prevKey !== nextKey
   }
 
+  /**
+   * 按覆盖优先级解析指定图层或槽位的可见性。
+   * @param key 图层或槽位键名
+   * @param defaultEnabled 默认显隐值
+   */
   private isKeyVisible(key: string, defaultEnabled: boolean): boolean {
     const userOv = this.lastOverrides?.layerOverrides?.[key]
     if (userOv !== undefined) return userOv
@@ -321,6 +390,7 @@ export class ModelEffectRuntime {
     return this.scenarioOverrides[key] ?? defaultEnabled
   }
 
+  /** 同步全部图层与插件槽位的可见状态及底座主题色板。 */
   private applyLayerVisibility(): void {
     for (const layer of this.layers) {
       layer.impl.group.visible = this.isKeyVisible(
@@ -338,6 +408,12 @@ export class ModelEffectRuntime {
     }
   }
 
+  /**
+   * 解析配置绑定、实时值与覆盖值并更新变量目标表。
+   * @param config 模型特效配置
+   * @param liveValues 实时变量键值表
+   * @param varOverrides 手动变量覆盖值表
+   */
   private applyVariableTargets(
     config: TwinModelEffect,
     liveValues: TwinModelEffectValues | undefined,
@@ -359,6 +435,7 @@ export class ModelEffectRuntime {
     }
   }
 
+  /** 测量特效根容器在世界空间中的平均缩放系数。 */
   private measureWorldScale(): number {
     this.group.getWorldScale(this.tmpScale)
     return Math.max(
@@ -370,7 +447,10 @@ export class ModelEffectRuntime {
     )
   }
 
-  /** 每帧平滑插值变量并驱动全部可见图层与 v2 插件实例。 */
+  /**
+   * 平滑插值运行变量并推进所有可见图层与插件实例更新。
+   * @param deltaS 帧间隔秒数
+   */
   update(deltaS: number): void {
     if (deltaS <= 0) return
     const dt = Math.min(0.1, deltaS)
@@ -385,6 +465,10 @@ export class ModelEffectRuntime {
     }
     const worldScale = this.measureWorldScale()
     const motion = reducedMotionScale()
+    /**
+     * 读取指定变量当前平滑后的数值。
+     * @param key 变量键名
+     */
     const readVar = (key: string): number => this.smoothed.get(key) ?? 0
     for (const layer of this.layers) {
       if (layer.impl.group.visible) {
@@ -403,6 +487,14 @@ export class ModelEffectRuntime {
     }
   }
 
+  /**
+   * 推进单个内置图层的帧更新。
+   * @param layer 图层运行时实例
+   * @param dt 限幅后的帧间隔秒数
+   * @param readVar 变量读取函数
+   * @param worldScale 世界缩放系数
+   * @param motion 动效速率系数
+   */
   private stepLayer(
     layer: LayerInstance,
     dt: number,
@@ -421,7 +513,7 @@ export class ModelEffectRuntime {
     layer.impl.update(dt, this.elapsedS, readVar, worldScale, motion)
   }
 
-  /** 释放全部 GPU 资源并复原模型材质与节点旋转。 */
+  /** 释放全部图层、插件与主题资源并解除节点挂载。 */
   dispose(): void {
     for (const layer of this.layers) layer.impl.dispose()
     this.layers.length = 0
@@ -433,6 +525,7 @@ export class ModelEffectRuntime {
   }
 }
 
+/** 用户对模型特效的临时交互覆盖项。 */
 export interface ModelEffectUserOverrides {
   theme?: string
   xray?: boolean

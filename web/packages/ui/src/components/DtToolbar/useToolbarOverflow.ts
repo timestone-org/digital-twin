@@ -1,6 +1,5 @@
 /**
- * @fileoverview 管理 DtToolbar 的容器/插槽/单项宽度测量与 ResizeObserver 生命周期，
- * 卸载时断开所有观察器。
+ * @fileoverview 管理工具栏容器与单项尺寸监听，输出实时可见项与溢出项划分。
  */
 import type { DtToolbarItem } from '@dt/contracts'
 import {
@@ -23,6 +22,7 @@ import {
   type ToolbarOverflowPlan,
 } from './overflow'
 
+/** 工具栏溢出监听组合式函数的配置项。 */
 export interface UseToolbarOverflowOptions {
   rootEl: Ref<HTMLElement | null>
   startEl: Ref<HTMLElement | null>
@@ -35,6 +35,7 @@ export interface UseToolbarOverflowOptions {
   maxWidth: () => number | undefined
 }
 
+/** 工具栏溢出监听返回的状态与控制方法。 */
 export interface ToolbarOverflowState {
   plan: ComputedRef<ToolbarOverflowPlan>
   visibleItems: ComputedRef<readonly DtToolbarItem[]>
@@ -43,13 +44,21 @@ export interface ToolbarOverflowState {
   measureNow: () => void
 }
 
+/**
+ * 读取元素的实际渲染宽度。
+ * @param element 目标元素
+ */
 function readElementWidth(element: HTMLElement | null): number {
   if (element === null) return 0
   const rectWidth = element.getBoundingClientRect().width
   return Math.ceil(rectWidth > 0 ? rectWidth : element.offsetWidth)
 }
 
-/** 采样当前可见项的真实像素宽，若有变化则返回 true。 */
+/**
+ * 采样当前可见工具项宽度并更新缓存。
+ * @param itemElements 工具项元素映射
+ * @param measuredWidths 工具项实测宽度缓存
+ */
 function sampleItemWidths(
   itemElements: ReadonlyMap<string, HTMLElement>,
   measuredWidths: Map<string, number>,
@@ -65,7 +74,12 @@ function sampleItemWidths(
   return changed
 }
 
-/** 项删除或文案变动时清理过期宽度缓存，便于下帧重测。 */
+/**
+ * 清理已移除或文案变更工具项的宽度缓存。
+ * @param items 当前工具项列表
+ * @param measuredWidths 工具项实测宽度缓存
+ * @param labelSignatures 工具项文案快照映射
+ */
 function reconcileItemCache(
   items: readonly DtToolbarItem[],
   measuredWidths: Map<string, number>,
@@ -93,7 +107,11 @@ function reconcileItemCache(
   return changed
 }
 
-/** 将最新项列表和缓存宽度转为布局规划输入条目。 */
+/**
+ * 将工具项列表与缓存宽度转换为布局测量条目。
+ * @param items 当前工具项列表
+ * @param measuredWidths 工具项实测宽度缓存
+ */
 function toMeasureEntries(
   items: readonly DtToolbarItem[],
   measuredWidths: ReadonlyMap<string, number>,
@@ -111,7 +129,11 @@ function toMeasureEntries(
   }))
 }
 
-/** 建立 ResizeObserver 并观测所有非空元素。 */
+/**
+ * 为非空目标元素创建尺寸变化观察器。
+ * @param targets 待观察的元素列表
+ * @param onResize 尺寸变化回调函数
+ */
 function observeTargets(
   targets: readonly (HTMLElement | null)[],
   onResize: () => void,
@@ -124,7 +146,10 @@ function observeTargets(
   return observer
 }
 
-/** 监听工具栏自身与前后常驻区宽度，返回实时的可见项与溢出项划分。 */
+/**
+ * 监听工具栏可用宽度并返回实时的可见项与溢出项划分。
+ * @param options 监听所需的引用与参数访问器
+ */
 export function useToolbarOverflow(
   options: UseToolbarOverflowOptions,
 ): ToolbarOverflowState {
@@ -137,15 +162,20 @@ export function useToolbarOverflow(
   const itemElements = new Map<string, HTMLElement>()
   const measuredWidths = new Map<string, number>()
   const labelSignatures = new Map<string, string>()
-  // ⚠ 非响应式记忆：供下一次布局计算施加迟滞，不反向触发 plan 递归更新
   let lastOverflowIds: ReadonlySet<string> = new Set()
   let observer: ResizeObserver | null = null
 
+  /**
+   * 绑定或解绑工具项对应的 DOM 元素引用。
+   * @param id 工具项标识
+   * @param element 模板引用回调传入的元素
+   */
   const bindItemRef = (id: string, element: unknown): void => {
     if (element instanceof HTMLElement) itemElements.set(id, element)
     else itemElements.delete(id)
   }
 
+  /** 同步容器、常驻区、触发按钮及可见项的实测宽度。 */
   function syncMeasurements(): void {
     const nextContainer = readElementWidth(options.rootEl.value)
     const nextStart = readElementWidth(options.startEl.value)
@@ -158,6 +188,7 @@ export function useToolbarOverflow(
     if (sampleItemWidths(itemElements, measuredWidths)) widthVersion.value += 1
   }
 
+  /** 重建尺寸变化观察器并执行一次宽度同步。 */
   function reconnect(): void {
     observer?.disconnect()
     observer = observeTargets(
@@ -208,6 +239,10 @@ export function useToolbarOverflow(
   const itemsById = computed(
     () => new Map(options.items().map((item) => [item.id, item])),
   )
+  /**
+   * 按标识列表顺序筛选对应的工具项对象。
+   * @param ids 工具项标识列表
+   */
   const pickItems = (ids: readonly string[]): readonly DtToolbarItem[] =>
     ids
       .map((id) => itemsById.value.get(id))

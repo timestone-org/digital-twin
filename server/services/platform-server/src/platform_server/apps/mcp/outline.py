@@ -6,10 +6,12 @@ from platform_server.apps.mcp.gateway import Execute
 
 
 def select_nodes(document: dict[str, Any], args: Execute) -> dict[str, Any]:
+    """按模块类型、稳定键与画布象限筛选节点。Args: document, args。"""
     items = document["nodes"]
     by_id = {n["id"]: n for n in items}
 
     def quadrant(node: dict[str, Any]) -> str:
+        """计算节点中心所在的画布象限。Args: node。"""
         left, top = node["x"] + node["w"] / 2, node["y"] + node["h"] / 2
         seen = {node["id"]}
         while parent := by_id.get(node["parent_id"]):

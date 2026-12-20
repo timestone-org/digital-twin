@@ -1,8 +1,6 @@
-"""列的建改删读与整体重排：key 是身份且不可改，删列要先面对引用它的公式。
+"""台账列管理端点集成测试。
 
-⚠ 这条链上有三处「不报错但错」：key 里混进公式记号（`{key}` 引用切不回这一列）、
-点位汇总列不绑点位（列永远是空的）、以及重排时把名单外的列一并挪走
-（并发编辑时另一个人刚加的列会消失在列表顶端）。
+验证列创建、更新、删除、重排、键校验、引用保护及并发唯一性契约。
 """
 
 from typing import Any
@@ -31,15 +29,16 @@ from platform_server.apps.dataset.crud import column_crud
 
 pytestmark = pytest.mark.requires_postgres
 
-COLUMN_KEY_TAKEN = 41204
-COLUMN_IN_USE = 41206
-COLUMN_INVALID = 41211
-NODE_KEY = "0192f0c0-0000-7000-8000-00000000abcd:outlet_temp"
+COLUMN_KEY_TAKEN = 41204  # 列键重复错误码
+COLUMN_IN_USE = 41206  # 列被引用冲突错误码
+COLUMN_INVALID = 41211  # 列配置无效错误码
+NODE_KEY = "0192f0c0-0000-7000-8000-00000000abcd:outlet_temp"  # 示例点位键
 
 
 async def test_a_new_column_is_created_with_a_location_header(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证创建列后返回新建资源地址。Args: app_client。"""
     table = await create_table(app_client)
 
     response = await app_client.post(
@@ -56,6 +55,7 @@ async def test_a_new_column_is_created_with_a_location_header(
 async def test_a_new_column_defaults_to_a_manual_number_column(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证新建列的默认来源、数据类型与汇总方式。Args: app_client。"""
     table = await create_table(app_client)
 
     created = await create_column(app_client, table["id"])
@@ -63,13 +63,13 @@ async def test_a_new_column_defaults_to_a_manual_number_column(
     assert created["source"] == "manual"
     assert created["data_type"] == "number"
     assert created["agg"] == "avg"
-    # 公式引擎随第 2 期落地，在那之前依赖恒为空
     assert created["formula_deps"] is None
 
 
 async def test_columns_without_an_order_are_appended(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证未指定顺序时新建列按追加顺序编号。Args: app_client。"""
     table = await create_table(app_client)
 
     first = await create_column(app_client, table["id"], key="甲")
@@ -81,6 +81,7 @@ async def test_columns_without_an_order_are_appended(
 async def test_an_explicit_order_index_is_honoured(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证显式指定的列顺序值会被保留。Args: app_client。"""
     table = await create_table(app_client)
 
     created = await create_column(app_client, table["id"], order_index=7)
@@ -91,6 +92,7 @@ async def test_an_explicit_order_index_is_honoured(
 async def test_updating_a_column_leaves_the_untouched_fields_alone(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证部分更新列属性不会改动未提交字段。Args: app_client。"""
     table = await create_table(app_client)
     column = await create_column(app_client, table["id"])
 
@@ -108,6 +110,7 @@ async def test_updating_a_column_leaves_the_untouched_fields_alone(
 async def test_an_explicit_null_clears_the_unit(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证显式传入空值可以清空列单位。Args: app_client。"""
     table = await create_table(app_client)
     column = await create_column(app_client, table["id"], unit="吨")
 
@@ -121,6 +124,7 @@ async def test_an_explicit_null_clears_the_unit(
 async def test_a_duplicate_key_in_the_same_table_is_a_conflict(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证同一台账内重复创建相同列键会被拒绝。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"])
 
@@ -135,6 +139,7 @@ async def test_a_duplicate_key_in_the_same_table_is_a_conflict(
 async def test_the_same_key_is_free_again_in_another_table(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证不同台账之间可以使用相同列键。Args: app_client。"""
     first = await create_table(app_client, code="one")
     second = await create_table(app_client, code="two")
     await create_column(app_client, first["id"])
@@ -151,8 +156,7 @@ async def test_the_same_key_is_free_again_in_another_table(
 async def test_a_key_carrying_a_formula_token_is_rejected(
     app_client: httpx.AsyncClient, key: str
 ) -> None:
-    # ⚠ 这些都是公式语法里的记号，混进 key 就切不回这一列；花括号尤其
-    # 不能漏——引用写作 `{key}`，混进一个就永远引用不到这一列
+    """验证包含公式语法记号的列键会被拒绝。Args: app_client, key。"""
     table = await create_table(app_client)
 
     response = await app_client.post(
@@ -165,6 +169,7 @@ async def test_a_key_carrying_a_formula_token_is_rejected(
 async def test_a_chinese_key_is_accepted(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证合法的中文列键允许创建。Args: app_client。"""
     table = await create_table(app_client)
 
     created = await create_column(app_client, table["id"], key="进水量")
@@ -175,6 +180,7 @@ async def test_a_chinese_key_is_accepted(
 async def test_a_point_column_must_bind_a_point(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证创建点位列时必须提供点位绑定。Args: app_client。"""
     table = await create_table(app_client)
 
     response = await app_client.post(
@@ -188,6 +194,7 @@ async def test_a_point_column_must_bind_a_point(
 async def test_a_malformed_node_key_is_rejected(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证格式无效的点位键会被拒绝。Args: app_client。"""
     table = await create_table(app_client)
 
     response = await app_client.post(
@@ -202,6 +209,7 @@ async def test_a_malformed_node_key_is_rejected(
 async def test_a_point_column_keeps_its_aggregation(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证点位列会保存指定的聚合方式与绑定键。Args: app_client。"""
     table = await create_table(app_client)
 
     created = await create_column(
@@ -219,7 +227,7 @@ async def test_a_point_column_keeps_its_aggregation(
 async def test_switching_a_column_to_point_without_a_key_is_rejected(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 只看入参会漏掉这一路：入参层看不出「改了 source 却没给 node_key」
+    """验证列来源切换为点位时缺少绑定键会被拒绝。Args: app_client。"""
     table = await create_table(app_client)
     column = await create_column(app_client, table["id"])
 
@@ -235,7 +243,7 @@ async def test_switching_a_column_to_point_without_a_key_is_rejected(
 async def test_the_key_cannot_be_changed_through_the_update_payload(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ key 是 JSONB 里的字段名，改一次等于让这一列的历史值集体失联
+    """验证更新请求不允许修改既有列键。Args: app_client。"""
     table = await create_table(app_client)
     column = await create_column(app_client, table["id"])
 
@@ -249,7 +257,7 @@ async def test_the_key_cannot_be_changed_through_the_update_payload(
 async def test_a_column_of_another_table_is_not_found(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 报 404 而不是 403：403 等于告诉调用方「这个 id 存在」
+    """验证跨台账修改列返回未找到状态。Args: app_client。"""
     first = await create_table(app_client, code="one")
     second = await create_table(app_client, code="two")
     column = await create_column(app_client, first["id"])
@@ -264,6 +272,7 @@ async def test_a_column_of_another_table_is_not_found(
 async def test_reordering_applies_the_given_order(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证重排端点按给定列表顺序更新列顺序。Args: app_client。"""
     table = await create_table(app_client)
     first = await create_column(app_client, table["id"], key="甲")
     second = await create_column(app_client, table["id"], key="乙")
@@ -279,6 +288,7 @@ async def test_reordering_applies_the_given_order(
 async def test_reordering_ignores_ids_outside_the_table(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证重排请求会忽略不属于当前台账的列标识。Args: app_client。"""
     table = await create_table(app_client)
     column = await create_column(app_client, table["id"])
 
@@ -293,7 +303,7 @@ async def test_reordering_ignores_ids_outside_the_table(
 async def test_a_column_left_out_of_the_reorder_keeps_its_place(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 名单外的列静默保持原样：并发编辑时另一个人刚加的列不该跳到最前
+    """验证未包含在重排列表中的列保持原位。Args: app_client。"""
     table = await create_table(app_client)
     first = await create_column(app_client, table["id"], key="甲")
     second = await create_column(app_client, table["id"], key="乙")
@@ -311,6 +321,7 @@ async def test_a_column_left_out_of_the_reorder_keeps_its_place(
 async def test_a_free_column_is_deleted_without_force(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证未被公式引用的列可直接删除。Args: app_client。"""
     table = await create_table(app_client)
     column = await create_column(app_client, table["id"])
 
@@ -325,6 +336,10 @@ async def test_a_free_column_is_deleted_without_force(
 async def test_a_referenced_column_refuses_to_be_deleted(
     app_context: AppContext,
 ) -> None:
+    """验证被本表公式引用的列在未强制删除时会返回冲突及引用者。
+
+    Args: app_context。
+    """
     table, referenced = await _table_with_a_dependent(app_context)
 
     response = await app_context.client.delete(
@@ -333,13 +348,13 @@ async def test_a_referenced_column_refuses_to_be_deleted(
 
     assert response.status_code == HTTP_CONFLICT
     assert code_of(response) == COLUMN_IN_USE
-    # 列的是**引用者**：用户要改的是那几列的公式，不是被删的这一列
     assert _detail_fields(response) == ["columns[合计]"]
 
 
 async def test_force_deletes_a_referenced_column(
     app_context: AppContext,
 ) -> None:
+    """验证强制参数允许删除被引用的列。Args: app_context。"""
     table, referenced = await _table_with_a_dependent(app_context)
 
     response = await app_context.client.delete(
@@ -353,7 +368,7 @@ async def test_force_deletes_a_referenced_column(
 async def _table_with_a_dependent(
     context: AppContext,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """建一张台账：一列被另一列的公式引用着。依赖由保存时的试编译解析出来。"""
+    """创建包含被公式引用列的台账并返回台账与被引用列。Args: context。"""
     table = await create_table(context.client)
     referenced = await create_column(context.client, table["id"])
     await create_column(
@@ -367,7 +382,7 @@ async def _table_with_a_dependent(
 
 
 def _detail_fields(response: httpx.Response) -> list[str]:
-    """取错误体里的字段级说明指向了谁。"""
+    """提取错误响应明细中的字段定位列表。Args: response。"""
     details: list[dict[str, Any]] = response.json()["details"]
     return [item["field"] for item in details]
 
@@ -383,7 +398,10 @@ def _detail_fields(response: httpx.Response) -> list[str]:
 async def test_a_column_referenced_from_another_table_refuses_to_be_deleted(
     app_context: AppContext, formula: str
 ) -> None:
-    # ⚠ 跨表引用不进 referenced_keys：只查本表会放行，另一张表的公式从此静默算空
+    """验证跨表公式引用的列默认禁止删除且支持强制删除。
+
+    Args: app_context, formula。
+    """
     source = await create_table(app_context.client)
     referenced = await create_column(app_context.client, source["id"])
     other = await create_table(app_context.client, code="plant", name="全厂")
@@ -409,7 +427,7 @@ async def test_a_column_referenced_from_another_table_refuses_to_be_deleted(
 async def test_a_key_taken_by_a_concurrent_create_is_still_a_conflict(
     app_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # ⚠ 先查后插挡不住两个同时到的请求：后到的那个撞唯一约束，不该是 500
+    """验证并发创建相同列键时会返回冲突错误。Args: app_client, monkeypatch。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"])
     monkeypatch.setattr(column_crud, "get_by_key", AsyncMock(return_value=None))

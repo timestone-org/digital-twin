@@ -1,12 +1,4 @@
-/**
- * @fileoverview 顺着边往上游走：一个节点该拉哪几张台账的列定义。
- *
- * ⚠ 不能拿「图里所有取数节点」凑数：一条流水线接两张台账时，下游那一支的列
- * 选择器会列出另一支的列名，用户勾了之后要等运行时才报「这一列不存在」。
- * ⚠ 这里只管**台账清单**，不管列候选：列由后端算好经 `:validate` 的
- * `known_columns` 给下来。两处各算一份的话，两份各自自洽而真跑起来对不上
- * （docs/MODELING_PLATFORM_DESIGN.md D2）。
- */
+/** @fileoverview 解析节点上游取数台账与实际观测列候选的工具函数。 */
 import type {
   ModelingGraph,
   ModelingGraphEdge,
@@ -16,16 +8,20 @@ import type {
 
 import { portPreviewsOf } from './preview'
 
-/** 上游的一个取数节点。 */
+/** 上游取数节点摘要。 */
 export interface UpstreamSource {
   nodeId: string
-  /** 它选的台账编码。 */
+  /** 选中的台账编码。 */
   code: string
-  /** 它挑中的列 key。**空数组的语义是「取全部列」**，不是「一列都不取」。 */
+  /** 选中的列键列表，空数组表示全部列。 */
   picked: readonly string[]
 }
 
-/** 从某个节点往上游走，收集能到达的全部节点（含它自己）。 */
+/**
+ * 收集指定节点及其全部上游可达节点标识。
+ * @param graph 建模工作流图
+ * @param nodeId 目标节点标识
+ */
 export function withAncestorsOf(
   graph: ModelingGraph,
   nodeId: string,
@@ -43,15 +39,20 @@ export function withAncestorsOf(
   return seen
 }
 
+/**
+ * 从未知值中提取字符串数组。
+ * @param value 原始配置值
+ */
 function textList(value: unknown): readonly string[] {
   if (!Array.isArray(value)) return []
   return value.filter((item): item is string => typeof item === 'string')
 }
 
 /**
- * 这个节点上游（含它自己）的那些取数节点。
- *
- * @param nodeId 正在配参数的那个节点；给 null 时看整张图
+ * 获取指定节点上游（含自身）的取数节点清单。
+ * @param graph 建模工作流图
+ * @param operators 算子目录映射
+ * @param nodeId 目标节点标识；传 null 时覆盖整张图
  */
 export function upstreamSourcesFor(
   graph: ModelingGraph,
@@ -73,7 +74,12 @@ export function upstreamSourcesFor(
     .filter((source) => source.code !== '')
 }
 
-/** 这个节点的列候选该看哪几张台账。 */
+/**
+ * 获取指定节点上游涉及的台账编码清单。
+ * @param graph 建模工作流图
+ * @param operators 算子目录映射
+ * @param nodeId 目标节点标识；传 null 时覆盖整张图
+ */
 export function sourceTablesFor(
   graph: ModelingGraph,
   operators: ReadonlyMap<string, ModelingOperator>,
@@ -86,11 +92,17 @@ export function sourceTablesFor(
   ]
 }
 
+/** 列选择器候选项。 */
 export interface ColumnOption {
   readonly key: string
   readonly name: string
 }
 
+/**
+ * 读取单条入边上游最近运行摘要中的列候选。
+ * @param edge 指向当前节点的连线
+ * @param previews 各节点运行结果摘要映射
+ */
 function edgeObservedColumns(
   edge: ModelingGraphEdge,
   previews: ReadonlyMap<string, ModelingNodeRun>,
@@ -107,7 +119,11 @@ function edgeObservedColumns(
     .map((column) => ({ key: column.key, name: column.name || column.key }))
 }
 
-/** 按 key 去重合并两份列清单，保留前者优先顺序与名称。 */
+/**
+ * 按列键去重合并两份列候选清单，优先保留主列表顺序与名称。
+ * @param primary 优先保留的列清单
+ * @param fallback 补充的列清单
+ */
 export function mergeColumnOptions(
   primary: readonly ColumnOption[],
   fallback: readonly ColumnOption[],
@@ -119,7 +135,12 @@ export function mergeColumnOptions(
   return [...seen.entries()].map(([key, name]) => ({ key, name }))
 }
 
-/** 从直接上游最近运行的帧摘要里读出实际产出的列清单，兜底动态派生列。 */
+/**
+ * 从直接上游最近运行的帧摘要中提取实际产出的列清单。
+ * @param graph 建模工作流图
+ * @param previews 各节点运行结果摘要映射
+ * @param nodeId 目标节点标识
+ */
 export function observedColumnsFor(
   graph: ModelingGraph,
   previews: ReadonlyMap<string, ModelingNodeRun> | undefined,

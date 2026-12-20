@@ -1,4 +1,4 @@
-"""报告 API 自身的权限声明与边缘口径逐项一致。"""
+"""验证报告服务路由权限声明与授权口径一致。"""
 
 from fastapi import FastAPI
 
@@ -8,6 +8,7 @@ from platform_server.deps import REQUIRED_CODES_ATTR
 
 
 def expected(method: str, path: str) -> frozenset[str]:
+    """计算指定报告路由应声明的权限码集合。Args: method, path。"""
     if path.endswith("/files") or (
         method == "POST" and path.endswith("/report-renders")
     ):
@@ -20,6 +21,7 @@ def expected(method: str, path: str) -> frozenset[str]:
 
 
 def test_report_routes_have_complete_permission_gates():
+    """验证所有报告路由均完整声明预期权限守卫。"""
     app = FastAPI()
     for router in ROUTERS:
         app.include_router(router)

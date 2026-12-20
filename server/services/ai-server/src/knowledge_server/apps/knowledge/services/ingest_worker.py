@@ -1,15 +1,4 @@
-"""摄取的消费循环：从流里取任务、跑完管线、确认。
-
-⚠ 关停顺序是「停止取新消息 → 跑完手上这条 → 退出」，绝不能跑到一半就退且
-已经确认（runtime-resilience §8）。
-
-⚠ **不自动重试**：一份解不动的文档重试一万次也解不动，而重试会把 worker 占满。
-失败即写 `failed` + 一句人话，由人在界面上按「重新解析」——这条链路上负责
-重试的那一层是人按的那一下。
-
-⚠ 但「此刻拿不到」是另一档：对方抖了一下时**不确认**，让消息被重新认领。
-两档混在一起的话，一次对象存储抖动会把那份文档永久判死。
-"""
+"""提供文档摄取队列任务的消费调度、租期维护与收场处理能力。"""
 
 import asyncio
 import uuid
@@ -36,31 +25,28 @@ from lib.stream import StreamEntry, StreamGroup, StreamLike
 
 _logger = get_logger("knowledge.ingest_worker")
 
-RENEW_DIVISOR = 3
-MIN_RENEW_INTERVAL_S = 0.01
-# 上游一时拿不到原件时，留在文档行上给人看的那一句
-DEFERRED_REASON = "原件暂时取不到，稍后自动重试"
+RENEW_DIVISOR = 3  # 续期周期除数
+MIN_RENEW_INTERVAL_S = 0.01  # 最小续期间隔秒数
+DEFERRED_REASON = "原件暂时取不到，稍后自动重试"  # 原件暂不可用提示
 
 
 class _OwnershipLost(RuntimeError):
-    """这条 pending 消息已无法由当前消费者安全续期。"""
+    """消息无法由当前消费者继续安全持有时抛出的异常。"""
 
 
 @dataclass(frozen=True)
 class ConsumerOptions:
-    """一条消费循环的运行参数。"""
+    """摄取消费循环的运行参数配置。"""
 
     target: StreamGroup
     block_ms: int = 5_000
     batch: int = 1
-    # 从认领到落终态的总预算；运行中会按 claim_idle_ms 定期续期
     timeout_s: float = 30 * 60
-    # 一条消息滞留多久算掉队，由别的消费者认领
     claim_idle_ms: int = 5 * 60 * 1000
 
 
 class IngestConsumer:
-    """从流里取摄取任务、跑完、确认。"""
+    """从队列消费并执行文档摄取任务。"""
 
     def __init__(
         self,
@@ -70,6 +56,7 @@ class IngestConsumer:
         deps: IngestDeps,
         options: ConsumerOptions,
     ) -> None:
+        """初始化摄取消费者。Args: stream, database, deps, options。"""
         self._stream = stream
         self._database = database
         self._deps = deps
@@ -79,14 +66,11 @@ class IngestConsumer:
         self._idle.set()
 
     def stop(self) -> None:
-        """不再取新消息。手上这条仍然跑完。"""
+        """请求停止拉取新任务。"""
         self._is_stopping = True
 
     async def drain(self, timeout_s: float) -> None:
-        """等手上那条跑完；超时就放弃等待（消息没确认，会被别人认领回去）。
-
-        Args: timeout_s。
-        """
+        """等待当前在途任务结束或超时。Args: timeout_s。"""
         try:
             async with asyncio.timeout(timeout_s):
                 await self._idle.wait()
@@ -97,34 +81,24 @@ class IngestConsumer:
             )
 
     async def run(self) -> None:
-        """常驻循环。
-
-        ⚠ 偶发错误记录后继续，否则一次抖动会让循环永久停止——而现象是
-        「队列不动了」，服务本身还健康着。
-
-        ⚠ 每一轮先认领一次掉队的消息：某个副本在跑到一半时被杀掉，它手上那条
-        既没确认也没人管，不认领就永远卡在待处理列表里。
-        """
+        """持续消费并处理队列中的摄取任务。"""
         await self.start_consuming()
         while not self._is_stopping:
             await self.consume_batch()
 
     async def start_consuming(self) -> None:
-        """建立本流的消费组。"""
+        """确保目标消费组就绪。"""
         await self._stream.ensure_group(self._options.target)
         _logger.info("knowledge_ingest_started", "摄取消费者已启动")
 
     async def consume_batch(self, poll_ms: int | None = None) -> None:
-        """读取并完整处理一批，处理时保持续租。Args: poll_ms。"""
+        """拉取并处理一批摄取任务。Args: poll_ms。"""
         entries = await self._taken(poll_ms)
         for entry in entries:
             await self._handle_guarded(entry)
 
     async def _handle_guarded(self, entry: StreamEntry) -> None:
-        """跑一条；收场本身出错时不确认，留给重新认领，循环继续。
-
-        Args: entry。
-        """
+        """保护性执行单条任务并记录异常。Args: entry。"""
         try:
             await self._handle(entry)
         except Exception as error:
@@ -136,7 +110,7 @@ class IngestConsumer:
             )
 
     async def _taken(self, poll_ms: int | None = None) -> list[StreamEntry]:
-        """取一批：先认领掉队的，没有再等新的。"""
+        """拉取一批待处理或超时未确认的任务。Args: poll_ms。"""
         try:
             stale = await self._stream.claim_stale(
                 self._options.target,
@@ -158,18 +132,8 @@ class IngestConsumer:
             return []
 
     async def _handle(self, entry: StreamEntry) -> None:
-        """跑一条。
-
-        ⚠ 三种收场三种做法：
-        - 跑完了 / 这份文档没救了 → **确认**，不再重投；
-        - 此刻拿不到（对方抖了一下）→ **不确认**，让它被重新认领；
-        - 读不懂的消息 → 确认并丢弃，否则它会被无限认领重投。
-
-        Args: entry。
-        """
+        """解码并分派单条摄取任务消息。Args: entry。"""
         self._idle.clear()
-        # ⚠ 从信封里把 trace 接回来：队列不会自动传播它，不接的话这一跳之后的
-        # 每一条日志都挂在一个新的 trace 上，而链路从外面看是断的
         token = bind_log_context(
             trace_id=parse_traceparent(entry.fields.get("traceparent"))
         )
@@ -194,7 +158,7 @@ class IngestConsumer:
         generation: uuid.UUID | None,
         entry: StreamEntry,
     ) -> None:
-        """跑一次管线，按收场决定确认与否。
+        """在持有租期期间执行摄取任务并处理确认。
 
         Args: document_id, generation, entry。
         """
@@ -240,7 +204,7 @@ class IngestConsumer:
         generation: uuid.UUID | None,
         entry: StreamEntry,
     ) -> bool:
-        """在总预算内摄取，并按结果决定确认与否。
+        """在超时预算内执行摄取并返回是否确认消息。
 
         Args: document_id, generation, entry。
         """
@@ -255,7 +219,6 @@ class IngestConsumer:
         except TimeoutError:
             await self._fail(document_id, generation, "摄取总耗时超过上限")
         except SourceUnavailable as error:
-            # ⚠ 不确认：这一档重试有意义，让它被重新认领
             _logger.warning(
                 "knowledge_ingest_deferred",
                 "上游此刻拿不到，这条稍后重新认领",
@@ -281,10 +244,7 @@ class IngestConsumer:
     async def _report_lost(
         self, renewal: asyncio.Task[None], entry: StreamEntry
     ) -> None:
-        """记录续期为何停止；消息不确认，交给当前 owner。
-
-        Args: renewal, entry。
-        """
+        """记录任务续期中断原因。Args: renewal, entry。"""
         try:
             await renewal
         except _OwnershipLost as error:
@@ -296,10 +256,7 @@ class IngestConsumer:
             )
 
     async def _renew(self, entry: StreamEntry) -> None:
-        """处理期间周期刷新 pending idle，防止其它消费者提前认领。
-
-        Args: entry。
-        """
+        """在任务执行期间周期性续期。Args: entry。"""
         interval_s = max(
             MIN_RENEW_INTERVAL_S,
             self._options.claim_idle_ms / 1000 / RENEW_DIVISOR,
@@ -309,10 +266,7 @@ class IngestConsumer:
             await self._touch(entry)
 
     async def _touch(self, entry: StreamEntry) -> None:
-        """刷新 owner 租期；请求失败或 owner 改变都视为失主。
-
-        Args: entry。
-        """
+        """刷新单条任务的所有权租期。Args: entry。"""
         try:
             is_kept = await self._stream.touch(
                 self._options.target, entry.entry_id
@@ -325,6 +279,7 @@ class IngestConsumer:
     async def _fail(
         self, document_id: uuid.UUID, generation: uuid.UUID | None, reason: str
     ) -> None:
+        """将文档标记为摄取失败。Args: document_id, generation, reason。"""
         await mark_failed(
             self._database.session, document_id, reason, generation
         )
@@ -332,13 +287,7 @@ class IngestConsumer:
     async def _defer(
         self, document_id: uuid.UUID, generation: uuid.UUID | None
     ) -> None:
-        """退回 pending 并写明在等什么；写不进去也不妨碍稍后重新认领。
-
-        ⚠ 不退的话这份文档停在 parsing：界面上看不出为什么卡住，而「重新解析」
-        一直被拒成「正在解析」。
-
-        Args: document_id, generation。
-        """
+        """将文档退回待处理并记录暂缓原因。Args: document_id, generation。"""
         try:
             async with self._database.session() as session:
                 await crud.document.mark_deferred(
@@ -352,16 +301,12 @@ class IngestConsumer:
             )
 
     async def _ack_owned(self, entry: StreamEntry) -> None:
-        """仅仍归当前消费者的消息可确认。
-
-        Args: entry。
-        """
+        """仅在仍持有所有权时确认任务消息。Args: entry。"""
         try:
             acked = await self._stream.ack_if_owned(
                 self._options.target, entry.entry_id
             )
         except Exception as error:
-            # 确认失败不致命：这条会被别人认领回去，而消费者是幂等的
             _logger.warning(
                 "knowledge_ingest_ack_failed",
                 "摄取任务确认失败，会被重新认领",
@@ -378,16 +323,18 @@ class IngestConsumer:
 
 
 class IngestStreams:
-    """交替消费通用流和来源版本流，同一进程同时只解析一份原件。"""
+    """协调多条摄取队列流的交替消费与停机。"""
 
     def __init__(
         self, regular: IngestConsumer, versions: IngestConsumer, poll_ms: int
     ) -> None:
+        """初始化多流摄取调度器。Args: regular, versions, poll_ms。"""
         self._poll_ms = max(1, poll_ms // 2)
         self._consumers = (regular, versions)
         self._is_stopping = False
 
     async def run(self) -> None:
+        """启动并持续交替消费各队列流。"""
         for consumer in self._consumers:
             await consumer.start_consuming()
         while not self._is_stopping:
@@ -397,11 +344,13 @@ class IngestStreams:
                 await consumer.consume_batch(self._poll_ms)
 
     def stop(self) -> None:
+        """停止所有受管消费者的任务拉取。"""
         self._is_stopping = True
         for consumer in self._consumers:
             consumer.stop()
 
     async def drain(self, timeout_s: float) -> None:
+        """等待所有受管消费者的在途任务结束。Args: timeout_s。"""
         await asyncio.gather(
             *(consumer.drain(timeout_s) for consumer in self._consumers)
         )

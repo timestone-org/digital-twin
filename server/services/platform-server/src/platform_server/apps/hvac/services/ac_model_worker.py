@@ -1,9 +1,4 @@
-"""训练任务的消费循环，与分片消费并行跑在同一个 worker 进程里。
-
-循环骨架与 `ac_startup_worker.py` 同构（取 → 认领 → 处理 → 确认，确认只在
-处理走完之后）；差异只在消息形状与处理体。⚠ 消费者必须自己幂等：队列是
-at-least-once（docs/agents/runtime-resilience.md §5）。
-"""
+"""训练任务消费服务：从消息流拉取、执行并确认模型训练任务。"""
 
 import asyncio
 from dataclasses import dataclass
@@ -47,11 +42,7 @@ class TrainerOptions:
 
 
 class TrainingConsumer:
-    """从流里取训练任务、训完、确认。
-
-    ⚠ 关停顺序是「停止取新消息 → 跑完手上这条 → 退出」，绝不能跑到一半就退
-    且已经确认（docs/agents/runtime-resilience.md §8）。
-    """
+    """负责拉取、执行并确认训练任务消息的消费者。"""
 
     def __init__(
         self,
@@ -61,6 +52,10 @@ class TrainingConsumer:
         options: TrainerOptions,
         workflow_trainer: WorkflowTrainer,
     ) -> None:
+        """初始化训练消费者。
+
+        Args: database, stream, options, workflow_trainer。
+        """
         self._workflow_trainer = workflow_trainer
         self._database = database
         self._stream = stream
@@ -70,14 +65,11 @@ class TrainingConsumer:
         self._idle.set()
 
     def stop(self) -> None:
-        """不再取新消息。手上这条仍然跑完。"""
+        """停止拉取新的训练任务消息。"""
         self._is_stopping = True
 
     async def drain(self, timeout_s: float) -> None:
-        """等手上那条跑完，超时就放弃等待（消息没确认，会被别人认领回去）。
-
-        Args: timeout_s。
-        """
+        """在指定超时时间内等待当前在途任务完成。Args: timeout_s。"""
         try:
             async with asyncio.timeout(timeout_s):
                 await self._idle.wait()
@@ -88,7 +80,7 @@ class TrainingConsumer:
             )
 
     async def run(self) -> None:
-        """常驻循环。⚠ 偶发错误记录后继续，否则一次抖动会让循环永久停止。"""
+        """启动训练任务的常驻消费循环。"""
         await self._stream.ensure_group(self._options.target)
         _logger.info(
             "ac_model_worker_started",
@@ -111,12 +103,11 @@ class TrainingConsumer:
             return
         for entry in entries:
             if self._is_stopping:
-                # 没确认的消息留在待确认表里，由别的消费者认领回去
                 return
             await self._handle(entry)
 
     async def _fetch(self) -> list[StreamEntry]:
-        """先认领滞留的，再取新的（at-least-once 不能靠运气）。"""
+        """优先获取滞留待确认消息，其次读取新消息。"""
         options = self._options
         claimed = await self._stream.claim_stale(
             options.target,
@@ -159,20 +150,13 @@ class TrainingConsumer:
                 partial(self._process, message),
             ):
                 return
-            # ⚠ 确认只在处理走完之后：放进 finally 会把宽限期到点被取消的那条
-            # 当成跑完了确认掉，而 drain 的约定恰恰是「没确认，会被认领回去」
             await self._stream.ack(self._options.target, entry.entry_id)
         finally:
             reset_log_context(token)
             self._idle.set()
 
     async def _process(self, message: ac_model_queue.TrainMessage) -> None:
-        """训一个模型；超时或异常都要把失败落到模型行上。
-
-        ⚠ 训练超时按不可重试处理（写操作）：标记失败等人重新点，而不是让
-        重放把 worker 拖进「永远在训同一个超时模型」的循环。
-        Args: message。
-        """
+        """执行单个训练任务并在超时或异常时记录失败状态。Args: message。"""
         try:
             async with asyncio.timeout(self._options.train_timeout_s):
                 await self._workflow_trainer.train(
@@ -200,6 +184,7 @@ class TrainingConsumer:
     async def _record_failure(
         self, message: ac_model_queue.TrainMessage, *, reason: str
     ) -> None:
+        """记录训练任务的失败原因。Args: message, reason。"""
         try:
             await mark_failed(
                 self._database,
@@ -207,7 +192,6 @@ class TrainingConsumer:
                 dispatch_id=message.dispatch_id,
                 reason=reason,
             )
-        # 连失败都记不下来时只剩日志，但循环必须活着
         except Exception as error:  # pragma: no cover - 依赖库同时不可用
             _logger.error(
                 "ac_model_failure_unrecorded",

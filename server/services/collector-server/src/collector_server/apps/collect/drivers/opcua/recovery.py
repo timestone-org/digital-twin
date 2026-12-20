@@ -1,4 +1,4 @@
-"""OPC UA 订阅坏质量的主动核验与重建判定。"""
+"""提供 OPC UA 订阅持续坏质量的核验与重建判定能力。"""
 
 import math
 from collections.abc import Awaitable, Callable, Sequence
@@ -16,20 +16,23 @@ from lib.logging import get_logger
 from timeseries import Quality
 
 _logger = get_logger("collect.driver.opcua")
-BAD_QUALITY_GRACE_S = 30.0
-RECOVERY_COOLDOWN_S = 120.0
+BAD_QUALITY_GRACE_S = 30.0  # 坏质量复核宽限秒数
+RECOVERY_COOLDOWN_S = 120.0  # 会话重建冷却秒数
 ReadMany = Callable[[Sequence[str]], Awaitable[list[Sample]]]
 
 
 @dataclass(frozen=True)
 class _BadQualityPeriod:
+    """记录单段连续坏质量的起始时间。"""
+
     started_s: float
 
 
 class BadQualityMonitor:
-    """按点位记录本次连续坏质量的起点。"""
+    """跟踪各点位连续坏质量持续时长。"""
 
     def __init__(self) -> None:
+        """初始化坏质量状态记录。"""
         self._periods: dict[str, _BadQualityPeriod] = {}
 
     def observe(self, point_code: str, quality: Quality) -> None:
@@ -62,9 +65,13 @@ class BadQualityMonitor:
 
 
 class SubscriptionRecovery:
-    """在单个数据源的心跳里核验是否需要重建会话。"""
+    """判定数据源订阅是否需要重建会话。"""
 
     def __init__(self, *, batch_size: int) -> None:
+        """初始化订阅恢复控制器。
+
+        Args: batch_size。
+        """
         self._batch_size = batch_size
         self._next_recovery_s = 0.0
 

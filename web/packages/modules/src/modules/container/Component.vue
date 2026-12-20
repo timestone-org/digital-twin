@@ -1,8 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview container 的渲染壳：背景、可选标题条、内容区。
- * ⚠ 标题条的显隐判定必须与 `resolveContentInset` 逐字一致：一边画了条、另一边
- * 没留出 28px，表现是这个容器里所有子节点整体错位，而没有任何一处报错。
+ * @fileoverview 通用容器组件，提供背景、可选标题条与内容区插槽。
  */
 import type { ModuleMeta } from '@dt/contracts'
 import { computed, type CSSProperties } from 'vue'
@@ -21,16 +19,11 @@ import {
   readContainerLayout,
 } from '../../shared/container'
 
-/** 圆角缺省（px），与 `--radius-sm` 同值。 */
-const RADIUS_DEFAULT_PX = 4
-
-/** 描边宽度缺省（px）；颜色取卡片外观的 `--card-border`。 */
-const BORDER_WIDTH_DEFAULT_PX = 1
-
-/** 点阵的点径、步距（px）与混色比例缺省。 */
-const DOT_SIZE_DEFAULT_PX = 1
-const DOT_GAP_DEFAULT_PX = 16
-const DOT_OPACITY_DEFAULT = 0.12
+const RADIUS_DEFAULT_PX = 4 // 默认圆角半径（px）
+const BORDER_WIDTH_DEFAULT_PX = 1 // 默认描边宽度（px）
+const DOT_SIZE_DEFAULT_PX = 1 // 默认点阵圆点半径（px）
+const DOT_GAP_DEFAULT_PX = 16 // 默认点阵间距（px）
+const DOT_OPACITY_DEFAULT = 0.12 // 默认点阵不透明度比例
 
 const props = defineProps<{
   config: Record<string, unknown>
@@ -39,10 +32,8 @@ const props = defineProps<{
 }>()
 
 /**
- * 比例 → 百分号串。
- * ⚠ color-mix 的混色量只认百分比，注入裸小数整条声明会静默失效；
- * 先抹掉 `0.35 * 100` 这类浮点尾数，免得产出 `35.000000000000004%`。
- * @param ratio 0–1 的比例
+ * 将比例数值转换为百分比字符串。
+ * @param ratio 0 到 1 之间的比例值
  */
 function toPercent(ratio: number): string {
   return `${Math.round(ratio * 1000) / 10}%`
@@ -56,7 +47,6 @@ const accent = computed(
   () => readTrimmedText(props.config.accent) || 'var(--accent-primary)',
 )
 const background = computed(() => readText(props.config.background))
-// 素材引用 / 图片地址 / CSS 值三条路各有各的铺法，见 shared/background.ts
 const backgroundLayer = computed(() =>
   coverBackground(readText(props.config.backgroundImage)),
 )
@@ -86,19 +76,15 @@ const shellStyle = computed<CSSProperties>(() => {
     '--dt-container-accent': accent.value,
     '--dt-container-bar-height': `${TITLE_BAR_HEIGHT_PX}px`,
     '--dt-container-radius': `${radius.value}px`,
-    // 关掉描边 = 线宽落到 0，不另设一个显隐变量：两个旋钮描述同一圈边时必然会漂
     '--dt-container-border-w': `${showBorder.value ? borderWidth.value : 0}px`,
     '--dt-container-dot-size': `${dotSize.value}px`,
     '--dt-container-dot-gap': `${dotGap.value}px`,
     '--dt-container-dot-opacity': toPercent(dotOpacity.value),
   }
-  // 背景色与背景图各写各的：填了渐变而没填底色时，底色仍该透出大屏背景
   if (background.value !== '') style.backgroundColor = background.value
   const layer = backgroundLayer.value
   if (layer.image !== '') {
     style.backgroundImage = layer.image
-    // ⚠ 铺法只在图片地址那条路上写：CSS 值那条路留白，否则用户拿
-    //   repeating-gradient 铺的底纹会被钉成 no-repeat（shared/background.ts）
     if (layer.size !== '') style.backgroundSize = layer.size
     if (layer.position !== '') style.backgroundPosition = layer.position
     if (layer.repeat !== '') style.backgroundRepeat = layer.repeat
@@ -135,7 +121,6 @@ const contentStyle = computed<CSSProperties>(() => ({
   height: 100%;
   flex-direction: column;
   overflow: hidden;
-  // 描边色复用卡片外观那一份，宽度缺省 0 → 不配就仍然没有边框
   border: var(--dt-container-border-w, 0) solid var(--card-border);
   border-radius: var(--dt-container-radius, var(--radius-sm));
 }
@@ -149,8 +134,6 @@ const contentStyle = computed<CSSProperties>(() => ({
   padding: 0 12px;
 }
 
-// 竖条与标题的形状走可注入的 --card-title-* 变量，每个兜底就是容器现值，
-// 卡片外观面板上那几个旋钮因此对容器也生效
 .dt-container__accent {
   width: var(--card-title-bar-w, 3px);
   height: var(--card-title-bar-h, 13px);
@@ -172,16 +155,13 @@ const contentStyle = computed<CSSProperties>(() => ({
   text-overflow: ellipsis;
 }
 
-// 子节点在这一层里绝对定位；内缩已经由 padding 让出来，运行时不要再算一次
 .dt-container__content {
   position: relative;
   min-height: 0;
   flex: 1;
 }
 
-// 点阵只是「这里能放东西」的示意，画在背景上，不占位也不接指针事件
 .dt-container__content--dotted {
-  // ⚠ 圆心偏移必须跟着点径走：固定 1px 时点径一放大，左上角那一列点会被裁掉半个
   background-image: radial-gradient(
     circle at var(--dt-container-dot-size, 1px)
       var(--dt-container-dot-size, 1px),

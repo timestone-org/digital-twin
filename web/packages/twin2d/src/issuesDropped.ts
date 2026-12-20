@@ -1,9 +1,4 @@
-/**
- * @fileoverview 「归一化整条丢掉了什么」的那一族诊断，全部跑在**原始** JSON 上：
- * 被丢的节点 / 连线 / 标注 / 图元 / 槽位 / 端口 / 变体、被截断的超深图元层，以及退成
- * 空档的 sprite。这些东西在归一化输出里已经不在了，只有原始文档还看得见它们。
- * 口径见 docs/MODULE_TWIN_2D_DESIGN.md §4.2、§4.6、§9.5。
- */
+/** @fileoverview 基于原始 2D 孪生图配置检测归一化过程中被丢弃、截断或失效的条目。 */
 import { TWIN_2D_MAX_PRIM_DEPTH } from './constants'
 import {
   TWIN_2D_MARK_KINDS,
@@ -24,29 +19,29 @@ import { idOf, isRecord, oneOf, toArray } from './sanitize'
 import type { Twin2dIssue, Twin2dIssueCode } from './issueTypes'
 import type { Twin2dConfig } from './types'
 
-/** 超深那一层的说法 */
+// 图元树超过深度上限时的诊断文案
 const TOO_DEEP_MESSAGE = `图元树深度超过 ${TWIN_2D_MAX_PRIM_DEPTH} 层，超限层及其子树将被移除。`
 
-/** 原始表里被丢掉的一行：字段路径、原始条目，以及重的是哪个键（不重就是 null）。 */
+/** 原始数组中被丢弃条目的路径、原始值与重复键。 */
 interface Twin2dDropRow {
   at: string
   raw: unknown
   duplicateOf: string | null
 }
 
-/** 原始表里活下来的一行：字段路径与原始记录。 */
+/** 原始数组中保留条目的路径与原始记录。 */
 interface Twin2dKeptRow {
   at: string
   raw: Record<string, unknown>
 }
 
-/** 一张原始表扫下来的两半。 */
+/** 原始数组扫描后的保留与丢弃分组。 */
 interface Twin2dTableRows {
   kept: Twin2dKeptRow[]
   dropped: Twin2dDropRow[]
 }
 
-/** 一张表的丢弃措辞：落哪个 code，「产不出」与「重键」各怎么说。 */
+/** 某类条目的丢弃诊断代码与提示文案配置。 */
 interface Twin2dDropWords {
   code: Twin2dIssueCode
   missing: (raw: unknown) => string
@@ -54,10 +49,10 @@ interface Twin2dDropWords {
 }
 
 /**
- * 一条丢弃诊断，一律 `error`：配好的东西整条不见了，而渲染层对此零报错。
- * @param code 问题种类
- * @param at 原始文档里的字段路径
- * @param message 一句话说清丢的是什么、为什么丢
+ * 构造一条错误级别的丢弃诊断条目。
+ * @param code 问题代码
+ * @param at 原始文档中的字段路径
+ * @param message 诊断提示文本
  */
 function droppedIssue(
   code: Twin2dIssueCode,
@@ -68,23 +63,20 @@ function droppedIssue(
 }
 
 /**
- * 原始条目上的一个 id 字段；不是对象或没写这个字段都回空串。
+ * 读取原始记录中的指定标识字段，无效时返回空串。
  * @param raw 原始条目
- * @param key 字段名
+ * @param key 目标字段名
  */
 function rawIdOf(raw: unknown, key: string): string {
   return isRecord(raw) ? idOf(raw[key]) : ''
 }
 
 /**
- * 扫一张「按键去重」的原始表：逐条跑单条归一函数，产不出的与重键的进 `dropped`，
- * 其余进 `kept`。
- * ⚠ 丢不丢一律由归一函数说了算，这里只额外记一个「已见过的键」——另写一套判据
- * 就是第二份真源，两份必漂。
+ * 扫描原始数组并按身份键区分保留与丢弃条目。
  * @param raw 原始数组
- * @param at 这张表在文档里的字段路径
- * @param one 单条归一函数
- * @param keyOf 取一条的身份键
+ * @param at 数组在文档中的字段路径
+ * @param one 单条归一化函数
+ * @param keyOf 身份键提取函数
  */
 function scanTable<T>(
   raw: unknown,
@@ -117,9 +109,9 @@ function scanTable<T>(
 }
 
 /**
- * 一张表里被丢掉的那些行翻成诊断。
- * @param rows 扫表的结果
- * @param words 这张表的丢弃措辞
+ * 将扫描结果中的丢弃条目转换为诊断列表。
+ * @param rows 扫描分组结果
+ * @param words 对应类型的诊断代码与文案
  */
 function tableDrops(
   rows: Twin2dTableRows,
@@ -136,12 +128,14 @@ function tableDrops(
   )
 }
 
+// 节点丢弃诊断文案配置
 const NODE_WORDS: Twin2dDropWords = {
   code: 'dropped-node',
   missing: () => '节点缺少有效 ID，将忽略此节点。',
   duplicate: (key) => `节点 ID ${key} 重复，仅保留首个节点。`,
 }
 
+// 标注丢弃诊断文案配置
 const MARK_WORDS: Twin2dDropWords = {
   code: 'dropped-mark',
   missing: (raw) =>
@@ -151,18 +145,21 @@ const MARK_WORDS: Twin2dDropWords = {
   duplicate: (key) => `标注 ID ${key} 重复，仅保留首条标注。`,
 }
 
+// 槽位丢弃诊断文案配置
 const SLOT_WORDS: Twin2dDropWords = {
   code: 'dropped-slot',
   missing: () => '槽位缺少有效标识，将忽略此槽位。',
   duplicate: (key) => `槽位标识 ${key} 重复，仅保留首个槽位。`,
 }
 
+// 端口丢弃诊断文案配置
 const PORT_WORDS: Twin2dDropWords = {
   code: 'dropped-port',
   missing: () => '端口缺少有效 ID，将忽略此端口。',
   duplicate: (key) => `端口 ID ${key} 重复，仅保留首个端口。`,
 }
 
+// 变体丢弃诊断文案配置
 const VARIANT_WORDS: Twin2dDropWords = {
   code: 'dropped-variant',
   missing: (raw) =>
@@ -172,6 +169,7 @@ const VARIANT_WORDS: Twin2dDropWords = {
   duplicate: (key) => `变体 ID ${key} 重复，仅保留首个变体。`,
 }
 
+// 图元丢弃诊断文案配置
 const PRIM_WORDS: Twin2dDropWords = {
   code: 'dropped-prim',
   missing: (raw) =>
@@ -182,10 +180,10 @@ const PRIM_WORDS: Twin2dDropWords = {
 }
 
 /**
- * 一个端点留不下来的原因；端点没问题时返回 null。
+ * 说明单个连线端点无效的原因，有效时返回 null。
  * @param raw 原始端点
- * @param nodeIds 归一化后仍然存在的节点 id 集合
- * @param label 这是哪一端
+ * @param nodeIds 有效节点标识集合
+ * @param label 端点方位名称
  */
 function endpointDropReason(
   raw: unknown,
@@ -200,11 +198,9 @@ function endpointDropReason(
 }
 
 /**
- * 一条连线被丢的原因。只在 `normalizeEdge` 已经判定丢弃之后问它。
- * ⚠ 先问两端再问 id：两端里任意一端悬空都足以丢掉整条，而那才是用户想知道的
- * 「哪个节点没了」；id 缺失是最后才轮到的那种。
+ * 生成连线被丢弃的原因说明。
  * @param raw 原始连线
- * @param nodeIds 归一化后仍然存在的节点 id 集合
+ * @param nodeIds 有效节点标识集合
  */
 function edgeDropReason(raw: unknown, nodeIds: ReadonlySet<string>): string {
   if (!isRecord(raw)) return '连线配置必须为对象'
@@ -216,8 +212,8 @@ function edgeDropReason(raw: unknown, nodeIds: ReadonlySet<string>): string {
 }
 
 /**
- * 连线的丢弃措辞；要拿节点 id 集合才说得出「哪个节点查不到」。
- * @param nodeIds 归一化后仍然存在的节点 id 集合
+ * 构造连线丢弃诊断的文案配置。
+ * @param nodeIds 有效节点标识集合
  */
 function edgeWords(nodeIds: ReadonlySet<string>): Twin2dDropWords {
   return {
@@ -228,11 +224,9 @@ function edgeWords(nodeIds: ReadonlySet<string>): Twin2dDropWords {
 }
 
 /**
- * `ico` 指到一枚内置图标集里没有的 sprite。
- * ⚠ 归一化把它退成 `{kind:'none'}`，图标整个消失且零报错，所以这一条只有拿原始
- * 图元才查得到（§5）。
- * @param raw 原始图元
- * @param at 这个图元在原始文档里的字段路径
+ * 检查原始图标图元引用的内置图标标识是否有效。
+ * @param raw 原始图元记录
+ * @param at 图元在原始文档中的字段路径
  */
 function spriteIssues(raw: Record<string, unknown>, at: string): Twin2dIssue[] {
   const src = raw.src
@@ -253,11 +247,10 @@ function spriteIssues(raw: Record<string, unknown>, at: string): Twin2dIssue[] {
 }
 
 /**
- * 一层原始图元：超过深度上限的整层只报截断，其余逐条查丢弃、sprite 与子树。
- * ⚠ 超深那一层报完就不再往下走——一棵一千层的树否则会刷出九百多条。
+ * 递归检查一层原始图元中的丢弃、超深截断与无效内置图标问题。
  * @param raw 原始图元数组
- * @param at 这一层在原始文档里的字段路径
- * @param depth 这一层的层深，最外层是 1
+ * @param at 当前层在原始文档中的字段路径
+ * @param depth 当前层深度
  */
 function primLayerIssues(
   raw: unknown,
@@ -282,9 +275,9 @@ function primLayerIssues(
 }
 
 /**
- * 一个留得下来的图元自己还能出的问题：sprite 悬空与它的子树。
- * @param row 这个图元的原始记录与路径
- * @param depth 它所在的层深
+ * 检查保留图元自身的内置图标引用及其子图元层。
+ * @param row 保留的图元记录与路径
+ * @param depth 图元所在层深度
  */
 function keptPrimIssues(row: Twin2dKeptRow, depth: number): Twin2dIssue[] {
   return [
@@ -296,9 +289,9 @@ function keptPrimIssues(row: Twin2dKeptRow, depth: number): Twin2dIssue[] {
 }
 
 /**
- * 样式与节点共用的两张小表：槽位与端口。
+ * 检查样式或节点下槽位与端口的丢弃问题。
  * @param raw 样式或节点的原始记录
- * @param at 它在原始文档里的字段路径
+ * @param at 当前记录在原始文档中的字段路径
  */
 function slotAndPortDrops(
   raw: Record<string, unknown>,
@@ -317,8 +310,8 @@ function slotAndPortDrops(
 }
 
 /**
- * 一个留得下来的样式里还会被丢掉的东西：图元树、槽位、端口与变体。
- * @param row 这个样式的原始记录与路径
+ * 检查保留样式内部的图元、槽位、端口与变体丢弃问题。
+ * @param row 保留的样式记录与路径
  */
 function styleInnerIssues(row: Twin2dKeptRow): Twin2dIssue[] {
   return [
@@ -337,8 +330,8 @@ function styleInnerIssues(row: Twin2dKeptRow): Twin2dIssue[] {
 }
 
 /**
- * 一个留得下来的节点里还会被丢掉的东西：追加的槽位、端口与图元层。
- * @param row 这个节点的原始记录与路径
+ * 检查保留节点内部追加的槽位、端口与图元层丢弃问题。
+ * @param row 保留的节点记录与路径
  */
 function nodeInnerIssues(row: Twin2dKeptRow): Twin2dIssue[] {
   return [
@@ -348,10 +341,9 @@ function nodeInnerIssues(row: Twin2dKeptRow): Twin2dIssue[] {
 }
 
 /**
- * 收齐「归一化整条丢掉了什么」的全部诊断，`at` 一律是**原始**文档里的下标。
- * ⚠ 被丢掉的样式与节点不再往里扫：整块都不见了，再报它内部的槽位与图元只是噪声。
- * @param raw 原始文档
- * @param config 同一份文档的归一化结果，用来取仍然存在的节点 id
+ * 收集原始配置在归一化阶段会被丢弃或截断的全部诊断条目。
+ * @param raw 原始配置对象
+ * @param config 同一份配置的归一化结果
  */
 export function collectTwin2dDroppedIssues(
   raw: unknown,

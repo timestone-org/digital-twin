@@ -1,8 +1,4 @@
-"""发布面的入参与出参：公开状态，以及匿名可见的那份大屏。
-
-匿名面逐字段列全而不是继承 `DashboardOut`——继承会让日后加进管理面的任何
-内部字段自动泄漏到公开链接上，而这件事不会有任何提示。
-"""
+"""定义大屏发布状态与匿名公开访问的响应模型。"""
 
 import uuid
 from typing import Any, Literal
@@ -14,11 +10,7 @@ from platform_server.apps.dashboard.source_kinds import SourceKind
 
 
 class DashboardShareOut(OutputModel):
-    """一次发布或取消发布之后的公开状态。
-
-    ⚠ `public_token` 只在这一处回给调用者：它就是公开链接本身，列表面、
-    详情面与日志都拿不到它。
-    """
+    """定义大屏发布或取消发布后的公开状态。"""
 
     dashboard_id: uuid.UUID
     is_public: bool
@@ -27,7 +19,7 @@ class DashboardShareOut(OutputModel):
 
 
 class UnpublishedJumpTargetOut(OutputModel):
-    """发布者可查看的未公开目标。"""
+    """定义当前大屏引用的未公开跳转目标信息。"""
 
     dashboard_id: uuid.UUID
     name: str
@@ -35,7 +27,7 @@ class UnpublishedJumpTargetOut(OutputModel):
 
 
 class DashboardPublicationStateOut(DashboardShareOut):
-    """已授权的发布态读取及跳转提示。"""
+    """定义已授权读取的大屏发布状态及未公开目标提示。"""
 
     unpublished_targets: list[UnpublishedJumpTargetOut] = Field(
         default_factory=list[UnpublishedJumpTargetOut]
@@ -43,7 +35,7 @@ class DashboardPublicationStateOut(DashboardShareOut):
 
 
 class PublicBindingOut(OutputModel):
-    """公开面的一条绑定。不带 `node_id`——它已经嵌在所属节点下面了。"""
+    """定义公开大屏节点下的单条数据绑定出参。"""
 
     id: uuid.UUID
     field_key: str
@@ -56,11 +48,7 @@ class PublicBindingOut(OutputModel):
 
 
 class PublicNodeOut(OutputModel):
-    """公开面的一个画布节点。只留渲染要的列。
-
-    ⚠ 几何四列对外仍叫 `x` / `y` / `w` / `h`，与管理面逐字对应——两套名字会
-    让前端为公开页另写一套渲染。
-    """
+    """定义公开大屏中的单个画布节点出参。"""
 
     id: uuid.UUID
     parent_id: uuid.UUID | None
@@ -79,14 +67,7 @@ class PublicNodeOut(OutputModel):
 
 
 class PublicDashboardOut(OutputModel):
-    """按公开令牌读到的一张大屏。
-
-    ⚠ 没有 `id`、没有 `project_id`、没有创建人：公开链接的持有者只该拿到
-    渲染这张屏要的东西，拿不到它在库里的位置。
-
-    ⚠ 也没有 `row_version`：那是乐观锁的计数器，公开面要的「变没变」由
-    `updated_at` 回答。少发一个字段以后还能补，发出去了就删不掉。
-    """
+    """定义匿名访问的公开大屏详情出参。"""
 
     name: str
     description: str | None
@@ -100,7 +81,7 @@ class PublicDashboardOut(OutputModel):
 
 
 class PublicDatasetLatestItemOut(OutputModel):
-    """本屏一条台账列绑定的最新生效值。"""
+    """定义公开大屏单条台账列绑定的最新值。"""
 
     dataset_key: str
     status: Literal["ok", "error"]
@@ -111,6 +92,6 @@ class PublicDatasetLatestItemOut(OutputModel):
 
 
 class PublicDatasetLatestOut(OutputModel):
-    """仅包含当前公开大屏绑定列的最新值。"""
+    """定义公开大屏绑定的全部台账列最新值集合。"""
 
     items: list[PublicDatasetLatestItemOut]

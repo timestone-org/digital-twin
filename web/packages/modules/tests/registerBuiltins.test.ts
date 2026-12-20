@@ -1,14 +1,14 @@
-/**
- * @fileoverview 守内置模块的自动发现：glob 扫到的每份清单都进注册表、顺序确定、
- * 可重复调用，且目录在而默认导出不在时响亮失败——静默跳过的表现是
- * 「这个模块从模块库里消失了」，而没有任何一处报错。
- */
+/** @fileoverview 验证内置模块的自动发现、幂等注册、确定性排序与缺失默认导出报错。 */
 import type { ModuleManifest } from '@dt/contracts'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { registerBuiltinModules } from '../src/registerBuiltins'
 import { __resetModules, listModules } from '../src/registry'
 
+/**
+ * 构造测试用模块清单。
+ * @param type 模块类型标识
+ */
 function stubManifest(type: string): ModuleManifest {
   return {
     type,
@@ -25,7 +25,7 @@ afterEach(() => {
   __resetModules()
 })
 
-/** 目录即清单，故这份名单与 `src/modules/` 下的目录一一对应。 */
+// 内置模块类型清单
 const BUILTIN_TYPES = [
   'action-button',
   'bar-chart',
@@ -54,7 +54,9 @@ const BUILTIN_TYPES = [
   'wind-compass',
 ]
 
+/** 验证内置模块的自动发现与注册行为。 */
 describe('内置模块的自动发现', () => {
+  /** 验证全部内置模块目录都会被注册。 */
   it('每个内置模块目录都被注册', () => {
     registerBuiltinModules()
 
@@ -65,6 +67,7 @@ describe('内置模块的自动发现', () => {
     ).toEqual(BUILTIN_TYPES)
   })
 
+  /** 验证重复调用注册函数不会产生重复项。 */
   it('重复调用不会把模块注册成两份', () => {
     registerBuiltinModules()
     registerBuiltinModules()
@@ -72,6 +75,7 @@ describe('内置模块的自动发现', () => {
     expect(listModules()).toHaveLength(BUILTIN_TYPES.length)
   })
 
+  /** 验证模块注册顺序按文件路径稳定排序。 */
   it('注册顺序按文件路径排序，两次运行一致', () => {
     registerBuiltinModules({
       './modules/zeta/manifest.ts': { default: stubManifest('zeta') },
@@ -81,6 +85,7 @@ describe('内置模块的自动发现', () => {
     expect(listModules().map((item) => item.type)).toEqual(['alpha', 'zeta'])
   })
 
+  /** 验证清单缺少默认导出时抛出带路径的错误。 */
   it('目录在而默认导出不在时抛出，指名是哪一个目录', () => {
     expect(() => {
       registerBuiltinModules({ './modules/ghost/manifest.ts': {} })

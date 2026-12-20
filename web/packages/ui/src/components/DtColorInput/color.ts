@@ -1,14 +1,8 @@
-/**
- * @fileoverview 颜色取值解析：DtColorInput 的单一口径。
- *
- * 裸 `--x` 与 `var(--x)` 双向接受——只认一种时用户在不同面板要记两套写法，
- * 而写错的那种不报错、只是静默失效。
- */
+/** @fileoverview 颜色规格解析与规范化工具函数。 */
 
-// token 解析的跳数上限
-const MAX_VAR_HOPS = 8
+const MAX_VAR_HOPS = 8 // CSS 变量解析的最大跳数
 
-/** 常用设计令牌的语义中文名，避免把裸 `var(--...)` / `color-mix(...)` 甩给普通组态用户。 */
+// 常用设计令牌对应的中文语义名称
 const TOKEN_LABELS: Readonly<Record<string, string>> = {
   '--accent-primary': '主题强调色',
   '--accent-secondary': '辅助强调色',
@@ -28,8 +22,8 @@ const TOKEN_LABELS: Readonly<Record<string, string>> = {
 }
 
 /**
- * `#rgb` / `#rrggbb` 规范化成小写 `#rrggbb`；不是 hex 返回 null。
- * @param raw 原始文本
+ * 将十六进制颜色字符串规范化为小写六位格式。
+ * @param raw 原始颜色文本
  */
 export function expandHex(raw: string): string | null {
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i
@@ -40,6 +34,10 @@ export function expandHex(raw: string): string | null {
   return `#${[...hex].map((digit) => `${digit}${digit}`).join('')}`
 }
 
+/**
+ * 将单个色道数值格式化为两位十六进制字符串。
+ * @param value 色道数值
+ */
 function toByte(value: number): string {
   return Math.min(255, Math.max(0, Math.round(value)))
     .toString(16)
@@ -47,10 +45,8 @@ function toByte(value: number): string {
 }
 
 /**
- * `rgb()` / `rgba()` 或 CSS Color 4 `color(srgb r g b ...)` 转 `#rrggbb`。
- * 现代浏览器对 `color-mix(in srgb, ...)` 的计算值返回 `color(srgb 0..1)`，
- * 不兼容它会导致原生取色器永远退回 `#000000`。
- * @param raw 原始文本，逗号与空格两种分隔都认（getComputedStyle 两种都会给）
+ * 将函数式颜色字符串转换为六位十六进制格式。
+ * @param raw 原始颜色文本
  */
 export function rgbToHex(raw: string): string | null {
   const trimmed = raw.trim()
@@ -85,7 +81,7 @@ export function rgbToHex(raw: string): string | null {
 }
 
 /**
- * 为主题变量或 `color-mix(...)` 表达式生成可读语义标签；普通色值（hex / rgb / 空）返回 null。
+ * 为主题变量或混合色表达式生成可读的中文标签。
  * @param raw 原始颜色规格
  */
 export function describeColorSpec(raw: string): string | null {
@@ -108,8 +104,8 @@ export function describeColorSpec(raw: string): string | null {
 }
 
 /**
- * 颜色规格转成能直接喂给 CSS 的表达式；裸 token 补成 `var(...)`。
- * @param spec 原始颜色规格，空值渲染成透明
+ * 将颜色规格转换为可直接应用的样式颜色值。
+ * @param spec 原始颜色规格
  */
 export function toCssColor(spec: string | undefined | null): string {
   const value = (spec ?? '').trim()
@@ -117,12 +113,14 @@ export function toCssColor(spec: string | undefined | null): string {
   return value.startsWith('--') ? `var(${value})` : value
 }
 
-/** 颜色名靠浏览器算：塞一个探针进宿主，读它的计算色。 */
+/**
+ * 借助宿主元素解析命名颜色的十六进制值。
+ * @param value 命名颜色文本
+ * @param host 计算样式所在的宿主元素
+ */
 function probeNamedColor(value: string, host: HTMLElement): string | null {
   const probe = document.createElement('span')
   probe.style.color = value
-  // ⚠ 无效色值会被 CSS 引擎丢弃，style.color 保持空串；直接读 getComputedStyle
-  // 会拿到宿主继承文字色，冒充有效颜色
   if (probe.style.color === '') return null
   probe.style.position = 'absolute'
   probe.style.visibility = 'hidden'
@@ -132,6 +130,12 @@ function probeNamedColor(value: string, host: HTMLElement): string | null {
   return rgbToHex(computed)
 }
 
+/**
+ * 在跳数限制内递归解析颜色规格为十六进制值。
+ * @param raw 原始颜色规格
+ * @param host 读取变量值的宿主元素
+ * @param hops 剩余允许解析的跳数
+ */
 function resolve(
   raw: string,
   host: HTMLElement | null,
@@ -145,15 +149,14 @@ function resolve(
 
   const token = /^(?:var\(\s*)?(--[\w-]+)/.exec(value)?.[1]
   if (token === undefined) return probeNamedColor(value, host)
-  // ⚠ 自引用的 token（`--a: var(--a)`）在部分环境里原样返回，不限跳数就是死循环
   if (hops <= 0) return null
   return resolve(getComputedStyle(host).getPropertyValue(token), host, hops - 1)
 }
 
 /**
- * 任意 CSS 颜色解析成 `#rrggbb`，供原生取色器当初值；解析不出返回 null。
- * @param raw hex / rgb() / 颜色名 / `--token` / `var(--token)`
- * @param host 读 CSS 变量级联的宿主；为 null 时 token 与颜色名两条路都走不通
+ * 将任意受支持的颜色规格解析为六位十六进制值。
+ * @param raw 原始颜色规格
+ * @param host 提供变量作用域的宿主元素
  */
 export function resolveColorToHex(
   raw: string,

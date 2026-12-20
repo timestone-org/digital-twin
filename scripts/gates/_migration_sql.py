@@ -13,23 +13,26 @@ RAW_ADD_CONSTRAINT = re.compile(
     r"\bADD\s+CONSTRAINT\s+[\w\"]+\s+(CHECK|FOREIGN\s+KEY|UNIQUE)\b(.*)",
     re.IGNORECASE | re.DOTALL,
 )
-RAW_ALTER_TABLE = re.compile(
+RAW_ALTER_TABLE = re.compile(  # 手写 ALTER TABLE 目标表名
     r"\bALTER\s+TABLE\s+(?:ONLY\s+)?([\w\".]+)", re.IGNORECASE
 )
-RAW_CREATE_TABLE = re.compile(
+RAW_CREATE_TABLE = re.compile(  # 手写 CREATE TABLE 目标表名
     r"\bCREATE\s+(?:UNLOGGED\s+|TEMP(?:ORARY)?\s+)?TABLE\s+"
     r"(?:IF\s+NOT\s+EXISTS\s+)?([\w\".]+)",
     re.IGNORECASE,
 )
-RAW_CREATE_INDEX = re.compile(
+RAW_CREATE_INDEX = re.compile(  # 手写 CREATE INDEX 语句及其余部
     r"\bCREATE\s+(?:UNIQUE\s+)?INDEX\b(?P<rest>[^;]*)",
     re.IGNORECASE | re.DOTALL,
 )
+# 索引目标表名
 RAW_INDEX_ON = re.compile(r"\bON\s+(?:ONLY\s+)?([\w\".]+)", re.IGNORECASE)
+# 并发构建索引关键字
 CONCURRENT_KEYWORD = re.compile(r"^\s*CONCURRENTLY\b", re.IGNORECASE)
 
 
 def _bare_table(identifier: str) -> str:
+    """剥离 schema 前缀与双引号并返回裸表名。Args: identifier。"""
     return identifier.rsplit(".", maxsplit=1)[-1].strip('"')
 
 
@@ -38,10 +41,9 @@ def sql_text(
     *,
     resolve: Callable[[str], str | None] | None = None,
 ) -> str | None:
-    """`op.execute` 的实参取成 SQL 文本；f-string 优先解析常量，否则用占位。
+    """提取 SQL 表达式对应的文本内容，缺失动态值时以占位符代替。
 
-    ⚠ 只看字面量的话，一条 `f"UPDATE {表} SET …"` 整句漏判。
-    Args: node, resolve（可选的模块级常量名解析器）。
+    Args: node, resolve（可选的常量名解析器）。
     """
     if isinstance(node, ast.Constant):
         return node.value if isinstance(node.value, str) else None

@@ -13,6 +13,7 @@ const draft = {
   description: '说明',
 }
 
+/** 验证复制表单隐藏模板选择并提交新元数据与原始来源标识。 */
 it('复制表单不提供模板选择，并提交新的元数据和原来源身份', async () => {
   const wrapper = mount(PipelineFormDialog, {
     props: { draft, isSaving: false },
@@ -34,12 +35,17 @@ it('复制表单不提供模板选择，并提交新的元数据和原来源身�
   wrapper.unmount()
 })
 
+/** 验证空名称或非法编码阻止提交，修正后允许正常复制。 */
 it('空名称或无效编码不能提交，修正后可复制', async () => {
   const wrapper = mount(PipelineFormDialog, {
     props: { draft, isSaving: false },
     global: { stubs: { teleport: true } },
   })
   await flushPromises()
+  /**
+   * 按字段标签查找表单内的输入框元素。
+   * @param label 输入框对应的字段标签
+   */
   function input(label: string) {
     const field = wrapper
       .findAllComponents(DtInput)
@@ -60,6 +66,7 @@ it('空名称或无效编码不能提交，修正后可复制', async () => {
   wrapper.unmount()
 })
 
+/** 验证复制提交期间禁用输入字段、关闭行为与重复提交。 */
 it('复制期间禁用字段、取消、重复提交及背景关闭', async () => {
   const wrapper = mount(PipelineFormDialog, {
     props: { draft, isSaving: true },
@@ -79,6 +86,7 @@ it('复制期间禁用字段、取消、重复提交及背景关闭', async () =
   wrapper.unmount()
 })
 
+/** 验证修改副本说明后取消仅关闭表单而不触发创建。 */
 it('修改副本说明后可以取消，取消只关闭表单而不创建副本', async () => {
   const wrapper = mount(PipelineFormDialog, {
     props: { draft, isSaving: false },

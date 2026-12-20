@@ -1,15 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 助手做的一步 —— 界面上「AI 做了什么」逐条渲染的就是它。
- * 折叠时是一条带状态色轨的步骤卡，展开后是这一步的入参、产出与截图。
- *
- * ⚠ 失败的一步照样要摆出来，而且要与成功的一眼分得开。藏起来的话，用户看到
- * 的是「助手做了几件事然后给了个奇怪的答复」，而看不出中间哪一步没成。
- *
- * ⚠ 截图**画在这里**而不是只当成一段产出：`dashboard.capture` 截的就是用户
- * 此刻这一屏，看不见它的话，「它到底看到了什么」全靠猜——而模型看错屏是这类
- * 功能最常见的失败。
- */
+/** @fileoverview 助手单步操作卡片组件，折叠展示状态摘要，展开展示入参、产出与画布截图预览。 */
 import { computed, ref } from 'vue'
 import { DtIcon, DtMarkdown, DtModal, DtSpinner, DtTag } from '@dt/ui'
 import type { IconName } from '@dt/ui'
@@ -19,7 +9,7 @@ import { toolOutputPreview, toolOutputSummary } from '@/features/ai/stepPreview'
 
 const props = defineProps<{ step: RunnerStep }>()
 
-/** 步骤种类 → 图标。⚠ 未登记的图标名会静默不渲染，只能用注册表里有的。 */
+// 步骤种类对应的图标名称
 const KIND_ICONS: Record<string, IconName> = {
   model: 'sparkles',
   server_tool: 'activity',
@@ -44,7 +34,7 @@ const summary = computed(
   () => props.step.displaySummary ?? toolOutputSummary(props.step.output),
 )
 
-/** 有没有东西可展开。没有的话整行禁用，免得点了什么都不发生。 */
+/** 当前步骤是否包含可展开的详情内容。 */
 const hasDetail = computed(
   () =>
     args.value.length > 0 ||
@@ -56,6 +46,7 @@ const hasDetail = computed(
 const isOpen = ref(false)
 const isZoomed = ref(false)
 
+/** 在存在详情内容时切换步骤卡片的展开与收起状态。 */
 function toggle(): void {
   if (hasDetail.value) isOpen.value = !isOpen.value
 }
@@ -71,8 +62,6 @@ function toggle(): void {
       'ai-step--busy': isRunning || isWaiting,
     }"
   >
-    <!-- ⚠ 没东西可展开时禁用而不是换成 div：换标签的话，同一行在两种状态下
-         的可聚焦性不一样，键盘走位会时有时无 -->
     <button
       type="button"
       class="ai-step__head"
@@ -309,8 +298,6 @@ function toggle(): void {
   background: var(--surface-sunken);
 }
 
-/* 入参：左窄右宽两列。⚠ 这是键值对不是表格，故用 dl + grid；手写表格标签在
-   本仓是被闸门拦下的 */
 .ai-step__args {
   display: grid;
   grid-template-columns: minmax(4rem, auto) 1fr;

@@ -1,8 +1,5 @@
 /**
- * @fileoverview 锁住「归一化整条丢掉了什么」那一族：被丢的节点 / 连线 / 标注 / 图元 /
- * 槽位 / 端口 / 变体、被截断的超深图元层，以及退成空档的 sprite。这一族只在**原始**
- * 文档上成立——归一化输出里那些条目已经不在了，拿它跑必然是空数组，末尾有一条用例
- * 专门钉住这一点。`at` 一律是原始下标，用户照着找得过去。
+ * @fileoverview 测试 2D 孪生配置归一化过程中被丢弃条目与超深图元的诊断报告。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -11,6 +8,11 @@ import { collectTwin2dIssues } from '../src/issues'
 import type { Twin2dIssue, Twin2dIssueCode } from '../src/issueTypes'
 import { normalizeTwin2dConfig } from '../src/normalize'
 
+/**
+ * 按诊断码过滤问题列表。
+ * @param issues 诊断问题列表
+ * @param code 目标诊断码
+ */
 function onlyCode(
   issues: readonly Twin2dIssue[],
   code: Twin2dIssueCode,
@@ -18,7 +20,10 @@ function onlyCode(
   return issues.filter((issue) => issue.code === code)
 }
 
-/** 丢弃那一族全是 `dropped-*` 加超深与 sprite 两条。 */
+/**
+ * 筛选丢弃类、超深截断与无效 sprite 相关诊断。
+ * @param issues 诊断问题列表
+ */
 function droppedOnly(issues: readonly Twin2dIssue[]): Twin2dIssue[] {
   return issues.filter(
     (issue) =>
@@ -28,7 +33,11 @@ function droppedOnly(issues: readonly Twin2dIssue[]): Twin2dIssue[] {
   )
 }
 
-/** 一棵指定层数的原始盒树，最外层是第 1 层；最里层的子表由 `leaf` 给。 */
+/**
+ * 构造指定嵌套深度的测试容器图元树。
+ * @param depth 嵌套层数
+ * @param leaf 最内层子节点列表
+ */
 function deepBox(
   depth: number,
   leaf: readonly unknown[] = [],
@@ -40,7 +49,9 @@ function deepBox(
   }
 }
 
+/** 验证无效或重复节点的丢弃诊断。 */
 describe('dropped-node', () => {
+  /** 验证缺失 id 与重复 id 输出对应错误消息。 */
   it('缺 id 与重复 id 分得开，各自说清是哪一种', () => {
     const raw = {
       nodes: [{ styleId: 'st' }, { id: 'n1' }, { id: 'n1', x: 10 }],
@@ -61,6 +72,7 @@ describe('dropped-node', () => {
     ])
   })
 
+  /** 验证节点数组中的非对象条目被报告丢弃。 */
   it('数组里混进来的非对象也算被丢掉的一条', () => {
     const raw = { nodes: ['n1', { id: 'n2' }] }
     expect(
@@ -68,13 +80,16 @@ describe('dropped-node', () => {
     ).toEqual(['nodes[0]'])
   })
 
+  /** 验证被丢弃节点不再继续检查其内部槽位。 */
   it('被丢掉的节点不再往里扫——整块都没了，报它内部的槽只是噪声', () => {
     const raw = { nodes: [{ slots: [{ label: '无 key' }] }] }
     expect(onlyCode(collectTwin2dIssues(raw), 'dropped-slot')).toEqual([])
   })
 })
 
+/** 验证无效或悬空连线的丢弃诊断。 */
 describe('dropped-edge', () => {
+  /** 验证端点指向未知节点时按起止顺序报告。 */
   it('端点指到不存在的节点时点名那个节点，起点先于终点', () => {
     const raw = {
       nodes: [{ id: 'n1', styleId: 'st' }],
@@ -101,6 +116,7 @@ describe('dropped-edge', () => {
     ])
   })
 
+  /** 验证缺少端点、缺少 id 及非对象连线各自报错。 */
   it('端点整个没写、连线缺 id、非对象三种各有各的说法', () => {
     const raw = {
       nodes: [{ id: 'n1', styleId: 'st' }],
@@ -122,6 +138,7 @@ describe('dropped-edge', () => {
     ])
   })
 
+  /** 验证重复 id 的后续连线被报告丢弃。 */
   it('同 id 的第二条连线被丢掉', () => {
     const raw = {
       nodes: [{ id: 'n1', styleId: 'st' }],
@@ -142,7 +159,9 @@ describe('dropped-edge', () => {
   })
 })
 
+/** 验证无效标注的丢弃诊断。 */
 describe('dropped-mark', () => {
+  /** 验证缺失 id、非法类型与重复 id 各自输出对应消息。 */
   it('缺 id、kind 认不出与重复 id 三种分得开', () => {
     const raw = {
       marks: [
@@ -173,7 +192,9 @@ describe('dropped-mark', () => {
   })
 })
 
+/** 验证无效图元的丢弃诊断。 */
 describe('dropped-prim', () => {
+  /** 验证图元缺 id、非法类型与同层重名各自报错并带路径。 */
   it('缺 id、kind 认不出与同层重复三种分得开，路径带 children', () => {
     const raw = {
       styles: [
@@ -213,6 +234,7 @@ describe('dropped-prim', () => {
     ])
   })
 
+  /** 验证节点追加图元中的无效项被报告并指向 layers 路径。 */
   it('节点追加的图元层也扫，路径落在 layers 上', () => {
     const raw = { nodes: [{ id: 'n1', styleId: 'st', layers: [{}] }] }
     expect(
@@ -220,13 +242,16 @@ describe('dropped-prim', () => {
     ).toEqual(['nodes[0].layers[0]'])
   })
 
+  /** 验证被丢弃样式不再继续扫描内部图元。 */
   it('被丢掉的样式不再往里扫', () => {
     const raw = { styles: [{ prims: [{ kind: 'box' }] }] }
     expect(onlyCode(collectTwin2dIssues(raw), 'dropped-prim')).toEqual([])
   })
 })
 
+/** 验证超深图元树的截断诊断。 */
 describe('prim-too-deep', () => {
+  /** 验证超过深度上限时仅报告触发截断的那一层。 */
   it('超过深度上限的那一层报出来，且只报那一层', () => {
     const raw = {
       styles: [{ id: 'st', prims: [deepBox(TWIN_2D_MAX_PRIM_DEPTH + 2)] }],
@@ -242,6 +267,7 @@ describe('prim-too-deep', () => {
     ])
   })
 
+  /** 验证恰好等于深度上限的图元树不报错。 */
   it('正好到深度上限的树不报', () => {
     const raw = {
       styles: [{ id: 'st', prims: [deepBox(TWIN_2D_MAX_PRIM_DEPTH)] }],
@@ -249,6 +275,7 @@ describe('prim-too-deep', () => {
     expect(collectTwin2dIssues(raw)).toEqual([])
   })
 
+  /** 验证超深层内无效图元仅报告超深截断。 */
   it('超深那一层里的图元再脏也只报截断，不叠一条 dropped-prim', () => {
     const raw = {
       styles: [
@@ -270,7 +297,9 @@ describe('prim-too-deep', () => {
   })
 })
 
+/** 验证无效或缺失 sprite 图标引用的诊断。 */
 describe('dangling-sprite', () => {
+  /** 验证未知及缺失 sprite id 各自输出对应错误。 */
   it('名单外的 sprite id 报出来，没写 id 的另有一句', () => {
     const raw = {
       nodes: [
@@ -301,6 +330,7 @@ describe('dangling-sprite', () => {
     ])
   })
 
+  /** 验证合法 sprite 与其他图标类型不触发错误。 */
   it('名单里的 sprite、其它图标来源、没写 src 的图标与非图标都不报', () => {
     const raw = {
       styles: [
@@ -319,7 +349,9 @@ describe('dangling-sprite', () => {
   })
 })
 
+/** 验证无效或重复槽位与端口的丢弃诊断。 */
 describe('dropped-slot 与 dropped-port', () => {
+  /** 验证样式中缺失标识或重复标识的槽位和端口被报告。 */
   it('样式里缺 key / 重复 key 的槽位与缺 id / 重复 id 的端口都报出来', () => {
     const raw = {
       styles: [
@@ -361,6 +393,7 @@ describe('dropped-slot 与 dropped-port', () => {
     ])
   })
 
+  /** 验证节点追加的无效槽位与端口被定位到 nodes 路径。 */
   it('节点自己追加的槽位与端口同样扫，路径落在 nodes 上', () => {
     const raw = {
       styles: [{ id: 'st' }],
@@ -373,7 +406,9 @@ describe('dropped-slot 与 dropped-port', () => {
   })
 })
 
+/** 验证无效或重复变体的丢弃诊断。 */
 describe('dropped-variant', () => {
+  /** 验证变体缺 id、非法条件与重复 id 各自输出对应消息。 */
   it('缺 id、条件不合法与重复 id 三种分得开', () => {
     const raw = {
       styles: [
@@ -410,7 +445,9 @@ describe('dropped-variant', () => {
   })
 })
 
+/** 验证丢弃类诊断仅针对未归一化原始配置触发。 */
 describe('丢弃那一族只在原始文档上有意义', () => {
+  /** 验证归一化后的配置不再触发丢弃类诊断。 */
   it('把归一化输出再喂一遍，丢弃那一族一条都不剩', () => {
     const raw = {
       styles: [

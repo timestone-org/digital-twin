@@ -1,4 +1,4 @@
-/** @fileoverview 全局 MCP 确认宿主状态：关闭、中止或卸载均拒绝尚未提交的票据。 */
+/** @fileoverview 全局 MCP 写入确认宿主状态管理，负责接收、决策、完成与清理待确认请求。 */
 import { onBeforeUnmount, shallowRef, type ShallowRef } from 'vue'
 import type { AssistantMcpWritePrepare } from '@dt/contracts'
 
@@ -8,6 +8,7 @@ import {
   type McpWriteConfirmHandler,
 } from './mcpWriteBridge'
 
+/** 待用户确认或提交中的 MCP 写入状态。 */
 interface PendingWrite {
   request: AssistantMcpWritePrepare
   isSubmitting: boolean
@@ -15,11 +16,16 @@ interface PendingWrite {
   choose: (confirmed: boolean) => void
 }
 
+/** 管理全局 MCP 写入确认弹窗的状态与宿主桥接注册。 */
 export function useMcpWriteConfirmHost() {
   const pending = shallowRef<PendingWrite | null>(null)
   let attached = true
+  /**
+   * 展示新的写入确认请求并返回决策句柄。
+   * @param request 待确认的写入请求
+   * @param signal 外部取消信号
+   */
   const present: McpWriteConfirmHandler = (request, signal) => {
-    // 只挡还没决定或在提交的那一笔；只剩上一笔失败提示时由新请求顶替，不替人拒绝
     const current = pending.value
     if (current !== null && (current.error === null || current.isSubmitting)) {
       return { decision: Promise.resolve(false), complete: () => undefined }
@@ -29,7 +35,12 @@ export function useMcpWriteConfirmHost() {
     const decision = new Promise<boolean>((done) => {
       resolve = done
     })
+    /** 因外部取消信号拒绝当前确认请求。 */
     const abort = () => choose(false)
+    /**
+     * 提交用户确认或拒绝决策。
+     * @param confirmed 是否确认执行写入
+     */
     function choose(confirmed: boolean): void {
       if (chosen) return
       chosen = true
@@ -66,6 +77,11 @@ export function useMcpWriteConfirmHost() {
   }
 }
 
+/**
+ * 响应当前待确认写入的用户选择或关闭失败提示。
+ * @param pending 待确认写入状态引用
+ * @param confirmed 是否确认执行写入
+ */
 function choosePending(
   pending: ShallowRef<PendingWrite | null>,
   confirmed: boolean,

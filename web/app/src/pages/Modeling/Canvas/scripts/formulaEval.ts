@@ -1,10 +1,4 @@
-/**
- * @fileoverview 评估这五个算子的公式骨架（规格 §5 的 20–24 条）。
- *
- * ⚠ 分母为 0 的指标是**无定义**，不是 0：把公式与那个「无定义」摆在一起，用户
- * 自己就看得出是哪一种分母为 0（没判过正类 / 判成正类的全错）。这几条因此在
- * 指标读不出来时**自动展开**（规格 §6）。
- */
+/** @fileoverview 评估类算子的公式说明与指标代入配置。 */
 import type { FormulaNode } from './formula'
 import { frac, nameOf, numOf, opOf, run, sqrt, sum, varOf } from './formula'
 import type { FormulaContext, FormulaSpec } from './formulaArgs'
@@ -20,7 +14,7 @@ import {
 import { niceNumber } from './numbers'
 import { tableExplanation } from './formulaTabularArgs'
 
-/** 指标那一块的标题，逐字与后端 `evalblocks` 对齐。 */
+// 评估指标分组标题映射
 const METRIC_TITLES = {
   regression: '回归指标',
   classification: '分类指标',
@@ -28,13 +22,22 @@ const METRIC_TITLES = {
   folds: '逐折分数',
 } as const
 
-/** 一块指标里某一项的值；读不出来是 null（不是 0）。 */
+/**
+ * 读取指定指标分组中的单项数值。
+ * @param context 公式上下文
+ * @param title 指标分组标题
+ * @param key 指标键名
+ */
 function metricAt(context: FormulaContext, title: string, key: string) {
   const items = breakdownItems(blockAt(context.blocks, 'breakdown', title))
   const found = itemAt(items, key)
   return found === null ? null : numberIn(found, 'value')
 }
 
+/**
+ * 构建决定系数公式说明。
+ * @param context 公式上下文
+ */
 function r2Formula(context: FormulaContext): FormulaSpec {
   const value = metricAt(context, METRIC_TITLES.regression, 'r2')
   return {
@@ -46,8 +49,6 @@ function r2Formula(context: FormulaContext): FormulaSpec {
       frac([run(varOf('Σ e_i²'))], [run(varOf('Σ (y_i − ȳ)²'))]),
     ],
     filled: value === null ? null : [run(varOf('R²'), opOf('='), numOf(value))],
-    // ⚠ 算不出来的时候才是最需要读公式的时候：分母是真值本身的方差，一列常数
-    // 的方差是 0，除法做不了，所以是无定义而不是 0 分
     fallback:
       value === null
         ? 'R² 不可用。当实际值均相同时，分母为 0，R² 无定义。'
@@ -63,6 +64,10 @@ function r2Formula(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 构建回归误差指标公式说明。
+ * @param context 公式上下文
+ */
 function errorFormulas(context: FormulaContext): FormulaSpec {
   const mape = metricAt(context, METRIC_TITLES.regression, 'mape')
   const rmse = metricAt(context, METRIC_TITLES.regression, 'rmse')
@@ -112,6 +117,10 @@ function errorFormulas(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 构建宏平均或加权分类指标公式说明。
+ * @param context 公式上下文
+ */
 function averagedClassification(context: FormulaContext): FormulaSpec {
   const weighted = textAt(context.config, 'average') === 'weighted'
   return tableExplanation(context, {
@@ -138,6 +147,10 @@ function averagedClassification(context: FormulaContext): FormulaSpec {
   })
 }
 
+/**
+ * 构建混淆矩阵与分类指标公式说明。
+ * @param context 公式上下文
+ */
 function confusionFormula(context: FormulaContext): FormulaSpec {
   if (['macro', 'weighted'].includes(textAt(context.config, 'average')))
     return averagedClassification(context)
@@ -170,8 +183,6 @@ function confusionFormula(context: FormulaContext): FormulaSpec {
             numOf(recall),
           ),
         ],
-    // ⚠ 两种分母为 0 要分得开：一次都没判成正类（P 的分母为 0）与正类一次都
-    // 没出现过（R 的分母为 0），前者调阈值、后者换测试集
     fallback: blind
       ? '部分分类指标无定义。没有预测为正类的样本时，精确率的分母为 0。没有实际正类样本时，召回率的分母为 0。'
       : null,
@@ -191,6 +202,10 @@ function confusionFormula(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 构建残差均值与离散程度公式说明。
+ * @param context 公式上下文
+ */
 function residualStats(context: FormulaContext): FormulaSpec {
   const mean = metricAt(context, METRIC_TITLES.residual, 'residual_mean')
   const std = metricAt(context, METRIC_TITLES.residual, 'residual_std')
@@ -230,6 +245,10 @@ function residualStats(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 构建置换特征重要性公式说明。
+ * @param context 公式上下文
+ */
 function permutationFormula(context: FormulaContext): FormulaSpec {
   const repeats = numberAt(context.config, 'repeats')
   const base = blockAt(context.blocks, 'breakdown', '打乱前的基线分')
@@ -272,8 +291,10 @@ function permutationFormula(context: FormulaContext): FormulaSpec {
 }
 
 /**
- * 配的折数与实得折数并排的代入态。
- * Args: configured, got, isChain——前向链的第一折没有可训的行。
+ * 构建交叉验证折数代入公式。
+ * @param configured 配置折数
+ * @param got 实际得到折数
+ * @param isChain 是否为前向链验证
  */
 function foldFilled(
   configured: number,
@@ -294,6 +315,10 @@ function foldFilled(
   ]
 }
 
+/**
+ * 构建交叉验证公式说明。
+ * @param context 公式上下文
+ */
 function foldFormula(context: FormulaContext): FormulaSpec {
   const method = textAt(context.config, 'method')
   const configured = numberAt(context.config, 'folds')
@@ -338,7 +363,10 @@ function foldFormula(context: FormulaContext): FormulaSpec {
   }
 }
 
-/** 「实得折数」那一级：漏斗里按名字找，找不到给 null。 */
+/**
+ * 从漏斗数据中提取实际得到的折数。
+ * @param payload 报告块载荷
+ */
 function foldCount(payload: Record<string, unknown>): number | null {
   const funnel = payload['funnel']
   if (!Array.isArray(funnel)) return null
@@ -350,6 +378,7 @@ function foldCount(payload: Record<string, unknown>): number | null {
   return null
 }
 
+// 评估算子公式构建器映射
 export const EVAL_FORMULAS = {
   regression_metrics: [r2Formula, errorFormulas],
   classification_metrics: [confusionFormula],

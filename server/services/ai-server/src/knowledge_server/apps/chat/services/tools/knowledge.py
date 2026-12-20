@@ -1,19 +1,6 @@
-"""知识库这一路工具：列库、检索、看整块原文（连前后各一块）。
+"""提供知识库列表、检索与原文块读取的只读服务端工具。
 
-⚠ **只出检索原语，不出一个「问答」黑盒**（ADR-0035 决策三）：模型手里握着整轮
-对话的上下文，改写查询这件事它做得比任何服务端启发式都好；「查几次、换哪个词
-再查一轮」交给它自己的循环，界面上还看得见每一步。
-
-⚠ 全是**只读**的（docs/KNOWLEDGE_CHAT_DESIGN.md §3）：让模型能改库里的东西，
-等于让一句话就能改掉所有人以后检索到的内容，而这件事没有撤销栈。
-
-知识库对话在进程内调用检索服务，避免委托身份过期。端点校验 `knowledge:use`。
-
-⚠ 会话的检索范围在这一层**硬过滤**（ADR-0044）：三个工具各自判一次，越界的
-当场抛。写在提示词里是不够的——模型多数时候听话、偶尔不听，而不听的那一次
-没有任何一处报错，用户看到的是一条来自他明确排除掉的库的答案。
-`kb.read_chunk` 那一道最容易漏：前两个拦住了，模型仍可能从历史消息里翻出一个
-越界的 `chunk_id`。
+参见 docs/KNOWLEDGE_CHAT_DESIGN.md §3、ADR-0035、ADR-0044。
 """
 
 import uuid
@@ -47,24 +34,20 @@ from llmcore.tools.shapes import (
 ToolHandler = Callable[[dict[str, Any]], Awaitable[Any]]
 Sessions = Callable[[], Any]
 
-LIST_BASES = "kb.list_bases"
-SEARCH = "kb.search"
-READ_CHUNK = "kb.read_chunk"
+LIST_BASES = "kb.list_bases"  # 列出知识库工具名
+SEARCH = "kb.search"  # 检索知识库片段工具名
+READ_CHUNK = "kb.read_chunk"  # 读取原文块及相邻块工具名
 
-EMPTY_LIBRARY = (
+EMPTY_LIBRARY = (  # 选中知识库为空时的提示文本
     "当前选中的知识库还没有文档。请先上传资料，或切换到有资料的知识库。"
 )
-DEFAULT_LIMIT = 6
-MAX_LIMIT = 20
-# 列库最多列几个。⚠ 有上限：一次把几百个库摊给模型，它会把上下文花在挑库上
-MAX_BASES = 50
-# 一条召回在工具结果里最多带多少字符。⚠ 有上限：一次检索十条整块正文能把
-# 常驻提示词与历史整个挤出上下文
-MAX_SNIPPET_CHARS = 1_200
-# 看整块时前后各带几块
-NEIGHBOURS = 1
+DEFAULT_LIMIT = 6  # 检索默认返回条数
+MAX_LIMIT = 20  # 检索单次返回上限条数
+MAX_BASES = 50  # 列表工具单次返回知识库上限
+MAX_SNIPPET_CHARS = 1_200  # 单条召回片段默认最大字符数
+NEIGHBOURS = 1  # 读取原文块时前后携带的相邻块数量
 
-KNOWLEDGE_SPECS: tuple[ToolSpec, ...] = (
+KNOWLEDGE_SPECS: tuple[ToolSpec, ...] = (  # 知识库服务端工具规格列表
     ToolSpec(
         name=LIST_BASES,
         description="列出会话范围内知识库及文档预览，库 ID 取自此结果。",
@@ -105,28 +88,22 @@ KNOWLEDGE_SPECS: tuple[ToolSpec, ...] = (
 
 @dataclass(frozen=True)
 class KnowledgeTools:
-    """知识库这一路：规格与实现收在同一个对象上。"""
+    """封装知识库只读工具的规格声明与执行逻辑。"""
 
-    sessions: Sessions
-    strategies: tuple[RetrievalStrategy, ...]
-    # 这次对话能取哪几个库的数。⚠ 经依赖传进来而不是读模块级状态：两个用户的
-    # 两个回合在同一个进程里并发跑，模块级的那一份会被后来的那个覆盖
-    scope: BaseScope
-    # 这一回合发过的角标。⚠ 收进来而不是这里自己造：回合结束时要拿同一份
-    # 去解析答案里用到的那几个，而注册表是按回合现造的
-    ledger: Ledger
-    # 一次检索回执的字数预算；0 = 不知道窗口，按 `MAX_SNIPPET_CHARS` 老口径
-    result_chars: int = 0
+    sessions: Sessions  # 数据库会话工厂
+    strategies: tuple[RetrievalStrategy, ...]  # 可用检索策略集合
+    scope: BaseScope  # 当前会话允许访问的知识库范围
+    ledger: Ledger  # 当前回合引用角标账本
+    result_chars: int = 0  # 单次检索回执字符预算，0 表示采用默认值
 
-    # 这一路在注册表里的名字。⚠ 不加类型标注：加了它就成了 dataclass 字段
-    name = "knowledge"
+    name = "knowledge"  # 工具提供方注册名
 
     def specs(self) -> tuple[ToolSpec, ...]:
-        """这一路提供哪些工具。"""
+        """返回本工具提供方声明的全部知识库工具规格。"""
         return KNOWLEDGE_SPECS
 
     async def run(self, name: str, arguments: dict[str, Any]) -> Any:
-        """按名字跑一个。认不出就抛。
+        """按名称分派并执行对应的知识库工具。
 
         Args: name, arguments。
         """
@@ -136,7 +113,7 @@ class KnowledgeTools:
         return await run(arguments)
 
     def _handlers(self) -> dict[str, ToolHandler]:
-        """工具名 → 实现。查表而不是一串 `if`。"""
+        """返回工具名称到处理方法的映射表。"""
         return {
             LIST_BASES: self._list_bases,
             SEARCH: self._search,
@@ -144,6 +121,10 @@ class KnowledgeTools:
         }
 
     async def _list_bases(self, arguments: dict[str, Any]) -> Any:
+        """列出当前会话范围内的知识库及文档预览。
+
+        Args: arguments。
+        """
         del arguments
         async with self.sessions() as session:
             rows, total = await library_service.brief_bases(
@@ -172,9 +153,11 @@ class KnowledgeTools:
             }
 
     async def _search(self, arguments: dict[str, Any]) -> Any:
+        """在会话范围内执行知识库检索并生成带角标的召回结果。
+
+        Args: arguments。
+        """
         base_id = _uuid(arguments, "base_id")
-        # ⚠ 拦在检索之前，且抛而不是回空表：空表与「这个库里确实没这句话」
-        # 长得一模一样，模型会把它读成「查过了，没有」接着往下答
         self.scope.require(base_id)
         body = SearchIn(
             query=_text(arguments, "query"),
@@ -194,11 +177,7 @@ class KnowledgeTools:
                 )
                 base = await library_service.read_base(session, base_id)
             except (KnowledgeBaseNotFound, RetrievalUnavailable) as error:
-                # ⚠ 抛成工具失败而不是穿到回合外：模型拿到「这个库检索不了」
-                # 往往能换一个库或换个说法，而穿出去等于整个回合断掉
                 raise UnknownTool(str(error)) from error
-        # ⚠ 按**这一次要回几条**摊字数，不按上限摊：模型只要 2 条时该让它
-        # 看得更全，而不是拿着按 20 条算出来的那点字数把两条都截断
         per_hit = budget.snippet_chars(
             self.result_chars, body.limit, MAX_SNIPPET_CHARS
         )
@@ -212,12 +191,15 @@ class KnowledgeTools:
         }
 
     async def _read_chunk(self, arguments: dict[str, Any]) -> Any:
+        """读取指定知识块及其前后相邻块内容并记录引用角标。
+
+        Args: arguments。
+        """
         chunk_id = _uuid(arguments, "chunk_id")
         async with self.sessions() as session:
             found = await chunk_service.read_around(session, chunk_id)
             if found is None:
                 raise UnknownTool("没有这一块；请重新用 kb.search 查找")
-            # 历史块 ID 不能跳过当前会话范围。
             self.scope.require(found.base_id)
             base = await library_service.read_base(session, found.base_id)
         location = found.citation_location()
@@ -249,7 +231,7 @@ class KnowledgeTools:
 
 
 def search_note(note: str, has_hits: bool, is_complete: bool) -> str:
-    """无命中时补一句可执行的换词与跨源提示。
+    """在检索未命中时补充换词或跨源查询提示。
 
     Args: note, has_hits, is_complete。
     """
@@ -265,7 +247,7 @@ def search_note(note: str, has_hits: bool, is_complete: bool) -> str:
 
 
 def _scope_note(scope: BaseScope) -> str:
-    """给模型说清这次对话的范围；不限库时也说清。
+    """生成描述当前会话知识库范围的提示文本。
 
     Args: scope。
     """
@@ -282,18 +264,9 @@ def _scope_note(scope: BaseScope) -> str:
 def _hit_of(
     hit: HitOut, base_name: str, ledger: Ledger, snippet_chars: int
 ) -> dict[str, Any]:
-    """一条召回摊成给模型看的样子，并领一个角标。
+    """将单条召回结果转换为工具输出结构并分配引用角标。
 
-    ⚠ `base_name` 一并带上：对话是跨库的，模型挑错库时用户看不出——
-    每条召回都得标明来自哪个库（ADR-0037 决策三）。
-
-    ⚠ 角标在**这里**发而不是等模型自己编号：编号要跨多次检索连续，而模型
-    只看得见这一次的回执。
-
-    ⚠ 发出去的角标记的是**截断后**那段文字：引用面上要与模型看到的逐字一致，
-    否则用户点开依据看到的是另一段话。
-
-    Args: hit, base_name, ledger, snippet_chars（这一条最多多少字）。
+    Args: hit, base_name, ledger, snippet_chars（单条片段最大字符数）。
     """
     text = hit.text[:snippet_chars]
     return {
@@ -310,6 +283,10 @@ def _hit_of(
 
 
 def _text(arguments: dict[str, Any], name: str) -> str:
+    """提取并校验工具入参中的非空字符串字段。
+
+    Args: arguments, name。
+    """
     given = arguments.get(name)
     if not isinstance(given, str) or not given.strip():
         raise UnknownTool(f"少了参数 {name}")
@@ -317,6 +294,10 @@ def _text(arguments: dict[str, Any], name: str) -> str:
 
 
 def _uuid(arguments: dict[str, Any], name: str) -> uuid.UUID:
+    """提取并解析工具入参中的 UUID 字段。
+
+    Args: arguments, name。
+    """
     try:
         return uuid.UUID(_text(arguments, name))
     except ValueError as error:
@@ -324,6 +305,10 @@ def _uuid(arguments: dict[str, Any], name: str) -> uuid.UUID:
 
 
 def _limit(given: object) -> int:
+    """规整检索返回条数参数并限制在允许范围内。
+
+    Args: given。
+    """
     if not isinstance(given, int) or given < 1:
         return DEFAULT_LIMIT
     return min(given, MAX_LIMIT)

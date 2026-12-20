@@ -54,6 +54,7 @@ async def list_templates(
     _viewer: ViewDep,
     q: Annotated[str, Query(max_length=200)] = "",
 ) -> ApiResponse[Page[ReportTemplateSummaryOut]]:
+    """分页查询报告模板摘要列表。Args: session, page, _viewer, q。"""
     return ok(await template_service.list_templates(session, page, q))
 
 
@@ -64,6 +65,7 @@ async def create_template(
     gate: ManageDep,
     response: Response,
 ) -> ApiResponse[ReportTemplateOut]:
+    """新建报告模板。Args: payload, session, gate, response。"""
     result = await replace(gate, receipt_session=session).run_once(
         endpoint="report-templates:create",
         model=ReportTemplateOut,
@@ -79,6 +81,7 @@ async def create_template(
 async def read_template(
     template_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[ReportTemplateOut]:
+    """读取单个报告模板详情。Args: template_id, session, _viewer。"""
     return ok(await template_service.read_template(session, template_id))
 
 
@@ -89,6 +92,7 @@ async def update_template(
     session: SessionDep,
     gate: ManageDep,
 ) -> ApiResponse[ReportTemplateOut]:
+    """更新报告模板配置。Args: template_id, payload, session, gate。"""
     return ok(
         await template_service.update_template(
             session, template_id, payload, str(gate.caller.user_id)
@@ -100,6 +104,7 @@ async def update_template(
 async def delete_template(
     template_id: uuid.UUID, session: SessionDep, gate: ManageDep
 ) -> Response:
+    """删除报告模板。Args: template_id, session, gate。"""
     await template_service.delete_template(
         session, template_id, str(gate.caller.user_id)
     )
@@ -110,6 +115,7 @@ async def delete_template(
 async def validate(
     payload: TemplateBody, _gate: ManageDep
 ) -> ApiResponse[ValidationOut]:
+    """校验报告模板定义合法性。Args: payload, _gate。"""
     return ok(validate_template(payload))
 
 
@@ -121,6 +127,10 @@ async def preview_template(
     _gate: ManageDep,
     container: ContainerDep,
 ) -> ApiResponse[PreviewOut]:
+    """试算并返回报告模板预览结果。
+
+    Args: template_id, payload, session, _gate, container。
+    """
     connections = await connection_service.resolve_runtime_connections(
         session, container.settings, container.credential_cipher
     )

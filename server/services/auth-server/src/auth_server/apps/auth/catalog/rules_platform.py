@@ -1,8 +1,6 @@
-"""闸 1 对 `/api/v1/platform` 的规则 —— 空调、运行参数、数据采集、素材库与
-数据台账。组态大屏那一组在 `rules_dashboard`，那一份太大、单独成篇。
+"""定义平台服务各业务面的路由鉴权规则。
 
-各面共用一个 URL 前缀，故它们的优先级阶梯必须在同一处看得见：`fnmatch` 的
-`*` 跨斜杠、首条命中即终局，窄规则的 priority 压不过兜底就等于没写。
+涵盖空调、运行参数、数据采集、素材库、特效插件、模型供应商、数据台账与公式库。
 """
 
 from auth_server.apps.auth.catalog.permissions import (
@@ -31,9 +29,9 @@ from auth_server.apps.auth.catalog.permissions import (
 from auth_server.apps.auth.catalog.rules_dashboard import DASHBOARD_RULES
 from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 
-_PLATFORM = "/api/v1/platform"
+_PLATFORM = "/api/v1/platform"  # 平台服务路由前缀
 
-_PROBE_RULES: tuple[RouteRuleSpec, ...] = (
+_PROBE_RULES: tuple[RouteRuleSpec, ...] = (  # 探针与文档路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/health", "GET", priority=999, description="存活探针"
     ),
@@ -49,9 +47,7 @@ _PROBE_RULES: tuple[RouteRuleSpec, ...] = (
     ),
 )
 
-_HVAC_RULES: tuple[RouteRuleSpec, ...] = (
-    # 试算与推荐是纯计算的读操作（POST 只因它带请求体）：viewer 也该能问
-    # 「这样开多久达标」「今天开哪套最快」。窄规则压过下面按方法兜底的写权限
+_HVAC_RULES: tuple[RouteRuleSpec, ...] = (  # 空调业务路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/ac-models/*:predict",
         "POST",
@@ -94,8 +90,6 @@ _HVAC_RULES: tuple[RouteRuleSpec, ...] = (
         priority=907,
         description="保存空调预测与已发布工作流版本的绑定",
     ),
-    # ⚠ `fnmatch` 的 `*` 跨斜杠，故这五条按方法兜住 platform 的整个对外面。
-    # 将来某个资源要单独的码，加一条更高 priority 的窄规则压过它，别改这五条。
     RouteRuleSpec(
         f"{_PLATFORM}/*",
         "GET",
@@ -133,7 +127,7 @@ _HVAC_RULES: tuple[RouteRuleSpec, ...] = (
     ),
 )
 
-_RUNTIME_PARAM_RULES: tuple[RouteRuleSpec, ...] = (
+_RUNTIME_PARAM_RULES: tuple[RouteRuleSpec, ...] = (  # 运行参数路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/runtime-params*",
         "*",
@@ -157,9 +151,7 @@ _RUNTIME_PARAM_RULES: tuple[RouteRuleSpec, ...] = (
     ),
 )
 
-# 公开只读面。⚠ 单列一段是因为它是整个 platform 唯一的匿名可达前缀，混进上面
-# 那串会让「哪些路径不需要登录」在评审时看不出来。
-_PUBLIC_RULES: tuple[RouteRuleSpec, ...] = (
+_PUBLIC_RULES: tuple[RouteRuleSpec, ...] = (  # 公开大屏只读路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/public-dashboards/*",
         "*",
@@ -173,9 +165,7 @@ _PUBLIC_RULES: tuple[RouteRuleSpec, ...] = (
     ),
 )
 
-# 数据采集（`collect-sources` / `collect-points` / `point-histories`）。
-# 阶梯自下而上：930 写兜底 → 932 读 → 940 动作端点。
-_COLLECT_RULES: tuple[RouteRuleSpec, ...] = (
+_COLLECT_RULES: tuple[RouteRuleSpec, ...] = (  # 数据采集路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/collect-*",
         "*",
@@ -258,11 +248,7 @@ _COLLECT_RULES: tuple[RouteRuleSpec, ...] = (
     ),
 )
 
-# 素材库。阶梯：921 写兜底 → 922 读。两条都必须压过 900 那五条按方法兜底的
-# 规则——`{_PLATFORM}/*` 的 `*` **跨斜杠**，不压过去就成了拿 `ac:manage` 删素材。
-# ⚠ 直传凭证与 finalize 都是 POST，落在 921 的写兜底里，正是它们要的 manage：
-# 单列一条动作规则反而会在将来新增动作端点时漏掉那一个
-_ASSET_RULES: tuple[RouteRuleSpec, ...] = (
+_ASSET_RULES: tuple[RouteRuleSpec, ...] = (  # 素材库路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/assets*",
         "*",
@@ -286,9 +272,7 @@ _ASSET_RULES: tuple[RouteRuleSpec, ...] = (
     ),
 )
 
-# 特效插件库（ADR-0070）。读写分离且写权限独立于素材管理：
-# 导入与发布插件影响面覆盖全局。
-_EFFECT_PLUGIN_RULES: tuple[RouteRuleSpec, ...] = (
+_EFFECT_PLUGIN_RULES: tuple[RouteRuleSpec, ...] = (  # 特效插件路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/effect-plugins*",
         "*",
@@ -309,17 +293,7 @@ _EFFECT_PLUGIN_RULES: tuple[RouteRuleSpec, ...] = (
     ),
 )
 
-# 数据台账。阶梯自下而上：960 写兜底 → 962 读 → 964 重算 → 966 记录写 →
-# 968 记录读 → 970 单行修正 → 972 批量撤销修正 → 974 回填 → 976 回填进度读。
-# 每一级都必须压过它下面那一级，
-# 而整摞又都要压过 900 那五条按方法兜底的规则——`{_PLATFORM}/*` 的 `*`
-# **跨斜杠**，不压过去就成了拿 `ac:manage` 删台账。
-# ⚠ 顺序在这里是承重的：`records*` 的 `*` 同样跨斜杠，966 的写兜底会把
-# `GET …/records` 一并收进 `record:write`，故 968 必须压在它上面；同理
-# `…/records/{rid}/overrides` 落在 966 的范围里，970 必须再压过 968。
-# ⚠ `columns:reorder` 是 POST 且真的改数据，落在 960 的写兜底里正是它要的
-# manage：单列一条动作规则反而会在将来新增动作端点时漏掉那一个。
-_DATASET_RULES: tuple[RouteRuleSpec, ...] = (
+_DATASET_RULES: tuple[RouteRuleSpec, ...] = (  # 数据台账路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/dataset-tables*",
         "*",
@@ -413,12 +387,7 @@ _DATASET_RULES: tuple[RouteRuleSpec, ...] = (
     ),
 )
 
-# 公式库。⚠ 它与 `dataset-tables` **平级**——路径里没有 `dataset-tables` 段，
-# 落不进上面那摞台账规则的任何一条，必须自成一档；不写就掉进 900 的方法兜底，
-# 表现是「改一条影响全部台账的公式只要 `ac:manage`」。
-# ⚠ 阶梯与台账同理：955 写兜底在下，957 读在上。反过来的话，`*` 方法的写兜底
-# 会把 GET 一并收进 manage，只有读权限的人连公式库列表都打不开。
-_FORMULA_RULES: tuple[RouteRuleSpec, ...] = (
+_FORMULA_RULES: tuple[RouteRuleSpec, ...] = (  # 公式库路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/formulas*",
         "*",
@@ -443,12 +412,7 @@ _FORMULA_RULES: tuple[RouteRuleSpec, ...] = (
     ),
 )
 
-# 模型供应商目录（ADR-0039）。阶梯：923 写兜底 → 924 读。两条都必须压过 900
-# 那五条按方法兜底的规则——不压过去就成了拿 `ac:manage` 改整套部署的模型密钥。
-# ⚠ `llm-*` 同时罩住 `llm-providers*` 与 `llm-purposes*`：两族共一套码，分开写
-# 只会在将来加第三族时漏一条。探测那两条动作端点是 POST，落在写兜底里正是它们
-# 要的 manage——拿着密钥去打外部地址，不该只要读码
-_LLM_RULES: tuple[RouteRuleSpec, ...] = (
+_LLM_RULES: tuple[RouteRuleSpec, ...] = (  # 模型供应商路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/llm-*",
         "*",
@@ -473,7 +437,7 @@ _LLM_RULES: tuple[RouteRuleSpec, ...] = (
     ),
 )
 
-PLATFORM_RULES: tuple[RouteRuleSpec, ...] = (
+PLATFORM_RULES: tuple[RouteRuleSpec, ...] = (  # 平台服务汇总路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/mcp", "*", priority=950, description="账号接入平台 MCP"
     ),

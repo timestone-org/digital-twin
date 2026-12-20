@@ -1,25 +1,18 @@
-/**
- * @fileoverview 锁住知识库面每个端点的路径与前缀，以及直传那三步的次序。
- *
- * ⚠ 前缀漏了的话，客户端会拿缺省的 auth 前缀再拼一次，打出
- * `/api/v1/auth/api/v1/knowledge/...`——这个地址在边缘**有人接**（auth-server），
- * 回来的是一个 403 的 HTML 页，前端只说得出一句「服务端响应格式异常」，
- * 看着像后端坏了。整页的挂载测试挡不住它：那一层把 `@/api/knowledge` 整个
- * 替身掉了，URL 是怎么拼的根本没人跑过。
- */
+/** @fileoverview 知识库接口的路径前缀、上传流程与分页单元测试。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as client from '@/api/client'
 import * as knowledge from '@/api/knowledge'
 import * as upload from '@/api/upload'
 
-const KNOWLEDGE_PREFIX = '/api/v1/knowledge'
+const KNOWLEDGE_PREFIX = '/api/v1/knowledge' // 知识库服务请求前缀
 
 let requestData: ReturnType<typeof vi.fn<typeof client.requestData>>
 let request: ReturnType<typeof vi.fn<typeof client.request>>
 let requestBytes: ReturnType<typeof vi.fn<typeof client.requestBytes>>
 let postUploadForm: ReturnType<typeof vi.fn<typeof upload.postUploadForm>>
 
+// 示例知识库响应数据
 const BASE_WIRE = {
   id: 'b1',
   name: '运维手册',
@@ -31,6 +24,7 @@ const BASE_WIRE = {
   created_at: '2026-09-01T00:00:00.000Z',
 }
 
+// 示例文档响应数据
 const DOCUMENT_WIRE = {
   id: 'd1',
   title: '一号机组.docx',
@@ -43,6 +37,7 @@ const DOCUMENT_WIRE = {
   ready_at: '2026-09-01T00:01:00.000Z',
 }
 
+// 示例直传凭证响应数据
 const TICKET_WIRE = {
   document_id: 'd1',
   url: '/oss/',
@@ -71,6 +66,11 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/**
+ * 读取指定序号的请求调用路径与选项。
+ * @param spy 需要检查的请求替身
+ * @param index 调用序号
+ */
 function callAt(
   spy: ReturnType<typeof vi.fn>,
   index: number,
@@ -79,13 +79,19 @@ function callAt(
   return [args?.[0] as string, (args?.[1] ?? {}) as Record<string, unknown>]
 }
 
+/**
+ * 读取最近一次请求调用的路径与选项。
+ * @param spy 需要检查的请求替身
+ */
 function lastCall(
   spy: ReturnType<typeof vi.fn>,
 ): [string, Record<string, unknown>] {
   return callAt(spy, spy.mock.calls.length - 1)
 }
 
+/** 知识库接口前缀测试。 */
 describe('知识库面的前缀', () => {
+  /** 验证能力、列表与创建接口使用知识库前缀。 */
   it('能力、列库、建库都打在 knowledge 前缀上', async () => {
     requestData.mockResolvedValue({
       is_embedding_enabled: true,
@@ -115,6 +121,7 @@ describe('知识库面的前缀', () => {
     expect(lastCall(requestData)[1].baseUrl).toBe(KNOWLEDGE_PREFIX)
   })
 
+  /** 验证来源、同步、文档、重解析与检索接口使用知识库前缀。 */
   it('来源、同步、文档、重解析、检索也都在 knowledge 前缀上', async () => {
     requestData.mockResolvedValue([])
     requestData.mockResolvedValue(BASE_WIRE)
@@ -155,7 +162,9 @@ describe('知识库面的前缀', () => {
   })
 })
 
+/** 单库读取与检索取消测试。 */
 describe('检索取消', () => {
+  /** 验证单库读取返回值与取消信号透传。 */
   it('单库读取使用既有知识库GET，返回真实文档数并透传取消信号', async () => {
     const signal = new AbortController().signal
     requestData.mockResolvedValue(BASE_WIRE)
@@ -169,6 +178,7 @@ describe('检索取消', () => {
     ])
   })
 
+  /** 验证检索请求透传取消信号并保留策略参数。 */
   it('检索透传取消信号，保留原请求路径与策略', async () => {
     const controller = new AbortController()
     requestData.mockResolvedValue({ hits: [], strategy: 'hybrid', note: '' })
@@ -185,10 +195,10 @@ describe('检索取消', () => {
   })
 })
 
+/** 无响应体删除接口测试。 */
 describe('两个 204 的端点', () => {
+  /** 验证删除知识库使用无响应体请求入口。 */
   it('删库走 request 而不是 requestData', async () => {
-    // ⚠ 204 没有响应体，`requestData` 见 null 就抛「服务端未返回数据」——
-    // 一次**成功**的删除会被读成失败
     await knowledge.deleteBase('b1')
 
     expect(requestData).not.toHaveBeenCalled()
@@ -197,6 +207,7 @@ describe('两个 204 的端点', () => {
     expect(lastCall(request)[1].baseUrl).toBe(KNOWLEDGE_PREFIX)
   })
 
+  /** 验证删除文档使用无响应体请求入口。 */
   it('删文档同理', async () => {
     await knowledge.deleteDocument('d1')
 
@@ -206,7 +217,9 @@ describe('两个 204 的端点', () => {
   })
 })
 
+/** 文档直传流程测试。 */
 describe('直传三步', () => {
+  /** 验证文档上传依次完成签发凭证、直传文件与登记。 */
   it('先签凭证、再直传对象存储、最后才登记', async () => {
     requestData
       .mockResolvedValueOnce(TICKET_WIRE)
@@ -230,8 +243,8 @@ describe('直传三步', () => {
     expect(made.id).toBe('d1')
   })
 
+  /** 验证登记请求携带凭证返回的文档标识。 */
   it('登记那一步带上凭证给的 document_id', async () => {
-    // ⚠ 换成前端自己生成的 id 就会登记到一份不存在的原件上，而两步各自都成功
     requestData
       .mockResolvedValueOnce(TICKET_WIRE)
       .mockResolvedValueOnce(DOCUMENT_WIRE)
@@ -245,8 +258,8 @@ describe('直传三步', () => {
     expect(body.document_id).toBe('d1')
   })
 
+  /** 验证直传失败时中止后续登记。 */
   it('直传失败时不去登记', async () => {
-    // ⚠ 登记了的话，界面上会多出一份永远读不出内容的鬼影文档
     requestData.mockResolvedValueOnce(TICKET_WIRE)
     postUploadForm.mockRejectedValueOnce(new Error('网络断了'))
 
@@ -260,16 +273,17 @@ describe('直传三步', () => {
   })
 })
 
+/** 文档图片读取测试。 */
 describe('取图', () => {
+  /** 验证图片读取请求路径与知识库前缀。 */
   it('走取图端点并带上知识库前缀', async () => {
-    // ⚠ 走 `requestBytes` 而不是把地址写进 `<img src>`：浏览器给图片请求带不上
-    // Authorization，而知识库的图要认人（素材那条 `/oss/` 才是匿名可读的）
     await knowledge.readFigureBytes('d1', 'f1')
 
     expect(lastCall(requestBytes)[0]).toBe('/documents/d1/figures/f1')
     expect(lastCall(requestBytes)[1].baseUrl).toBe(KNOWLEDGE_PREFIX)
   })
 
+  /** 验证图片读取透传取消信号。 */
   it('给了中止信号就带上', async () => {
     const controller = new AbortController()
 
@@ -279,16 +293,17 @@ describe('取图', () => {
   })
 })
 
+/** 文档原件与预览读取测试。 */
 describe('取原件', () => {
+  /** 验证原件读取请求路径与知识库前缀。 */
   it('走取原件端点并带上知识库前缀', async () => {
-    // ⚠ 同样走 `requestBytes`：这条地址写进 `<iframe src>` 的表现是一个空白框，
-    // 浏览器给子资源请求带不上 Authorization，而原件不匿名可读
     await knowledge.readDocumentRaw('d1')
 
     expect(lastCall(requestBytes)[0]).toBe('/documents/d1/raw')
     expect(lastCall(requestBytes)[1].baseUrl).toBe(KNOWLEDGE_PREFIX)
   })
 
+  /** 验证原件读取透传取消信号。 */
   it('给了中止信号就带上', async () => {
     const controller = new AbortController()
 
@@ -297,6 +312,7 @@ describe('取原件', () => {
     expect(lastCall(requestBytes)[1].signal).toBe(controller.signal)
   })
 
+  /** 验证文档预览读取路径与取消信号透传。 */
   it('DOCX 页面预览走派生物端点并带上中止信号', async () => {
     const controller = new AbortController()
 
@@ -308,7 +324,9 @@ describe('取原件', () => {
   })
 })
 
+/** 来源创建与取消信号测试。 */
 describe('来源创建与竞态信号', () => {
+  /** 验证创建来源只提交声明的配置字段。 */
   it('创建仅提交已声明的平台配置字段到所属库', async () => {
     requestData.mockResolvedValue({
       id: 's1',
@@ -340,6 +358,7 @@ describe('来源创建与竞态信号', () => {
     expect(made.config.path).toBe(config.path)
   })
 
+  /** 验证来源列表透传取消信号。 */
   it('来源列表透传中止信号', async () => {
     requestData.mockResolvedValue([])
     const signal = new AbortController().signal
@@ -348,7 +367,9 @@ describe('来源创建与竞态信号', () => {
   })
 })
 
+/** 知识库列表分页测试。 */
 describe('首次知识库分页', () => {
+  /** 验证总数超过单页时继续读取后续页。 */
   it('首次101库继续读第二页，让最早的库可以浏览选择', async () => {
     requestData
       .mockResolvedValueOnce({
@@ -372,6 +393,7 @@ describe('首次知识库分页', () => {
     expect(callAt(requestData, 1)[1].query).toEqual({ page: 2, size: 100 })
   })
 
+  /** 验证总数恰为单页时不请求第二页。 */
   it('分页边界100库不发多余第二页请求', async () => {
     requestData.mockResolvedValue({
       items: Array.from({ length: 100 }, (_, id) => ({
@@ -386,6 +408,7 @@ describe('首次知识库分页', () => {
     expect(requestData).toHaveBeenCalledOnce()
   })
 
+  /** 验证取消信号中断后续分页加载。 */
   it('第一页面返回前取消不继续加载后页', async () => {
     const controller = new AbortController()
     requestData.mockImplementation(() => {
@@ -403,6 +426,7 @@ describe('首次知识库分页', () => {
     expect(requestData).toHaveBeenCalledOnce()
   })
 
+  /** 验证跨页重复项会被去重。 */
   it('分页间数据移动去重，不把同一个库渲染两次', async () => {
     requestData
       .mockResolvedValueOnce({
@@ -429,6 +453,7 @@ describe('首次知识库分页', () => {
     ])
   })
 
+  /** 验证后续分页失败时向上抛出错误。 */
   it('第二页失败不返回看似完整的首100库', async () => {
     requestData
       .mockResolvedValueOnce({
@@ -442,6 +467,7 @@ describe('首次知识库分页', () => {
   })
 })
 
+/** 验证异常分页总数时拒绝返回列表。 */
 it.each([-1, NaN, Infinity, 1.5])(
   '分页总数%s异常时拒绝伪完整列表',
   async (total) => {
@@ -455,6 +481,7 @@ it.each([-1, NaN, Infinity, 1.5])(
   },
 )
 
+/** 验证空库立即返回且预取消时不发起请求。 */
 it('首次空库立即返回，预取消不发请求', async () => {
   requestData.mockResolvedValue({ items: [], page: 1, size: 100, total: 0 })
   expect(await knowledge.listBases()).toEqual([])
@@ -467,6 +494,7 @@ it('首次空库立即返回，预取消不发请求', async () => {
   expect(requestData).not.toHaveBeenCalled()
 })
 
+/** 验证分页终点以首次返回的总数为准。 */
 it('以首次有限total确定终点，不被后页增长持续追赶', async () => {
   requestData
     .mockResolvedValueOnce({
@@ -488,6 +516,7 @@ it('以首次有限total确定终点，不被后页增长持续追赶', async ()
   expect(requestData).toHaveBeenCalledTimes(2)
 })
 
+/** 验证缺失分页总数时拒绝返回列表。 */
 it.each([null, undefined])(
   '缺失或null的必需分页total拒绝伪完整列表（%s）',
   async (total) => {
@@ -501,6 +530,7 @@ it.each([null, undefined])(
   },
 )
 
+/** 验证非零总数下中途空页抛出异常。 */
 it('非零总数的中途空页拒绝伪完整列表，用户可重试', async () => {
   requestData
     .mockResolvedValueOnce({

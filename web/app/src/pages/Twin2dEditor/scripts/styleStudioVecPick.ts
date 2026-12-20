@@ -7,13 +7,21 @@ import type { Pt, Twin2dPrim, Twin2dVecCoord } from '@dt/twin2d'
 import type { Twin2dPointSeq } from './shapeText'
 import type { Twin2dLocalRect } from './styleStudioOps'
 
-const UNIT_SNAP_STEPS = 20
-const MIN_POLY_POINTS = 2
+const UNIT_SNAP_STEPS = 20 // unit 口径吸附等分数
+const MIN_POLY_POINTS = 2 // 折线最少保留顶点数
 
+/**
+ * 将数值四舍五入至三位小数。
+ * @param value 目标数值
+ */
 function round3(value: number): number {
   return Math.round(value * 1000) / 1000
 }
 
+/**
+ * 将数值四舍五入至一位小数。
+ * @param value 目标数值
+ */
 function round1(value: number): number {
   return Math.round(value * 10) / 10
 }

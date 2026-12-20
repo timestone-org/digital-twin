@@ -1,7 +1,8 @@
-/** @fileoverview 采样时间与实时流心跳分开判定，归档时间不参与实时性判断。 */
+/** @fileoverview 根据点位与采集通道状态判定采样时效与陈旧原因。 */
 import type { CollectPoint, CollectSource, PointSample } from '@dt/contracts'
 import { qualityLabel } from './liveFormat'
 
+/** 判定采样时效所需的输入状态。 */
 interface EvidenceInput {
   point: CollectPoint | null
   sample: PointSample | undefined
@@ -10,6 +11,10 @@ interface EvidenceInput {
   >
   stale?: boolean
 }
+/**
+ * 将毫秒间隔格式化为中文耗时说明。
+ * @param ms 距离采样的毫秒数
+ */
 function elapsed(ms: number): string {
   if (ms < 0) return '采样时钟超前，请核对时钟'
   const sec = Math.floor(ms / 1000)
@@ -24,9 +29,10 @@ function elapsed(ms: number): string {
   )
 }
 
-/** 订阅按通道心跳，轮询按通道及连续三个轮询周期判断。
- * @param input 点位与通道状态
- * @param now 当前毫秒
+/**
+ * 结合采样记录、点位配置与通道状态计算时效摘要。
+ * @param input 点位与通道状态输入
+ * @param now 当前时间戳（毫秒）
  */
 export function sampleEvidence(input: EvidenceInput, now: number) {
   const { sample, point, source } = input
@@ -55,6 +61,11 @@ export function sampleEvidence(input: EvidenceInput, now: number) {
   }
 }
 
+/**
+ * 根据通道状态与超时标志生成陈旧原因说明。
+ * @param input 点位与通道状态输入
+ * @param timeout 是否已超过轮询超时阈值
+ */
 function staleReason(input: EvidenceInput, timeout: boolean): string {
   if (input.source.is_enabled === false) return '数据源已停用'
   if (input.stale) return '通道中断或缺少心跳'

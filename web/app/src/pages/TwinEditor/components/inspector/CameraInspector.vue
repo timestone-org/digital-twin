@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 视点检查器：名字、机位与注视点、视野，以及「设为初始视点」。
- *
- * ⚠ `position` 与 `target` 都是**世界坐标**，与「方位角 / 俯仰角」那套不通用：
- * 两套混着填不会报错，只会让镜头飞到一个谁也没想到的地方。所以界面上要写死这句话。
- * ⚠ 视野取到 0 或 180 时取景距离的公式会除零或塌缩，表现是「切到这个视点画面
- * 整个消失」而不报错——区间由 `MIN_CAMERA_FOV` / `MAX_CAMERA_FOV` 给，不自己抄。
- */
+/** @fileoverview 视点检查器，用于配置视点名称、机位、注视点、视野与初始视点。 */
 import {
   MAX_CAMERA_FOV,
   MIN_CAMERA_FOV,
@@ -20,7 +13,7 @@ import PositionField from '../fields/PositionField.vue'
 
 const props = defineProps<{
   modelValue: TwinCamera
-  /** 坐标基准：这几个坐标框显示的是它下面的读数。 */
+  /** 当前坐标基准视图。 */
   frame: TwinFrameView
 }>()
 
@@ -29,12 +22,17 @@ const emit = defineEmits<{
   captureCurrent: []
 }>()
 
+// 视野角度允许范围
 const FOV_RANGE = {
   min: MIN_CAMERA_FOV,
   max: MAX_CAMERA_FOV,
   step: 1,
 } as const
 
+/**
+ * 更新视点配置字段。
+ * @param patch 待更新的视点字段
+ */
 function write(patch: Partial<TwinCamera>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }

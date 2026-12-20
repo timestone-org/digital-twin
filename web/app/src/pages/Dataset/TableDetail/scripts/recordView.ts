@@ -1,13 +1,4 @@
-/**
- * @fileoverview 数据表格一格显示什么：三层取值、样本数标记与人工修正角标的口径。
- *
- * ⚠ 取值只按 `compute_error → computed/values` 两层判，**绝不再叠一次
- * `overrides[].value`**：出参里的 `values` 已经是 effective（修正优先，
- * docs/DATASET_DESIGN.md D4）。叠第二次的错只在被修正过的格子上显形，
- * 而那正是最没人会去核对的那几格。
- * ⚠ `n = 0` 与「值是空的」是两件事：前者是「这个周期一条样本都没采到」，
- * 后者是「采到了，但值本身为空」。文案必须分开（§7.7）。
- */
+/** @fileoverview 台账数据表格的单元格取值格式化、样本状态判断、人工修正角标与重算回执文案工具。 */
 
 import type {
   DatasetColumn,
@@ -19,17 +10,17 @@ import type {
 import { formatDateTime } from '@/utils/datetime'
 import type { DatasetRowRef } from '@/api/dataset'
 
-/** 喂给 `DtDataView` 的一行。它要求每行有 `id`，而台账行的身份是 `row_id`。 */
+/** 供表格组件渲染的台账数据行。 */
 export interface RecordRow {
   id: string
-  /** 数据时间的本地时展示。 */
+  /** 格式化后的本地数据时间。 */
   time: string
   record: DatasetRecord
 }
 
 /**
- * 后端给的一页行 → 表格行。
- * @param records 一页数据行
+ * 将台账记录列表转换为表格行列表。
+ * @param records 台账记录列表
  */
 export function toRecordRows(records: readonly DatasetRecord[]): RecordRow[] {
   return records.map((record) => ({
@@ -42,9 +33,9 @@ export function toRecordRows(records: readonly DatasetRecord[]): RecordRow[] {
 }
 
 /**
- * 快照中的行定位。旧平台只提供显示时间。
- * @param tableId 台账 id
- * @param record 选中的记录
+ * 构造台账记录的行定位引用。
+ * @param tableId 台账 ID
+ * @param record 台账记录
  */
 export function recordRowRef(
   tableId: string,
@@ -55,8 +46,8 @@ export function recordRowRef(
 }
 
 /**
- * 这一格的求值错误，没有则 `null`。它是三层判断里的第一层。
- * @param record 一行
+ * 获取指定单元格的计算错误消息；无错误时返回 null。
+ * @param record 台账记录
  * @param key 列标识
  */
 export function computeErrorOf(
@@ -67,10 +58,9 @@ export function computeErrorOf(
 }
 
 /**
- * 这一格的取值：公式列读 `computed`，其余读 `values`。
- * ⚠ 不碰 `overrides`——见文件头。
+ * 读取指定单元格的展示原始值。
  * @param column 列定义
- * @param record 一行
+ * @param record 台账记录
  */
 export function cellValue(
   column: DatasetColumn,
@@ -80,15 +70,12 @@ export function cellValue(
   return bag[column.key]
 }
 
-// 一个数最多显示到这几位小数：列上没配 decimals 时的兜底，免得浮点误差
-// 把一次相除摊成一屏十七位
-const FALLBACK_DECIMALS = 6
+const FALLBACK_DECIMALS = 6 // 未配置小数位时的默认展示精度
 
 /**
- * 一格的展示串。
- * ⚠ 空值统一成破折号，但它**不代表**「没采到数据」——那句话由样本数标记去说。
- * @param value 取值
- * @param column 列定义，用它的 `decimals`
+ * 将单元格值格式化为展示字符串。
+ * @param value 单元格原始值
+ * @param column 列定义
  */
 export function formatCell(value: unknown, column: DatasetColumn): string {
   if (value === null || value === undefined || value === '') return '—'
@@ -96,14 +83,13 @@ export function formatCell(value: unknown, column: DatasetColumn): string {
   if (typeof value === 'number') return formatNumber(value, column.decimals)
   if (typeof value === 'string') return value
   if (typeof value === 'bigint') return value.toString()
-  // 对象与数组原样序列化：认不出的形状也要如实摊出来，不许显示成一个空格子
   return JSON.stringify(value) ?? '—'
 }
 
 /**
- * 数值那一档。
- * @param value 数
- * @param decimals 列上配的展示小数位，`null` = 不限
+ * 按指定小数位格式化数值。
+ * @param value 数值
+ * @param decimals 展示小数位，null 表示不固定小数位
  */
 function formatNumber(value: number, decimals: number | null): string {
   if (!Number.isFinite(value)) return String(value)
@@ -113,31 +99,26 @@ function formatNumber(value: number, decimals: number | null): string {
     : String(Number(value.toFixed(FALLBACK_DECIMALS)))
 }
 
-/** 样本数的四档。`unknown` = 这一列压根不谈样本（人工录入列与公式列）。 */
+/** 单元格样本数等级。 */
 export type SampleLevel = 'unknown' | 'ok' | 'low' | 'empty'
 
-// 少于这么多条就算「样本太少」，与本页的中位数无关
-export const LOW_SAMPLE_ABS = 3
-// 不足本列中位数这个比例也算少：仪表半路断连的那几桶就是这样露出来的
-export const LOW_SAMPLE_RATIO = 0.2
-// 中位数本身太小时不做相对判断——3 条对 10 条并不说明什么
-export const LOW_SAMPLE_RATIO_MIN_MEDIAN = 10
+export const LOW_SAMPLE_ABS = 3 // 判定样本偏少的绝对数量阈值
+export const LOW_SAMPLE_RATIO = 0.2 // 判定样本偏少的相对中位数比例
+export const LOW_SAMPLE_RATIO_MIN_MEDIAN = 10 // 启用相对比例判断的最小中位数
 
-// 只有这几种口径对样本数敏感。末值 / 首值 / 增量一条样本就够，
-// 而 count 的取值本身就是条数，标它「样本少」等于在说「这个数小」
-const SAMPLE_SENSITIVE = new Set(['avg', 'min', 'max', 'sum'])
+const SAMPLE_SENSITIVE = new Set(['avg', 'min', 'max', 'sum']) // 对样本数量敏感的聚合口径
 
-/** 判样本档时要的两个上下文。 */
+/** 判定样本数等级所需的上下文。 */
 export interface SampleContext {
   agg: string
-  /** 本列在当前页的样本数中位数，没有基准时给 `null`。 */
+  /** 当前页该列样本数的中位数，无基准时为 null。 */
   median: number | null
 }
 
 /**
- * 这一格的样本档。
- * @param count 桶内样本数，`undefined` = 这一列不谈样本
- * @param context 聚合口径与本页中位数
+ * 判定指定单元格的样本数等级。
+ * @param count 样本数，未提供时视为未知
+ * @param context 聚合口径与中位数基准
  */
 export function sampleLevel(
   count: number | undefined,
@@ -146,7 +127,6 @@ export function sampleLevel(
   if (count === undefined || !Number.isFinite(count) || count < 0) {
     return 'unknown'
   }
-  // 0 条与口径无关：那个周期根本没采到数，任何聚合都无从谈起
   if (count === 0) return 'empty'
   if (!SAMPLE_SENSITIVE.has(context.agg)) return 'ok'
   if (count < LOW_SAMPLE_ABS) return 'low'
@@ -162,11 +142,9 @@ export function sampleLevel(
 }
 
 /**
- * 样本档的悬停说明。`ok` 与 `unknown` 没什么可说的，给空串，调用方据此不挂气泡。
- * ⚠ 0 条那句**不许写成「值为空」**：用户看到空格子的第一反应是「谁把数删了」，
- * 而真相是那个周期一条都没采到。
- * @param count 桶内样本数
- * @param level 样本档
+ * 获取样本数等级对应的悬停提示文案。
+ * @param count 样本数
+ * @param level 样本数等级
  */
 export function sampleTip(
   count: number | undefined,
@@ -182,8 +160,8 @@ export function sampleTip(
 }
 
 /**
- * 中位数。空数组给 `null`——没有基准就不做相对判断。
- * @param list 一列样本数
+ * 计算数值数组的中位数；空数组返回 null。
+ * @param list 数值列表
  */
 export function medianOf(list: readonly number[]): number | null {
   const sorted = [...list].sort((left, right) => left - right)
@@ -197,11 +175,9 @@ export function medianOf(list: readonly number[]): number | null {
 }
 
 /**
- * 每一列在当前页的样本数中位数。
- * ⚠ 0 条的桶不进中位数：它们是「没采到」，拿来当基准会把整列的门槛拉到 0，
- * 于是再也没有一格会被标成「样本太少」。
- * @param columns 列定义
- * @param rows 当前这一页
+ * 计算当前页各列的正样本数中位数映射。
+ * @param columns 列定义列表
+ * @param rows 当前页数据行列表
  */
 export function sampleMedians(
   columns: readonly DatasetColumn[],
@@ -222,9 +198,8 @@ export function sampleMedians(
 }
 
 /**
- * 这一格的人工修正痕迹，没有则 `null`。
- * ⚠ 它只是**标记**，不参与取值。
- * @param record 一行
+ * 获取指定单元格的人工修正记录；不存在时返回 null。
+ * @param record 台账记录
  * @param key 列标识
  */
 export function overrideOf(
@@ -235,29 +210,27 @@ export function overrideOf(
 }
 
 /**
- * 这条修正是不是数据迁移带进来的。
- * ⚠ 判据是**没有修正人 id**（契约里迁移条目的 `by` 恒为 null），不是拿用户名
- * 去猜：真有一个叫「迁移」的账号改过一格时，猜法会把它说成不是人改的。
- * @param entry 修正痕迹
+ * 判断修正记录是否来自数据迁移导入。
+ * @param entry 人工修正记录
  */
 export function isMigrationOverride(entry: DatasetOverride): boolean {
   return entry.by === null
 }
 
-/** 角标画成什么样、以及悬停说什么。 */
+/** 人工修正角标的图标、样式与提示信息。 */
 export interface OverrideBadge {
-  /** 已在 DtIcon 注册表登记的名字。 */
+  /** 图标名称。 */
   icon: 'pencil' | 'database'
-  /** 人改的用主题色，迁移带进来的调灰——后者不是本期有人动过手。 */
+  /** 角标颜色样式类。 */
   toneClass: string
-  /** 读屏与 `title` 用的短标签。 */
+  /** 无障碍与标题使用的短标签。 */
   label: string
   tip: string
 }
 
 /**
- * 一条修正的角标。
- * @param entry 修正痕迹
+ * 构建人工修正记录对应的角标展示信息。
+ * @param entry 人工修正记录
  */
 export function overrideBadge(entry: DatasetOverride): OverrideBadge {
   const at = formatDateTime(entry.at)
@@ -280,7 +253,7 @@ export function overrideBadge(entry: DatasetOverride): OverrideBadge {
   }
 }
 
-/** 撤销单格修正时要点名的那一格。 */
+/** 撤销单格修正时的目标单元格信息。 */
 export interface RevokeTarget {
   row: RecordRow
   columnKey: string
@@ -288,10 +261,8 @@ export interface RevokeTarget {
 }
 
 /**
- * 撤销单格修正的确认文案。
- * ⚠ 这里**不许承诺撤销后会变成哪个数**：自动值不在任何一个响应里，前端预览
- * 不出来。只能如实说会回落、可能不同、可能变空（§7.7）。
- * @param target 那一格
+ * 生成撤销单格人工修正的确认文案。
+ * @param target 目标单元格信息
  */
 export function revokeCellMessage(target: RevokeTarget): string {
   const { row } = target
@@ -305,21 +276,19 @@ export function revokeCellMessage(target: RevokeTarget): string {
   return `${head}${tail}`
 }
 
-/** 当前这一页的修正总览。 */
+/** 当前页人工修正统计结果。 */
 export interface OverrideStats {
   total: number
-  /** 其中数据迁移带进来的格数。 */
+  /** 数据迁移导入的修正单元格数。 */
   migration: number
-  /** 本页真的带着角标的那几列，按列定义的顺序。 */
+  /** 当前页存在修正角标的列标识列表。 */
   keys: string[]
 }
 
 /**
- * 数一数本页有多少格修正。
- * ⚠ 只数**还在列定义里**的列：已删列的残留修正不在表里显示，计入统计会让用户
- * 去找一个根本看不见的角标。
- * @param columns 列定义
- * @param rows 当前这一页
+ * 统计当前页有效列上的人工修正数量与涉及列。
+ * @param columns 列定义列表
+ * @param rows 当前页数据行列表
  */
 export function overrideStats(
   columns: readonly DatasetColumn[],
@@ -342,18 +311,16 @@ export function overrideStats(
   return { total, migration, keys }
 }
 
-/** 一段时间范围，UTC RFC3339；空串表示不限。 */
+/** UTC RFC3339 时间范围，空串表示不限。 */
 export interface RecordRange {
   since: string
   until: string
 }
 
 /**
- * 时间范围填反了没有。任一端留空即不限，那时无所谓先后。
- * ⚠ 比的是解析出来的时刻而不是原串：两端一个来自后端、一个来自日期控件，
- * 小数位数不一定一样，按字典序比会在同一秒内判反。
- * @param since 起始时刻，UTC RFC3339；空串 = 不限
- * @param until 结束时刻，同上
+ * 判断时间范围的起止时刻是否倒置。
+ * @param since 起始时间（UTC RFC3339），空串表示不限
+ * @param until 结束时间（UTC RFC3339），空串表示不限
  */
 export function isRangeInverted(since: string, until: string): boolean {
   if (since === '' || until === '') return false
@@ -364,14 +331,10 @@ export function isRangeInverted(since: string, until: string): boolean {
 }
 
 /**
- * 当前这一页的最早与最晚数据时间。
- * ⚠ 批量撤销的默认范围取它而**不是「不限」**：一次误点就抹掉三年的修正，
- * 而后端只回一个数字，看不出抹掉了什么（§7.8）。
- * @param rows 当前这一页
+ * 计算当前页记录的最早与最晚数据时间范围。
+ * @param rows 当前页数据行列表
  */
 export function pageRange(rows: readonly RecordRow[]): RecordRange {
-  // ⚠ 比的是串不是 localeCompare：RFC3339 UTC 定长同格式，字典序就是时序，
-  // 而 localeCompare 的结果随 runner 的 locale 变（CI 是中文、开发机是 en-US）
   const stamps = rows
     .map((row) => row.record.ts)
     .sort((left, right) => (left < right ? -1 : Number(left > right)))
@@ -381,18 +344,16 @@ export function pageRange(rows: readonly RecordRow[]): RecordRange {
   return { since: first, until: last }
 }
 
-/** 一句回执文案，外加它该用哪种语气。 */
+/** 回执文案与部分完成标识。 */
 export interface Receipt {
   text: string
-  /** `true` = 事情没有全办完，界面要用警告色说出来。 */
+  /** 是否存在未完成或失败项。 */
   isPartial: boolean
 }
 
 /**
- * 重算回执的说法。
- * ⚠ 触顶与求值出错必须**逐条说出来**：只说「已重算 N 行」的话，一次只算了
- * 一半的重算与一次算完的重算长得一模一样（docs/DATASET_DESIGN.md §6.2）。
- * @param outcome 终态的重算任务
+ * 根据重算任务终态生成回执文案与完成状态。
+ * @param outcome 终态重算任务信息
  */
 export function recomputeReceipt(
   outcome: Pick<

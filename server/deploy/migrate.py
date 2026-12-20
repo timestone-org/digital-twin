@@ -23,7 +23,7 @@ from sqlalchemy.pool import NullPool
 from lib.config import EnvSettings, load_settings_or_exit
 from lib.logging import configure_logging, get_logger
 
-SERVICES: tuple[str, ...] = (
+SERVICES: tuple[str, ...] = (  # 默认迁移链顺序
     "auth-server",
     "platform-server",
     "opcua-server",
@@ -33,9 +33,9 @@ SERVICES: tuple[str, ...] = (
     "ai-server/knowledge",
     "hierarchy-server",
 )
-AI_SERVICE = "ai-server"
-AI_CHAINS = ("ai-server/assistant", "ai-server/knowledge")
-SERVICE_PREFIXES: tuple[tuple[str, str], ...] = (
+AI_SERVICE = "ai-server"  # AI 服务组合选择名
+AI_CHAINS = ("ai-server/assistant", "ai-server/knowledge")  # AI 子迁移链
+SERVICE_PREFIXES: tuple[tuple[str, str], ...] = (  # 服务与环境变量前缀映射
     ("auth-server", "AUTH"),
     ("platform-server", "PLATFORM"),
     ("opcua-server", "OPCUA"),
@@ -45,7 +45,7 @@ SERVICE_PREFIXES: tuple[tuple[str, str], ...] = (
     ("ai-server/knowledge", "KNOWLEDGE"),
     ("hierarchy-server", "HIERARCHY"),
 )
-PLATFORM_ALIASES: tuple[tuple[str, str], ...] = (
+PLATFORM_ALIASES: tuple[tuple[str, str], ...] = (  # 平台环境变量兼容别名
     ("AUTH_EDGE_SIGNING_SECRET", "PLATFORM_EDGE_SIGNING_SECRET"),
     ("AUTH_EDGE_SERVICE_KEY", "PLATFORM_EDGE_SERVICE_KEY"),
     ("COLLECT_CREDENTIAL_SECRET", "PLATFORM_COLLECT_CREDENTIAL_SECRET"),
@@ -60,7 +60,7 @@ PLATFORM_ALIASES: tuple[tuple[str, str], ...] = (
     ("ACSOURCE_PASSWORD", "PLATFORM_SQLSERVER_PASSWORD"),
     ("ACSOURCE_DB", "PLATFORM_SQLSERVER_DATABASE"),
 )
-PROCESS_ENVIRONMENT: tuple[str, ...] = (
+PROCESS_ENVIRONMENT: tuple[str, ...] = (  # 子进程透传基础环境变量
     "PATH",
     "PYTHONPATH",
     "PYTHONUNBUFFERED",
@@ -69,11 +69,11 @@ PROCESS_ENVIRONMENT: tuple[str, ...] = (
     "LC_ALL",
     "HOME",
 )
-LOCK_NAMESPACE: int = 114637
-LOCK_RESOURCE: int = 1
-DATABASE_CALL_TIMEOUT_S: float = 5.0
-LOCK_CHECK_INTERVAL_S: float = 1.0
-PROCESS_STOP_TIMEOUT_S: float = 5.0
+LOCK_NAMESPACE: int = 114637  # 迁移咨询锁命名空间
+LOCK_RESOURCE: int = 1  # 迁移咨询锁资源标识
+DATABASE_CALL_TIMEOUT_S: float = 5.0  # 单次数据库调用超时秒数
+LOCK_CHECK_INTERVAL_S: float = 1.0  # 锁连接健康检查间隔秒数
+PROCESS_STOP_TIMEOUT_S: float = 5.0  # 子进程终止等待超时秒数
 _logger = get_logger("deployment.migrate")
 
 
@@ -112,9 +112,7 @@ class RunnerSettings(EnvSettings):
     )
 
     def database_url(self) -> URL:
-        """构建数据库连接 URL。
-        Returns: URL
-        """
+        """构建数据库连接 URL。"""
         return URL.create(
             "postgresql+asyncpg",
             username=self.postgres_user,
@@ -173,7 +171,7 @@ def select_services(
 
 
 def build_commands(services: Sequence[str], root: Path) -> tuple[Command, ...]:
-    """为属主组装迁移与种子命令。Args: services, root。"""
+    """构建迁移执行命令列表。Args: services, root。"""
     commands: list[Command] = []
     for service in services:
         if service not in SERVICES:
@@ -200,7 +198,7 @@ def build_commands(services: Sequence[str], root: Path) -> tuple[Command, ...]:
 def build_environment(
     service: str, settings: RunnerSettings, source: Mapping[str, str]
 ) -> dict[str, str]:
-    """只向属主传递所需配置并统一迁移账号。Args: service, settings, source。"""
+    """构建子进程所需环境变量。Args: service, settings, source。"""
     prefix = dict(SERVICE_PREFIXES)[service]
     environment = {
         name: value
@@ -313,10 +311,7 @@ async def stop_process(process: asyncio.subprocess.Process) -> None:
 async def start_process(
     command: Command, settings: RunnerSettings, source: Mapping[str, str]
 ) -> asyncio.subprocess.Process:
-    """保留创建任务以在取消时收回已启动子进程。
-
-    Args: command, settings, source。
-    """
+    """启动迁移命令子进程并在取消时清理。Args: command, settings, source。"""
     spawning = asyncio.create_task(
         asyncio.create_subprocess_exec(
             *command.argv,
@@ -371,7 +366,7 @@ async def run_commands(
     connection: AsyncConnection,
     environment: Mapping[str, str] | None = None,
 ) -> None:
-    """任一属主命令失败即阻断余下计划。
+    """按顺序执行命令列表，任一失败即中止。
 
     Args: commands, settings, connection, environment。
     """
@@ -396,7 +391,7 @@ async def run_locked(
     connection: AsyncConnection,
     environment: Mapping[str, str] | None = None,
 ) -> None:
-    """拒绝并发部署并在整个计划期间持有会话锁。
+    """在互斥保护下执行迁移命令计划。
 
     Args: commands, settings, connection, environment。
     """
@@ -411,7 +406,6 @@ async def run_locked(
     if acquired is not True:
         raise DeploymentFailed("其他迁移作业正在执行，本次部署已拒绝")
     try:
-        # ⚠ 会话锁跨提交保留，不能改成事务锁，否则第一条提交后互斥就失效。
         await asyncio.wait_for(connection.commit(), DATABASE_CALL_TIMEOUT_S)
         await run_commands(commands, settings, connection, environment)
     finally:

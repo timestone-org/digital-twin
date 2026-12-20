@@ -1,4 +1,4 @@
-/** @fileoverview 离线多边形与站点的共用投影，支持全国视野和局部边界适配。 */
+/** @fileoverview 离线地图区域解析与经纬度投影计算，支持全局视野与局部适配。 */
 import {
   readArray,
   readNumber,
@@ -6,16 +6,27 @@ import {
   readText,
 } from '../../shared/config'
 
-const DEGREE = Math.PI / 180
+const DEGREE = Math.PI / 180 // 角度转弧度系数
+/** 将经纬度转换为画布平面坐标的投影函数。 */
 type Projector = (lng: number, lat: number) => { x: number; y: number }
+/** 经纬度二元组。 */
 type Coordinate = [number, number]
 
+/**
+ * 将纬度转换为投影纵坐标值。
+ * @param value 纬度值
+ */
 function latitudeY(value: number): number {
   const bounded = Math.max(-80, Math.min(80, value))
   return Math.log(Math.tan(Math.PI / 4 + (bounded * DEGREE) / 2)) / DEGREE
 }
 
-/** 全国地图沿用存档中的中心与缩放。 */
+/**
+ * 按全局中心与缩放参数将经纬度投影为画布坐标。
+ * @param lng 经度
+ * @param lat 纬度
+ * @param config 地图配置
+ */
 export function project(
   lng: number,
   lat: number,
@@ -30,6 +41,10 @@ export function project(
   }
 }
 
+/**
+ * 从原始输入解析合法的经纬度坐标点。
+ * @param raw 原始坐标数据
+ */
 function coordinate(raw: unknown): Coordinate | null {
   const [x, y] = readArray(raw)
   return typeof x === 'number' &&
@@ -40,6 +55,10 @@ function coordinate(raw: unknown): Coordinate | null {
     : null
 }
 
+/**
+ * 从地理要素集合中解析区域边界与中心点。
+ * @param raw 原始地理要素集合
+ */
 function regionsOf(raw: unknown) {
   return readArray(readRecord(raw).features).map((rawFeature, index) => {
     const feature = readRecord(rawFeature)
@@ -71,8 +90,14 @@ function regionsOf(raw: unknown) {
   })
 }
 
+/** 解析后的区域数据。 */
 type Region = ReturnType<typeof regionsOf>[number]
 
+/**
+ * 根据区域轮廓点生成按明暗分组的侧壁路径片段。
+ * @param points 轮廓顶点坐标列表
+ * @param walls 分组后的侧壁路径输出数组
+ */
 function wallSegments(points: ReturnType<Projector>[], walls: string[]): void {
   points.forEach((p, i) => {
     const q = points[(i + 1) % points.length]
@@ -90,6 +115,12 @@ function wallSegments(points: ReturnType<Projector>[], walls: string[]): void {
   })
 }
 
+/**
+ * 将区域列表投影为可供渲染的视图对象集合。
+ * @param regions 区域数据列表
+ * @param locate 坐标投影函数
+ * @param extrude 是否生成侧壁路径
+ */
 function views(regions: Region[], locate: Projector, extrude = false) {
   return regions.map(({ key, name, center, rings }) => {
     const walls = ['', '', '', '']
@@ -118,7 +149,11 @@ function views(regions: Region[], locate: Projector, extrude = false) {
   })
 }
 
-/** 在选区范围内等比适配旋转、俯视后的地面，并为站点标签与侧壁留边。 */
+/**
+ * 生成等比适配选定区域范围的投影函数。
+ * @param regions 需要适配的区域列表
+ * @param config 地图视野配置
+ */
 function fittedProjection(
   regions: Region[],
   config: Record<string, unknown>,
@@ -127,6 +162,11 @@ function fittedProjection(
   const cos = Math.cos(radians)
   const sin = Math.sin(radians)
   const tilt = config.relief === true ? 0.6 : 1
+  /**
+   * 将经纬度映射至旋转与俯视后的平面坐标。
+   * @param lng 经度
+   * @param lat 纬度
+   */
   const plane: Projector = (lng, lat) => {
     const north = latitudeY(lat)
     return { x: lng * cos + north * sin, y: (lng * sin - north * cos) * tilt }
@@ -157,7 +197,11 @@ function fittedProjection(
   }
 }
 
-/** 地图、环境轮廓和站点共享同一套坐标变换。 */
+/**
+ * 构建包含坐标投影、目标区域与周边轮廓的地图场景。
+ * @param raw 内置地理要素集合
+ * @param config 地图配置
+ */
 export function mapScene(raw: unknown, config: Record<string, unknown>) {
   const country = regionsOf(raw)
   const supplied = regionsOf(config.boundaries).filter(
@@ -188,7 +232,11 @@ export function mapScene(raw: unknown, config: Record<string, unknown>) {
   }
 }
 
-/** 解析标准省级边界。 */
+/**
+ * 解析并投影地图区域视图列表。
+ * @param raw 内置地理要素集合
+ * @param config 地图配置
+ */
 export function regionViews(raw: unknown, config: Record<string, unknown>) {
   return mapScene(raw, config).regions
 }

@@ -1,11 +1,4 @@
-"""模型目录接进助手（ADR-0039 / ADR-0040）：目录里配出来的每一路各是一个档位。
-
-守的是几件只在现场才看得见的事：界面上配出来的那一路要真的成为一个能选的档位
-（而不是仍旧只有环境变量那一路）；一路之内逐档挑模型，挑不出接图模型的那一路
-要**如实拒**而不是把图喂给一个不接图的模型（它只会回一句「我没看到图」，
-而调用照样计费）；环境变量那一路按形态让位——配了一路订阅账号不该把好端端
-的按量那一路挤没；以及每个异步入口先让目录刷新一次。
-"""
+"""验证模型目录接入助手后的档位映射、用途路由、能力校验与动态刷新契约。"""
 
 from dataclasses import dataclass, replace
 from typing import Any
@@ -36,44 +29,53 @@ from llmcore import (
     ProviderSpec,
 )
 
-SECRET = SecretStr("s" * 32)
+SECRET = SecretStr("s" * 32)  # 测试签名与服务密钥
+# 支持视觉的对话模型
 CHAT = ModelSpec(name="catalog-chat", kind="chat", has_vision=True)
-BLIND = ModelSpec(name="blind-chat", kind="chat")
+BLIND = ModelSpec(name="blind-chat", kind="chat")  # 不支持视觉的对话模型
+# 嵌入模型规格
 EMBED = ModelSpec(name="catalog-embed", kind="embedding", dimensions=8)
-CODEX_MODEL = ModelSpec(name="gpt-5-codex", kind="chat")
+CODEX_MODEL = ModelSpec(name="gpt-5-codex", kind="chat")  # Codex 形态模型规格
 
 
 @dataclass(frozen=True)
 class _Token:
+    """模拟 OAuth 可用令牌数据。"""
+
     access_token: str = "test"
     account_id: str | None = None
 
 
 class _Catalog:
-    """目录源的替身：手里一份快照，记下被刷新了几次。"""
+    """持有快照并统计刷新次数的模拟目录源。"""
 
     def __init__(self, catalog: ModelCatalog = EMPTY_CATALOG) -> None:
+        """初始化模拟目录源。Args: catalog。"""
         self.catalog = catalog
         self.refreshed = 0
 
     def snapshot(self) -> ModelCatalog:
+        """返回当前目录快照。"""
         return self.catalog
 
     async def refresh(self, *, is_forced: bool = False) -> ModelCatalog:
+        """记录刷新调用并返回当前目录快照。Args: is_forced。"""
         del is_forced
         self.refreshed += 1
         return self.catalog
 
 
 class _Tokens:
-    """凭据面的替身：只回答「取一份能用的令牌」。"""
+    """用于断言未触发令牌获取的模拟凭据接口。"""
 
     async def usable(self, provider: str) -> Any:
+        """禁止意外获取令牌并抛出断言错误。Args: provider。"""
         del provider
         raise AssertionError("这几条用例不该真去取令牌")
 
 
 def _settings(**overrides: object) -> Settings:
+    """构造带默认占位的助手测试配置。Args: overrides。"""
     base: dict[str, object] = {
         "postgres_host": "x",
         "postgres_user": "x",
@@ -90,7 +92,7 @@ def _settings(**overrides: object) -> Settings:
 
 
 def _env(**overrides: object) -> Settings:
-    """环境变量里配好了按量那一路的配置。"""
+    """构造已通过环境变量配置对话模型的测试配置。Args: overrides。"""
     return _settings(
         model_enabled=True,
         model_api_key=SecretStr("sk-env"),
@@ -105,6 +107,7 @@ def _endpoint_provider(
     name: str = "百炼",
     models: tuple[ModelSpec, ...] = (CHAT, EMBED),
 ) -> ProviderSpec:
+    """构造 OpenAI 兼容端点供应商规格。Args: id, name, models。"""
     return ProviderSpec(
         id=id,
         name=name,
@@ -120,6 +123,7 @@ def _endpoint_provider(
 def _codex_provider(
     *, options: dict[str, Any] | None = None, is_enabled: bool = True
 ) -> ProviderSpec:
+    """构造 Codex OAuth 供应商规格。Args: options, is_enabled。"""
     return ProviderSpec(
         id="p2",
         name="我的 Codex",
@@ -135,12 +139,14 @@ def _codex_provider(
 def _catalog(
     *providers: ProviderSpec, assignments: tuple[Assignment, ...] = ()
 ) -> ModelCatalog:
+    """组装测试用模型目录快照。Args: providers, assignments。"""
     return ModelCatalog(
         providers=providers, assignments=assignments, version="v1"
     )
 
 
 def _registry(catalog: ModelCatalog, settings: Settings) -> ModelRegistry:
+    """构造注入模拟目录源与凭据接口的模型注册表。Args: catalog, settings。"""
     return ModelRegistry(
         AdapterDeps(
             settings=settings, tokens=_Tokens(), catalog=_Catalog(catalog)
@@ -149,8 +155,7 @@ def _registry(catalog: ModelCatalog, settings: Settings) -> ModelRegistry:
 
 
 def test_each_configured_provider_becomes_a_profile() -> None:
-    """⚠ 档位就是供应商：界面上配出来的那一路要真的能在面板里选中，
-    否则「配了一路新的」在使用侧一点迹象都没有。"""
+    """验证每个已配置供应商均会映射为可选档位。"""
     registry = _registry(
         _catalog(_endpoint_provider(), _codex_provider()), _settings()
     )
@@ -160,6 +165,7 @@ def test_each_configured_provider_becomes_a_profile() -> None:
 
 
 async def test_an_assigned_purpose_picks_that_model_on_that_route() -> None:
+    """验证已分配用途时解析出指定供应商上的对应模型。"""
     catalog = _catalog(
         _endpoint_provider(models=(BLIND, CHAT)),
         assignments=(Assignment("assistant.chat", "p1", "catalog-chat"),),
@@ -173,8 +179,7 @@ async def test_an_assigned_purpose_picks_that_model_on_that_route() -> None:
 
 
 async def test_an_unassigned_kind_falls_back_within_the_same_route() -> None:
-    """⚠ 折叠摘要那一档没分配时留在**本路**：跑到别处去的话，
-    会话选的那一路与真正发出去的那一路就对不上了。"""
+    """验证未显式分配的用途在当前供应商内部回落选型。"""
     catalog = _catalog(_endpoint_provider(models=(BLIND, CHAT)))
     built = await _registry(catalog, _env()).resolve(
         ModelChoice(profile="p1", kind="summary")
@@ -185,8 +190,7 @@ async def test_an_unassigned_kind_falls_back_within_the_same_route() -> None:
 
 
 async def test_a_route_without_a_vision_model_refuses_the_vision_kind() -> None:
-    """⚠ 如实拒：喂给一个不接图的模型时它只回一句「我没看到图」，
-    而调用成功、照常计费、结论是错的。"""
+    """验证缺少视觉模型的供应商在请求视觉用途时拒绝调用。"""
     catalog = _catalog(_endpoint_provider(models=(BLIND,)))
     registry = _registry(catalog, _settings())
     assert registry.supports("p1", "vision") is False
@@ -195,7 +199,7 @@ async def test_a_route_without_a_vision_model_refuses_the_vision_kind() -> None:
 
 
 def test_the_environment_route_steps_aside_for_its_own_kind() -> None:
-    """⚠ 按形态逐格让位：配了一路订阅账号不该把好端端的按量那一路挤没。"""
+    """验证环境变量档位仅对同形态目录供应商让位。"""
     with_endpoint = _registry(_catalog(_endpoint_provider()), _env())
     assert [one.id for one in with_endpoint.profiles()] == ["p1"]
     with_codex = _registry(_catalog(_codex_provider()), _env())
@@ -203,13 +207,13 @@ def test_the_environment_route_steps_aside_for_its_own_kind() -> None:
 
 
 def test_an_empty_catalog_leaves_the_environment_route_alone() -> None:
-    """⚠ 订阅账号那一形态**没有环境变量档**：登录态挂在目录里那一路供应商的
-    行上（ADR-0041），目录之外配出来的那一路无处存登录态、装出来也说不了话。"""
+    """验证目录为空时保留环境变量配置的默认档位。"""
     registry = _registry(EMPTY_CATALOG, _env())
     assert [one.id for one in registry.profiles()] == [DEFAULT_PROFILE]
 
 
 def test_a_disabled_provider_is_not_a_profile() -> None:
+    """验证已禁用的供应商不会出现在可选档位中。"""
     registry = _registry(
         _catalog(_codex_provider(is_enabled=False)), _settings()
     )
@@ -217,8 +221,7 @@ def test_a_disabled_provider_is_not_a_profile() -> None:
 
 
 def test_an_unknown_kind_is_absent_rather_than_guessed() -> None:
-    """⚠ 平台那边加了一档而这一侧还没接时，正确的行为是如实缺席——
-    拿端点那一路的接法去打一个不是那么接的地方，报出来的错指不回这里。"""
+    """验证未知形态的供应商不会生成档位。"""
     strange = ProviderSpec(
         id="p9",
         name="将来某一家",
@@ -232,6 +235,7 @@ def test_an_unknown_kind_is_absent_rather_than_guessed() -> None:
 
 
 def test_a_codex_route_reports_its_own_models_and_efforts() -> None:
+    """验证 Codex 档位正确上报其模型列表、视觉能力与推理强度选项。"""
     registry = _registry(
         _catalog(_codex_provider(options={"default_effort": "high"})),
         _settings(),
@@ -243,6 +247,7 @@ def test_a_codex_route_reports_its_own_models_and_efforts() -> None:
 
 
 def test_codex_vision_capability_follows_the_registered_model() -> None:
+    """验证 Codex 档位视觉能力随已注册模型属性变化。"""
     provider = replace(
         _codex_provider(), models=(replace(CODEX_MODEL, has_vision=True),)
     )
@@ -254,6 +259,7 @@ def test_codex_vision_capability_follows_the_registered_model() -> None:
 async def test_codex_vision_selects_the_assigned_capable_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证 Codex 视觉请求选用已分配支持视觉的模型。Args: monkeypatch。"""
     provider = replace(
         _codex_provider(),
         models=(BLIND, CHAT, replace(CODEX_MODEL, has_vision=True)),
@@ -264,6 +270,7 @@ async def test_codex_vision_selects_the_assigned_capable_model(
     )
 
     async def usable(self: _Tokens, provider: str) -> _Token:
+        """断言供应商标识并返回模拟令牌。Args: provider。"""
         del self
         assert provider == "p2"
         return _Token()
@@ -285,6 +292,7 @@ async def test_codex_vision_selects_the_assigned_capable_model(
 
 
 def test_codex_vision_refreshes_when_the_catalog_changes() -> None:
+    """验证目录变更后 Codex 档位视觉能力实时更新。"""
     provider = _codex_provider()
     source = _Catalog(_catalog(provider))
     registry = ModelRegistry(
@@ -307,7 +315,7 @@ def test_codex_vision_refreshes_when_the_catalog_changes() -> None:
 
 
 def test_a_codex_route_needs_the_credential_face() -> None:
-    """没接凭据面时那一路不出现：登录都无处可存。"""
+    """验证未提供凭据接口时 Codex 供应商不生成档位。"""
     registry = ModelRegistry(
         AdapterDeps(
             settings=_settings(), catalog=_Catalog(_catalog(_codex_provider()))
@@ -317,7 +325,7 @@ def test_a_codex_route_needs_the_credential_face() -> None:
 
 
 def test_the_login_routes_are_named_for_the_credential_face() -> None:
-    """⚠ 凭据面按它认路：写死一份档位名的话，目录里新配的那一路永远登录不了。"""
+    """验证登录引用列表仅返回需要登录凭据的供应商标识。"""
     registry = _registry(
         _catalog(_endpoint_provider(), _codex_provider()), _settings()
     )
@@ -325,8 +333,7 @@ def test_the_login_routes_are_named_for_the_credential_face() -> None:
 
 
 def test_the_default_follows_the_chat_assignment() -> None:
-    """⚠ 默认那一路由**配置**说了算：钉死一个偏好的话，界面上改了分配、
-    新会话仍旧走老那一路，而差异只出现在账单上。"""
+    """验证默认档位跟随对话用途的目录分配配置。"""
     catalog = _catalog(
         _endpoint_provider(),
         _endpoint_provider(id="p3", name="另一家"),
@@ -336,8 +343,7 @@ def test_the_default_follows_the_chat_assignment() -> None:
 
 
 def test_the_default_stays_on_something_usable() -> None:
-    """⚠ 分配指的那一路此刻用不了时退到能用的：把默认钉在一个点了就报错的
-    选项上，等于整套助手开箱即坏。"""
+    """验证默认分配不可用时回退至就绪档位。"""
     catalog = _catalog(
         _endpoint_provider(),
         _codex_provider(),
@@ -348,8 +354,7 @@ def test_the_default_stays_on_something_usable() -> None:
 
 
 def test_the_adapters_are_rebuilt_when_the_catalog_changes() -> None:
-    """⚠ 按目录版本重装：从不重装的话改了配置要重启才生效，
-    每次都重装的话一个回合里的每一次调用都在造新对象。"""
+    """验证适配器集合在目录版本未变时复用、变更时重建。"""
     source = _Catalog(_catalog(_endpoint_provider()))
     registry = ModelRegistry(
         AdapterDeps(settings=_settings(), tokens=_Tokens(), catalog=source)
@@ -365,6 +370,7 @@ def test_the_adapters_are_rebuilt_when_the_catalog_changes() -> None:
 
 
 async def test_resolving_refreshes_the_catalog_first() -> None:
+    """验证解析模型前会先刷新目录。"""
     source = _Catalog(_catalog(_endpoint_provider()))
     registry = ModelRegistry(AdapterDeps(settings=_settings(), catalog=source))
     built = await registry.resolve(ModelChoice(profile="p1"))
@@ -375,6 +381,7 @@ async def test_resolving_refreshes_the_catalog_first() -> None:
 
 
 async def test_listing_profiles_refreshes_the_catalog_first() -> None:
+    """验证查询可用档位列表前会先刷新目录。"""
     source = _Catalog(_catalog(_endpoint_provider()))
     registry = ModelRegistry(AdapterDeps(settings=_settings(), catalog=source))
     listed = await model_profiles.profiles_of(registry, None)
@@ -383,6 +390,7 @@ async def test_listing_profiles_refreshes_the_catalog_first() -> None:
 
 
 def test_the_embedding_route_follows_the_catalog_too() -> None:
+    """验证嵌入模型解析与装配遵循目录分配配置。"""
     deps = AdapterDeps(
         settings=_settings(),
         catalog=_Catalog(
@@ -405,8 +413,8 @@ def test_the_embedding_route_follows_the_catalog_too() -> None:
 
 
 def test_the_embedding_route_is_absent_without_catalog_or_environment() -> None:
+    """验证无目录与环境配置时不装配嵌入模型且空目录处于未就绪状态。"""
     assert build_openai_embedding(AdapterDeps(settings=_settings())) is None
-    # 有目录就装得出来，只是此刻不能算
     made = build_openai_embedding(
         AdapterDeps(settings=_settings(), catalog=_Catalog())
     )
@@ -415,9 +423,7 @@ def test_the_embedding_route_is_absent_without_catalog_or_environment() -> None:
 
 
 async def test_a_rotated_key_takes_effect_without_any_other_change() -> None:
-    """⚠ 换密钥**不改目录摘要**（摘要刻意不含密钥），而适配器是按摘要缓存的：
-    用装配时那一份的话，换了密钥要等到别的什么改动才生效，而现象是每次调用
-    都撞一条 401。"""
+    """验证目录版本不变时轮换的密钥仍会即时生效。"""
     source = _Catalog(_catalog(_endpoint_provider()))
     registry = ModelRegistry(AdapterDeps(settings=_settings(), catalog=source))
     await registry.resolve(ModelChoice(profile="p1"))

@@ -1,4 +1,4 @@
-"""定长分段、归一化与均值池化；复用 llmcore，见 ADR-0055。"""
+"""提供点位嵌入空间解析与文本向量化能力，见 ADR-0055。"""
 
 import asyncio
 import hashlib
@@ -15,24 +15,25 @@ from llmcore.catalog import ModelCatalog
 from llmcore.endpoints import EmbeddingEndpoint
 from llmcore.openai_embedding import build_openai_embedding
 
-POINT_EMBEDDING_PURPOSE = "platform.embedding"
-FALLBACK_EMBEDDING_PURPOSE = "knowledge.embedding"
-EMBEDDING_PURPOSE = POINT_EMBEDDING_PURPOSE
-EMBEDDING_TIMEOUT_S = 8.0
-# ⚠ 兼容 DashScope text-embedding-v3/v4 单次 ≤10 条上限，避免整批 400 死循环
-EMBEDDING_BATCH_SIZE = 10
-CHUNK_CHARS = 256
+POINT_EMBEDDING_PURPOSE = "platform.embedding"  # 点位嵌入默认用途标识
+FALLBACK_EMBEDDING_PURPOSE = "knowledge.embedding"  # 备选嵌入用途标识
+EMBEDDING_PURPOSE = POINT_EMBEDDING_PURPOSE  # 当前点位嵌入用途标识
+EMBEDDING_TIMEOUT_S = 8.0  # 单次嵌入请求超时秒数
+EMBEDDING_BATCH_SIZE = 10  # 单批嵌入最大文本条数
+CHUNK_CHARS = 256  # 单段文本最大字符数
 
 
 class PointSessions(Protocol):
-    """索引与查询的短事务工厂。"""
+    """提供异步数据库会话工厂协议。"""
 
-    def session(self) -> AbstractAsyncContextManager[AsyncSession]: ...
+    def session(self) -> AbstractAsyncContextManager[AsyncSession]:
+        """提供异步数据库会话上下文。"""
+        ...
 
 
 @dataclass(frozen=True)
 class PointEmbeddingProfile:
-    """同一嵌入空间的端点和非敏感身份。"""
+    """描述点位嵌入空间端点与非敏感身份信息。"""
 
     endpoint: EmbeddingEndpoint
     signature: str
@@ -44,7 +45,7 @@ class PointEmbeddingProfile:
 
 
 def resolve_profile(catalog: ModelCatalog) -> PointEmbeddingProfile | None:
-    """优先读智能搜索嵌入档，未指定时回退知识库嵌入。Args: catalog。"""
+    """根据模型目录解析点位嵌入配置。Args: catalog。"""
     has_dedicated = catalog.assigned(POINT_EMBEDDING_PURPOSE) is not None
     purpose = (
         POINT_EMBEDDING_PURPOSE if has_dedicated else FALLBACK_EMBEDDING_PURPOSE
@@ -79,14 +80,14 @@ def resolve_profile(catalog: ModelCatalog) -> PointEmbeddingProfile | None:
 async def load_profile(
     database: PointSessions, cipher: SecretCipher | None
 ) -> PointEmbeddingProfile | None:
-    """读取已分配的嵌入档。Args: database, cipher。"""
+    """加载当前已分配的点位嵌入配置。Args: database, cipher。"""
     async with database.session() as session:
         wire = await build_catalog(session, cipher=cipher)
     return resolve_profile(ModelCatalog.from_wire(wire.model_dump()))
 
 
 def normalized(vector: list[float]) -> list[float]:
-    """校验并归一化向量。Args: vector。"""
+    """校验并对向量执行单位归一化。Args: vector。"""
     if not vector or not all(math.isfinite(value) for value in vector):
         raise ValueError("嵌入向量含非法数值")
     norm = math.sqrt(sum(value * value for value in vector))
@@ -98,7 +99,7 @@ def normalized(vector: list[float]) -> list[float]:
 async def embed_texts(
     profile: PointEmbeddingProfile, texts: list[str]
 ) -> list[list[float]]:
-    """在事务外嵌入一批并释放连接。Args: profile, texts。"""
+    """将一组文本转换为嵌入向量。Args: profile, texts。"""
     adapter = build_openai_embedding(profile.endpoint)
     if adapter is None:
         raise ValueError("没有可用的嵌入档")

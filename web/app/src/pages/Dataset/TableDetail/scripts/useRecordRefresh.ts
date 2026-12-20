@@ -5,15 +5,19 @@ import type { DatasetTable } from '@dt/contracts'
 import { useWorkspacePage } from '@/features/workspace/context'
 import type { RecordsView } from './useRecords'
 
-const REFRESH_MS = 60_000
+const REFRESH_MS = 60_000 // 自动刷新间隔（毫秒）
 
+/** 自动刷新控制选项。 */
 interface RefreshOptions {
   table: () => DatasetTable | null
   records: RecordsView
   isBusy: () => boolean
 }
 
-/** 定时读取新记录并在恢复可见时立即补读。@param options 页面读取状态。 */
+/**
+ * 定时读取台账最新记录并在页面恢复可见时立即补读。
+ * @param options 页面读取与忙状态选项
+ */
 export function useRecordRefresh(options: RefreshOptions): void {
   const workspacePage = useWorkspacePage()
   const isVisible = ref(!document.hidden)
@@ -28,11 +32,13 @@ export function useRecordRefresh(options: RefreshOptions): void {
       workspacePage?.active.value !== false
     )
   })
+  /** 在满足启用条件且空闲时触发后台刷新。 */
   const refresh = (): void => {
     if (isEnabled.value && !options.records.isFetching.value)
       void options.records.refreshInBackground()
   }
   let timer: ReturnType<typeof setInterval> | null = null
+  /** 停止自动刷新定时器。 */
   function stop(): void {
     if (timer !== null) clearInterval(timer)
     timer = null
@@ -46,6 +52,7 @@ export function useRecordRefresh(options: RefreshOptions): void {
     },
     { immediate: true },
   )
+  /** 同步当前文档的可见状态。 */
   const followVisibility = (): void => {
     isVisible.value = !document.hidden
   }

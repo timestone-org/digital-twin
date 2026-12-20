@@ -1,7 +1,4 @@
-/**
- * @fileoverview 孪生工作面要握的那几样句柄。
- * 单独一个文件是为了让绑点那一半与工作面本体互不 import——它们只共用这份形状。
- */
+/** @fileoverview 孪生工作面所需的页面状态读取与操作句柄契约。 */
 import type { BindingPayload } from '@dt/contracts'
 import type { TwinConfig } from '@dt/twin-config'
 
@@ -10,33 +7,34 @@ import type { ReadPointSample } from '@/runtime/bindingReader'
 
 import type { TwinSelection } from './types'
 
+/** 孪生工作面依赖的页面状态与操作句柄。 */
 export interface TwinSurfaceDeps {
-  /** 归一化后的孪生配置；还没读出来时给 null。 */
+  /** 获取归一化后的孪生配置，尚未加载完成时返回 null。 */
   config: () => TwinConfig | null
-  /** 把归一化后的整份配置压进页面现有撤销栈。 */
+  /** 提交归一化后的完整配置更新。 */
   patchConfig: (config: TwinConfig) => void
-  /** 当前这一份绑定，含还没保存的草稿。 */
+  /** 获取当前全部绑定，包含未保存草稿。 */
   bindings: () => readonly BindingPayload[]
+  /** 写入单条绑定。 */
   write: (binding: BindingPayload) => void
+  /** 批量写入多条绑定。 */
   writeMany: (list: readonly BindingPayload[]) => void
-  /** 解一条绑定。⚠ 换点位别用它——直接重写那一条，绑定 id 要沿用。 */
+  /** 移除指定字段键对应的绑定。 */
   drop: (fieldKey: string) => void
-  /** 这段孪生所在的大屏节点 id；新建的绑定挂在它上面。 */
+  /** 获取当前孪生所属的大屏节点标识。 */
   nodeId: () => string
-  /** 那个节点在大屏画布上叫什么。 */
+  /** 获取当前节点在大屏中的显示名称。 */
   nodeLabel: () => string
+  /** 获取当前节点的模块类型标识。 */
   moduleType: () => string
-  /** 用户此刻在大纲里选中的那一个。 */
+  /** 获取用户当前在大纲中的选中项。 */
   selection: () => TwinSelection
-  /** 3D 视口的宿主元素，截图的根；还没挂载时给 null。 */
+  /** 获取三维视口宿主元素，未挂载时返回 null。 */
   stage: () => HTMLElement | null
-  /**
-   * 视口渲染用的那份快照缓存。
-   * ⚠ 助手不许另发一次请求：另发的话会出现「助手说有值、画面上是占位符」。
-   */
+  /** 读取当前视口使用的点位实时值。 */
   read: ReadPointSample
-  /** 页面**现有**的保存路径。⚠ 不许另写一套：整树替换的不变量只有那份是对的。 */
+  /** 保存当前孪生页面的配置与绑定。 */
   save: () => Promise<SaveOutcome>
-  /** 此刻落库的行版本；还没加载出来时给 null。 */
+  /** 获取当前已保存的版本号，尚未加载时返回 null。 */
   savedVersion: () => number | null
 }

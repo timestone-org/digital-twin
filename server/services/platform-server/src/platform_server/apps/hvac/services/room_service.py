@@ -1,4 +1,4 @@
-"""房间管理面。房间是空调互相影响的边界，删改都要看它里面还有没有空调。"""
+"""房间台账管理服务，提供房间的查询、创建、更新与删除能力。"""
 
 import uuid
 
@@ -41,7 +41,7 @@ async def list_rooms(
     page: PageParams,
     sort: str | None,
 ) -> Page[RoomOut]:
-    """房间列表，可按车间过滤。台数与车间名批量查。
+    """分页查询房间列表及其所属车间与空调数量。
 
     Args: session, workshop_id, keyword, page, sort。
     """
@@ -73,20 +73,14 @@ async def list_rooms(
 
 
 async def get_room(session: AsyncSession, room_id: uuid.UUID) -> RoomOut:
-    """房间详情。
-
-    Args: session, room_id。
-    """
+    """查询指定房间的详细信息。Args: session, room_id。"""
     return await _present(session, await require_room(session, room_id))
 
 
 async def create_room(
     session: AsyncSession, *, payload: RoomCreateIn
 ) -> RoomOut:
-    """建房间。车间不存在即 404，同车间重名由唯一约束拦。
-
-    Args: session, payload。
-    """
+    """创建房间台账记录。Args: session, payload。"""
     workshop = await require_workshop(session, payload.workshop_id)
     room = Room(workshop_id=workshop.id, name=payload.name)
     session.add(room)
@@ -100,10 +94,7 @@ async def create_room(
 async def update_room(
     session: AsyncSession, *, room_id: uuid.UUID, payload: RoomUpdateIn
 ) -> RoomOut:
-    """改房间。给了 `workshop_id` 就把整间房连同里面的空调挪到别的车间。
-
-    Args: session, room_id, payload。
-    """
+    """更新房间信息，支持调整所属车间。Args: session, room_id, payload。"""
     room = await require_room(session, room_id)
     changes = given_changes(payload)
     target = changes.get("workshop_id")
@@ -116,10 +107,7 @@ async def update_room(
 
 
 async def delete_room(session: AsyncSession, *, room_id: uuid.UUID) -> None:
-    """删房间。里面还有空调、模型或开机事件记录时拒绝。
-
-    Args: session, room_id。
-    """
+    """删除没有空调及历史记录的空房间。Args: session, room_id。"""
     room = await require_room(session, room_id)
     if await ac_unit_crud.count_by_room(session, room.id) > 0:
         raise RoomNotEmpty("该房间里还有空调，请先把它们改派到别的房间")
@@ -134,10 +122,7 @@ async def delete_room(session: AsyncSession, *, room_id: uuid.UUID) -> None:
 
 
 async def require_room(session: AsyncSession, room_id: uuid.UUID) -> Room:
-    """取房间，取不到即 404。
-
-    Args: session, room_id。
-    """
+    """查询并返回指定房间，不存在时抛出未找到错误。Args: session, room_id。"""
     room = await room_crud.get(session, room_id)
     if room is None:
         raise RoomNotFound("房间不存在")
@@ -145,6 +130,7 @@ async def require_room(session: AsyncSession, room_id: uuid.UUID) -> Room:
 
 
 async def _present(session: AsyncSession, room: Room) -> RoomOut:
+    """将房间实体转换为含车间与空调数的输出模型。Args: session, room。"""
     workshop = await require_workshop(session, room.workshop_id)
     return to_room_out(
         room,
@@ -154,6 +140,7 @@ async def _present(session: AsyncSession, room: Room) -> RoomOut:
 
 
 async def _flush(session: AsyncSession) -> None:
+    """提交当前变更并将重名冲突转换为业务错误。Args: session。"""
     try:
         await session.flush()
     except IntegrityError as error:

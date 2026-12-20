@@ -1,9 +1,4 @@
-"""地址空间的错误路径：删除失败与命名空间索引不符。
-
-这两条都是**静默出错**的高发处，用假件把真实现不易构造的失败逼出来：
-- `delete_nodes` 删不掉时不抛异常，失败写在返回的状态码里；
-- 命名空间索引不是 2 时，全部已下发的 NodeId 会指错节点。
-"""
+"""验证地址空间节点增删、命名空间校验与 NodeId 格式化的契约及错误路径。"""
 
 from typing import Any
 
@@ -26,30 +21,37 @@ from opcua_server.apps.instance.runtime.addressspace import (
     register_custom_namespace,
 )
 
-DEFINITION = NodeDefinition(
+DEFINITION = NodeDefinition(  # 测试节点定义
     identifier="plant.x", browse_name="X", data_type="int32"
 )
 
 
 class _FakeServer:
-    """只实现被测路径用到的两个方法。"""
+    """模拟节点删除与命名空间注册的服务测试替身。"""
 
     def __init__(self, *, statuses: list[Any], namespace_index: int) -> None:
+        """初始化预设删除状态码与命名空间索引。
+
+        Args: statuses, namespace_index。
+        """
         self._statuses = statuses
         self._namespace_index = namespace_index
         self.deleted: list[Any] = []
 
     async def delete_nodes(self, nodes: list[Any]) -> tuple[list[Any], Any]:
+        """记录待删除节点并返回预设状态码。Args: nodes。"""
         self.deleted = list(nodes)
         return nodes, self._statuses
 
     async def register_namespace(self, _uri: str) -> int:
+        """返回预设命名空间索引。Args: _uri。"""
         return self._namespace_index
 
 
 def _server(
     *, statuses: list[Any] | None = None, namespace_index: int = 2
 ) -> Any:
+    """构造地址空间模拟服务实例。Args: statuses, namespace_index。"""
     return _FakeServer(
         statuses=statuses if statuses is not None else [ua.StatusCode()],
         namespace_index=namespace_index,
@@ -57,6 +59,7 @@ def _server(
 
 
 async def test_delete_succeeds_when_every_status_is_good() -> None:
+    """验证全部状态码正常时删除节点成功执行。"""
     node = BuiltNode(definition=DEFINITION, handle=object())
     server = _server()
     await delete_node(server, node)
@@ -64,7 +67,7 @@ async def test_delete_succeeds_when_every_status_is_good() -> None:
 
 
 async def test_delete_raises_when_the_server_reports_a_bad_status() -> None:
-    """⚠ 参考实现在这里吞掉失败并加了「备选方法」，对外仍报成功。"""
+    """验证服务端返回错误状态码时删除节点抛出异常。"""
     node = BuiltNode(definition=DEFINITION, handle=object())
     bad = ua.StatusCode(ua.StatusCodes.BadNodeIdUnknown)
     with pytest.raises(NodeDeleteFailed, match="未能从地址空间移除"):
@@ -72,6 +75,7 @@ async def test_delete_raises_when_the_server_reports_a_bad_status() -> None:
 
 
 async def test_delete_failure_names_the_offending_node() -> None:
+    """验证删除失败异常信息包含目标节点标识。"""
     node = BuiltNode(definition=DEFINITION, handle=object())
     bad = ua.StatusCode(ua.StatusCodes.BadUserAccessDenied)
     with pytest.raises(NodeDeleteFailed, match=DEFINITION.identifier):
@@ -79,18 +83,20 @@ async def test_delete_failure_names_the_offending_node() -> None:
 
 
 async def test_namespace_index_two_is_accepted() -> None:
+    """验证注册自定义命名空间返回约定索引 2 时通过校验。"""
     index = await register_custom_namespace(_server(), "urn:x")
     assert index == CUSTOM_NAMESPACE_INDEX
 
 
 async def test_unexpected_namespace_index_fails_loudly() -> None:
-    """索引不是 2 时静默接受，会让全部 NodeId 指错节点。"""
+    """验证命名空间索引非 2 时抛出启动失败异常。"""
     with pytest.raises(InstanceStartFailed, match="索引应为 2"):
         await register_custom_namespace(_server(namespace_index=3), "urn:x")
 
 
 @pytest.mark.parametrize("identifier", ["0", "1001", "4294967295"])
 def test_numeric_definition_uses_a_numeric_node_id(identifier: str) -> None:
+    """验证合法数字标识生成数字类型 NodeId。Args: identifier。"""
     definition = NodeDefinition(
         identifier=identifier, browse_name="Number", identifier_kind="numeric"
     )
@@ -101,6 +107,7 @@ def test_numeric_definition_uses_a_numeric_node_id(identifier: str) -> None:
 def test_numeric_definition_rejects_invalid_or_ambiguous_identifiers(
     identifier: str,
 ) -> None:
+    """验证非法或有歧义的数字标识被拒绝。Args: identifier。"""
     definition = NodeDefinition(
         identifier=identifier, browse_name="Number", identifier_kind="numeric"
     )
@@ -109,6 +116,7 @@ def test_numeric_definition_rejects_invalid_or_ambiguous_identifiers(
 
 
 def test_unknown_identifier_kind_is_rejected() -> None:
+    """验证未知标识类型被拒绝。"""
     with pytest.raises(NodeValueRejected):
         format_node_id("1001", "guid")
 
@@ -117,6 +125,7 @@ def test_unknown_identifier_kind_is_rejected() -> None:
 def test_legacy_numeric_definition_preserves_its_numeric_identity(
     identifier: str,
 ) -> None:
+    """验证历史前导零数字标识保留可读身份但禁止新建格式化。Args: identifier。"""
     definition = NodeDefinition(
         identifier=identifier, browse_name="Legacy", identifier_kind="numeric"
     )
@@ -128,7 +137,7 @@ def test_legacy_numeric_definition_preserves_its_numeric_identity(
 def test_numeric_zero_is_rejected_for_new_nodes_but_readable_for_legacy() -> (
     None
 ):
-    """numeric 0 保留为 Null NodeId：新建拒绝，历史配置仍可格式化展示。"""
+    """验证 numeric 0 历史定义可读但新建格式化被拒绝。"""
     legacy = NodeDefinition(
         identifier="0", browse_name="Zero", identifier_kind="numeric"
     )
@@ -140,11 +149,14 @@ def test_numeric_zero_is_rejected_for_new_nodes_but_readable_for_legacy() -> (
 async def test_add_node_rejects_null_numeric_zero_before_calling_asyncua() -> (
     None
 ):
-    """构建地址空间时遇到历史 numeric=0 必须拒绝，不让 asyncua 改写 NodeId。"""
+    """验证添加 numeric 0 节点在调用底层前被拒绝。"""
     called = False
 
     class _Parent:
+        """记录是否调用添加变量方法的父节点替身。"""
+
         async def add_variable(self, *_args: object, **_kwargs: object) -> Any:
+            """标记已调用并返回占位对象。Args: _args, _kwargs。"""
             nonlocal called
             called = True
             return object()
@@ -161,10 +173,13 @@ async def test_add_node_rejects_null_numeric_zero_before_calling_asyncua() -> (
 
 
 async def test_add_node_translates_duplicate_property_browse_name() -> None:
-    """asyncua 报 BadBrowseNameDuplicated 时翻译为 409 Conflict，不泄漏 500。"""
+    """验证重复属性 BrowseName 异常映射为冲突错误。"""
 
     class _Parent:
+        """模拟属性重名异常的父节点替身。"""
+
         async def add_property(self, *_args: object, **_kwargs: object) -> Any:
+            """抛出重复 BrowseName 错误。Args: _args, _kwargs。"""
             raise ua.uaerrors.BadBrowseNameDuplicated()
 
     definition = NodeDefinition(
@@ -178,16 +193,22 @@ async def test_add_node_translates_duplicate_property_browse_name() -> None:
 
 
 async def test_add_node_fails_if_runtime_rewrites_node_id() -> None:
-    """若底层改写了请求 NodeId，add_node 必须响亮失败。"""
+    """验证底层返回的 NodeId 与请求不一致时添加失败。"""
 
     class _FakeHandle:
+        """返回不匹配 NodeId 的节点句柄替身。"""
+
         nodeid = ua.NodeId(99, CUSTOM_NAMESPACE_INDEX)
 
         async def set_writable(self, _is_writable: bool) -> None:
-            return None
+            """忽略可写标志设置。Args: _is_writable。"""
+            return None  # noqa: RET501
 
     class _Parent:
+        """返回假句柄的父节点替身。"""
+
         async def add_variable(self, *_args: object, **_kwargs: object) -> Any:
+            """返回预设节点句柄。Args: _args, _kwargs。"""
             return _FakeHandle()
 
     definition = NodeDefinition(

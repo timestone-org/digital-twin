@@ -1,9 +1,9 @@
 /**
- * @fileoverview 内置主题的取值。`dark-tech` 逐项等于 tokens.scss 的 :root
- * （注入时只做 removeProperty），其余各套按色相整盘换色。
+ * @fileoverview 定义全部内置主题预设及其默认主题注册顺序。
  */
 import type { ThemeDefinition } from './themeTokens'
 
+// 深色科技默认主题定义。
 const DARK_TECH: ThemeDefinition = {
   id: 'dark-tech',
   name: '深色科技',
@@ -43,7 +43,6 @@ const DARK_TECH: ThemeDefinition = {
       warningOnSurface: '#ffe400',
       danger: '#ff4d4f',
       dangerOnSurface: '#ff686a',
-      // :root 把它写作 var(--accent-primary)，这里取解析后的同一个值
       info: '#00cefc',
       infoOnSurface: '#00cefc',
       idle: '#7aa7be',
@@ -64,6 +63,7 @@ const DARK_TECH: ThemeDefinition = {
   },
 }
 
+// 浅色主题定义。
 const LIGHT: ThemeDefinition = {
   id: 'light',
   name: '浅色',
@@ -87,18 +87,14 @@ const LIGHT: ThemeDefinition = {
       secondary: 'rgba(10, 26, 43, 0.78)',
       disabled: 'rgba(10, 26, 43, 0.64)',
       title: '#075b73',
-      // ⚠ 不是白：它是 warning 实心底上的前景色，而 warning 恒为高亮暖黄
       inverse: '#0a1a2b',
       onEmphasis: '#011018',
     },
     accent: {
       primary: '#0098c8',
       secondary: '#0077a8',
-      // ⚠ 比 primary 深：同一个取值压在浅底上当文字只有 3.09:1
       onSurface: '#005d85',
     },
-    // ⚠ 实心底恒配深墨前景（--text-on-emphasis），故状态色即便在浅色里也保持
-    // 高亮度；调暗会让按钮/标签上的前景色掉到 4.5:1 以下
     state: {
       success: '#17a44f',
       successOnSurface: '#126737',
@@ -126,11 +122,11 @@ const LIGHT: ThemeDefinition = {
   },
   extraVars: {
     '--neutral-fg-rgb': '10, 26, 43',
-    // 四角辉光是深色科技风的装饰，浅底上只剩四个色块
     '--card-corner-display': 'none',
   },
 }
 
+// 清新绿浅色主题定义。
 const NAIVE_GREEN: ThemeDefinition = {
   id: 'naive-green',
   name: '清新绿',
@@ -193,6 +189,7 @@ const NAIVE_GREEN: ThemeDefinition = {
   },
 }
 
+// 暗夜紫深色主题定义。
 const NEBULA_VIOLET: ThemeDefinition = {
   id: 'nebula-violet',
   name: '暗夜紫',
@@ -252,6 +249,7 @@ const NEBULA_VIOLET: ThemeDefinition = {
   extraVars: { '--neutral-fg-rgb': '244, 241, 255' },
 }
 
+// 翡翠绿深色主题定义。
 const EMERALD: ThemeDefinition = {
   id: 'emerald',
   name: '翡翠绿',
@@ -311,6 +309,7 @@ const EMERALD: ThemeDefinition = {
   extraVars: { '--neutral-fg-rgb': '234, 255, 247' },
 }
 
+// 熔岩橙深色主题定义。
 const LAVA_AMBER: ThemeDefinition = {
   id: 'lava-amber',
   name: '熔岩橙',
@@ -370,6 +369,7 @@ const LAVA_AMBER: ThemeDefinition = {
   extraVars: { '--neutral-fg-rgb': '255, 244, 234' },
 }
 
+// 钴蓝深海深色主题定义。
 const COBALT_DEEP: ThemeDefinition = {
   id: 'cobalt-deep',
   name: '钴蓝深海',
@@ -429,6 +429,7 @@ const COBALT_DEEP: ThemeDefinition = {
   extraVars: { '--neutral-fg-rgb': '238, 244, 255' },
 }
 
+// 青紫驾驶舱深色主题定义。
 const COCKPIT_GLASS: ThemeDefinition = {
   id: 'cockpit-glass',
   name: '青紫驾驶舱',
@@ -484,9 +485,9 @@ const COCKPIT_GLASS: ThemeDefinition = {
   },
 }
 
-/** 默认主题，注册顺序即换肤器的展示顺序。 */
-export const DEFAULT_PRESET = DARK_TECH
+export const DEFAULT_PRESET = DARK_TECH // 系统默认内置主题。
 
+// 按展示顺序排列的全部内置主题预设。
 export const THEME_PRESETS: readonly ThemeDefinition[] = [
   DARK_TECH,
   LIGHT,

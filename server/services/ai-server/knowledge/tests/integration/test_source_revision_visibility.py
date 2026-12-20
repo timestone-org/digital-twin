@@ -35,11 +35,13 @@ from knowledge_server.apps.knowledge.services.reembedding_worker import (
 from knowledge_server.settings import API_PREFIX
 
 pytestmark = pytest.mark.requires_postgres
-BASES = f"{API_PREFIX}/knowledge-bases"
+BASES = f"{API_PREFIX}/knowledge-bases"  # 知识库接口前缀
 
 
 @dataclass
 class SourceVersions:
+    """保存各版本状态文档及分块标识的测试夹具结构。"""
+
     base: uuid.UUID
     documents: list[uuid.UUID]
     chunks: list[uuid.UUID]
@@ -47,6 +49,10 @@ class SourceVersions:
 
 @pytest.fixture
 async def versions(db_stack: DbStack, db_dimensions: int) -> SourceVersions:
+    """准备包含多种版本状态的测试文档及向量数据。
+
+    Args: db_stack, db_dimensions。
+    """
     made = (await db_stack.client.post(BASES, json={"name": "源版本"})).json()[
         "data"
     ]
@@ -96,6 +102,10 @@ async def versions(db_stack: DbStack, db_dimensions: int) -> SourceVersions:
 async def test_current_list_and_citation_use_their_own_visibility(
     db_stack: DbStack, versions: SourceVersions
 ) -> None:
+    """验证当前清单、引用读取与重新解析按各自可见性规则工作。
+
+    Args: db_stack, versions。
+    """
     base = versions.base
     rows = (
         await db_stack.client.get(
@@ -126,6 +136,10 @@ async def test_current_list_and_citation_use_their_own_visibility(
 async def test_keyword_and_vector_search_recall_current_versions(
     db_sessions: Sessions, db_dimensions: int, versions: SourceVersions
 ) -> None:
+    """验证关键词与向量检索仅召回当前可见版本。
+
+    Args: db_sessions, db_dimensions, versions。
+    """
     pair = build_indexes(db_dimensions)
     space = local_space(db_dimensions)
     visible = set(versions.chunks[:2])

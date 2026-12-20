@@ -1,4 +1,4 @@
-/** @fileoverview 重新上传保留原模型身份，失败可见，取消不发布界面结果。 */
+/** @fileoverview 素材替换上传组件测试用例，覆盖原身份保留、进度展示、失败提示与卸载中止。 */
 import { DtFilePicker, DtProgress } from '@dt/ui'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -23,6 +23,7 @@ const asset: Asset = {
 }
 const file = new File(['new model'], '不同名称.glb')
 
+/** 验证确认替换时发送原素材与新文件并展示上传进度。 */
 it('确认替换发送原素材与新文件，并展示百分比进度', async () => {
   let finish: ((value: Asset) => void) | undefined
   api.replaceAssetFile.mockImplementation(
@@ -55,6 +56,7 @@ it('确认替换发送原素材与新文件，并展示百分比进度', async (
   })
 })
 
+/** 验证替换失败时展示错误原因且不触发替换完成事件。 */
 it('失败显示原因，不声称替换成功', async () => {
   api.replaceAssetFile.mockRejectedValue(new Error('文件过大'))
   const wrapper = mount(AssetReplaceUpload, { props: { asset } })
@@ -69,6 +71,7 @@ it('失败显示原因，不声称替换成功', async () => {
   expect(wrapper.emitted('replaced')).toBeUndefined()
 })
 
+/** 验证卸载组件会中止上传且迟到结果不触发更新。 */
 it('关闭组件中止上传，迟到的完成不更新页面', async () => {
   let options: UploadOptions | undefined
   let finish: ((value: Asset) => void) | undefined

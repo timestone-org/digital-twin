@@ -1,4 +1,4 @@
-"""JSON Pointer 定位与点位标量类型收敛，单点错误不影响同响应其它点位。"""
+"""提供 JSON Pointer 路径解析与点位标量类型转换能力。"""
 
 import math
 import re
@@ -8,13 +8,13 @@ from pydantic import JsonValue
 from collectwire import DataType
 from collectwire.http import validate_http_pointer
 
-_ARRAY_INDEX = re.compile(r"^(0|[1-9][0-9]*)$")
-_INTEGER = re.compile(r"^[+-]?[0-9]+$")
-MAX_SAFE_INTEGER = 9_007_199_254_740_991
+_ARRAY_INDEX = re.compile(r"^(0|[1-9][0-9]*)$")  # 数组索引正则
+_INTEGER = re.compile(r"^[+-]?[0-9]+$")  # 整数文本正则
+MAX_SAFE_INTEGER = 9_007_199_254_740_991  # 最大安全整数上限
 
 
 def resolve_pointer(document: JsonValue, address: str) -> JsonValue:
-    """按 RFC 6901 提取值。
+    """按路径定位并提取 JSON 文档中的值。
 
     Args: document, address。
     """
@@ -37,7 +37,7 @@ def resolve_pointer(document: JsonValue, address: str) -> JsonValue:
 
 
 def convert_value(value: JsonValue, data_type: DataType | None) -> object:
-    """把 JSON 标量收敛为点位声明类型。
+    """将 JSON 标量转换为点位声明的数据类型。
 
     Args: value, data_type。
     """
@@ -61,6 +61,10 @@ def convert_value(value: JsonValue, data_type: DataType | None) -> object:
 
 
 def _boolean(value: object) -> bool:
+    """将标量值转换为布尔值。
+
+    Args: value。
+    """
     if isinstance(value, bool):
         return value
     if value in (0, 1, "0", "1"):
@@ -71,6 +75,10 @@ def _boolean(value: object) -> bool:
 
 
 def _integer(value: object) -> int:
+    """将标量值转换为安全范围内的整数。
+
+    Args: value。
+    """
     if isinstance(value, int) and not isinstance(value, bool):
         result = value
     elif isinstance(value, str) and _INTEGER.fullmatch(value):
@@ -83,6 +91,10 @@ def _integer(value: object) -> int:
 
 
 def _float(value: object) -> float:
+    """将标量值转换为有限浮点数。
+
+    Args: value。
+    """
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         raise ValueError("HTTP 点位不是数值")
     result = float(value)

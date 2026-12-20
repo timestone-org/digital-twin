@@ -1,4 +1,4 @@
-"""可从页面调整的模型、摄取与语音参数目录。"""
+"""定义可配置的模型、摄取与语音运行参数目录。"""
 
 from dataclasses import dataclass
 from typing import Literal
@@ -6,6 +6,8 @@ from typing import Literal
 
 @dataclass(frozen=True)
 class Spec:
+    """描述单项运行参数的元数据与取值范围。"""
+
     key: str
     label: str
     unit: str
@@ -15,7 +17,7 @@ class Spec:
     kind: Literal["int", "float", "switch", "text"] = "int"
 
 
-ASSISTANT = (
+ASSISTANT = (  # 助手模块可配置运行参数目录
     Spec(
         "model_context_tokens",
         "对话上下文窗口",
@@ -87,7 +89,7 @@ ASSISTANT = (
     ),
 )
 
-KNOWLEDGE = (
+KNOWLEDGE = (  # 知识库模块可配置运行参数目录
     Spec(
         "chat_max_active_live_cards",
         "对话实时卡片上限",

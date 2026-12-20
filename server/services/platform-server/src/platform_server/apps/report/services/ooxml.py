@@ -1,4 +1,4 @@
-"""python-docx 动态 XML 边界，立即收敛到使用的最小协议。"""
+"""提供 Word XML 文本净化与节点属性操作能力。"""
 
 import re
 from collections.abc import Iterator, MutableMapping
@@ -17,22 +17,41 @@ def sanitize_xml_text(text: str) -> str:
 
 
 class XmlElement(Protocol):
-    """本模块需要的 XML 写面。"""
+    """本模块依赖的最小 XML 元素操作接口。"""
 
     attrib: MutableMapping[str, str]
 
-    def append(self, child: object) -> None: ...
-    def addnext(self, child: object) -> None: ...
-    def set(self, key: str, value: str) -> None: ...
-    def find(self, key: str) -> "XmlElement | None": ...
-    def iter(self, tag: str | None = None) -> Iterator["XmlElement"]: ...
-    def insert(self, index: int, child: object) -> None: ...
-    def remove(self, child: object) -> None: ...
+    def append(self, child: object) -> None:
+        """追加子节点。Args: child。"""
+        ...
+
+    def addnext(self, child: object) -> None:
+        """在当前节点后插入兄弟节点。Args: child。"""
+        ...
+
+    def set(self, key: str, value: str) -> None:
+        """设置节点属性。Args: key, value。"""
+        ...
+
+    def find(self, key: str) -> "XmlElement | None":
+        """查找首个匹配子节点。Args: key。"""
+        ...
+
+    def iter(self, tag: str | None = None) -> Iterator["XmlElement"]:
+        """遍历匹配的后代节点。Args: tag。"""
+        ...
+
+    def insert(self, index: int, child: object) -> None:
+        """在指定位置插入子节点。Args: index, child。"""
+        ...
+
+    def remove(self, child: object) -> None:
+        """移除指定子节点。Args: child。"""
+        ...
 
 
 def append_xml(parent: object, xml: str, attribute: str = "_element") -> None:
-    """向已知 python-docx 对象追加合法 XML。Args: parent, xml。"""
-    # python-docx 的 XML 动态类无完整标注，边界收敛为两个方法。
+    """向对象追加合法 XML 片段。Args: parent, xml, attribute。"""
     element = cast(XmlElement, vars(parent)[attribute])
     element.append(parse_xml(xml.encode()))
 
@@ -40,7 +59,7 @@ def append_xml(parent: object, xml: str, attribute: str = "_element") -> None:
 def append_property(
     parent: object, name: str, xml: str, attribute: str = "_element"
 ) -> None:
-    """在唯一的属性节点中追加设置。Args: parent, name, xml, attribute。"""
+    """在对象的属性节点中追加 XML 设置。Args: parent, name, xml, attribute。"""
     element = cast(XmlElement, vars(parent)[attribute])
     properties = element.find(qn(f"w:{name}"))
     if properties is None:
@@ -57,7 +76,7 @@ def append_property(
 def remove_property(
     parent: object, group: str, name: str, attribute: str = "_element"
 ) -> None:
-    """移除内置样式残留的直接属性。Args: parent, group, name, attribute。"""
+    """移除对象属性节点中指定的子属性。Args: parent, group, name, attribute。"""
     element = cast(XmlElement, vars(parent)[attribute])
     properties = element.find(qn(f"w:{group}"))
     if properties is not None:

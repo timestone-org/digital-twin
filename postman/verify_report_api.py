@@ -31,15 +31,17 @@ from platform_server.apps.report.services.docx_builder import build_docx
 from platform_server.apps.report.services.metrics import PreviewContext
 from platform_server.apps.report.services.preview import preview
 
-FIXTURE_ROWS = 3
+FIXTURE_ROWS = 3  # 合成接口返回样本行数
 
 
 def check(condition: bool, message: str) -> None:
+    """断言验收条件成立，失败时抛出错误。Args: condition, message。"""
     if not condition:
         raise RuntimeError(message)
 
 
 def source(case: str = "good") -> ReportApiSource:
+    """构造报告 API 数据源测试配置。Args: case。"""
     return ReportApiSource(
         code="usage",
         name="合成能耗",
@@ -65,6 +67,7 @@ def source(case: str = "good") -> ReportApiSource:
 
 
 def template(wanted: ReportApiSource) -> TemplateBody:
+    """构造包含指标、图表与明细表的测试报告模板。Args: wanted。"""
     metric = DocumentNode(
         type="metricRef", attrs={"expr": "{合计}", "precision": 3}
     )
@@ -97,6 +100,7 @@ def template(wanted: ReportApiSource) -> TemplateBody:
 
 
 async def stats(base_url: str) -> dict[str, int]:
+    """查询合成接口记录的各场景调用次数。Args: base_url。"""
     async with httpx.AsyncClient(trust_env=False, timeout=3) as client:
         response = await client.get(base_url + "/stats")
         response.raise_for_status()
@@ -104,6 +108,7 @@ async def stats(base_url: str) -> dict[str, int]:
 
 
 async def verify(base_url: str) -> tuple[TemplateBody, PreviewOut]:
+    """验证单次取数共享快照、数值精度及各类异常语义。Args: base_url。"""
     connection = ReportApiConnection(
         code="fixture",
         name="本地合成接口",
@@ -177,6 +182,7 @@ async def verify(base_url: str) -> tuple[TemplateBody, PreviewOut]:
 
 
 def main() -> None:
+    """运行报告接口验证并校验生成的 Word 文档内容。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base_url")
     parser.add_argument("--output", type=Path)

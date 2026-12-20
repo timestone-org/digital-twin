@@ -1,4 +1,4 @@
-"""HTTP 驱动的逐点解析、对齐、错误分档与响应资源限制。"""
+"""验证 HTTP 驱动的逐点解析、对齐、错误分档与响应资源限制。"""
 
 import asyncio
 
@@ -55,6 +55,10 @@ from unit.http_driver_fakes import (
 async def test_declared_scalar_types_are_converted(
     value: object, kind: DataType | None, expected: object
 ) -> None:
+    """验证声明的标量类型按预期完成转换。
+
+    Args: value, kind, expected。
+    """
     driver = driver_for(lambda _: httpx.Response(200, json={"value": value}))
     driver.load_points([point(kind=kind)])
     await driver.connect()
@@ -86,6 +90,10 @@ async def test_declared_scalar_types_are_converted(
 async def test_invalid_or_missing_scalar_is_bad_without_stopping_siblings(
     value: object, kind: DataType | None
 ) -> None:
+    """验证非法或缺失标量标记为 bad 且不影响同批其他点位。
+
+    Args: value, kind。
+    """
     driver = driver_for(
         lambda _: httpx.Response(200, json={"value": value, "ok": 12})
     )
@@ -104,6 +112,7 @@ async def test_invalid_or_missing_scalar_is_bad_without_stopping_siblings(
 async def test_pointer_escape_array_root_and_input_order_are_preserved() -> (
     None
 ):
+    """验证指针转义、数组索引、根节点与输入顺序保持一致。"""
     handler = RecordingHandler(
         [httpx.Response(200, json={"a/b": {"~key": [21.5]}, "flag": True})]
     )
@@ -135,6 +144,10 @@ async def test_pointer_escape_array_root_and_input_order_are_preserved() -> (
 
 @pytest.mark.parametrize("value", [21.5, 0, -7])
 async def test_root_scalar_is_a_point(value: float) -> None:
+    """验证根级标量响应可作为点位值正常读取。
+
+    Args: value。
+    """
     driver = driver_for(lambda _: httpx.Response(200, json=value))
     driver.load_points([point(address="$")])
     await driver.connect()
@@ -148,6 +161,10 @@ async def test_root_scalar_is_a_point(value: float) -> None:
     "address", ["/absent", "/items/3", "/items/-1", "/items/-", "/value/child"]
 )
 async def test_unresolved_pointer_is_bad(address: str) -> None:
+    """验证无法解析的指针路径返回 bad 质量。
+
+    Args: address。
+    """
     driver = driver_for(
         lambda _: httpx.Response(200, json={"items": [3], "value": 1})
     )
@@ -160,6 +177,7 @@ async def test_unresolved_pointer_is_bad(address: str) -> None:
 
 
 async def test_empty_unknown_and_unloaded_points_make_no_request() -> None:
+    """验证空、未知或未加载的点位集合不会发起网络请求。"""
     handler = RecordingHandler()
     driver = driver_for(handler)
     assert (
@@ -191,6 +209,10 @@ async def test_empty_unknown_and_unloaded_points_make_no_request() -> None:
 async def test_request_errors_are_bad_classified_and_never_retried(
     status: int, error_type: type[Exception], category: str
 ) -> None:
+    """验证异常状态码返回 bad、正确分类且不触发重试或泄露响应内容。
+
+    Args: status, error_type, category。
+    """
     handler = RecordingHandler(
         [
             httpx.Response(
@@ -220,6 +242,10 @@ async def test_request_errors_are_bad_classified_and_never_retried(
 async def test_malformed_response_closes_and_marks_the_source_invalid(
     payload: bytes,
 ) -> None:
+    """验证畸形 JSON 响应关闭流并记录响应无效错误。
+
+    Args: payload。
+    """
     stream = ChunkedBody((payload,))
     driver = driver_for(lambda _: httpx.Response(200, stream=stream))
     await driver.connect()
@@ -234,6 +260,10 @@ async def test_malformed_response_closes_and_marks_the_source_invalid(
 
 @pytest.mark.parametrize("encoding", ["gzip", "deflate", "br"])
 async def test_compressed_response_is_refused(encoding: str) -> None:
+    """验证带压缩内容编码的响应被拒绝。
+
+    Args: encoding。
+    """
     driver = driver_for(
         lambda _: httpx.Response(
             200,
@@ -251,6 +281,7 @@ async def test_compressed_response_is_refused(encoding: str) -> None:
 
 
 async def test_streamed_response_cannot_exceed_its_size_budget() -> None:
+    """验证流式响应超出大小上限时被拒绝并关闭流。"""
     stream = ChunkedBody((b'{"value":', b"1", b"}"))
     driver = driver_for(
         lambda _: httpx.Response(200, stream=stream),
@@ -273,7 +304,16 @@ async def test_streamed_response_cannot_exceed_its_size_budget() -> None:
 async def test_transport_failures_do_not_expose_upstream_text(
     error_type: type[Exception], caplog: pytest.LogCaptureFixture
 ) -> None:
+    """验证传输失败异常与日志不泄露上游敏感文本。
+
+    Args: error_type, caplog。
+    """
+
     def fail(_: httpx.Request) -> httpx.Response:
+        """抛出包含敏感文本的指定传输层异常。
+
+        Args: _。
+        """
         raise error_type(SECRET)
 
     driver = driver_for(fail)
@@ -289,6 +329,7 @@ async def test_transport_failures_do_not_expose_upstream_text(
 
 
 async def test_error_is_cleared_after_a_successful_response() -> None:
+    """验证后续请求成功后清除此前的异常健康状态。"""
     handler = RecordingHandler(
         [httpx.Response(503), httpx.Response(200, json={"value": 21.5})]
     )
@@ -303,6 +344,7 @@ async def test_error_is_cleared_after_a_successful_response() -> None:
 
 
 async def test_timeout_cancels_the_underlying_request() -> None:
+    """验证请求超时时取消底层请求并记录失败状态。"""
     handler = GatedHandler()
     driver = driver_for(handler, HttpSetup(options={"timeout_s": "0.01"}))
     await driver.connect()
@@ -317,6 +359,7 @@ async def test_timeout_cancels_the_underlying_request() -> None:
 
 
 async def test_caller_cancellation_is_preserved() -> None:
+    """验证调用方取消时向上透传取消信号并终止底层请求。"""
     handler = GatedHandler()
     driver = driver_for(handler)
     await driver.connect()
@@ -333,6 +376,7 @@ async def test_caller_cancellation_is_preserved() -> None:
 
 
 async def test_lifecycle_and_read_only_operations_are_explicit() -> None:
+    """验证驱动生命周期切换及只读能力边界行为明确。"""
     driver = driver_for(RecordingHandler())
     with pytest.raises(DriverNotConnected):
         await driver.read_many(["value"])
@@ -356,6 +400,7 @@ async def test_lifecycle_and_read_only_operations_are_explicit() -> None:
 
 
 async def test_empty_point_read_is_a_real_connectivity_probe() -> None:
+    """验证空点位读取会发起真实的连通性探测请求。"""
     handler = RecordingHandler()
     driver = driver_for(handler)
     await driver.connect()
@@ -370,6 +415,10 @@ async def test_empty_point_read_is_a_real_connectivity_probe() -> None:
 async def test_connectivity_probe_propagates_upstream_failure(
     status: int,
 ) -> None:
+    """验证连通性探测将上游异常状态码透传给调用方。
+
+    Args: status。
+    """
     driver = driver_for(RecordingHandler([httpx.Response(status)]))
     await driver.connect()
     try:
@@ -389,6 +438,10 @@ async def test_connectivity_probe_propagates_upstream_failure(
 async def test_permanent_failure_blocks_further_polling_requests(
     status: int,
 ) -> None:
+    """验证永久性失败会阻止后续轮询继续发起请求。
+
+    Args: status。
+    """
     handler = RecordingHandler([httpx.Response(status)])
     driver = driver_for(handler)
     await driver.connect()
@@ -414,6 +467,10 @@ async def test_permanent_failure_blocks_further_polling_requests(
 async def test_large_integer_precision_uses_explicit_string_points(
     value: object, kind: DataType, expected: object, quality: str
 ) -> None:
+    """验证超安全整数范围的值需通过字符串点位保真读取。
+
+    Args: value, kind, expected, quality。
+    """
     driver = driver_for(lambda _: httpx.Response(200, json={"value": value}))
     driver.load_points([point(kind=kind)])
     await driver.connect()
@@ -426,6 +483,7 @@ async def test_large_integer_precision_uses_explicit_string_points(
 
 
 async def test_ten_thousand_points_share_one_http_response() -> None:
+    """验证万级点位可复用单次 HTTP 响应完成解析与对齐。"""
     handler = RecordingHandler(
         [httpx.Response(200, json={"values": list(range(10_000))})]
     )
@@ -452,6 +510,7 @@ async def test_ten_thousand_points_share_one_http_response() -> None:
 
 
 async def test_buffered_response_cannot_exceed_its_size_budget() -> None:
+    """验证非流式响应超出大小上限时被拒绝。"""
     handler = RecordingHandler([httpx.Response(200, json={"value": "x" * 100})])
     driver = driver_for(
         handler, HttpSetup(options={"max_response_bytes": "32"})
@@ -466,6 +525,7 @@ async def test_buffered_response_cannot_exceed_its_size_budget() -> None:
 
 
 async def test_revoked_driver_never_opens_a_fresh_network_request() -> None:
+    """验证驱动被撤销后不再发起新的网络请求。"""
     handler = RecordingHandler()
     driver = driver_for(handler)
     await driver.connect()
@@ -482,6 +542,10 @@ async def test_revoked_driver_never_opens_a_fresh_network_request() -> None:
 async def test_nonfinite_json_response_marks_the_whole_round_bad(
     literal: str,
 ) -> None:
+    """验证包含非有限数值的 JSON 响应使整轮读取标记为 bad。
+
+    Args: literal。
+    """
     payload = '{"value":' + literal + ',"ok":12}'
     driver = driver_for(lambda _: httpx.Response(200, content=payload))
     driver.load_points([point(), point("ok", "/ok", "int")])
@@ -502,6 +566,10 @@ async def test_nonfinite_json_response_marks_the_whole_round_bad(
 async def test_response_json_depth_has_an_exact_boundary(
     shape: str, depth: int
 ) -> None:
+    """验证响应 JSON 嵌套深度按精确上限判定通过或拒绝。
+
+    Args: shape, depth。
+    """
     document: object = 21.5
     for _ in range(depth):
         document = {"value": document} if shape == "object" else [document]
@@ -521,7 +589,10 @@ async def test_response_json_depth_has_an_exact_boundary(
 async def test_identity_content_encoding_is_case_insensitive(
     header: str,
 ) -> None:
-    """RFC 9110 内容编码大小写无关，IDENTITY 与 identity 等价。"""
+    """验证 identity 内容编码匹配不区分大小写。
+
+    Args: header。
+    """
     driver = driver_for(
         lambda _: httpx.Response(
             200,

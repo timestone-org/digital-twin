@@ -26,6 +26,10 @@ async def test_new_session_is_acknowledged_only_after_commit(
     monkeypatch: pytest.MonkeyPatch,
     has_key: bool,
 ) -> None:
+    """验证新建会话仅在事务提交成功后返回成功响应。
+
+    Args: db_stack, sign, monkeypatch, has_key。
+    """
     app = db_stack.app
     container: Container = app.state.container
     monkeypatch.delitem(app.dependency_overrides, get_session, raising=False)
@@ -62,6 +66,10 @@ async def test_new_session_is_acknowledged_only_after_commit(
 async def test_lost_commit_reply_does_not_create_a_second_session(
     db_stack: DbStack, sign: HeaderFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证提交回执丢失时同键重放不会创建重复会话。
+
+    Args: db_stack, sign, monkeypatch。
+    """
     app = db_stack.app
     container: Container = app.state.container
     monkeypatch.delitem(app.dependency_overrides, get_session, raising=False)
@@ -69,6 +77,7 @@ async def test_lost_commit_reply_does_not_create_a_second_session(
     original = AsyncSession.commit
 
     async def lost_ack(session: AsyncSession) -> None:
+        """在提交目标会话后模拟回执超时。Args: session。"""
         writes_session = any(
             isinstance(row, ChatSession) and row.title == title
             for row in session.identity_map.values()

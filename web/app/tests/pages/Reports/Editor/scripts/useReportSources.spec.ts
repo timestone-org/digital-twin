@@ -1,5 +1,5 @@
 /**
- * @fileoverview 回归测试：useReportSources 重试清错与 Object.prototype 键安全查找（BUG-324）。
+ * @fileoverview 报告数据源管理重试清错与原型键安全查找测试。
  */
 import type { DatasetColumn, DatasetTableSummary } from '@dt/contracts'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -9,8 +9,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as datasetApi from '@/api/dataset'
 import { useReportSources } from '@/pages/Reports/Editor/scripts/useReportSources'
 
-const STAMP = '2026-09-01T00:00:00Z'
+const STAMP = '2026-09-01T00:00:00Z' // 测试用固定时间戳
 
+/**
+ * 构造测试用台账摘要。
+ * @param id 台账标识。
+ * @param code 台账编码。
+ */
 function makeTable(id: string, code: string): DatasetTableSummary {
   return {
     id,
@@ -28,6 +33,11 @@ function makeTable(id: string, code: string): DatasetTableSummary {
   }
 }
 
+/**
+ * 构造测试用台账字段。
+ * @param key 字段键名。
+ * @param name 字段名称。
+ */
 function makeColumn(key: string, name: string): DatasetColumn {
   return {
     id: key,
@@ -50,9 +60,11 @@ function makeColumn(key: string, name: string): DatasetColumn {
   }
 }
 
+/** 挂载宿主组件并暴露报告数据源实例。 */
 function mountSources() {
   let exposed!: ReturnType<typeof useReportSources>
   const Host = defineComponent({
+    /** 初始化报告数据源管理实例。 */
     setup() {
       exposed = useReportSources(() => [])
       return () => null
@@ -66,7 +78,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 报告数据源重试清错与安全键查找测试集。 */
 describe('useReportSources（BUG-324）', () => {
+  /** 验证目录与列加载失败后重试成功会清空错误状态。 */
   it('目录加载失败后重试成功会清空 error，列加载重试成功亦清空 error', async () => {
     const listTablesSpy = vi
       .spyOn(datasetApi, 'listDatasetTables')
@@ -104,6 +118,7 @@ describe('useReportSources（BUG-324）', () => {
     wrapper.unmount()
   })
 
+  /** 验证原型链同名键不会误命中且仍可按真实编码拉取列。 */
   it('不命中 Object.prototype 键：toString/constructor 返回空数组且仍可正常按 code 拉取列', async () => {
     vi.spyOn(datasetApi, 'listDatasetTables').mockResolvedValueOnce({
       items: [makeTable('t-proto', 'toString')],

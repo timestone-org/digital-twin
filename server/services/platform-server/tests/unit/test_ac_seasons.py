@@ -32,11 +32,15 @@ from platform_server.apps.hvac.services.ac_startup_rules import (
     extract_episodes,
 )
 
-TZ = "Asia/Shanghai"
-WINTER = WinterPeriod("11-15", "03-15")
+TZ = "Asia/Shanghai"  # 单测业务时区
+WINTER = WinterPeriod("11-15", "03-15")  # 单测跨年冬季时段
 
 
 def seasonal_unit(serial: str = "K01") -> RoomUnit:
+    """构造含冬夏双季达标范围的测试机组。
+
+    Args: serial。
+    """
     return RoomUnit(
         serial,
         {
@@ -65,16 +69,25 @@ def seasonal_unit(serial: str = "K01") -> RoomUnit:
 def test_cross_year_period_uses_business_date(
     at: str, is_expected_winter: bool
 ) -> None:
+    """验证跨年季节边界按业务时区日期判定。
+
+    Args: at, is_expected_winter。
+    """
     assert WINTER.contains(datetime.fromisoformat(at), TZ) is is_expected_winter
 
 
 @pytest.mark.parametrize("day", ["02-30", "13-01", "00-01", "1-01", "11-15\n"])
 def test_invalid_month_days_are_rejected(day: str) -> None:
+    """验证非法月日格式被拒绝。
+
+    Args: day。
+    """
     with pytest.raises(ValueError, match=r"日期|month|day"):
         WinterPeriod(day, "03-15")
 
 
 def test_same_year_and_single_day_periods_are_inclusive() -> None:
+    """验证同年与单日冬季时段为闭区间。"""
     at = datetime(2026, 3, 1, tzinfo=UTC)
     assert WinterPeriod("02-01", "03-01").contains(at, TZ)
     assert WinterPeriod("03-01", "03-01").contains(at, TZ)
@@ -84,11 +97,13 @@ def test_same_year_and_single_day_periods_are_inclusive() -> None:
 
 
 def test_naive_timestamp_cannot_choose_a_season() -> None:
+    """验证缺少时区的时间戳不能用于季节判定。"""
     with pytest.raises(ValueError, match="时区"):
         WINTER.contains(datetime.fromisoformat("2026-01-01T00:00:00"), TZ)
 
 
 def test_no_period_uses_non_winter_even_in_january() -> None:
+    """验证未配置冬季时段时即使在冬季月份也按非冬季处理。"""
     unit = replace(seasonal_unit(), winter_period=None)
     resolved = unit.at(datetime(2026, 1, 1, tzinfo=UTC), TZ)
     assert resolved.bands["workshop_temp_avg"].lower == Decimal(24)
@@ -96,6 +111,10 @@ def test_no_period_uses_non_winter_even_in_january() -> None:
 
 
 def sample(at: datetime, duration_minutes: int) -> EpisodeSample:
+    """构造指定时刻与时长的单机组开机样本。
+
+    Args: at, duration_minutes。
+    """
     return EpisodeSample(
         StartConditions(
             at,
@@ -108,6 +127,7 @@ def sample(at: datetime, duration_minutes: int) -> EpisodeSample:
 
 
 def test_features_and_curation_use_each_samples_own_season() -> None:
+    """验证特征构建与样本清洗按各自样本时刻选取季节口径。"""
     unit = seasonal_unit()
     winter = sample(datetime(2026, 1, 1, tzinfo=UTC), 0)
     summer = sample(datetime(2026, 7, 1, tzinfo=UTC), 15)
@@ -148,6 +168,7 @@ def test_features_and_curation_use_each_samples_own_season() -> None:
 
 
 def test_units_in_same_room_can_have_different_seasons() -> None:
+    """验证同一房间内不同机组可同时处于不同季节口径。"""
     first = seasonal_unit()
     second = replace(
         seasonal_unit("K02"), winter_period=WinterPeriod("12-01", "02-28")
@@ -172,6 +193,7 @@ def test_units_in_same_room_can_have_different_seasons() -> None:
 
 
 def test_episode_keeps_starting_target_across_season_boundary() -> None:
+    """验证跨季节边界的开机事件沿用起始时刻的目标口径。"""
     unit = seasonal_unit()
     started = datetime(2026, 11, 14, 15, 59, tzinfo=UTC)
     rows = [
@@ -196,6 +218,7 @@ def test_episode_keeps_starting_target_across_season_boundary() -> None:
 
 
 def test_configuration_roundtrip_preserves_rules_and_both_seasons() -> None:
+    """验证房间配置序列化往返完整保留规则与双季范围并更新指纹。"""
     rules = ExtractionRules(cold_off_minutes=45)
     original = RoomConfiguration(
         (BoundUnit(seasonal_unit(), "v_K01"),),

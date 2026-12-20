@@ -1,4 +1,4 @@
-"""有界 Word 导入，映射已支持的格式并列出内容与版式损失。"""
+"""提供受限的 Word 文档校验与结构化导入能力，并汇报格式损失。"""
 
 import io
 import re
@@ -34,21 +34,22 @@ from platform_server.apps.report.services.docx_import_styles import (
 from platform_server.apps.report.services.docx_tables import import_table
 from platform_server.apps.report.services.ooxml import XmlElement
 
-MAX_IMPORT_BYTES = 10 * 1024 * 1024
-MAX_EXPANDED_BYTES = 50 * 1024 * 1024
-MAX_ENTRIES = 2000
-MAX_RELATIONSHIP_BYTES = 1024 * 1024
-EMU_PER_CM = 360000
-_CHUNK_SIZE = 65_536
-_MAX_HEADING_LEVEL = 6
-_HEADING_EN = re.compile(r"Heading\s+([1-9]\d*)")
-_HEADING_ZH = re.compile(r"标题\s*([1-9]\d*)")
-_MIN_CONTENT_CM = 1.1
+MAX_IMPORT_BYTES = 10 * 1024 * 1024  # 导入文件大小上限（字节）
+MAX_EXPANDED_BYTES = 50 * 1024 * 1024  # 解压后总体积上限（字节）
+MAX_ENTRIES = 2000  # 压缩包条目数上限
+MAX_RELATIONSHIP_BYTES = 1024 * 1024  # 单个关系表体积上限（字节）
+EMU_PER_CM = 360000  # 厘米到 EMU 换算系数
+_CHUNK_SIZE = 65_536  # 读取分块大小（字节）
+_MAX_HEADING_LEVEL = 6  # 支持的最大标题层级
+_HEADING_EN = re.compile(r"Heading\s+([1-9]\d*)")  # 英文标题样式匹配
+_HEADING_ZH = re.compile(r"标题\s*([1-9]\d*)")  # 中文标题样式匹配
+_MIN_CONTENT_CM = 1.1  # 正文最小可用宽度（厘米）
+# 允许的压缩方式
 _ALLOWED_ZIP_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
 
 class WordImportInvalid(ValueError):
-    """导入器明确校验过且可向用户显示的文件问题。"""
+    """表示可向用户直接展示的 Word 导入校验错误。"""
 
 
 def _read_bounded_entry(
@@ -58,7 +59,10 @@ def _read_bounded_entry(
     max_bytes: int,
     overflow_message: str,
 ) -> bytes:
-    """流式有界读取单个 Word ZIP 条目并校验 deflate 完整结束。"""
+    """有界读取压缩包内单个条目并校验完整性。
+
+    Args: archive, entry, max_bytes, overflow_message。
+    """
     if entry.compress_type not in _ALLOWED_ZIP_METHODS:
         raise WordImportInvalid("Word 压缩格式不受支持")
     if entry.file_size > max_bytes:
@@ -82,7 +86,7 @@ def _read_bounded_entry(
 
 
 def validate_archive(payload: bytes) -> None:
-    """拒绝超限压缩包（实测解压字节）与伪装宏、主动内容。Args: payload。"""
+    """校验 Word 压缩包体积与安全性，拒绝宏与主动内容。Args: payload。"""
     if len(payload) > MAX_IMPORT_BYTES:
         raise WordImportInvalid("Word 文件超过 10 MB")
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
@@ -92,7 +96,6 @@ def validate_archive(payload: bytes) -> None:
             or sum(entry.file_size for entry in entries) > MAX_EXPANDED_BYTES
         ):
             raise WordImportInvalid("Word 解压后体积超过上限")
-        # ⚠ 逐项实际读取校验真实解压字节数与 deflate 边界，不单信 ZIP 目录头声明
         total_read = 0
         content_types: bytes | None = None
         for entry in entries:
@@ -132,7 +135,7 @@ def validate_archive(payload: bytes) -> None:
 
 
 def import_docx(payload: bytes) -> ImportResultOut:
-    """转换正文、格式、分页符和页面，并如实报告转换边界。Args: payload。"""
+    """将 Word 转换为报告文档结构、页面设置与损失提示。Args: payload。"""
     validate_archive(payload)
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         dropped = _package_warnings(archive)
@@ -154,6 +157,7 @@ def import_docx(payload: bytes) -> ImportResultOut:
 
 
 def _clamp(value: float, low: float, high: float) -> float:
+    """将数值限制在闭区间内。Args: value, low, high。"""
     return min(high, max(low, value))
 
 
@@ -170,6 +174,7 @@ def _fit_margin_pair(
 
 
 def _page(document: WordDocument, defaults: DocumentDefaults) -> PageSettings:
+    """从文档首节提取页面设置与默认字体。Args: document, defaults。"""
     section = document.sections[0]
     width_cm = _clamp(
         float(section.page_width or 7560000) / EMU_PER_CM, 5.0, 60.0
@@ -225,6 +230,7 @@ def _page(document: WordDocument, defaults: DocumentDefaults) -> PageSettings:
 
 
 def _has_page_break_before(paragraph: Paragraph) -> bool:
+    """判断段落是否配置段前分页。Args: paragraph。"""
     p_el = cast(XmlElement, vars(paragraph)["_p"])
     p_pr = p_el.find(qn("w:pPr"))
     if p_pr is None:
@@ -237,6 +243,7 @@ def _has_page_break_before(paragraph: Paragraph) -> bool:
 
 
 def _run_has_page_break(run: Run) -> bool:
+    """判断文本片段是否包含分页符。Args: run。"""
     r_el = cast(XmlElement, vars(run)["_r"])
     for br in r_el.iter(qn("w:br")):
         if br.attrib.get(qn("w:type")) == "page":
@@ -245,6 +252,7 @@ def _run_has_page_break(run: Run) -> bool:
 
 
 def _outline_heading_level(paragraph: Paragraph) -> int | None:
+    """提取段落的大纲标题层级。Args: paragraph。"""
     p_el = cast(XmlElement, vars(paragraph)["_p"])
     p_pr = p_el.find(qn("w:pPr"))
     if p_pr is None:
@@ -261,13 +269,15 @@ def _outline_heading_level(paragraph: Paragraph) -> int | None:
 
 
 class _Converter:
-    """一份导入内共享的损失清单。"""
+    """单次导入会话的内容转换器，共享损失提示清单。"""
 
     def __init__(self, warnings: list[str], defaults: DocumentDefaults) -> None:
+        """初始化导入转换器。Args: warnings, defaults。"""
         self.warnings = warnings
         self.defaults = defaults
 
     def block(self, block: Paragraph | Table) -> DocumentNode:
+        """转换单个段落或表格块。Args: block。"""
         if isinstance(block, Paragraph):
             return self.paragraph(block)
         self.warnings.append(
@@ -276,6 +286,7 @@ class _Converter:
         return import_table(block, self.block)
 
     def blocks(self, block: Paragraph | Table) -> list[DocumentNode]:
+        """转换单个内容块并保留分页语义。Args: block。"""
         if isinstance(block, Table):
             return [self.block(block)]
         out: list[DocumentNode] = []
@@ -293,6 +304,7 @@ class _Converter:
         return out
 
     def paragraph(self, paragraph: Paragraph) -> DocumentNode:
+        """转换段落为标题或普通段落节点。Args: paragraph。"""
         content: list[DocumentNode] = []
         for inline in paragraph.iter_inner_content():
             if isinstance(inline, Hyperlink):
@@ -317,6 +329,7 @@ class _Converter:
         )
 
     def run(self, run: Run, paragraph: Paragraph) -> list[DocumentNode]:
+        """转换文本片段为带格式的文本及换行节点。Args: run, paragraph。"""
         marks = run_marks(run, paragraph, self.warnings, self.defaults)
         content: list[DocumentNode] = []
         for index, text in enumerate(run.text.split("\n")):
@@ -330,6 +343,7 @@ class _Converter:
 
 
 def _heading_level(style_name: str, paragraph: Paragraph) -> int | None:
+    """解析段落对应的标题层级。Args: style_name, paragraph。"""
     trimmed = style_name.strip()
     match = _HEADING_EN.fullmatch(trimmed) or _HEADING_ZH.fullmatch(trimmed)
     if match:
@@ -338,11 +352,11 @@ def _heading_level(style_name: str, paragraph: Paragraph) -> int | None:
 
 
 def _element(name: bytes) -> re.Pattern[bytes]:
-    # ⚠ 按完整元素名匹配：子串会把 w:insideH 认成 w:ins、w:delText 认成 w:del
+    """构造完整元素名匹配模式。Args: name。"""
     return re.compile(rb"<" + name + rb"[\s/>]")
 
 
-_ELEMENT_WARNINGS: tuple[tuple[re.Pattern[bytes], str], ...] = (
+_ELEMENT_WARNINGS: tuple[tuple[re.Pattern[bytes], str], ...] = (  # 需提示元素
     (_element(b"w:numPr"), "列表自动编号转为普通段落"),
     (_element(b"w:fldChar"), "动态域已转为当前显示文本，自动更新未保留"),
     (
@@ -360,6 +374,7 @@ _ELEMENT_WARNINGS: tuple[tuple[re.Pattern[bytes], str], ...] = (
 
 
 def _package_warnings(archive: zipfile.ZipFile) -> list[str]:
+    """扫描文档包结构并收集未导入内容提示。Args: archive。"""
     warnings: list[str] = []
     names = archive.namelist()
     if any(
@@ -380,6 +395,7 @@ def _package_warnings(archive: zipfile.ZipFile) -> list[str]:
 
 
 def _relationship_warnings(payload: bytes) -> list[str]:
+    """校验并收集关系表中的外部引用提示。Args: payload。"""
     if len(payload) > MAX_RELATIONSHIP_BYTES:
         raise WordImportInvalid("Word 关系表超过大小上限")
     scan = payload.replace(b"\x00", b"").upper()

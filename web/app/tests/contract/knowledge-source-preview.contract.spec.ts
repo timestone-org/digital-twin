@@ -24,6 +24,7 @@ const preview = { sample: true } satisfies Record<
   true
 >
 
+/** 验证平台来源预览请求、样例与空结果字段符合知识库契约。 */
 it('知识库来源预览与 AI 服务契约一致', () => {
   const schemas = specification.components.schemas
   expect(schemas.PlatformSourceConfig.required).toEqual(['path'])
@@ -42,6 +43,7 @@ it('知识库来源预览与 AI 服务契约一致', () => {
   ])
 })
 
+/** 验证试读接口仅接收平台来源配置并返回试读结果。 */
 it('试读只提交平台来源配置，成功响应只包含试读结果', () => {
   const route =
     specification.paths[

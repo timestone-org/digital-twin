@@ -11,6 +11,7 @@ from unit.wiring_fakes import build_settings
 
 
 def configured(**changes: object) -> Settings:
+    """构造启用 BDM 集成并应用覆盖项的测试配置。Args: changes。"""
     fields = build_settings().model_dump()
     fields.update(
         {
@@ -23,10 +24,12 @@ def configured(**changes: object) -> Settings:
 
 
 def test_disabled_integration_does_not_require_credentials() -> None:
+    """验证未启用 BDM 集成时无需凭据并返回空连接。"""
     assert configured_connection(build_settings()) is None
 
 
 def test_enabled_integration_is_configured_without_exposing_the_key() -> None:
+    """验证启用 BDM 集成后可解析连接且不泄露密钥。"""
     connection = configured_connection(configured())
     assert connection is not None
     assert connection.base_url == "https://bdm.example.test:806"
@@ -56,5 +59,6 @@ def test_enabled_integration_is_configured_without_exposing_the_key() -> None:
 def test_invalid_enabled_configuration_fails_at_startup(
     changes: dict[str, object],
 ) -> None:
+    """验证启用状态下的非法配置在校验阶段失败。Args: changes。"""
     with pytest.raises(ValidationError):
         configured(**changes)

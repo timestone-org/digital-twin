@@ -1,61 +1,41 @@
-/**
- * @fileoverview twin-view 的绑定槽键、数组行 fieldKey 构造与文档格式版本。
- * 编辑器派生绑定行、服务端校验 fieldKey、运行时缝合读值三处共用这一批字面量；
- * 数组绑定的落库形状见 docs/DASHBOARD_DESIGN.md §4.2。
- */
+/** @fileoverview 孪生视图绑定槽键、数组行字段键构造与文档格式版本常量。 */
 import type { BindingSpec } from '@dt/contracts'
 
-/** 模型动画触发值的绑定槽键。 */
-export const TWIN_ANIMATION_BINDING_KEY = 'animationValues'
-/** 模型特效变量读数的绑定槽键。 */
-export const TWIN_MODEL_EFFECT_BINDING_KEY = 'modelEffectValues'
+export const TWIN_ANIMATION_BINDING_KEY = 'animationValues' // 模型动画触发值绑定槽键
+export const TWIN_MODEL_EFFECT_BINDING_KEY = 'modelEffectValues' // 模型特效变量绑定槽键
 
-/** 节点 `configJson` 里孪生配置所在的键。 */
-export const TWIN_CONFIG_KEY = 'twin'
+export const TWIN_CONFIG_KEY = 'twin' // 节点配置中的孪生配置键名
 
-/**
- * 孪生配置的文档格式版本。
- * ⚠ 版本只认这个显式整数，不许靠「坐标是不是整数」这类结构启发式判断（docs/DASHBOARD_DESIGN.md §2.2 第 6 条）。
- */
-export const TWIN_CONFIG_VERSION = 1
+export const TWIN_CONFIG_VERSION = 1 // 孪生配置文档格式版本
 
-/** 部件状态染色读数的数组绑定槽键。 */
-export const TWIN_PART_BINDING_KEY = 'partValues'
-/** 部件状态效果触发值的独立数组绑定槽。 */
-export const TWIN_PART_EFFECT_BINDING_KEY = 'partEffectValues'
-/** 锚点读数的数组绑定槽键。 */
-export const TWIN_ANCHOR_BINDING_KEY = 'anchorValues'
-/** 信息牌字段读数的数组绑定槽键。 */
-export const TWIN_PANEL_BINDING_KEY = 'panelValues'
-/** 箭头读数的数组绑定槽键。 */
-export const TWIN_ARROW_BINDING_KEY = 'arrowValues'
-/** 能量流读数的数组绑定槽键。 */
-export const TWIN_FLOW_BINDING_KEY = 'flowValues'
-/** 部件详情字段读数的数组绑定槽键。 */
-export const TWIN_PART_FIELD_BINDING_KEY = 'partFieldValues'
+export const TWIN_PART_BINDING_KEY = 'partValues' // 部件状态染色绑定槽键
+export const TWIN_PART_EFFECT_BINDING_KEY = 'partEffectValues' // 部件状态效果绑定槽键
+export const TWIN_ANCHOR_BINDING_KEY = 'anchorValues' // 锚点读数绑定槽键
+export const TWIN_PANEL_BINDING_KEY = 'panelValues' // 信息牌字段绑定槽键
+export const TWIN_ARROW_BINDING_KEY = 'arrowValues' // 箭头读数绑定槽键
+export const TWIN_FLOW_BINDING_KEY = 'flowValues' // 能量流绑定槽键
+export const TWIN_PART_FIELD_BINDING_KEY = 'partFieldValues' // 部件详情字段绑定槽键
 
-/** 只有一个数值的那三类元素共用这一份子槽。 */
-export const TWIN_VALUE_ROW_SLOTS = ['value'] as const
+export const TWIN_VALUE_ROW_SLOTS = ['value'] as const // 单值类数组行子槽集合
+/** 单值类数组行子槽类型。 */
 export type TwinValueRowSlot = (typeof TWIN_VALUE_ROW_SLOTS)[number]
 
-/** 能量流行的子槽：强度驱动粒子，激活决定流不流。 */
-export const TWIN_FLOW_ROW_SLOTS = ['intensity', 'active'] as const
+export const TWIN_FLOW_ROW_SLOTS = ['intensity', 'active'] as const // 能量流数组行子槽集合
+/** 能量流数组行子槽类型。 */
 export type TwinFlowRowSlot = (typeof TWIN_FLOW_ROW_SLOTS)[number]
 
-/** 任意数组行子槽，缝合读值按它取。 */
+/** 任意数组绑定行子槽类型。 */
 export type TwinRowSlot = TwinValueRowSlot | TwinFlowRowSlot
 
-/** 锚点行的子槽（历史名字，与 `TWIN_VALUE_ROW_SLOTS` 同一份）。 */
-export const TWIN_ANCHOR_ROW_SLOTS = TWIN_VALUE_ROW_SLOTS
+export const TWIN_ANCHOR_ROW_SLOTS = TWIN_VALUE_ROW_SLOTS // 锚点数组行子槽集合
+/** 锚点数组行子槽类型。 */
 export type TwinAnchorRowSlot = TwinValueRowSlot
 
 /**
- * 数组绑定第 index 行、第 sub 个子槽的 fieldKey。
- * ⚠ index 是 `normalizeTwinConfig` **输出**里的文档序：派生绑定行与缝合读值必须喂
- * 同一份归一化结果，喂原始配置会因为脏条目被丢弃而让其后每一行整体错位一格。
- * @param slotKey 数组槽键
+ * 构造数组绑定行指定子槽的字段键。
+ * @param slotKey 数组绑定槽键
  * @param index 归一化后的文档序下标
- * @param sub 行内子槽
+ * @param sub 行内子槽名
  */
 export function arrayRowFieldKey(
   slotKey: string,
@@ -66,62 +46,79 @@ export function arrayRowFieldKey(
 }
 
 /**
- * 配了状态染色的部件里第 index 个的 fieldKey。
- * ⚠ 行号是**配了染色的部件**之间的序号，不是 `config.parts` 的下标：
- * 两者混用会让「给中间某个部件关掉染色」把它之后每一行都改喂前一个部件。
+ * 构造部件状态染色绑定行的字段键。
+ * @param index 染色部件序号
  */
 export function partRowFieldKey(index: number): string {
   return arrayRowFieldKey(TWIN_PART_BINDING_KEY, index, 'value')
 }
 
-/** 配置状态效果的部件里第 index 个的 fieldKey。 */
+/**
+ * 构造部件状态效果绑定行的字段键。
+ * @param index 效果部件序号
+ */
 export function partEffectRowFieldKey(index: number): string {
   return arrayRowFieldKey(TWIN_PART_EFFECT_BINDING_KEY, index, 'value')
 }
 
-/** 第 index 个锚点读数的 fieldKey。 */
+/**
+ * 构造锚点读数绑定行的字段键。
+ * @param index 锚点序号
+ */
 export function anchorRowFieldKey(index: number): string {
   return arrayRowFieldKey(TWIN_ANCHOR_BINDING_KEY, index, 'value')
 }
 
-/** 扁平化后第 index 个信息牌字段的 fieldKey。 */
+/**
+ * 构造信息牌字段绑定行的字段键。
+ * @param index 扁平化后的字段序号
+ */
 export function panelRowFieldKey(index: number): string {
   return arrayRowFieldKey(TWIN_PANEL_BINDING_KEY, index, 'value')
 }
 
-/** 第 index 个箭头读数的 fieldKey。 */
+/**
+ * 构造箭头读数绑定行的字段键。
+ * @param index 箭头序号
+ */
 export function arrowRowFieldKey(index: number): string {
   return arrayRowFieldKey(TWIN_ARROW_BINDING_KEY, index, 'value')
 }
 
-/** 第 index 条能量流某个子槽的 fieldKey。 */
+/**
+ * 构造能量流绑定行的字段键。
+ * @param index 能量流序号
+ * @param sub 行内子槽名
+ */
 export function flowRowFieldKey(index: number, sub: TwinFlowRowSlot): string {
   return arrayRowFieldKey(TWIN_FLOW_BINDING_KEY, index, sub)
 }
 
-/** 扁平化后第 index 个部件详情字段的 fieldKey。 */
+/**
+ * 构造部件详情字段绑定行的字段键。
+ * @param index 扁平化后的详情字段序号
+ */
 export function partFieldRowFieldKey(index: number): string {
   return arrayRowFieldKey(TWIN_PART_FIELD_BINDING_KEY, index, 'value')
 }
 
-/** 第 index 条动画控制读数的 fieldKey。 */
+/**
+ * 构造动画控制绑定行的字段键。
+ * @param index 动画控制序号
+ */
 export function animationRowFieldKey(index: number): string {
   return arrayRowFieldKey(TWIN_ANIMATION_BINDING_KEY, index, 'value')
 }
 
-/** 第 index 个模型特效变量的 fieldKey。 */
+/**
+ * 构造模型特效变量绑定行的字段键。
+ * @param index 特效变量序号
+ */
 export function modelEffectRowFieldKey(index: number): string {
   return arrayRowFieldKey(TWIN_MODEL_EFFECT_BINDING_KEY, index, 'value')
 }
 
-/**
- * twin-view 模块声明的绑定槽。
- * ⚠ 模块 manifest 直接摊开它，不许再抄一份键名：槽键在清单与缝合两处各写一遍时，
- * 拼错的那一份既不报错也永远取不到值。
- *
- * ⚠ 这里只许登记**渲染层真正消费的槽**：没有图元就摆槽位，用户绑完点位看到的
- * 是「绑了没反应」，那比缺一个功能更难查。加槽必须与渲染层同一轮落地。
- */
+// 孪生视图模块声明的绑定槽清单
 export const TWIN_VIEW_BINDINGS: readonly BindingSpec[] = [
   {
     key: TWIN_ANIMATION_BINDING_KEY,

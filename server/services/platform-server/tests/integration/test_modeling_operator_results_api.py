@@ -17,13 +17,14 @@ from platform_server.apps.modeling.operators.hvac_source import STARTUP_SOURCE
 
 pytestmark = pytest.mark.requires_postgres
 
-PREFIX = "/api/v1/platform/modeling-runs"
-SAMPLE_KEY = "a" * 64
-DATA_MARKER = "fixture-raw-row"
-ERROR_MARKER = "fixture-traceback"
+PREFIX = "/api/v1/platform/modeling-runs"  # 运行接口路径前缀
+SAMPLE_KEY = "a" * 64  # 评测样本哈希标识
+DATA_MARKER = "fixture-raw-row"  # 原始数据防泄露标记
+ERROR_MARKER = "fixture-traceback"  # 错误栈防泄露标记
 
 
 def _graph(*codes: str) -> dict[str, object]:
+    """按给定算子编码列表构建最小测试图。Args: codes。"""
     return {
         "format_version": "1.0",
         "nodes": [
@@ -37,6 +38,7 @@ def _graph(*codes: str) -> dict[str, object]:
 async def _seed_run(
     session: AsyncSession, graph: dict[str, object], *, status: str
 ) -> ModelingRun:
+    """写入包含指定图快照与状态的测试运行记录。Args: session, graph, status。"""
     pipeline = ModelingPipeline(
         code="research-opt",
         name="测试工作流",
@@ -57,6 +59,7 @@ async def _seed_run(
 
 
 def _sample_steps(run_id: uuid.UUID) -> tuple[ModelingNodeRun, ...]:
+    """构造覆盖成功、失败与跳过状态的节点运行记录。Args: run_id。"""
     return (
         ModelingNodeRun(
             run_id=run_id,
@@ -107,6 +110,10 @@ def _sample_steps(run_id: uuid.UUID) -> tuple[ModelingNodeRun, ...]:
 async def test_all_snapshot_steps_are_present_without_raw_rows(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证结果接口返回全量快照步骤且不泄露原始行与堆栈。
+
+    Args: app_client, db_session。
+    """
     run = await _seed_run(
         db_session,
         _graph("ledger_source", "regression_metrics", *("describe_stats",) * 6),
@@ -144,6 +151,10 @@ async def test_all_snapshot_steps_are_present_without_raw_rows(
 async def test_pending_steps_still_require_hvac_result_permission(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
+    """验证待执行运行仍校验空调数据结果权限。
+
+    Args: app_client, db_session, sign。
+    """
     run = await _seed_run(
         db_session, _graph(STARTUP_SOURCE, "describe_stats"), status="pending"
     )

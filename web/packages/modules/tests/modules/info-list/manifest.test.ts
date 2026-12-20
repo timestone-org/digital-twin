@@ -1,8 +1,5 @@
 /**
- * @fileoverview 守信息列表清单的声明：字段预算（顶层 35 / 行内 10）、每个簇都有
- * 整块缺省且子键顺序就是预设的基准、刻意没有缺省的那几个量程键、没有第三层容器
- * 字段、十一个绑定子槽逐字对上、`status` 子槽刻意不带 enumMap、四档状态由模块自己
- * 交代。这几类错法 typecheck 与 lint 双双放行，表现只是「这一项永远没反应」。
+ * @fileoverview 验证 info-list 清单声明的字段预算、默认值、条件显示、跨字段校验、绑定槽与预览数据契约。
  */
 import type { BindingSpec, ConfigField } from '@dt/contracts'
 import { describe, expect, it } from 'vitest'
@@ -14,17 +11,27 @@ import {
   LIST_SLOT_KEY,
 } from '../../../src/modules/info-list/rows'
 
-const SCHEMA = manifest.configSchema
-const TOP_KEYS = new Set(SCHEMA.map((field) => field.key))
+const SCHEMA = manifest.configSchema // 清单配置字段列表
+const TOP_KEYS = new Set(SCHEMA.map((field) => field.key)) // 顶层字段键集合
 
+/**
+ * 按键名查找顶层配置字段定义。
+ * @param key 顶层字段键名
+ */
 function field(key: string): ConfigField | undefined {
   return SCHEMA.find((item) => item.key === key)
 }
 
+/** 获取列表项子字段定义列表。 */
 function itemFields(): readonly ConfigField[] {
   return field(LIST_ITEMS_KEY)?.itemSchema ?? []
 }
 
+/**
+ * 在指定父字段下查找子字段定义。
+ * @param parent 父字段键名
+ * @param key 子字段键名
+ */
 function subField(parent: string, key: string): ConfigField | undefined {
   const owner = field(parent)
   return [...(owner?.fields ?? []), ...(owner?.itemSchema ?? [])].find(
@@ -32,17 +39,26 @@ function subField(parent: string, key: string): ConfigField | undefined {
   )
 }
 
+/** 获取所有对象类型的顶层字段。 */
 function objectFields(): readonly ConfigField[] {
   return SCHEMA.filter((item) => item.type === 'object')
 }
 
+/**
+ * 提取默认值对象的所有键名。
+ * @param value 默认值对象
+ */
 function defaultKeys(value: unknown): string[] {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? Object.keys(value)
     : []
 }
 
-/** 每个「自己还带子容器」的字段所在的层级；面板从 0 起算，每下一层 +1。 */
+/**
+ * 递归收集包含子容器的字段所在嵌套深度。
+ * @param fields 待扫描的配置字段列表
+ * @param depth 当前嵌套层级
+ */
 function containerDepths(fields: readonly ConfigField[], depth = 0): number[] {
   return fields.flatMap((item) => {
     const children = item.fields ?? item.itemSchema
@@ -51,23 +67,25 @@ function containerDepths(fields: readonly ConfigField[], depth = 0): number[] {
   })
 }
 
+/** 获取清单声明的首个数据绑定槽。 */
 function slot(): BindingSpec | undefined {
   return manifest.bindings[0]
 }
 
+/** 验证清单基础身份、内容键、尺寸与状态自治声明。 */
 describe('信息列表清单的身份', () => {
+  /** 验证模块类型、展示名、分类、图标与卡片外壳配置。 */
   it('是数据类的多点位展示模块，吃平台那套统一卡片外观', () => {
     expect(manifest.type).toBe('info-list')
     expect(manifest.displayName).toBe('信息列表')
     expect(manifest.category).toBe('数据')
     expect(manifest.icon).toBe('table')
-    // 缺省就是 card：自绘标题条的模块才需要声明，声明了反而画出两层框
     expect(manifest.chrome).toBeUndefined()
     expect(manifest.chromeConfigurable).toBeUndefined()
-    // 标题栏交给 ModulePanel，四十个外观键一个都不挑
     expect(manifest.unsupportedChromeKeys).toBeUndefined()
   })
 
+  /** 验证清单声明的内容键列表。 */
   it('告警判据、筛选、排序、迟滞与时刻策略都属于内容', () => {
     expect(manifest.contentKeys).toEqual([
       'title',
@@ -90,6 +108,7 @@ describe('信息列表清单的身份', () => {
     ])
   })
 
+  /** 验证默认尺寸与最小尺寸配置。 */
   it('默认尺寸摆得下一屏行，最小尺寸仍留得住一行', () => {
     expect(manifest.defaultSize).toEqual({
       width: 360,
@@ -99,22 +118,24 @@ describe('信息列表清单的身份', () => {
     })
   })
 
+  /** 验证状态自治展示与行点击联动能力声明。 */
   it('逐行自己交代取数状态，并按行上抛联动值', () => {
-    // ⚠ 不开的话，十行里坏掉一行会让整块被浮层盖住，另外九行一个都看不见
     expect(manifest.ownsStatusDisplay).toBe(true)
     expect(manifest.emitsInteractions).toBe(true)
     expect(manifest.hostClickable).toBe(true)
-    // 缺省就是 ['click']，声明一遍只会多一处要同步的地方
     expect(manifest.interactionEvents).toBeUndefined()
   })
 })
 
+/** 验证顶层与行内字段数量、唯一性及嵌套深度约束。 */
 describe('信息列表的字段预算', () => {
+  /** 验证顶层包含 35 个唯一键名字段。 */
   it('顶层三十五个字段，键唯一', () => {
     expect(SCHEMA).toHaveLength(35)
     expect(TOP_KEYS.size).toBe(35)
   })
 
+  /** 验证行内包含十个唯一键名字段。 */
   it('行内十个字段，键唯一', () => {
     const keys = itemFields().map((item) => item.key)
 
@@ -133,6 +154,7 @@ describe('信息列表的字段预算', () => {
     expect(new Set(keys).size).toBe(keys.length)
   })
 
+  /** 验证字段定义中不存在第三层容器嵌套。 */
   it('没有第三层容器字段——真降级时面板只是悄悄换成一个 JSON 文本框', () => {
     const depths = containerDepths(SCHEMA)
 
@@ -140,6 +162,7 @@ describe('信息列表的字段预算', () => {
     expect(depths.filter((depth) => depth >= 3)).toEqual([])
   })
 
+  /** 验证行首图标字段定义不含非法扩展键。 */
   it('图标字段只写 type，不写契约里没有的 assetKind', () => {
     expect(subField(LIST_ITEMS_KEY, 'icon')).toEqual({
       key: 'icon',
@@ -152,7 +175,9 @@ describe('信息列表的字段预算', () => {
   })
 })
 
+/** 验证清单字段默认值完整性与枚举一致性。 */
 describe('信息列表的缺省', () => {
+  /** 验证所有顶层字段均声明默认值。 */
   it('每个顶层字段都有缺省，摊得出一份完整配置', () => {
     const missing = SCHEMA.filter((item) => item.default === undefined).map(
       (item) => item.key,
@@ -161,6 +186,7 @@ describe('信息列表的缺省', () => {
     expect(missing).toEqual([])
   })
 
+  /** 验证行内仅量程字段不设整块默认值。 */
   it('行内除量程外都有缺省', () => {
     const missing = itemFields()
       .filter((item) => item.default === undefined)
@@ -169,6 +195,7 @@ describe('信息列表的缺省', () => {
     expect(missing).toEqual(['range'])
   })
 
+  /** 验证量程三个子键不提供默认值。 */
   it('量程的三个子键刻意没有缺省——留空是「不判」，给 0 就与真实 0 分不开', () => {
     const range = subField(LIST_ITEMS_KEY, 'range')
     const bounds = (range?.fields ?? []).map((item) => ({
@@ -183,6 +210,7 @@ describe('信息列表的缺省', () => {
     ])
   })
 
+  /** 验证对象字段默认值键集合与子字段定义顺序一致。 */
   it('每个簇都有整块缺省，键集合与子字段逐字相同（含顺序）', () => {
     const drift = objectFields()
       .map((item) => ({
@@ -202,6 +230,7 @@ describe('信息列表的缺省', () => {
     expect(drift).toEqual([])
   })
 
+  /** 验证进度条配置对象包含完整的十一个子键顺序。 */
   it('进度条那一簇十一个子键，两条条共享样式、只有选源与前缀各一套', () => {
     expect(defaultKeys(field('meter')?.default)).toEqual([
       'kind',
@@ -218,6 +247,7 @@ describe('信息列表的缺省', () => {
     ])
   })
 
+  /** 验证枚举字段默认值均在自身选项列表中。 */
   it('每个枚举字段的缺省都落在自己的选项里', () => {
     const stray = [...SCHEMA, ...objectFields().flatMap((f) => f.fields ?? [])]
       .filter((item) => item.type === 'enum')
@@ -230,6 +260,7 @@ describe('信息列表的缺省', () => {
     expect(stray).toEqual([])
   })
 
+  /** 验证枚举字段均包含非空且无重复的选项值。 */
   it('每个枚举字段都真给了选项，且取值不重复', () => {
     const broken = SCHEMA.filter((item) => item.type === 'enum')
       .map((item) => (item.options ?? []).map((option) => option.value))
@@ -242,19 +273,23 @@ describe('信息列表的缺省', () => {
   })
 })
 
+/** 验证字段条件显示规则与文案说明。 */
 describe('信息列表的条件显示', () => {
+  /** 验证历史档值 lift 的界面展示标签准确。 */
   it('历史档值 lift 的界面名称描述实际辉光反馈，不宣称存在位移', () => {
     expect(LIST_HOVERS.find((item) => item.value === 'lift')?.label).toBe(
       '辉光高亮',
     )
   })
 
+  /** 验证表头字段仅在三列布局下可见。 */
   it('表头只在三列表那一档露出来', () => {
     expect(field('columnHeader')).toMatchObject({
       when: { key: 'rowLayout', in: ['columns'] },
     })
   })
 
+  /** 验证各布局与功能子项的条件显示规则。 */
   it('行结构、分组、徽章、进度与筛选细项只在生效时显示', () => {
     expect(field('rowLines')).toMatchObject({
       when: { key: 'rowLayout', in: ['stack'] },
@@ -288,6 +323,7 @@ describe('信息列表的条件显示', () => {
     expect(field('timeSource')?.when).toBeUndefined()
   })
 
+  /** 验证顶层条件显示引用的同级键真实存在。 */
   it('每条条件显示都指着一个真存在的同级字段', () => {
     const dangling = SCHEMA.filter((item) => item.when !== undefined)
       .filter((item) => !TOP_KEYS.has(item.when?.key ?? ''))
@@ -296,6 +332,7 @@ describe('信息列表的条件显示', () => {
     expect(dangling).toEqual([])
   })
 
+  /** 验证行内条件显示引用在其声明作用域内有效。 */
   it('行内条件按声明的作用域读取，分组名只在分段和页签模式提供', () => {
     const keys = new Set(itemFields().map((item) => item.key))
     for (const item of itemFields()) {
@@ -312,7 +349,9 @@ describe('信息列表的条件显示', () => {
   })
 })
 
+/** 验证清单跨字段配置校验规则。 */
 describe('信息列表的跨字段校验', () => {
+  /** 验证规则判副读数时禁止选择文本来源。 */
   it('规则判副读数时拒绝文本来源，避免规则永久无法命中', () => {
     expect(
       manifest.validateConfig?.({ alarmOn: 'sub', subSource: 'text' }),
@@ -325,11 +364,13 @@ describe('信息列表的跨字段校验', () => {
     ).toEqual([])
   })
 
+  /** 验证副读数目标值来源帮助文案提示配置要求。 */
   it('行内目标值来源明确提示每行必须配置目标值', () => {
     expect(field('subSource')?.help).toContain('每行')
     expect(field('subSource')?.help).toContain('目标值')
   })
 
+  /** 验证告警起始时刻仅允许用于命中或告警筛选模式。 */
   it('告警起始时刻只允许用于命中或告警筛选，并在字段帮助中明示', () => {
     expect(
       manifest.validateConfig?.({
@@ -355,16 +396,18 @@ describe('信息列表的跨字段校验', () => {
   })
 })
 
+/** 验证列表数组绑定槽及子槽定义契约。 */
 describe('信息列表的绑定槽', () => {
+  /** 验证单一实体固定数组绑定槽定义。 */
   it('只有一个数组槽，行钉在配置里的行上', () => {
     expect(manifest.bindings).toHaveLength(1)
     expect(slot()?.key).toBe(LIST_SLOT_KEY)
     expect(slot()?.dataType).toBe('number')
     expect(slot()?.isArray).toBe(true)
-    // ⚠ 漏了它，服务端会套「索引连续且从 0 起」，「配了十行只绑第二个」直接存不下去
     expect(slot()?.isEntityPinned).toBe(true)
   })
 
+  /** 验证十一个绑定子槽的键名与顺序。 */
   it('十一个子槽逐字对上：一个主读数 + 三个副读数 + 状态 + 三段文本 + 三个扩展', () => {
     expect((slot()?.arrayFields ?? []).map((item) => item.key)).toEqual([
       'value',
@@ -381,27 +424,28 @@ describe('信息列表的绑定槽', () => {
     ])
   })
 
+  /** 验证状态子槽为数值类型且未声明 enumMap。 */
   it('状态子槽刻意是数值且不带 enumMap', () => {
     const status = (slot()?.arrayFields ?? []).find(
       (item) => item.key === 'status',
     )
 
-    // ⚠ 声明了 enumMap，求值层会真的把数值换成映射值，而本仓契约把它定义成
-    //   「数值 → 中文文案」：设备状态会落到 unknown，全屏徽章集体变灰且不报错
     expect(status?.enumMap).toBeUndefined()
     expect(status?.dataType).toBe('number')
   })
 
+  /** 验证绑定槽及全部子槽均非必填且非时序槽。 */
   it('一个子槽都不必绑，也一个都不是时序槽', () => {
     const specs = [...manifest.bindings, ...(slot()?.arrayFields ?? [])]
 
-    // ⚠ 给了 isRequired 会让整块被判 unbound 并盖上浮层，逐行四档白画
     expect(specs.filter((item) => item.isRequired !== undefined)).toEqual([])
     expect(specs.filter((item) => item.isTimeSeries !== undefined)).toEqual([])
   })
 })
 
+/** 验证清单派生的绑点行数与行标签。 */
 describe('信息列表派生的绑点行', () => {
+  /** 验证派生行数随配置条目数量变化且空配置返回 0。 */
   it('行数跟着配置里的行走，一行都没有时给的是 0 而不是漏掉这个键', () => {
     expect(manifest.bindingRowCounts?.({})).toEqual({ [LIST_SLOT_KEY]: 0 })
     expect(
@@ -411,6 +455,7 @@ describe('信息列表派生的绑点行', () => {
     ).toEqual({ [LIST_SLOT_KEY]: 2 })
   })
 
+  /** 验证派生行标签使用首子槽键名并携带标题与标识。 */
   it('行名挂在这一行第一个子槽的 fieldKey 上，并带一份可核对的标识', () => {
     const labels = manifest.bindingRowLabels?.({
       [LIST_ITEMS_KEY]: [{ label: '出水温度', emitValue: 'out-temp' }],
@@ -424,7 +469,9 @@ describe('信息列表派生的绑点行', () => {
   })
 })
 
+/** 验证画布预览配置与演示数据一致性。 */
 describe('信息列表的画布预览', () => {
+  /** 验证预览仅包含合法键且示例行数与读数长度相等。 */
   it('预览只提清单里有的键，且演示行数与演示读数对得上', () => {
     const config = manifest.preview?.config ?? {}
     const values = manifest.preview?.values ?? {}

@@ -1,4 +1,4 @@
-"""路由规则数据访问。"""
+"""提供路由鉴权规则的数据访问能力。"""
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,12 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth_server.apps.auth.models import RouteRule
 from lib.db import LIKE_ESCAPE, CrudBase, escape_like
 
-SORTABLE = {
+SORTABLE = {  # 可排序字段
     "priority": RouteRule.priority,
     "path_pattern": RouteRule.path_pattern,
     "created_at": RouteRule.created_at,
 }
-DEFAULT_ORDER = (
+DEFAULT_ORDER = (  # 默认排序规则
     RouteRule.priority.desc(),
     RouteRule.path_pattern.asc(),
     RouteRule.http_method.asc(),
@@ -19,16 +19,16 @@ DEFAULT_ORDER = (
 
 
 class RouteRuleCrud(CrudBase[RouteRule]):
-    """`auth_route_rules` 的数据访问。"""
+    """管理路由鉴权规则数据访问。"""
 
     def __init__(self) -> None:
+        """初始化路由鉴权规则数据访问对象。"""
         super().__init__(RouteRule)
 
     async def list_enabled(self, session: AsyncSession) -> list[RouteRule]:
-        """取全部启用规则，按判定顺序排好。
+        """按匹配优先级顺序查询全部已启用路由规则。
 
-        排序键必须是全序：priority 降 → 模式长度降 → 模式升 → 方法升，
-        否则同 priority 下的命中结果依赖数据库返回顺序。
+        Args: session。
         """
         result = await session.execute(
             select(RouteRule)
@@ -45,7 +45,7 @@ class RouteRuleCrud(CrudBase[RouteRule]):
     async def get_by_key(
         self, session: AsyncSession, *, path_pattern: str, method: str
     ) -> RouteRule | None:
-        """按 `(path_pattern, http_method)` 唯一键取规则。
+        """按路径模式与 HTTP 方法查询路由规则。
 
         Args: session, path_pattern, method。
         """
@@ -61,7 +61,7 @@ class RouteRuleCrud(CrudBase[RouteRule]):
     def build_query(
         *, keyword: str | None, is_enabled: bool | None
     ) -> Select[tuple[RouteRule]]:
-        """按白名单条件构造列表查询。
+        """按筛选条件构造路由规则列表查询。
 
         Args: keyword, is_enabled。
         """

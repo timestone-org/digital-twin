@@ -1,20 +1,5 @@
 /**
- * @fileoverview 配置那一半的客户端工具：读当前配置、往数组字段里加减项、
- * 交出卡片外观的键词汇表。
- *
- * ⚠ **读得到才写得对。** 配置是一只自由袋子，模块清单只说得出「有哪些键」，
- * 说不出「这个画布节点此刻配成什么样」。没有读的那一步，助手往 `items` 里
- * 加一个指标只能整份重写——而重写会把用户已经调好的单位、阈值、小数位
- * 一次冲掉，且画面上看着像「加成功了」。
- *
- * ⚠ 加数组项要按 `itemSchema` 填**默认值**再覆盖。只写用户提到的那两格的话，
- * 缺的那些在渲染侧落回 `undefined`，表现是新指标那一格什么都不显示。
- *
- * ⚠ 外观键的真源在前端契约（`CHROME_KEYS`），服务端的模块目录里没有这一段。
- * 所以它只能是个客户端工具——服务端答不出这个问题。
- *
- * ⚠ 套一整套观感也只能在这一侧：一套外壳 40 个键，逐键调 `set_config` 就是 40 次
- * 工具调用，中途被上下文截断的话画面停在半套样式上——而半套样式看着像「配错了」。
+ * @fileoverview 大屏编辑器助手工作面的配置工具，支持读取配置、增删数组项、查询外观键及批量套用样式。
  */
 import { assertConfigRemovalSafe } from '@/features/ai/configBindings'
 import {
@@ -35,7 +20,7 @@ import { readConfigAt } from '@/features/dashboard/configPath'
 import type { SurfaceSnapshot } from '@/features/ai/surfaces'
 import type { EditorSurfaceDeps } from './aiSurfaceTypes'
 
-/** 这一半实现了哪些工具。⚠ 与技能清单里声明的名字逐字相同。 */
+// 配置工具名清单
 export const CONFIG_TOOLS = [
   'dashboard.read_config',
   'dashboard.add_config_item',
@@ -44,10 +29,13 @@ export const CONFIG_TOOLS = [
   'dashboard.apply_style',
 ] as const
 
-/** 模块级卡片外观住在配置袋子的这一段。 */
-const CARD_STYLE = '__cardStyle'
+const CARD_STYLE = '__cardStyle' // 模块级卡片外观配置键
 
-/** 跑一个配置工具；认不出名字给 null，由调用方接着往下问。 */
+/**
+ * 执行配置相关工具调用，未识别工具名时返回 null。
+ * @param deps 编辑器状态与动作依赖
+ * @param call 工具调用请求
+ */
 export function runConfig(
   deps: EditorSurfaceDeps,
   call: AssistantToolCall,
@@ -61,13 +49,9 @@ export function runConfig(
 }
 
 /**
- * 把一整套观感一次写到节点上：外壳**整袋替换**、内芯浅合并，一次调用一步撤销。
- *
- * ⚠ 外壳整袋换而不是逐键合并：逐键合并会留残留——上一套设过
- * `titleRule: 'hatch'`、新样式没提这个键，合并后斜纹带还在，用户看到的是
- * 「换了样式但没换干净」。
- * ⚠ 内芯逐键校验：一个模块的观感键写到另一个模块上，既不报错也不生效。
- * 这里把这类静默失效翻成一句能读的错——模型看不见画布，它只有响应。
+ * 批量套用目标节点的外观外壳与模块观感配置。
+ * @param deps 编辑器状态与动作依赖
+ * @param call 工具调用请求
  */
 function applyStyle(
   deps: EditorSurfaceDeps,
@@ -113,8 +97,6 @@ function applyStyle(
   }
   const next: Record<string, unknown> = { ...node.configJson, ...config }
   validateModuleConfig(manifest, next)
-  // 空袋子按「删键」处理：外壳的语义是「键不存在 = 没设置」，留一只空对象
-  // 与删掉它同义，但会让下次读配置时多出一段说不清的噪声
   if (Object.keys(chrome).length === 0) delete next[CARD_STYLE]
   else next[CARD_STYLE] = chrome
   deps.editor.select(node.id)
@@ -130,7 +112,11 @@ function applyStyle(
   }
 }
 
-/** 一个画布节点此刻配成什么样，外加它吃不吃统一外观。 */
+/**
+ * 读取目标节点当前配置、卡片外观及外观支持情况。
+ * @param deps 编辑器状态依赖
+ * @param call 工具调用请求
+ */
 function readConfig(
   deps: EditorSurfaceDeps,
   call: AssistantToolCall,
@@ -155,9 +141,9 @@ function readConfig(
 }
 
 /**
- * 往一个数组配置字段末尾加一项。
- * ⚠ 一次 apply 一笔：用户按一次 Ctrl+Z 应当把这一整项退回去，
- * 而不是退回半项。
+ * 向目标节点的数组配置字段末尾追加一项。
+ * @param deps 编辑器状态与动作依赖
+ * @param call 工具调用请求
  */
 function addItem(
   deps: EditorSurfaceDeps,
@@ -186,7 +172,11 @@ function addItem(
   }
 }
 
-/** 删掉数组配置字段里的一项。 */
+/**
+ * 从目标节点的数组配置字段删除指定索引项。
+ * @param deps 编辑器状态与动作依赖
+ * @param call 工具调用请求
+ */
 function dropItem(
   deps: EditorSurfaceDeps,
   call: AssistantToolCall,
@@ -215,17 +205,14 @@ function dropItem(
     node_id: node.id,
     field: field.key,
     removed_index: index,
-    // ⚠ 必须说出来：行与项一一对应，删中间一项之后每一行都改喂前一项
     note: '已删除配置项；用 dashboard.read_bindings 核对剩余实体与绑定。',
   }
 }
 
 /**
- * 面板上那一行的说明：中文名、所属分组、留空时的平台现值。
- * ⚠ 真源是右栏那份字段表，不另抄一份中文名：抄一份就一定漂成
- * 「面板叫这个名、助手叫那个名」，而用户说的是面板上的那个。
- * @param field 一条外观字段声明
- * @param group 它在面板上归哪一组
+ * 将外观字段声明转换为面板说明项。
+ * @param field 外观字段声明
+ * @param group 字段所属分组名称
  */
 function docOf(field: CardField, group: string): [string, SurfaceSnapshot] {
   return [
@@ -233,7 +220,6 @@ function docOf(field: CardField, group: string): [string, SurfaceSnapshot] {
     {
       label: field.label,
       group,
-      // 留空时渲染成什么样；开关类的平台现值是「开」，其余写在占位符里
       platform_default:
         field.placeholder ?? (field.defaultOn === true ? '开' : undefined),
       hint: field.hint,
@@ -243,7 +229,7 @@ function docOf(field: CardField, group: string): [string, SurfaceSnapshot] {
   ]
 }
 
-/** 键 → 面板上那一行。 */
+// 外观键到面板说明项的映射表
 const CHROME_DOCS = new Map<string, SurfaceSnapshot>([
   ...CARD_COMMON_FIELDS.map((field) => docOf(field, '常用')),
   ...CARD_FIELD_GROUPS.flatMap((group) =>
@@ -251,12 +237,7 @@ const CHROME_DOCS = new Map<string, SurfaceSnapshot>([
   ),
 ])
 
-/**
- * 卡片外观的全部可用键，带上面板里的中文名与分组。
- * ⚠ 真源在前端契约，服务端答不出这个问题。
- * ⚠ 中文名必须给：用户说的是「毛玻璃」「呼吸描边」「竖条」，而键名是
- * `backdropBlur` / `borderPulse` / `titleBarWidth`，光看键名对不上。
- */
+/** 返回卡片外观可用键清单及其面板中文名、分组和默认值说明。 */
 function chromeKeys(): SurfaceSnapshot {
   return {
     keys: CHROME_KEYS.map((spec) => ({
@@ -265,7 +246,6 @@ function chromeKeys(): SurfaceSnapshot {
       values: 'values' in spec ? spec.values : undefined,
       ...(CHROME_DOCS.get(spec.key) ?? {}),
     })),
-    // 裸渲染壳（清单里 chrome: 'bare'）压根没有卡片框，这几个键落不到任何地方
     bare_ignores: [...BARE_HIDDEN_KEYS],
     note:
       '单个节点写在 set_config 的 `["__cardStyle","<键>"]` 路径上，' +
@@ -277,16 +257,21 @@ function chromeKeys(): SurfaceSnapshot {
   }
 }
 
+/**
+ * 选中目标节点并写入校验后的数组配置字段值。
+ * @param deps 编辑器状态与动作依赖
+ * @param nodeId 目标节点 ID
+ * @param key 配置字段键名
+ * @param rows 写入后的数组项列表
+ */
 function write(
   deps: EditorSurfaceDeps,
   nodeId: string,
   key: string,
   rows: readonly unknown[],
 ): void {
-  // 先选中：动作层按选中项写，而用户也要看见助手在动哪一个
   deps.editor.select(nodeId)
   deps.editor.flush()
-  // 不连续：这一步就是完整的一笔，用户一次 Ctrl+Z 应当整个退回
   const node = deps.editor.nodes.value.find((one) => one.id === nodeId)
   if (node !== undefined)
     validateModuleConfig(deps.getManifest(node.moduleType), {
@@ -296,7 +281,12 @@ function write(
   deps.actions.changeConfig([key], rows, false)
 }
 
-/** 认领那个数组字段；不是数组就直说，不要硬写。 */
+/**
+ * 解析并校验调用参数指定的数组配置字段声明。
+ * @param deps 编辑器状态依赖
+ * @param call 工具调用请求
+ * @param moduleType 节点模块类型
+ */
 function arrayFieldOf(
   deps: EditorSurfaceDeps,
   call: AssistantToolCall,
@@ -314,6 +304,11 @@ function arrayFieldOf(
   return field
 }
 
+/**
+ * 读取指定数组配置字段当前的项列表副本。
+ * @param config 节点配置对象
+ * @param field 数组配置字段声明
+ */
 function rowsOf(
   config: Record<string, unknown>,
   field: ConfigField,
@@ -324,6 +319,11 @@ function rowsOf(
   return [...rows]
 }
 
+/**
+ * 根据调用参数查找目标画布节点。
+ * @param deps 编辑器状态依赖
+ * @param call 工具调用请求
+ */
 function nodeOf(deps: EditorSurfaceDeps, call: AssistantToolCall) {
   const nodeId = textArg(call, 'node_id')
   const node = deps.editor.nodes.value.find((one) => one.id === nodeId)
@@ -331,6 +331,11 @@ function nodeOf(deps: EditorSurfaceDeps, call: AssistantToolCall) {
   return node
 }
 
+/**
+ * 读取可选的对象参数，缺失或类型不匹配时返回空对象。
+ * @param call 工具调用请求
+ * @param name 参数名称
+ */
 function objectArg(
   call: AssistantToolCall,
   name: string,
@@ -342,6 +347,11 @@ function objectArg(
   return { ...given }
 }
 
+/**
+ * 读取必填的整数参数。
+ * @param call 工具调用请求
+ * @param name 参数名称
+ */
 function intArg(call: AssistantToolCall, name: string): number {
   const given = call.arguments[name]
   if (typeof given !== 'number' || !Number.isInteger(given)) {
@@ -350,6 +360,11 @@ function intArg(call: AssistantToolCall, name: string): number {
   return given
 }
 
+/**
+ * 读取必填的非空字符串参数。
+ * @param call 工具调用请求
+ * @param name 参数名称
+ */
 function textArg(call: AssistantToolCall, name: string): string {
   const given = call.arguments[name]
   if (typeof given !== 'string' || given === '') {

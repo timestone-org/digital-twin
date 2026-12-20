@@ -1,15 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 多选之后的批量摆位：六档对齐与两档等间距。收整份配置，产出整份新配置
- * 往上抛，本组件一处都不碰文档态与撤销栈。
- *
- * ⚠ 算术全在 `nodeOps` / `markOps` 那两支里，本层一个坐标都不算：对齐的基准是选中集
- * **自己的外接盒**（不是画布），在这里另写一份的表现是「按钮对出来的位置与方向键挪出来
- * 的对不齐」，而两处单看都对。
- * ⚠ 连线那一类整个不摆：连线的两端认的是节点与端口，挪线本身没有意义——摆出一排
- * 按不动的键，用户只会以为是坏了。
- * ⚠ 等间距要三个起步：两只之间没有「中间」可分，两只时那两枚键禁用而不是藏起来，
- * 否则「为什么少了两个键」得靠猜。
+ * @fileoverview 多选对象的批量排布面板，提供六档对齐与水平、垂直两档等间距分布操作。
  */
 import type { Twin2dConfig, Twin2dNodeStyle } from '@dt/twin2d'
 import { DtIconButton } from '@dt/ui'
@@ -22,29 +13,27 @@ import { alignNodes, distributeNodes } from '../scripts/nodeOps'
 import type { Twin2dAlignEdge, Twin2dDistributeAxis } from '../scripts/nodeOps'
 import { twin2dMergedNodeStyles } from '../scripts/styleOps'
 
-/** 摆得动的两类；连线不在其中。 */
+/** 支持批量排布的实体类别。 */
 type ArrangeKind = 'nodes' | 'marks'
 
 const props = defineProps<{
-  /** 整份配置；改动整份产出往上抛。 */
   config: Twin2dConfig
-  /** 画布上选中的那一批；null = 一个都没选。 */
   pick: Twin2dPick | null
 }>()
 
 const emit = defineEmits<{
-  /** 一次动作改出来的整份新配置，落一帧撤销。 */
   change: [config: Twin2dConfig]
 }>()
 
-/** 等间距最少要几个。 */
-const DISTRIBUTE_MIN = 3
+const DISTRIBUTE_MIN = 3 // 等间距分布所需最少选中数
 
+// 可排布实体类别显示名称
 const KIND_LABELS: Readonly<Record<ArrangeKind, string>> = {
   nodes: '节点',
   marks: '标注',
 }
 
+// 六档对齐操作定义
 const ALIGN_ACTIONS: readonly {
   edge: Twin2dAlignEdge
   label: string
@@ -58,6 +47,7 @@ const ALIGN_ACTIONS: readonly {
   { edge: 'bottom', label: '底对齐', icon: 'align-bottom' },
 ]
 
+// 两档等间距分布操作定义
 const DISTRIBUTE_ACTIONS: readonly {
   axis: Twin2dDistributeAxis
   label: string
@@ -67,7 +57,6 @@ const DISTRIBUTE_ACTIONS: readonly {
   { axis: 'y', label: '垂直等间距', icon: 'distribute-vertical' },
 ]
 
-/** 这一批摆不摆得动；摆不动时整块不画。 */
 const target = computed<{ kind: ArrangeKind; ids: readonly string[] } | null>(
   () => {
     const at = props.pick
@@ -86,11 +75,6 @@ const canDistribute = computed(
   () => (target.value?.ids.length ?? 0) >= DISTRIBUTE_MIN,
 )
 
-/**
- * 节点样式查表；口径与调色板、样式库抽屉同一支（`twin2dMergedNodeStyles`）。
- * ⚠ 必须并上预置库：只喂文档里那几份的话，用预置样式的节点取不到尺寸，于是它的盒
- * 算不出来、这一批对齐时它原地不动，而界面上什么都不说。
- */
 const nodeStyles = computed<ReadonlyMap<string, Twin2dNodeStyle>>(
   () =>
     new Map(
@@ -102,19 +86,16 @@ const nodeStyles = computed<ReadonlyMap<string, Twin2dNodeStyle>>(
 )
 
 /**
- * 抛一份新配置；与原样返回的那一份同引用时什么都不做。
- * ⚠ 按引用判而不是在这里重算一遍判据：两支 ops 拦得住的那几档（不足两个、id 落不到
- * 实处）已经由它们原样返回入参，在这里再判一遍迟早与它们漂开，而漂开的表现是撤销栈里
- * 多出一格什么都没改的空步。
- * @param next 算出来的整份配置
+ * 在配置发生变化时向外提交新配置。
+ * @param next 计算后的整份配置
  */
 function commit(next: Twin2dConfig): void {
   if (next !== props.config) emit('change', next)
 }
 
 /**
- * 对到同一条边上。
- * @param edge 对齐到哪一边
+ * 将当前选中对象按指定边对齐。
+ * @param edge 对齐方向
  */
 function align(edge: Twin2dAlignEdge): void {
   const at = target.value
@@ -127,8 +108,8 @@ function align(edge: Twin2dAlignEdge): void {
 }
 
 /**
- * 沿一条轴摆成等间距。
- * @param axis 沿哪条轴
+ * 将当前选中对象沿指定轴等间距分布。
+ * @param axis 分布轴向
  */
 function distribute(axis: Twin2dDistributeAxis): void {
   const at = target.value

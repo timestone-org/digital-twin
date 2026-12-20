@@ -1,4 +1,4 @@
-"""缩略图读写。事务边界在这一层：crud 不提交，api 不写业务。"""
+"""提供大屏缩略图的查询与保存功能。"""
 
 import uuid
 
@@ -27,10 +27,8 @@ _logger = get_logger("platform.dashboard.thumbnail")
 async def get_thumbnail(
     session: AsyncSession, *, dashboard_id: uuid.UUID
 ) -> ThumbnailOut:
-    """取一张屏的缩略图，没有就 404（前端据此显示占位图）。
+    """获取指定大屏的缩略图。
 
-    ⚠ 查得到就直接回，查不到才再问一次大屏在不在：两种 404 的处置完全不同，
-    「屏还没截过图」要显示占位图，「没这张屏」要把卡片从列表里去掉。
     Args: session, dashboard_id。
     """
     stored = await thumbnail_crud.get(session, dashboard_id)
@@ -43,7 +41,7 @@ async def get_thumbnail(
 async def put_thumbnail(
     session: AsyncSession, *, dashboard_id: uuid.UUID, payload: ThumbnailPutIn
 ) -> ThumbnailOut:
-    """整张替换缩略图。超出体积上限一律 413，不静默截断。
+    """保存或替换指定大屏的缩略图。
 
     Args: session, dashboard_id, payload。
     """
@@ -63,7 +61,7 @@ async def put_thumbnail(
 
 
 def require_within_limit(data: str) -> None:
-    """体积闸。超了 413，不是 422——客户端要据此改小截图再发一次。
+    """校验缩略图数据大小是否超出上限。
 
     Args: data。
     """

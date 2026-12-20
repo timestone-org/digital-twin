@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 装配栏：父件详情弹窗左边那一列，把这台设备拆开的样子摊出来，
- * 点哪一行右边就换成谁的读数。
- *
- * ⚠ 连接轨伸进每一行的那一小段横线用**这个部件此刻的状态色**：层级与状态合用
- * 同一个装置，不再另加一排圆点。没配染色的给发丝色，那是「没取数」不是「正常」。
- * ⚠ 行的次序就是 `partAssembly` 给的文档序，这里只画不排：它与绑点面板上数的
- * 行号是同一个，重排一次就没人对得上了。
- */
+/** @fileoverview 部件装配导航栏组件，按层级展示装配结构与状态色并支持切换当前部件。 */
 import type { TwinAssemblyNode, TwinPartValues } from '@dt/twin-config'
 import { computed, type CSSProperties } from 'vue'
 
@@ -34,6 +26,7 @@ interface RailGuide {
   style: CSSProperties
 }
 
+/** 装配栏单行展示数据。 */
 interface RailRow {
   id: string
   label: string
@@ -42,8 +35,12 @@ interface RailRow {
   guides: RailGuide[]
 }
 
+/**
+ * 生成指定装配节点的连接轨格数据。
+ * @param node 装配节点信息
+ * @param tone 节点状态色值
+ */
 function guidesOf(node: TwinAssemblyNode, tone: string): RailGuide[] {
-  // 顶层也摆一格：它的菱标要与后代的 tick 对齐，少一格就整列错开
   const count = Math.max(node.depth, 1)
   return Array.from({ length: count }, (_, index) => {
     const tip = index === count - 1
@@ -182,15 +179,11 @@ const rows = computed<RailRow[]>(() =>
     }
   }
 
-  // 连接轨：每层一格，格子里一条发丝竖线；末端那一格伸出横 tick，
-  // tick 的颜色就是这个部件此刻的状态色
   &__guide {
     position: relative;
     flex: none;
     width: 14px;
 
-    // ⚠ 不用 `--border-default`：那是 18% 的一层，1px 宽压在深底上基本看不见，
-    //   层级就只剩缩进在表达了
     &::before {
       content: '';
       position: absolute;
@@ -215,7 +208,6 @@ const rows = computed<RailRow[]>(() =>
       bottom: 50%;
     }
 
-    // 顶层没有上一级可连，只留一枚菱标
     &.is-root::before {
       display: none;
     }
@@ -233,8 +225,6 @@ const rows = computed<RailRow[]>(() =>
     }
   }
 
-  // 弹窗窄到左右两栏摆不下时装配栏挪到上面：那时它有整行可用，不再自己滚，
-  // 免得在本来就能滚的弹窗正文里再套一层滚动区
   @container (max-width: 620px) {
     &__list {
       max-height: none;

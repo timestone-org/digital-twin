@@ -1,4 +1,4 @@
-/** @fileoverview 模板建模 SDK 的公共端点、分页和幂等请求契约。 */
+/** @fileoverview 模板建模接口的请求路径、分页与幂等键契约测试。 */
 import { beforeEach, expect, it, vi } from 'vitest'
 import * as api from '@/api/modelingTemplates'
 import { request, requestData } from '@/api/client'
@@ -9,6 +9,7 @@ vi.mock('@/api/client', () => ({
 }))
 beforeEach(() => vi.clearAllMocks())
 
+/** 验证内置模板目录查询参数与空白检索词省略。 */
 it('内置目录在服务端执行分类、关键词和分页，空白检索不发送', async () => {
   const signal = new AbortController().signal
   await api.listBuiltinTemplates(
@@ -32,6 +33,7 @@ it('内置目录在服务端执行分类、关键词和分页，空白检索不�
   })
 })
 
+/** 验证模板、实例与配置读取使用平台前缀与分页参数。 */
 it('读模板、模型和完整配置时使用平台前缀与有界分页', async () => {
   const controller = new AbortController()
   await api.listTemplates({ page: 2, size: 20, q: '能耗' }, controller.signal)
@@ -61,6 +63,7 @@ it('读模板、模型和完整配置时使用平台前缀与有界分页', asyn
   )
 })
 
+/** 验证模板与实例写操作分别携带独立幂等键。 */
 it('创建、整体配置、训练和部署每次携带独立幂等键', async () => {
   await api.publishTemplate({ pipeline_id: 'design-1', name: '模板' })
   await api.setTemplateEnabled('template-1', false)
@@ -101,6 +104,7 @@ it('创建、整体配置、训练和部署每次携带独立幂等键', async (
   })
 })
 
+/** 验证删除模板支持无响应体返回与取消信号透传。 */
 it('删除指定模板的请求允许空成功响应和取消信号', async () => {
   const signal = new AbortController().signal
   await expect(
@@ -116,6 +120,7 @@ it('删除指定模板的请求允许空成功响应和取消信号', async () =
   )
 })
 
+/** 验证读取历史训练配置时传递运行标识与取消信号。 */
 it('读取历史训练配置时带运行 ID，保持只读请求与取消信号', async () => {
   const signal = new AbortController().signal
   await api.getInstanceConfiguration('model-1', signal, 'run-1')
@@ -130,6 +135,7 @@ it('读取历史训练配置时带运行 ID，保持只读请求与取消信号'
   )
 })
 
+/** 验证实例归档筛选、归档与恢复请求的修订号及幂等键。 */
 it('实例归档筛选和归档恢复使用真实修订号与独立幂等键', async () => {
   await api.listInstances({ page: 1, size: 20, archived: 'archived' })
   expect(requestData).toHaveBeenLastCalledWith('/modeling-instances', {

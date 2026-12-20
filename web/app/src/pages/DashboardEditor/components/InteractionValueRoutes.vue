@@ -1,8 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 按值跳转的路由列表：一行一个「控件上抛的值 → 跳到哪张大屏」。
- * ⚠ 永远比不中的两种行必须当场标出来（值留空 / 值与上面某条重复），
- * 不标的话表现是「配了一条怎么点都不去的路由」，而配置本身看着完全正常。
+ * @fileoverview 按值跳转路由列表编辑控件，支持配置匹配值与目标大屏并提示无效或重复项。
  */
 import { computed } from 'vue'
 import type { InteractionNavigateByValueAction } from '@dt/contracts'
@@ -12,6 +10,7 @@ import DashboardRefControl from '@/features/dashboard/controls/DashboardRefContr
 import { useRowKeys } from '@/features/dashboard/rowKeys'
 import { NAVIGATE_TARGET_FIELD } from '../scripts/interactionOptions'
 
+/** 单条按值跳转路由配置。 */
 type ValueRoute = InteractionNavigateByValueAction['routes'][number]
 
 const props = defineProps<{ routes: readonly ValueRoute[] }>()
@@ -20,12 +19,7 @@ const emit = defineEmits<{ update: [routes: ValueRoute[]] }>()
 
 const rowKeys = useRowKeys(() => props.routes.length)
 
-/**
- * 逐行算出「这一条永远不会命中」的两种原因。
- * ⚠ 值重复时只标**后面**那条：命中的是第一条，先来的那条一切正常，
- * 两条都标会让人去改一个没毛病的地方。
- * ⚠ 值留空同样永不命中——没带值的事件本就不跳（联动引擎那条口径）。
- */
+/** 附带行键与校验提示的路由行数据。 */
 const rows = computed(() => {
   const seen = new Set<string>()
   return props.routes.map((route, index) => {
@@ -44,10 +38,15 @@ const rows = computed(() => {
   })
 })
 
+/** 新增一条空路由规则。 */
 function add(): void {
   emit('update', [...props.routes, { value: '', target: '' }])
 }
 
+/**
+ * 删除指定路由规则。
+ * @param key 路由行键
+ */
 function remove(key: string): void {
   const index = rowKeys.indexOf(key)
   if (index < 0) return
@@ -58,6 +57,11 @@ function remove(key: string): void {
   )
 }
 
+/**
+ * 局部更新指定路由规则。
+ * @param key 路由行键
+ * @param change 待更新字段
+ */
 function patch(key: string, change: Partial<ValueRoute>): void {
   const index = rowKeys.indexOf(key)
   if (index < 0) return
@@ -69,11 +73,20 @@ function patch(key: string, change: Partial<ValueRoute>): void {
   )
 }
 
+/**
+ * 更新指定路由的匹配值。
+ * @param key 路由行键
+ * @param value 匹配值
+ */
 function onValue(key: string, value: string): void {
   patch(key, { value })
 }
 
-/** ⚠ 控件在「未选择」时给的是 undefined，落库要收成空串而不是丢键。 */
+/**
+ * 更新指定路由的目标大屏。
+ * @param key 路由行键
+ * @param raw 目标大屏标识
+ */
 function onTarget(key: string, raw: unknown): void {
   patch(key, { target: typeof raw === 'string' ? raw : '' })
 }

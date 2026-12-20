@@ -1,7 +1,4 @@
-"""装配本服务的 FastAPI 实例。
-
-中间件、异常映射、探针由 `lib.web.create_app` 统一给。
-"""
+"""装配本服务的 FastAPI 应用实例。"""
 
 import asyncio
 
@@ -43,10 +40,7 @@ _logger = get_logger("platform.app")
 
 
 def build_app(settings: Settings) -> FastAPI:
-    """按配置造出应用。测试可传入自造的 Settings。
-
-    Args: settings。
-    """
+    """按配置构建 FastAPI 应用实例。Args: settings。"""
     configure_logging(
         service=settings.app_name,
         role=settings.app_role,
@@ -75,9 +69,6 @@ def build_app(settings: Settings) -> FastAPI:
             drain_timeout_s=settings.app_drain_timeout_s,
         ),
     )
-    # ⚠ 每个角色都要注册：注册表是**进程内**的，而单行写触发的重算会落到
-    # 任意 API 副本。漏一处的现象是「有时候出数、有时候是空」，且与副本编号
-    # 相关，极难复现（docs/MODELING_DESIGN.md §3.2）
     register_provider(
         ModelingAnalysisProvider(
             store=container.object_store,
@@ -93,6 +84,7 @@ def build_app(settings: Settings) -> FastAPI:
 
 
 def _hooks(container: Container) -> tuple[LifespanHook, ...]:
+    """构建应用生命周期钩子集合。Args: container。"""
     return (
         LifespanHook(
             name="startup_selfcheck",
@@ -108,16 +100,11 @@ def _hooks(container: Container) -> tuple[LifespanHook, ...]:
 
 
 def _backfill_hook(container: Container) -> LifespanHook:
-    """在跑的历史回填先收摊，再关 Redis 与连接池。
-
-    ⚠ 顺序不是启动的逆序：这一步必须排在 Redis 与连接池**之前**——回填收摊
-    时还要写一次终态、放一次锁，两样都要 Redis，而最后一批的提交要连接池。
-    ⚠ 收摊是协作式的：置位之后在跑的任务补完手上那一批就停，绝不留半个批次。
-    Args: container。
-    """
+    """构建历史回填任务关停钩子。Args: container。"""
     runner = container.dataset.backfill
 
     async def shutdown() -> None:
+        """停止并等待历史回填任务收尾。"""
         runner.stop()
         await runner.drain(container.settings.app_drain_timeout_s)
 
@@ -127,15 +114,11 @@ def _backfill_hook(container: Container) -> LifespanHook:
 
 
 def _recompute_hook(container: Container) -> LifespanHook:
-    """在跑的重算先收摊，再关 Redis 与连接池。
-
-    ⚠ 与回填同一个位次的理由：收摊时要写终态、放锁（Redis），而事务回滚要
-    连接池。重算没有批边界，drain 超时之后就取消——整趟回滚，一行不写。
-    Args: container。
-    """
+    """构建重算任务关停钩子。Args: container。"""
     runner = container.dataset.recompute
 
     async def shutdown() -> None:
+        """等待在途重算任务收尾。"""
         await runner.drain(container.settings.app_drain_timeout_s)
 
     return LifespanHook(
@@ -144,10 +127,7 @@ def _recompute_hook(container: Container) -> LifespanHook:
 
 
 def _client_hooks(container: Container) -> tuple[LifespanHook, ...]:
-    """先关的一批：Redis 上那几条客户端连接。
-
-    Args: container。
-    """
+    """构建客户端与租约资源的关停钩子集合。Args: container。"""
     return (
         LifespanHook(
             name="model_inference",
@@ -174,8 +154,6 @@ def _client_hooks(container: Container) -> tuple[LifespanHook, ...]:
             shutdown=container.pubsub.close,
             shutdown_order=97,
         ),
-        # ⚠ 快照与各条单活租约是 publisher / worker 角色才用的，但组合根对每个
-        # 角色装的是同一份容器——装了就要关，否则 api 角色退出时会漏掉连接池
         LifespanHook(
             name="snapshots",
             shutdown=container.snapshots.close,
@@ -226,13 +204,7 @@ def _client_hooks(container: Container) -> tuple[LifespanHook, ...]:
 
 
 def _http_hooks(container: Container) -> tuple[LifespanHook, ...]:
-    """与 Redis 那批同批关的：那几份内部 HTTP 客户端。
-
-    ⚠ 它们各持一个连接池、一个进程一份且长活，不关就是退出时留下几组还开着
-    的 socket。
-
-    Args: container。
-    """
+    """构建内部 HTTP 客户端的关停钩子集合。Args: container。"""
     ai = container.ai
     return (
         LifespanHook(
@@ -245,7 +217,6 @@ def _http_hooks(container: Container) -> tuple[LifespanHook, ...]:
             shutdown=container.nodes.close,
             shutdown_order=97,
         ),
-        # ⚠ 没开目录时它根本没建：装了才关，没装就不摆一个空钩子
         *(
             ()
             if ai is None
@@ -261,10 +232,7 @@ def _http_hooks(container: Container) -> tuple[LifespanHook, ...]:
 
 
 def _pool_hooks(container: Container) -> tuple[LifespanHook, ...]:
-    """后关的一批：外库与连接池。连接池最后关，在途请求还要用它。
-
-    Args: container。
-    """
+    """构建数据源与数据库连接池的关停钩子集合。Args: container。"""
     return (
         LifespanHook(
             name="ac_source",
@@ -284,23 +252,18 @@ def _pool_hooks(container: Container) -> tuple[LifespanHook, ...]:
         LifespanHook(
             name="database",
             shutdown=container.database.dispose,
-            # 连接池最后关：在途请求还要用它
             shutdown_order=99,
         ),
     )
 
 
 def _probes(container: Container) -> tuple[ReadinessProbe, ...]:
-    # ⚠ 外部只读源不进就绪判定（docs/adr/0006）：它抖一下只该让空调数据面返回
-    # 503，台账页与空间配置页照常工作；进了这里就是整个副本被摘流量
+    """构建应用就绪探针集合。Args: container。"""
     return (ReadinessProbe(name="postgres", check=container.database.ping),)
 
 
 async def _selfcheck(container: Container) -> None:
-    """启动自检：把依赖可达性写进日志，不可达不阻断启动但会响亮记录。
-
-    Args: container。
-    """
+    """检查核心与外部依赖可达性并记录结果。Args: container。"""
     settings = container.settings
     if await container.database.ping():
         _logger.info(
@@ -318,10 +281,7 @@ async def _selfcheck(container: Container) -> None:
 
 
 async def _selfcheck_ac_source(container: Container) -> None:
-    """外部只读源的可达性只记录、不阻断启动，也不进就绪判定。
-
-    Args: container。
-    """
+    """检查外部只读数据源可达性并记录结果。Args: container。"""
     target = container.settings.sqlserver_target()
     if await container.ac_source.ping():
         _logger.info(

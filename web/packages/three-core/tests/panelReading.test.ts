@@ -1,10 +1,14 @@
-/** @fileoverview 固定信息牌双面可读，切换观看面不改变牌面位置、旋转与实时内容。 */
+/** @fileoverview 验证固定信息牌正反面可读性，且切换观看面不改变位置、旋转与实时内容。 */
 import { normalizeTwinConfig } from '@dt/twin-config'
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { PanelLayer } from '../src/panelLayer'
 import { PanelSurface } from '../src/panelSurface'
 
+/**
+ * 构造包含固定信息牌层与牌面实例的测试夹具。
+ * @param rotation 信息牌初始欧拉角旋转
+ */
 function fixture(rotation = [0, 0, 0]) {
   const layer = new PanelLayer()
   layer.build(
@@ -26,7 +30,9 @@ function fixture(rotation = [0, 0, 0]) {
   return { layer, surface }
 }
 
+/** 验证固定信息牌在不同角度和相机投影下均保持双面可读。 */
 describe('固定信息牌双面阅读', () => {
+  /** 验证多个旋转角度下正反面均保持从左到右阅读方向。 */
   it.each([0, 65, 180])('旋转 %s 度后正反面仍从左到右', (angle) => {
     const { layer, surface } = fixture([0, angle, 0])
     const rotation = surface.quaternion.clone()
@@ -55,6 +61,7 @@ describe('固定信息牌双面阅读', () => {
     layer.dispose()
   })
 
+  /** 验证相机与牌面存在父级变换时按世界坐标判断背面。 */
   it('相机和牌面带父级变换时按世界位置判断背面', () => {
     const { layer, surface } = fixture()
     layer.group.position.set(0, 0, 20)
@@ -68,6 +75,7 @@ describe('固定信息牌双面阅读', () => {
     layer.dispose()
   })
 
+  /** 验证正交相机按平行视线判断背面且不受横向平移影响。 */
   it('正交相机按平行视线判断背面，不随横向平移切换', () => {
     const { layer, surface } = fixture([0, 60, 0])
     const camera = new THREE.OrthographicCamera()

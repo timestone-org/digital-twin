@@ -1,4 +1,4 @@
-"""按页面声明协商同名读工具的分页契约。"""
+"""按页面能力声明协商同名读工具的分页契约。"""
 
 from __future__ import annotations
 
@@ -15,11 +15,12 @@ if TYPE_CHECKING:
 
     from langchain_core.messages import BaseMessage
 
-PAGED_VALUES: Final[str] = "capability.dashboard.read_values.v2"
-DEFAULT_PAGE_SIZE: Final[int] = 20
+PAGED_VALUES: Final[str] = "capability.dashboard.read_values.v2"  # 分页读值能力
+DEFAULT_PAGE_SIZE: Final[int] = 20  # 分页读取默认条数
 
 
 def supports_paging(name: str, reported: Sequence[str] | None) -> bool:
+    """判断指定工具在当前页面能力下是否支持分页。Args: name, reported。"""
     tools = reported or ()
     if name == "report.read_draft":
         return "report.read_content" in tools
@@ -29,7 +30,7 @@ def supports_paging(name: str, reported: Sequence[str] | None) -> bool:
 
 
 def for_page(spec: ToolSpec, reported: Sequence[str] | None) -> ToolSpec:
-    """按浏览器能力选择声明，旧页只收到它支持的入参。Args: spec, reported。"""
+    """按页面能力返回匹配的工具规格。Args: spec, reported。"""
     if supports_paging(spec.name, reported):
         return spec
     if spec.name == "dashboard.read_values":
@@ -53,7 +54,7 @@ def for_page(spec: ToolSpec, reported: Sequence[str] | None) -> ToolSpec:
 def with_window_defaults(
     outcome: TurnOutcome, reported: Sequence[str] | None
 ) -> TurnOutcome:
-    """将分页默认值同步到待办和调用记录。Args: outcome, reported。"""
+    """为支持分页的待办调用补齐默认分页参数。Args: outcome, reported。"""
     defaults = {
         call.call_id: {**call.arguments, "limit": DEFAULT_PAGE_SIZE}
         for call in outcome.pending

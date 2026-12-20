@@ -1,8 +1,4 @@
-"""外库适配层的纯逻辑：时区换算的两个方向与两条 SQL 的形状。
-
-⚠ 时区换算错了不会报错，只会让整屏数据整体平移 8 小时；SQL 形状错了则会静默
-退化成全表扫描。两者都只能靠断言字面量钉住。
-"""
+"""外库适配层时区换算、SQL 生成与异常收敛单元测试。"""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -30,21 +26,21 @@ from platform_server.apps.hvac.services.ac_source_reader import (
     to_utc,
 )
 
-SHANGHAI = ZoneInfo("Asia/Shanghai")
-OBJECT = "KTStartData_K01"
-TWO_COLUMNS = ("workshop_temp_avg", "fan_frequency")
+SHANGHAI = ZoneInfo("Asia/Shanghai")  # 单测外库业务时区
+OBJECT = "KTStartData_K01"  # 单测外库对象名
+TWO_COLUMNS = ("workshop_temp_avg", "fan_frequency")  # 单测查询指标列
 
 
 def source_time(text: str) -> datetime:
-    """外库那边的 naive 当地时。
+    """解析外库无时区本地时间文本。
 
-    ⚠ 外库的时间列没有时区信息，这正是被测的口径本身，不是漏标。
-    Args: text（`YYYY-MM-DDTHH:MM:SS`）。
+    Args: text。
     """
     return datetime.fromisoformat(text)
 
 
 def test_utc_input_becomes_naive_local_time_for_the_source() -> None:
+    """验证 UTC 输入转换为外库无时区本地时间。"""
     moment = datetime(2026, 8, 12, 0, 0, tzinfo=UTC)
     assert to_source_time(moment, SHANGHAI) == source_time(
         "2026-08-12T08:00:00"
@@ -52,18 +48,20 @@ def test_utc_input_becomes_naive_local_time_for_the_source() -> None:
 
 
 def test_the_source_naive_time_reads_back_as_utc() -> None:
+    """验证外库无时区本地时间还原为 UTC 时刻。"""
     assert to_utc(source_time("2026-08-12T08:00:00"), SHANGHAI) == datetime(
         2026, 8, 12, 0, 0, tzinfo=UTC
     )
 
 
 def test_the_two_conversions_are_inverse_of_each_other() -> None:
-    # ⚠ 只有在源时区没有夏令时时才成立；换成有夏令时的时区这条会红
+    """验证无夏令时时区下双向时区转换互为逆运算。"""
     moment = datetime(2026, 1, 31, 16, 30, tzinfo=UTC)
     assert to_utc(to_source_time(moment, SHANGHAI), SHANGHAI) == moment
 
 
 def test_a_non_utc_input_is_converted_not_truncated() -> None:
+    """验证非 UTC 带时区输入经正确换算而非直接截断时区。"""
     moment = datetime(2026, 8, 12, 5, 0, tzinfo=ZoneInfo("Asia/Tokyo"))
     assert to_source_time(moment, SHANGHAI) == source_time(
         "2026-08-12T04:00:00"
@@ -71,6 +69,7 @@ def test_a_non_utc_input_is_converted_not_truncated() -> None:
 
 
 def test_samples_sql_seeks_by_timestamp_and_never_offsets() -> None:
+    """验证采样查询 SQL 按时间戳定位且不使用偏移分页。"""
     assert build_samples_sql(OBJECT, TWO_COLUMNS) == (
         "SELECT TOP (:row_limit) [CT], [workshop_temp_avg], [fan_frequency]"
         " FROM [KTStartData_K01]"
@@ -80,6 +79,7 @@ def test_samples_sql_seeks_by_timestamp_and_never_offsets() -> None:
 
 
 def test_series_sql_groups_by_a_constant_bucket_origin() -> None:
+    """验证聚合查询 SQL 以固定时间原点分桶分组。"""
     assert build_series_sql(OBJECT, ("workshop_temp_avg",)) == (
         "SELECT DATEADD(minute,"
         " (DATEDIFF(minute, '2000-01-01', [CT]) / :bucket_minutes)"
@@ -98,14 +98,17 @@ def test_series_sql_groups_by_a_constant_bucket_origin() -> None:
     ids=["statement", "hyphen", "space", "newline", "empty"],
 )
 def test_a_hostile_object_name_never_reaches_the_sql(hostile: str) -> None:
-    # ⚠ 这是最后一道防线：对象名是人填的，且标识符不能参数化
+    """验证非法或恶意对象名在拼装 SQL 前被拒绝。
+
+    Args: hostile。
+    """
     with pytest.raises(ValueError, match="标识符不合法"):
         build_samples_sql(hostile, TWO_COLUMNS)
 
 
 @dataclass
 class StubSource:
-    """只读源的假件：要么给固定的行，要么整个不可用。"""
+    """提供预设行、列结构或异常响应的只读源测试桩。"""
 
     rows: list[dict[str, object]] = field(default_factory=list)
     columns: dict[str, dict[str, str]] = field(default_factory=dict)
@@ -114,6 +117,10 @@ class StubSource:
     async def fetch_all(
         self, sql: str, params: Mapping[str, object]
     ) -> list[dict[str, object]]:
+        """记录查询请求并返回预设行或抛出预设故障。
+
+        Args: sql, params。
+        """
         self.asked = (sql, dict(params))
         if self.failure is not None:
             raise self.failure
@@ -124,9 +131,12 @@ class StubSource:
     async def describe_columns(
         self, object_names: Sequence[str]
     ) -> dict[str, dict[str, str]]:
+        """按大小写不敏感匹配返回预设对象列结构。
+
+        Args: object_names。
+        """
         if self.failure is not None:
             raise self.failure
-        # 外库的标识符大小写不敏感，假件照同一个口径回答
         wanted = {name.lower() for name in object_names}
         return {
             name: columns
@@ -136,7 +146,7 @@ class StubSource:
 
 
 def reader_over(source: StubSource) -> AcSourceReader:
-    """把假件包成真的读取面。
+    """基于测试桩构造空调外库读取器。
 
     Args: source。
     """
@@ -144,12 +154,13 @@ def reader_over(source: StubSource) -> AcSourceReader:
 
 
 def a_window() -> TimeWindow:
-    """一个一天长的 UTC 区间。"""
+    """构造一天跨度的 UTC 测试区间。"""
     start = datetime(2026, 8, 12, 0, 0, tzinfo=UTC)
     return TimeWindow(start=start, end=start + timedelta(days=1))
 
 
 async def test_discovery_without_vendor_captions_keeps_bindable_views() -> None:
+    """验证缺少厂商名称表时仍保留可绑定视图对象。"""
     source = StubSource(rows=[{"object_name": OBJECT}])
     result = await list_source_objects(
         reader_over(source), dataset=DATASET_RAW_MINUTE
@@ -160,6 +171,7 @@ async def test_discovery_without_vendor_captions_keeps_bindable_views() -> None:
 
 
 async def test_vendor_captions_are_read_when_the_table_exists() -> None:
+    """验证厂商名称表存在时读取并清洗设备显示名。"""
     source = StubSource(
         columns={"KTInfo": {"device_id": "varchar", "Caption": "varchar"}},
         rows=[{"device_id": "K01\r", "Caption": "一车间东\r"}],
@@ -168,13 +180,14 @@ async def test_vendor_captions_are_read_when_the_table_exists() -> None:
 
 
 async def test_caption_discovery_does_not_hide_connection_failure() -> None:
+    """验证名称发现阶段不吞掉连接故障异常。"""
     source = StubSource(failure=DependencyUnavailable("外库挂了"))
     with pytest.raises(SourceUnavailable):
         await reader_over(source).list_captions()
 
 
 async def test_a_driver_outage_surfaces_as_a_source_level_error() -> None:
-    # ⚠ 基础设施异常不许裸露给上层：业务层不该认识 DependencyUnavailable
+    """验证取数时的底层依赖异常收敛为源级别异常。"""
     source = StubSource(failure=DependencyUnavailable("外库挂了"))
     with pytest.raises(SourceUnavailable):
         await reader_over(source).fetch_samples(
@@ -186,24 +199,26 @@ async def test_a_driver_outage_surfaces_as_a_source_level_error() -> None:
 
 
 async def test_a_driver_outage_during_discovery_is_also_converted() -> None:
+    """验证结构发现时的底层依赖异常同样收敛为源级别异常。"""
     source = StubSource(failure=DependencyUnavailable("外库挂了"))
     with pytest.raises(SourceUnavailable):
         await reader_over(source).describe(OBJECT)
 
 
 async def test_describe_matches_the_object_name_case_insensitively() -> None:
-    # ⚠ 外库标识符大小写不敏感，回来的表名未必与问的那个逐字相同
+    """验证列结构查询对对象名大小写不敏感。"""
     source = StubSource(columns={OBJECT: {"CT": "datetime"}})
     found = await reader_over(source).describe(OBJECT.lower())
     assert found == {"CT": "datetime"}
 
 
 async def test_an_unknown_object_describes_as_no_columns() -> None:
+    """验证未知对象返回空列字典。"""
     assert await reader_over(StubSource()).describe(OBJECT) == {}
 
 
 async def test_a_time_column_that_is_not_a_time_is_a_shape_mismatch() -> None:
-    # 厂商换了列的类型时，错误要指向形状，而不是变成一个 500
+    """验证时间列类型非时间时抛出形状不匹配异常。"""
     source = StubSource(rows=[{"CT": "2026-08-12", "workshop_temp_avg": 1.0}])
     with pytest.raises(SourceObjectShapeMismatch):
         await reader_over(source).fetch_samples(
@@ -215,6 +230,7 @@ async def test_a_time_column_that_is_not_a_time_is_a_shape_mismatch() -> None:
 
 
 async def test_the_bound_parameters_carry_local_time_not_utc() -> None:
+    """验证采样查询绑定参数使用本地时间而非 UTC。"""
     source = StubSource(rows=[])
     await reader_over(source).fetch_samples(
         source_object=OBJECT,
@@ -230,6 +246,7 @@ async def test_the_bound_parameters_carry_local_time_not_utc() -> None:
 
 
 async def test_buckets_bind_the_chosen_width_and_the_local_range() -> None:
+    """验证聚合桶查询正确绑定桶宽与本地时间区间。"""
     source = StubSource(rows=[])
     await reader_over(source).fetch_buckets(
         source_object=OBJECT,
@@ -245,7 +262,7 @@ async def test_buckets_bind_the_chosen_width_and_the_local_range() -> None:
 
 
 def test_extent_sql_seeks_both_ends_of_the_clustered_key() -> None:
-    """⚠ 取两端是索引定位；真去 COUNT 才是 190 万行的全扫描。"""
+    """验证时间范围查询 SQL 直接取时间列最小与最大值。"""
     assert build_extent_sql(OBJECT) == (
         "SELECT MIN([CT]) AS range_start, MAX([CT]) AS range_end"
         " FROM [KTStartData_K01]"
@@ -253,7 +270,7 @@ def test_extent_sql_seeks_both_ends_of_the_clustered_key() -> None:
 
 
 async def test_the_extent_comes_back_as_utc() -> None:
-    """两端与逐行取数走同一条换算，不然范围会整体平移 8 小时。"""
+    """验证返回的时间范围边界转换为 UTC 时刻。"""
     source = StubSource(
         rows=[
             {
@@ -269,24 +286,25 @@ async def test_the_extent_comes_back_as_utc() -> None:
 
 
 async def test_an_empty_object_has_no_extent() -> None:
-    """一行都没有的对象给 None，不是给一个假的区间。"""
+    """验证空结果集对应的时间范围为空。"""
     assert await reader_over(StubSource(rows=[])).fetch_extent(OBJECT) is None
 
 
 async def test_null_bounds_count_as_no_extent() -> None:
-    """⚠ 空表上的 MIN/MAX 回的是 NULL 而不是空结果集，两条路都要接住。"""
+    """验证起止边界均为空值时返回空时间范围。"""
     source = StubSource(rows=[{"range_start": None, "range_end": None}])
     assert await reader_over(source).fetch_extent(OBJECT) is None
 
 
 async def test_an_unreachable_source_fails_the_extent_query() -> None:
-    """驱动异常一律收敛，不裸露给上层。"""
+    """验证时间范围查询中的底层依赖异常收敛为源级别异常。"""
     source = StubSource(failure=DependencyUnavailable("down"))
     with pytest.raises(SourceUnavailable):
         await reader_over(source).fetch_extent(OBJECT)
 
 
 async def test_before_startups_uses_only_the_minute_before_each_event() -> None:
+    """验证开机前取样仅读取每个事件前一分钟内的读数。"""
     start = datetime(2026, 9, 1, tzinfo=UTC)
     samples = StubSource(
         rows=[

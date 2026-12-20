@@ -1,10 +1,5 @@
 /**
- * @fileoverview 契约：右栏两页的分派，以及批量摆位那一段真的接到了「选中的那一批」上。
- *
- * ⚠ 摆位读的是**整批**、检查器读的是「最后点的那一个」，两条选中不能合成一条：合成
- * 之后总有一边只拿得到另一边要的东西，而界面上只表现为「多选了却没有摆位那一段」。
- * ⚠ 摆位那一段在属性页里：摆到绑定页上的话，正在绑点的人会被一排按不着的键挤掉半栏，
- * 而两页单看都对。
+ * @fileoverview 右栏页签与批量摆位面板接入的契约测试。
  */
 import { normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Twin2dConfig } from '@dt/twin2d'
@@ -15,6 +10,7 @@ import Twin2dRightPane from '@/pages/Twin2dEditor/components/Twin2dRightPane.vue
 import type { Twin2dPick } from '@/pages/Twin2dEditor/scripts/editorSelection'
 import { TWIN_2D_SELECT_CANVAS } from '@/pages/Twin2dEditor/scripts/types'
 
+// 包含两个方块节点的测试配置
 const CONFIG: Twin2dConfig = normalizeTwin2dConfig({
   canvas: { width: 800, height: 600, grid: 20 },
   styles: [{ id: 's1', name: '方块', size: { w: 40, h: 20 } }],
@@ -25,8 +21,8 @@ const CONFIG: Twin2dConfig = normalizeTwin2dConfig({
 })
 
 /**
- * 挂一份右栏。
- * @param pick 画布上选中的那一批
+ * 挂载右栏组件。
+ * @param pick 画布当前选中的实体批次
  */
 function mountPane(pick: Twin2dPick | null) {
   return mount(Twin2dRightPane, {
@@ -42,13 +38,12 @@ function mountPane(pick: Twin2dPick | null) {
   })
 }
 
+/** 右栏组件包装器类型。 */
 type Wrapper = ReturnType<typeof mountPane>
 
 /**
- * 摆位那一段被整页的显隐藏起来了没有。
- * ⚠ 按 `v-show` 落下的行内 `display` 判，不用 `isVisible()`：happy-dom 下后者对组件
- * 根节点恒回 true，于是「两页同时摆着」这种错法照样报绿（同 `index.spec`）。
- * @param wrapper 挂好的右栏
+ * 判断批量摆位面板是否被所属页签隐藏。
+ * @param wrapper 已挂载的右栏组件包装器
  */
 function hiddenByPane(wrapper: Wrapper): boolean {
   const panel = wrapper.find('[data-test="arrange-panel"]')
@@ -57,9 +52,9 @@ function hiddenByPane(wrapper: Wrapper): boolean {
 }
 
 /**
- * 切到某一页。
- * @param wrapper 挂好的右栏
- * @param label 页签上的文案
+ * 切换右栏页签。
+ * @param wrapper 已挂载的右栏组件包装器
+ * @param label 目标页签文案
  */
 async function switchPane(wrapper: Wrapper, label: string): Promise<void> {
   const tab = wrapper
@@ -69,20 +64,23 @@ async function switchPane(wrapper: Wrapper, label: string): Promise<void> {
   await tab?.trigger('click')
 }
 
+/** 验证右栏内批量摆位面板的显示条件、事件上抛与页签显隐联动。 */
 describe('批量摆位那一段', () => {
+  /** 验证选中多个节点时显示批量摆位面板。 */
   it('选中一批时摆得出来', () => {
     const wrapper = mountPane({ kind: 'nodes', ids: ['a', 'b'] })
 
     expect(wrapper.find('[data-test="arrange-panel"]').exists()).toBe(true)
   })
 
+  /** 验证仅选中单个节点时不渲染批量摆位面板。 */
   it('只选一个时不占地方', () => {
     const wrapper = mountPane({ kind: 'nodes', ids: ['a'] })
 
     expect(wrapper.find('[data-test="arrange-panel"]').exists()).toBe(false)
   })
 
-  // ⚠ 摆位改的是整份配置，与检查器走同一条 change：接错的话按了没反应且零报错
+  /** 验证摆位结果通过 change 事件向上抛出。 */
   it('摆完的整份配置从右栏原样往上抛', async () => {
     const wrapper = mountPane({ kind: 'nodes', ids: ['a', 'b'] })
 
@@ -92,7 +90,7 @@ describe('批量摆位那一段', () => {
     expect(events.at(-1)?.[0].nodes.map((node) => node.x)).toEqual([100, 100])
   })
 
-  // ⚠ 摆到绑定页上的话，正在绑点的人会被一排按不着的键挤掉半栏，而两页单看都对
+  /** 验证切到绑定页时隐藏摆位面板，切回属性页后恢复显示。 */
   it('切到绑定页就跟着让开，切回来再摆出来', async () => {
     const wrapper = mountPane({ kind: 'nodes', ids: ['a', 'b'] })
     expect(hiddenByPane(wrapper)).toBe(false)

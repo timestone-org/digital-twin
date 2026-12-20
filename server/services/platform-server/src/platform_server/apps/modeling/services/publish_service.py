@@ -1,9 +1,4 @@
-"""把一次成功运行发布成一个不可变的模型版本。
-
-⚠ 可服务性必须**显式、可测、界面可见**：参考实现的同类问题表现为推理时
-warning 一句就跳过，用户完全不知道自己上线了一个永远返回空的模型
-（docs/MODELING_DESIGN.md D9）。
-"""
+"""将成功运行发布为不可变模型版本并校验可服务性。"""
 
 import uuid
 from dataclasses import dataclass, field
@@ -61,22 +56,19 @@ from platform_server.apps.modeling.services.serving import (
 
 @dataclass(frozen=True)
 class _Publishing:
-    """发布一次运行要的一整包。打成一包是因为形参上限是 5。"""
+    """封装单次发布校验所需的上下文信息。"""
 
     graph: PipelineGraph
     records: dict[str, NodeRecord]
-    #: 推理时还要跑的那些节点，按训练时的拓扑序
     served: list[str]
     model_id: str
-    #: 建模那一步的结果摘要
     payload: dict[str, Any]
-    #: 通道 B 的模型本体；纯 JSON 的模型是 `None`
     estimator: object | None = None
 
 
 @dataclass(frozen=True)
 class Publishable:
-    """一次运行能不能发布，以及发布出来会是什么样。"""
+    """表示运行的发布资格判定及可服务模型元数据。"""
 
     is_servable: bool
     reason: str
@@ -87,9 +79,7 @@ class Publishable:
     task: str
     channel: str
     entry_columns: tuple[EntryColumn, ...] = ()
-    #: 模型签名（面向人与第三方的说明）。不可服务时是空字典
     signature: dict[str, Any] = field(default_factory=dict[str, Any])
-    #: 通道 B 的产物元信息；通道 A 是空字典
     artifact: dict[str, Any] = field(default_factory=dict[str, Any])
 
 
@@ -98,12 +88,8 @@ def inspect_run(
     records: dict[str, NodeRecord],
     estimator: object | None = None,
 ) -> Publishable:
-    """扫一遍图与结果，判这次运行能不能发布。
+    """检查计算图与运行结果是否满足模型发布与单行推理要求。
 
-    ⚠ 判据是**流水线的形状**加**算子的声明**，不是「跑通了没有」：跑通只说明
-    训练没报错，与「这套东西在单行上算不算得出来」是两回事（§7.6）。
-    ⚠ `estimator` 是通道 B 那份已经从对象存储加载回来的模型本体：发布前那一次
-    实跑要拿它真算一行，光有一份产物元信息证明不了那些字节还读得回来（D10）。
     Args: graph, records, estimator。
     """
     nodes = graph.node_by_id()
@@ -138,12 +124,7 @@ def inspect_run(
 
 
 def _channel_refusal(publishing: _Publishing) -> str:
-    """这个模型的拟合结果**存不存得住**；存得住给空串。
-
-    ⚠ 通道 B 判的是「产物在不在」而不是「`fitted` 空不空」：树模型的 `fitted`
-    本来就只有一份列序，按空不空判会把每一个树模型都拒在门外（D9）。
-    Args: publishing。
-    """
+    """校验模型拟合结果是否具备可持久化 Serving 载体。Args: publishing。"""
     channel = as_text(publishing.payload.get("serving_channel"))
     if channel == CHANNEL_JSON:
         return ""
@@ -160,12 +141,7 @@ def _channel_refusal(publishing: _Publishing) -> str:
 def model_artifact(
     graph: PipelineGraph, records: dict[str, NodeRecord]
 ) -> dict[str, Any]:
-    """建模那一步的产物元信息；纯 JSON 的模型给空字典。
-
-    ⚠ 发布那一侧要在 `inspect_run` **之前**问这一句：通道 B 的实跑得先把字节
-    从对象存储读回来，而读不读得回来正是那次实跑要验的东西。
-    Args: graph, records。
-    """
+    """获取建模节点的二进制模型产物元信息。Args: graph, records。"""
     model_nodes = model_nodes_of(graph)
     if not model_nodes:
         return {}
@@ -185,13 +161,7 @@ def model_nodes_of(graph: PipelineGraph) -> list[str]:
 
 
 def _servable(publishing: _Publishing) -> Publishable:
-    """拼出可服务表示，并当场**实跑一行**验证它真的算得出来。
-
-    ⚠ 发布时就跑：常量列、缺参数这类问题若留到推理期才炸，就成了「模型训出来
-    了、上线才发现用不了」（§7.3）。⚠ 只编译不够——编译只看形状，缺参数的那一步
-    编译得过、跑起来才抛。
-    Args: publishing。
-    """
+    """构建可服务表示并执行单行试算校验。Args: publishing。"""
     target_key = as_text(publishing.payload.get("target_key")) or None
     entry = entry_of(
         publishing.graph,
@@ -250,7 +220,7 @@ def _refusal(
     steps: list[dict[str, Any]],
     entry: tuple[EntryColumn, ...],
 ) -> str:
-    """不该上线的两条硬理由；都过得去就给空串。
+    """检查可服务链是否存在阻止发布的结构或列契约问题。
 
     Args: publishing, steps, entry。
     """
@@ -299,7 +269,7 @@ def _published(
     steps: list[dict[str, Any]],
     entry: tuple[EntryColumn, ...],
 ) -> Publishable:
-    """一条可上线的结论。
+    """生成可通过校验的模型发布结论。
 
     Args: publishing, serving, steps, entry。
     """
@@ -332,10 +302,7 @@ def _published(
 
 
 def _served_nodes(graph: PipelineGraph, path: set[str]) -> list[str]:
-    """推理时还要跑的那些节点，按训练时的拓扑序。
-
-    Args: graph, path。
-    """
+    """按拓扑序筛选推理阶段需执行的节点标识。Args: graph, path。"""
     nodes = graph.node_by_id()
     return [
         node_id
@@ -348,15 +315,7 @@ def _served_nodes(graph: PipelineGraph, path: set[str]) -> list[str]:
 def _steps_of(
     publishing: _Publishing, entry: tuple[EntryColumn, ...]
 ) -> list[dict[str, Any]]:
-    """推理链上的每一步：参数、拟合值，以及它**真正**会看到什么列。
-
-    ⚠ `fitted` 与用户配置 `config` **并列**而不是混在一起：混在一起之后，
-    推理时要先把私有键剔出去才构造得出配置。
-    ⚠ 期望列取自**训练时实际流过的列**去掉目标列，不按算子的静态声明推：
-    独热这类算子产出哪几列取决于数据里有哪些类目，静态推不出来，而推不出来时
-    退化成「不断言」正是这道闸存在的理由（D3）。
-    Args: publishing, entry。
-    """
+    """构建推理链各步骤的配置、拟合参数与列契约。Args: publishing, entry。"""
     nodes = publishing.graph.node_by_id()
     target_key = as_text(publishing.payload.get("target_key")) or None
     steps: list[dict[str, Any]] = []
@@ -399,7 +358,7 @@ def _serving_step_config(
     config: dict[str, Any],
     target_key: str | None,
 ) -> dict[str, Any] | None:
-    """剔除推理帧中不存在的目标列引用；仅转换目标列的无拟合步骤直接省略。
+    """移除推理步骤配置中不存在的目标列引用。
 
     Args: operator_code, config, target_key。
     """
@@ -420,7 +379,7 @@ def _expected_of(
     flowed: list[str] | None,
     entry: tuple[EntryColumn, ...],
 ) -> list[str] | None:
-    """这一步推理时该看到的列，三种步骤各有各的来源。
+    """确定指定推理步骤期望看到的输入列名。
 
     Args: publishing, node_id, flowed, entry。
     """
@@ -441,10 +400,8 @@ def _expected_of(
 def _seen_by(
     record: NodeRecord, flowed: list[str] | None, target_key: str | None
 ) -> list[str] | None:
-    """这一步在推理时会看到哪些列。
+    """读取节点训练时实际接收到的非目标输入列名。
 
-    ⚠ 建模那一步的输入端口叫 `train`，优先读它训练时实际看到的列而不是直接沿用
-    上一步流出来的列，避免跳过的非可服务改列步骤把列契约错位静默掩盖。
     Args: record, flowed, target_key。
     """
     seen = without_target(
@@ -465,7 +422,7 @@ def _column_mismatch(
     steps: list[dict[str, Any]],
     entry: tuple[EntryColumn, ...],
 ) -> str:
-    """检查推理链相邻步骤的列契约是否连续，拦截被跳过的非可服务改列步骤。
+    """校验推理链相邻步骤的输入输出列契约是否连续。
 
     Args: publishing, steps, entry。
     """
@@ -495,11 +452,7 @@ def _model_expected(
     steps: list[dict[str, Any]],
     entry: tuple[EntryColumn, ...],
 ) -> list[str]:
-    """建模那一步会看到的列。
-
-    ⚠ 按节点找而不是取最后一步：后处理排在模型之后，最后一步看到的是预测值。
-    Args: publishing, steps, entry。
-    """
+    """获取建模步骤期望接收的输入列名。Args: publishing, steps, entry。"""
     for step in steps:
         if step["node_id"] == publishing.model_id:
             return as_texts(step["expected_input_columns"])
@@ -512,11 +465,8 @@ def _fitted_of(
     is_model: bool,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    """这一步学到的参数。节点记录上那份优先，摘要里那份只作旧运行的回落。
+    """读取指定推理步骤的拟合参数。
 
-    ⚠ 建模那一步**不能只看摘要**：通道 B 的模型描述里 `fitted` 是刻意空着的
-    （模型本体在产物里），而列序只在节点记录上。只看摘要的表现是每一个树模型
-    都被「该带参数的一步空着」那道闸拒在门外（D9）。
     Args: records, node_id, is_model, payload。
     """
     recorded = record_of(records, node_id).fitted
@@ -530,14 +480,7 @@ def _starved_step(
     steps: list[dict[str, Any]],
     records: dict[str, NodeRecord],
 ) -> str:
-    """有没有哪一步该带参数却是空的；有就给一句人话，没有就给空串。
-
-    ⚠ 这是**必须拦下**的一条：空参数不会报错，它会让那一步在推理时拿请求里的
-    单行重新拟合，算出一个与线上模型毫无关系的数（缺陷 A）。
-    ⚠ 空参数只在按这份参数确实合法、且节点记录上**确实记过**一份（哪怕是空
-    的）时放行：没有记录的老运行仍然拦下。
-    Args: graph, steps, records。
-    """
+    """检查是否存在缺少必需拟合参数的推理步骤。Args: graph, steps, records。"""
     nodes = graph.node_by_id()
     for step in steps:
         node_id = as_text(step["node_id"])
@@ -559,10 +502,7 @@ def _starved_step(
 
 
 def _as_meta(item: EntryColumn) -> dict[str, Any]:
-    """入口列摊成模型签名生成器吃的形状。
-
-    Args: item。
-    """
+    """将入口列转换为模型签名所需的元数据字典。Args: item。"""
     return {
         "key": item.key,
         "label": item.label,
@@ -575,10 +515,7 @@ def _as_meta(item: EntryColumn) -> dict[str, Any]:
 def _target_meta(
     publishing: _Publishing, target_key: str | None
 ) -> dict[str, Any]:
-    """目标列的类型、显示名与单位；取数摘要里没有就只留 key。
-
-    Args: publishing, target_key。
-    """
+    """提取目标列的签名元数据。Args: publishing, target_key。"""
     if as_text(publishing.payload.get("task")) == "rule_calculation":
         return {
             "key": "results",
@@ -609,6 +546,7 @@ def _target_meta(
 def _unservable(
     reason: str, payload: dict[str, Any] | None = None
 ) -> Publishable:
+    """构造不可发布的检查结论。Args: reason, payload。"""
     model = payload or {}
     channel = as_text(model.get("serving_channel"))
     return Publishable(
@@ -630,10 +568,7 @@ def _unservable(
 async def require_version(
     session: AsyncSession, version_id: uuid.UUID
 ) -> ModelVersion:
-    """取模型版本，取不到即 404。
-
-    Args: session, version_id。
-    """
+    """获取指定模型版本，不存在时报错。Args: session, version_id。"""
     row = await model_version_crud.get(session, version_id)
     if row is None:
         raise ModelVersionNotFound("模型版本不存在")
@@ -643,10 +578,7 @@ async def require_version(
 async def require_publishable_run(
     session: AsyncSession, run_id: uuid.UUID
 ) -> Any:
-    """取一次可发布的运行：必须成功、且还没发布过。
-
-    Args: session, run_id。
-    """
+    """获取成功且尚未发布的运行记录。Args: session, run_id。"""
     run = await run_crud.get(session, run_id)
     if run is None or run.status != "succeeded":
         raise RunNotPublishable("只有成功跑完的运行才能发布成模型版本")
@@ -656,8 +588,5 @@ async def require_publishable_run(
 
 
 def graph_of_run(run: Any) -> PipelineGraph:
-    """一次运行当时那份图。
-
-    Args: run。
-    """
+    """解析运行记录中冻结的计算图快照。Args: run。"""
     return presenters.graph_of(run.graph_snapshot)

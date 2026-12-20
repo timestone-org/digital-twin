@@ -1,11 +1,5 @@
 /**
- * @fileoverview info-list 的行数据组装：把「一行配置 + 这一行各槽的取数结论」算成一行要画的
- * 全部东西（读数、副读数、徽章、两条进度条、扩展指标、时刻、告警态与联动值），再按筛选、
- * 迟滞与排序选出真正上墙的那些。纯函数，不碰 DOM。
- *
- * ⚠ 迟滞只出纯函数与一个可显式 dispose 的句柄，**定时器的持有与释放都在 `Component.vue`**：
- * `check_ts_style.py` 的卸载清理闸只扫 `.vue` 与 `use*.ts`，把 `setTimeout` 放进这里等于
- * 让那条闸对它永久失效（MODULE_INFO_CARD_DESIGN §2.5）。
+ * @fileoverview info-list 行数据组装、筛选、排序与迟滞状态协调工具。
  */
 import type { ModuleSlotMeta } from '@dt/contracts'
 import type { CSSProperties } from 'vue'
@@ -65,16 +59,11 @@ import {
   type ValueRule,
 } from './rules'
 
-/**
- * 行读数的数组绑定槽键。
- * ⚠ 清单与渲染两处都从这里取，不许各写一遍字面量：拼错的那一份既不报错也永远取不到值。
- */
-export const LIST_SLOT_KEY = 'listValues'
+export const LIST_SLOT_KEY = 'listValues' // 行读数的数组绑定槽键
 
-/** 行列表的配置键。 */
-export const LIST_ITEMS_KEY = 'items'
+export const LIST_ITEMS_KEY = 'items' // 行列表配置键
 
-/** 一行里的 11 个子槽。加子槽不改行数，只让绑点面板那份「行 × 子槽」的平铺变长。 */
+// 单行支持的子槽字段列表
 export const LIST_SLOT_FIELDS = [
   'value',
   'aux',
@@ -88,61 +77,55 @@ export const LIST_SLOT_FIELDS = [
   'extra2',
   'extra3',
 ] as const
+/** 单行子槽字段名。 */
 export type ListSlotField = (typeof LIST_SLOT_FIELDS)[number]
 
-/** 扩展指标行最多三格，逐格对应一个扩展槽。 */
-export const MAX_EXTRAS = 3
+export const MAX_EXTRAS = 3 // 扩展指标最大格数
 
-const EXTRA_FIELDS = ['extra1', 'extra2', 'extra3'] as const
+const EXTRA_FIELDS = ['extra1', 'extra2', 'extra3'] as const // 扩展指标对应子槽字段
 
-const MAX_PRECISION = 6
-const MAX_HOLD_SECONDS = 300
-const SECOND_MS = 1000
+const MAX_PRECISION = 6 // 数值最大小数位
+const MAX_HOLD_SECONDS = 300 // 迟滞保持最大秒数
+const SECOND_MS = 1000 // 每秒毫秒数
 
-/** 没命中任何规则的行排在最后；`SEVERITY_RANK` 最小的是 0。 */
-const NO_RANK = -1
+const NO_RANK = -1 // 未命中规则时的默认严重度权重
 
+/** 逐行 CSS 变量名。 */
 type IlRowVarName = '--il-row-color' | '--il-hit-color'
 
-/** 逐行注入的 CSS 变量；样式表只认变量，不认取值口径。 */
+/** 逐行 CSS 变量样式集合。 */
 export type ListRowVars = CSSProperties & Partial<Record<IlRowVarName, string>>
 
-/** 逐行变量名清单，给「联合 ⟷ scss 引用集合双向吻合」那条契约测试用。 */
+// 逐行 CSS 变量名清单
 export const IL_ROW_VAR_NAMES: readonly IlRowVarName[] = [
   '--il-row-color',
   '--il-hit-color',
 ]
 
-/** 归一化后的一行配置。 */
+/** 归一化后的单行配置。 */
 export interface ListItem {
   label: string
-  /** ⚠ 不 trim：`'° C'` 这类带空格是用户显式的排版意图。 */
   unit: string
   precision: number
   tag: string
   group: string
-  /** 逐行静态色，填了就压过命中色去染这一行的图标、色边与进度条。 */
   color: string
-  /** 已解析的图标地址；空串 = 不画图。 */
   icon: string
-  /** 行内量程，`meter.source: 'range'` 的分子分母；`null` = 不判。 */
   min: number | null
   max: number | null
-  /** 行内目标值，`subSource: 'target'` 那一档取它；`null` = 不画。 */
   target: number | null
   desc: string
-  /** 联动上抛的值；空串 = 这一行点了不上抛。 */
   emitValue: string
 }
 
-/** 扩展指标行的一格：整块声明，逐行取值。 */
+/** 扩展指标项配置。 */
 export interface ExtraSpec {
   label: string
   unit: string
   precision: number
 }
 
-/** 扩展指标行上真的画出来的一格。 */
+/** 扩展指标项展示数据。 */
 export interface ExtraView {
   key: string
   label: string
@@ -150,50 +133,43 @@ export interface ExtraView {
   unit: string
 }
 
-/** 一行要画的全部东西。 */
+/** 单行完整展示视图数据。 */
 export interface ListRow {
-  /** `v-for` 的键：行签名，配置重排时同一逻辑行的键不变。 */
   key: string
-  /** 文档序下标，`rowSort` 同级稳定排序与派生绑定行都用它。 */
   index: number
   label: string
   group: string
   tag: string
   desc: string
-  /** 时刻文本；`alarmSince` 那一档由 `selectRows` 按迟滞里的起始时刻补上。 */
   time: string
-  /** 已解析的图标地址；空串 = 回退圆点。 */
   icon: string
   numericValue: number | null
   value: ReadingView
   sub: ReadingView
-  /** 副读数前面的小字，空串 = 不画。 */
   subLabel: string
   badge: BadgeView
   meter: MeterView
   meter2: MeterView
   extras: ExtraView[]
-  /** 命中规则的文案；没命中是空串。 */
   alarmText: string
   level: ThresholdLevel | null
-  /** 严重度权重，没命中是 -1。 */
   rank: number
   judgmentState: CellState
   blink: boolean
-  /** 行的告警态，叠在 `rowShell` 之上的一层修饰。 */
   isAlarm: boolean
   emitValue: string
   vars: ListRowVars
   issue: ListRowIssue | null
 }
 
-/** 一行中任一已绑定子槽的非正常取值结论。 */
+/** 行内子槽的非正常状态摘要。 */
 export interface ListRowIssue {
   state: 'pending' | 'error'
   mark: string
   reason: string
 }
 
+// 子槽字段中文名称映射
 const SLOT_LABELS: Readonly<Record<ListSlotField, string>> = {
   value: '主读数',
   aux: '副读数 1',
@@ -208,72 +184,69 @@ const SLOT_LABELS: Readonly<Record<ListSlotField, string>> = {
   extra3: '扩展 3',
 }
 
-/** 组装一整块的行要用到的输入。 */
+/** 组装全部行视图的输入。 */
 export interface ListRowsInput {
   config: Record<string, unknown>
-  /** `values[LIST_SLOT_KEY]` 的原值，正常是一个行数组。 */
   rows: unknown
-  /** `meta.slots`；缺席表示运行时没下发逐槽结论（设计态与独立挂载）。 */
   slots: Readonly<Record<string, ModuleSlotMeta>> | undefined
   look: ListLook
 }
 
-/** 筛选、排序、时刻来源与迟滞四个旋钮，Component 拿它驱动迟滞与选行。 */
+/** 筛选、排序、时刻来源与迟滞策略。 */
 export interface ListPolicy {
   filter: ListRowFilter
   sort: ListRowSort
   timeSource: ListTimeSource
-  /** 迟滞毫秒；0 = 关。 */
   holdMs: number
 }
 
-/** 一行在迟滞表里的状态。 */
+/** 单行在迟滞表中的状态记录。 */
 export interface HoldEntry {
   key: string
-  /** 这一行第一次命中的时刻，UTC 毫秒；持续命中期间不变。 */
   since: number
   active: boolean
-  /** 这一行清除的时刻，UTC 毫秒；命中期间为 `null`。迟滞从它起算。 */
   clearedAt: number | null
 }
 
-/** 一次迟滞缝合的结论。 */
+/** 单次迟滞协调结果。 */
 export interface HoldResult {
   entries: HoldEntry[]
-  /** 距下一条待清行到期还有多少毫秒；`null` = 没有待清行，不用设定时器。 */
   nextWakeMs: number | null
 }
 
-/** 迟滞句柄。⚠ 定时器不在这里，持有与释放都在 `Component.vue`。 */
+/** 告警行迟滞状态存储器。 */
 export interface HoldStore {
+  /**
+   * 协调当前活动行键与迟滞保持状态。
+   * @param activeKeys 当前命中筛选的行键列表
+   * @param nowMs 当前 UTC 毫秒时间戳
+   * @param holdMs 迟滞保持毫秒数
+   */
   reconcile(
     activeKeys: readonly string[],
     nowMs: number,
     holdMs: number,
   ): HoldResult
-  /** 丢掉全部起始时刻。 */
+  /** 清空全部迟滞状态记录。 */
   dispose(): void
 }
 
-/** 选出真正上墙的那些行要用到的输入。 */
+/** 筛选与排序后的行选择参数。 */
 export interface ListView {
-  /** 迟滞之后仍在场的行键。 */
   keys: readonly string[]
-  /** 行键 → 告警起始时刻，UTC 毫秒。 */
   since: Readonly<Record<string, number>>
   sort: ListRowSort
   timeSource: ListTimeSource
 }
 
-/** 空态那一句话要用到的输入。 */
+/** 空态提示文案的计算输入。 */
 export interface ListEmptyInput {
   config: Record<string, unknown>
-  /** 全量行，文档序。 */
   rows: readonly ListRow[]
-  /** 筛选与迟滞之后还剩几行。 */
   shown: number
 }
 
+/** 行构建期间共享的配置与派生上下文。 */
 interface RowContext {
   raws: readonly unknown[]
   slots: Readonly<Record<string, ModuleSlotMeta>> | undefined
@@ -291,11 +264,16 @@ interface RowContext {
   seen: Map<string, number>
 }
 
+/**
+ * 将数值限制在指定闭区间内。
+ * @param value 待限制的数值
+ * @param low 下界
+ * @param high 上界
+ */
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
 }
 
-// `./rows` 是这一族的对外面：组件只从这里取行视图的类型，不必知道它落在哪个文件
 export { CELL_STATES, type CellState, type ReadingView } from './rowValue'
 export {
   IL_BADGE_VAR_NAMES,
@@ -305,20 +283,17 @@ export {
 } from './rowAlarm'
 
 /**
- * 第 index 行第 field 个子槽的 `fieldKey`。
- * ⚠ index 是**归一化输出**里的文档序：派生绑定行与读值必须喂同一份列表。
- * @param index 归一化后的下标
- * @param field 子槽名
+ * 生成指定行与子槽对应的绑定字段键。
+ * @param index 归一化后的行下标
+ * @param field 子槽字段名
  */
 export function listFieldKey(index: number, field: ListSlotField): string {
   return `${LIST_SLOT_KEY}[${index}].${field}`
 }
 
 /**
- * 把配置里的一行规整成行配置。缺什么补什么，不丢行。
- * ⚠ 脏行不丢、只补默认：丢一行会让它之后每一条绑定改喂另一行，而绑定的 `fieldKey`
- * 是按下标拼的。
- * @param raw 配置数组里的一行
+ * 将单条原始行配置归一化为行配置对象。
+ * @param raw 原始行配置
  */
 function toItem(raw: unknown): ListItem {
   const row = readRecord(raw)
@@ -344,14 +319,17 @@ function toItem(raw: unknown): ListItem {
 }
 
 /**
- * 行列表的归一化。
- * @param raw `config[LIST_ITEMS_KEY]` 的原值
+ * 归一化行配置列表。
+ * @param raw 原始行配置数组
  */
 export function readListItems(raw: unknown): ListItem[] {
   return readArray(raw).map(toItem)
 }
 
-/** 扩展指标行的一格。 */
+/**
+ * 归一化单项扩展指标配置。
+ * @param raw 原始扩展指标配置
+ */
 function toExtra(raw: unknown): ExtraSpec {
   const row = readRecord(raw)
   return {
@@ -366,24 +344,39 @@ function toExtra(raw: unknown): ExtraSpec {
 }
 
 /**
- * 扩展指标行的声明，最多三格。
- * @param config 该节点落库的配置
+ * 读取最多三项扩展指标配置。
+ * @param config 模块配置对象
  */
 export function readExtras(config: Record<string, unknown>): ExtraSpec[] {
   return readArray(config.extras).slice(0, MAX_EXTRAS).map(toExtra)
 }
 
-/** 这一行没填名字时叫什么——绑点面板与墙上必须是同一个字。 */
+/**
+ * 计算行未命名时的展示名称。
+ * @param item 归一化行配置
+ * @param index 行下标
+ */
 function displayLabel(item: ListItem, index: number): string {
   return item.label === '' ? `点位 ${index + 1}` : item.label
 }
 
-/** 取第 index 行某个子槽注入的原值；没有这一行给 undefined。 */
+/**
+ * 读取指定行子槽的原始注入值。
+ * @param ctx 行构建上下文
+ * @param index 行下标
+ * @param field 子槽字段名
+ */
 function rawAt(ctx: RowContext, index: number, field: ListSlotField): unknown {
   const row = ctx.raws[index]
   return row === undefined ? undefined : readRecord(row)[field]
 }
 
+/**
+ * 读取指定行子槽的元数据。
+ * @param ctx 行构建上下文
+ * @param index 行下标
+ * @param field 子槽字段名
+ */
 function slotAt(
   ctx: RowContext,
   index: number,
@@ -392,6 +385,11 @@ function slotAt(
   return ctx.slots?.[listFieldKey(index, field)]
 }
 
+/**
+ * 仅在槽位状态可信时返回原始值。
+ * @param raw 原始值
+ * @param slot 槽位元数据
+ */
 function trustedSlotValue(
   raw: unknown,
   slot: ModuleSlotMeta | undefined,
@@ -399,7 +397,12 @@ function trustedSlotValue(
   return slot !== undefined && slot.state !== 'ok' ? undefined : raw
 }
 
-/** pending/error 槽可能仍携带最后值；派生逻辑只能读取可信的 ok 值。 */
+/**
+ * 读取指定行子槽的可信原始值。
+ * @param ctx 行构建上下文
+ * @param index 行下标
+ * @param field 子槽字段名
+ */
 function trustedRaw(
   ctx: RowContext,
   index: number,
@@ -408,7 +411,13 @@ function trustedRaw(
   return trustedSlotValue(rawAt(ctx, index, field), slotAt(ctx, index, field))
 }
 
-/** 绑定异常时不使用旧文本，也不以静态配置伪装成当前绑定值。 */
+/**
+ * 读取文本子槽的可信展示文案，绑定异常时返回空串。
+ * @param ctx 行构建上下文
+ * @param index 行下标
+ * @param field 文本子槽字段名
+ * @param fallback 回落静态文本
+ */
 function trustedText(
   ctx: RowContext,
   index: number,
@@ -420,16 +429,21 @@ function trustedText(
   return pickText(rawAt(ctx, index, field), fallback)
 }
 
-/** 绑定优先、缺值回落配置：绑定值非空白时取绑定。 */
+/**
+ * 优先选用非空白绑定文本，否则回落到默认文本。
+ * @param bound 绑定原始值
+ * @param fallback 默认文本
+ */
 function pickText(bound: unknown, fallback: string): string {
   const text = readTrimmedText(bound)
   return text === '' ? fallback : text
 }
 
 /**
- * 副读数。
- * ⚠ 只有 `target` 那一档跟着主读数的单位走——同一个物理量才谈得上同一个单位；
- * 三个副读数槽装的是水温、能效这类另一种量，硬套主单位就是在墙上写错单位。
+ * 计算单行副读数视图。
+ * @param item 归一化行配置
+ * @param index 行下标
+ * @param ctx 行构建上下文
  */
 function subReading(
   item: ListItem,
@@ -461,7 +475,12 @@ function subReading(
   })
 }
 
-/** 规则判的是哪一个原值；`text` 档没有数可判。 */
+/**
+ * 获取参与规则判定的原始值。
+ * @param item 归一化行配置
+ * @param index 行下标
+ * @param ctx 行构建上下文
+ */
 function judgedRaw(item: ListItem, index: number, ctx: RowContext): unknown {
   if (ctx.alarmOn === 'value') return rawAt(ctx, index, 'value')
   if (ctx.subSource === 'target') return item.target
@@ -470,8 +489,10 @@ function judgedRaw(item: ListItem, index: number, ctx: RowContext): unknown {
 }
 
 /**
- * 主读数、副读数与命中的规则。
- * ⚠ 没有读数时一律不判规则：凭空一个绿色等于宣布「一切正常」，而这时候我们根本没有值。
+ * 计算单行主读数、副读数及命中的值规则。
+ * @param item 归一化行配置
+ * @param index 行下标
+ * @param ctx 行构建上下文
  */
 function readingsOf(
   item: ListItem,
@@ -500,7 +521,11 @@ function readingsOf(
   return { value, sub, hit, judgmentState: judged.state }
 }
 
-/** 时刻。`alarmSince` 档留空，由 `selectRows` 按迟滞里的起始时刻补上。 */
+/**
+ * 按时刻来源策略格式化单行时刻文本。
+ * @param index 行下标
+ * @param ctx 行构建上下文
+ */
 function timeOf(index: number, ctx: RowContext): string {
   if (ctx.timeSource === 'bound') {
     return trustedText(ctx, index, 'time', '')
@@ -510,7 +535,11 @@ function timeOf(index: number, ctx: RowContext): string {
   return at === undefined ? '' : fmtClock(at)
 }
 
-/** 扩展指标只在有值时出格；真实 0 算有值。 */
+/**
+ * 生成单行可见的扩展指标视图列表。
+ * @param index 行下标
+ * @param ctx 行构建上下文
+ */
 function extrasOf(index: number, ctx: RowContext): ExtraView[] {
   const out: ExtraView[] = []
   EXTRA_FIELDS.forEach((field, slot) => {
@@ -528,7 +557,12 @@ function extrasOf(index: number, ctx: RowContext): ExtraView[] {
   return out
 }
 
-/** 两条进度条共用同一份取值。 */
+/**
+ * 生成单行主副两条进度条视图。
+ * @param item 归一化行配置
+ * @param index 行下标
+ * @param ctx 行构建上下文
+ */
 function metersOf(
   item: ListItem,
   index: number,
@@ -561,7 +595,10 @@ function metersOf(
   }
 }
 
-/** 徽章、告警态与严重度。 */
+/**
+ * 生成单行的状态徽章、告警标记与严重度信息。
+ * @param build 徽章构建输入
+ */
 function alarmOf(build: BadgeBuild): {
   badge: BadgeView
   isAlarm: boolean
@@ -582,15 +619,18 @@ function alarmOf(build: BadgeBuild): {
 }
 
 /**
- * 行签名：只由行身份派生，不含下标与实时值。
- * ⚠ 换成下标之后，运行时增删或重排配置行会让新行继承他行的告警起始时刻，
- * 而列表看起来完全正常。
+ * 根据行身份字段生成稳定签名。
+ * @param item 归一化行配置
  */
 function rowSignature(item: ListItem): string {
   return [item.emitValue, item.label, item.unit, item.group, item.tag].join('␟')
 }
 
-/** 同签名的行按出现序加后缀去重——两行完全同配置时仍得到不同的键。 */
+/**
+ * 生成同配置去重后的行唯一键。
+ * @param item 归一化行配置
+ * @param ctx 行构建上下文
+ */
 function rowKey(item: ListItem, ctx: RowContext): string {
   const signature = rowSignature(item)
   const seen = ctx.seen.get(signature) ?? 0
@@ -598,7 +638,11 @@ function rowKey(item: ListItem, ctx: RowContext): string {
   return seen === 0 ? signature : `${signature}#${seen}`
 }
 
-/** 逐行注入的两个色：行身份色与命中色。「没有 = 不写键」，由 scss 里的兜底接手。 */
+/**
+ * 计算单行注入的 CSS 变量集合。
+ * @param item 归一化行配置
+ * @param hit 命中的值规则结果
+ */
 function rowVars(item: ListItem, hit: ValueHit | null): ListRowVars {
   const vars: ListRowVars = {}
   const rowColor = item.color !== '' ? item.color : (hit?.color ?? '')
@@ -607,7 +651,11 @@ function rowVars(item: ListItem, hit: ValueHit | null): ListRowVars {
   return vars
 }
 
-/** 优先报告错误，其次报告仍在等待首帧的子槽。 */
+/**
+ * 提取单行内优先级最高的非正常子槽状态摘要。
+ * @param index 行下标
+ * @param ctx 行构建上下文
+ */
 function rowIssue(index: number, ctx: RowContext): ListRowIssue | null {
   for (const state of ['error', 'pending'] as const) {
     for (const field of LIST_SLOT_FIELDS) {
@@ -623,7 +671,12 @@ function rowIssue(index: number, ctx: RowContext): ListRowIssue | null {
   return null
 }
 
-/** 一行配置 + 这一行各槽的结论 → 一行。 */
+/**
+ * 组装单行的完整展示视图数据。
+ * @param item 归一化行配置
+ * @param index 行下标
+ * @param ctx 行构建上下文
+ */
 function toRow(item: ListItem, index: number, ctx: RowContext): ListRow {
   const parts = readingsOf(item, index, ctx)
   const build: BadgeBuild = {
@@ -657,7 +710,10 @@ function toRow(item: ListItem, index: number, ctx: RowContext): ListRow {
   }
 }
 
-/** 全表正数合计与「有没有任何一行拿到主读数」，`share` 档的分母。 */
+/**
+ * 统计占比计算所需的正数合计与有效值标记。
+ * @param values 全表主读数数值列表
+ */
 function shareBasis(values: readonly (number | null)[]): {
   basis: number
   any: boolean
@@ -672,6 +728,11 @@ function shareBasis(values: readonly (number | null)[]): {
   return { basis, any }
 }
 
+/**
+ * 构造行列表构建期间共享的上下文对象。
+ * @param input 行列表组装输入
+ * @param items 归一化行配置列表
+ */
 function rowContext(
   input: ListRowsInput,
   items: readonly ListItem[],
@@ -706,8 +767,8 @@ function rowContext(
 }
 
 /**
- * 摊出整块要画的行，文档序、未筛选。
- * @param input 配置、注入袋、逐槽结论与这一块的形态
+ * 按文档序组装全部行的未筛选视图列表。
+ * @param input 配置、数据行、槽位元数据与外观配置
  */
 export function buildListRows(input: ListRowsInput): ListRow[] {
   const items = readListItems(input.config[LIST_ITEMS_KEY])
@@ -716,8 +777,8 @@ export function buildListRows(input: ListRowsInput): ListRow[] {
 }
 
 /**
- * 筛选、排序、时刻来源与迟滞。
- * @param config 该节点落库的配置
+ * 读取列表的筛选、排序、时刻来源与迟滞策略。
+ * @param config 模块配置对象
  */
 export function readListPolicy(config: Record<string, unknown>): ListPolicy {
   const seconds = clamp(readNumber(config.holdSeconds, 0), 0, MAX_HOLD_SECONDS)
@@ -737,11 +798,9 @@ export function readListPolicy(config: Record<string, unknown>): ListPolicy {
 }
 
 /**
- * 这一行过不过当前筛选。
- * ⚠ `hit` 与 `alarm` 的差就是「正常也算命中」这一条：把两者合成一个布尔，
- * 「只看红黄」与「看全部有判据的行」就再也分不开了。
- * @param row 一行
- * @param filter 筛选档
+ * 判断单行是否满足当前筛选条件。
+ * @param row 待判断的行视图
+ * @param filter 当前筛选模式
  */
 export function isRowKept(row: ListRow, filter: ListRowFilter): boolean {
   if (filter === 'all') return true
@@ -750,12 +809,20 @@ export function isRowKept(row: ListRow, filter: ListRowFilter): boolean {
   return filter === 'hit' || isAlarmLevel(row.level)
 }
 
-/** 严重度降序，同级按配置序稳定。 */
+/**
+ * 按严重度降序比较两行，同级保持配置序。
+ * @param left 左侧行
+ * @param right 右侧行
+ */
 function bySeverity(left: ListRow, right: ListRow): number {
   return right.rank - left.rank || left.index - right.index
 }
 
-/** `alarmSince` 那一档的时刻来自迟滞表，不是采样时刻。 */
+/**
+ * 为行视图补充迟滞记录中的告警起始时刻。
+ * @param row 行视图
+ * @param since 行键到起始时间戳的映射
+ */
 function withSince(
   row: ListRow,
   since: Readonly<Record<string, number>>,
@@ -765,9 +832,9 @@ function withSince(
 }
 
 /**
- * 选出真正上墙的那些行并排序。
- * @param rows 全量行，文档序
- * @param view 在场的行键、告警起始时刻、行序与时刻来源
+ * 筛选并按指定策略排序最终展示的行列表。
+ * @param rows 全量行视图
+ * @param view 选中行键、起始时刻、排序与时刻来源
  */
 export function selectRows(
   rows: readonly ListRow[],
@@ -790,11 +857,11 @@ export function selectRows(
 }
 
 /**
- * 迟滞缝合：命中的行刷新/保持起始时刻，清除的行按迟滞时长多留一会儿。
- * @param prev 上一轮的迟滞表
- * @param activeKeys 这一轮命中筛选的行键
- * @param nowMs 当前墙钟，UTC 毫秒
- * @param holdMs 迟滞时长；0 = 关
+ * 协调活动行与已清除行的迟滞保持状态。
+ * @param prev 上一轮迟滞记录列表
+ * @param activeKeys 当前命中的行键列表
+ * @param nowMs 当前 UTC 毫秒时间戳
+ * @param holdMs 迟滞保持毫秒数
  */
 export function reconcileHold(
   prev: readonly HoldEntry[],
@@ -828,18 +895,22 @@ export function reconcileHold(
   return { entries, nextWakeMs: wake }
 }
 
-/**
- * 造一个迟滞句柄。
- * ⚠ 它只记「谁从什么时候开始命中」，定时器由 `Component.vue` 持有并在卸载时清掉。
- */
+/** 创建可显式释放的迟滞状态存储器。 */
 export function createHoldStore(): HoldStore {
   let entries: HoldEntry[] = []
   return {
+    /**
+     * 协调当前活动行键并更新内部迟滞记录。
+     * @param activeKeys 当前命中的行键列表
+     * @param nowMs 当前 UTC 毫秒时间戳
+     * @param holdMs 迟滞保持毫秒数
+     */
     reconcile(activeKeys, nowMs, holdMs) {
       const result = reconcileHold(entries, activeKeys, nowMs, holdMs)
       entries = result.entries
       return result
     },
+    /** 清空内部保存的迟滞记录。 */
     dispose() {
       entries = []
     },
@@ -847,8 +918,8 @@ export function createHoldStore(): HoldStore {
 }
 
 /**
- * 迟滞表摊成「行键 → 起始时刻」。
- * @param entries 迟滞表
+ * 将迟滞记录列表转换为行键到起始时刻的映射。
+ * @param entries 迟滞记录列表
  */
 export function sinceMap(
   entries: readonly HoldEntry[],
@@ -859,18 +930,16 @@ export function sinceMap(
 }
 
 /**
- * 已配置但当前取不到主读数的行数——区分「无告警」与「无数据」。
- * @param rows 全量行
+ * 统计当前未取得正常主读数的行数。
+ * @param rows 全量行视图
  */
 export function countMissing(rows: readonly ListRow[]): number {
   return rows.filter((row) => row.value.state !== 'ok').length
 }
 
 /**
- * 空态那一句话；还有行要画时是空串。
- * ⚠ 三档分开说：一项都没配、全部平静、以及绑了却一个读数都没回来。
- * 合成一句之后，该去配点位、该去查现场这两件事就都看不出来了。
- * @param input 配置、全量行与还剩几行
+ * 计算空态展示文案，有可见行时返回空串。
+ * @param input 配置、全量行与当前可见行数
  */
 export function readEmptyNote(input: ListEmptyInput): string {
   if (input.shown > 0) return ''
@@ -883,8 +952,8 @@ export function readEmptyNote(input: ListEmptyInput): string {
 }
 
 /**
- * 绑点面板上每一行叫什么：名字给人看，id 给人核对。
- * @param items 归一化后的行列表
+ * 生成绑点面板展示的行标题与标识映射。
+ * @param items 归一化行配置列表
  */
 export function listRowLabels(
   items: readonly ListItem[],
@@ -899,7 +968,10 @@ export function listRowLabels(
   return labels
 }
 
-/** 数组槽应有几行：跟着行列表走，绑点面板因此不摆手工增删键。 */
+/**
+ * 返回数组绑定槽应包含的行数映射。
+ * @param items 归一化行配置列表
+ */
 export function listRowCounts(
   items: readonly ListItem[],
 ): Record<string, number> {

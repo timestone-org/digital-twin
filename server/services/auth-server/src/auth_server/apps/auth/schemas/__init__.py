@@ -1,4 +1,4 @@
-"""认证模块的对外模型。任何层都可读。"""
+"""导出认证模块的对外请求与响应模型。"""
 
 from auth_server.apps.auth.schemas.api_key import (
     ApiKeyCreateIn,

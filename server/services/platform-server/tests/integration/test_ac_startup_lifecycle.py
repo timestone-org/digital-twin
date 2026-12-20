@@ -1,8 +1,4 @@
-"""批次生命周期打真实 Postgres：分片、跨月、幂等、原子切换与清理。
-
-⚠ 最要紧的一条是跨月：一次开机跨在月界上时必须**恰好被抽出一次**。读不越界
-它会消失，越界了不按归属过滤它会出现两次——两种错法都不会报错。
-"""
+"""验证批次生命周期中的分片入队、跨月去重、重放幂等与蓄热时长落盘契约。"""
 
 import uuid
 from collections.abc import Sequence
@@ -46,37 +42,36 @@ from platform_server.apps.hvac.startups import (
 
 
 class RecordingStream(Protocol):
-    """conftest 的 `stream` fixture 形状。
-
-    ⚠ 不从 `tests.conftest` 导入：`tests` 这个包名在 workspace 里被每个服务各
-    占一份，跨服务解析到谁全看 sys.path 顺序。
-    """
+    """描述消息流记录替身的协议接口。"""
 
     entries: list[StreamEntry]
 
 
-RULES = ExtractionRules()
-SERIAL = "K11"
-SOURCE_OBJECT = "KTStartData_K11"
-# 抽取区间：1 月与 2 月两片
-WINDOW = TimeWindow(
+RULES = ExtractionRules()  # 默认抽取规则
+SERIAL = "K11"  # 测试空调序列号前缀
+SOURCE_OBJECT = "KTStartData_K11"  # 测试源表名
+WINDOW = TimeWindow(  # 跨月测试抽取时间窗
     start=datetime(2026, 1, 1, tzinfo=UTC), end=datetime(2026, 3, 1, tzinfo=UTC)
 )
-# 跨月的那次开机：1 月 31 日 23:40 起机，2 月 1 日 00:10 达标
-STARTED_AT = datetime(2026, 1, 31, 23, 40, tzinfo=UTC)
-COMPLIED_AT = datetime(2026, 2, 1, 0, 10, tzinfo=UTC)
+STARTED_AT = datetime(2026, 1, 31, 23, 40, tzinfo=UTC)  # 跨月示例开机时刻
+COMPLIED_AT = datetime(2026, 2, 1, 0, 10, tzinfo=UTC)  # 跨月示例达标时刻
 
 
 class StubReader(AcSourceReader):
     """替掉取数的读取面，其余装配照旧。"""
 
     def __init__(self, rows: Sequence[SourceRow]) -> None:
+        """初始化内存源数据读取替身。
+
+        Args: rows。
+        """
         self.rows = list(rows)
         self.windows: list[tuple[datetime, datetime]] = []
         self.asked: list[tuple[str, int, int]] = []
 
     @property
     def timezone(self) -> str:
+        """返回数据源所属时区名称。"""
         return "Asia/Shanghai"
 
     async def fetch_samples(
@@ -87,6 +82,10 @@ class StubReader(AcSourceReader):
         window: TimeWindow,
         row_limit: int,
     ) -> list[SourceRow]:
+        """按时间窗筛选并返回预设源数据行。
+
+        Args: source_object, columns, window, row_limit。
+        """
         self.asked.append((source_object, len(columns), row_limit))
         self.windows.append((window.start, window.end))
         return [row for row in self.rows if window.start <= row.ts < window.end]
@@ -171,7 +170,10 @@ def context_for(rows: Sequence[SourceRow]) -> ExtractionContext:
 async def test_a_rebuild_only_enqueues_and_never_extracts(
     db_session: AsyncSession,
 ) -> None:
-    """⚠ API 角色永不跑重任务：入队这一步不许产生任何事件行。"""
+    """验证重建计划仅创建待处理分片而不直接写入事件。
+
+    Args: db_session。
+    """
     room_id = await make_room(db_session, "入队")
     plan = await request_rebuild(
         db_session,
@@ -202,7 +204,10 @@ async def test_a_rebuild_only_enqueues_and_never_extracts(
 async def test_an_episode_crossing_a_month_is_extracted_exactly_once(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """⚠ 跨月的那次开机必须恰好抽出一次，起始与达标时刻都对得上。"""
+    """验证跨月开机事件在全部分片完成后恰好被抽取一次。
+
+    Args: db_session, worker_sessions。
+    """
     room_id = await make_room(db_session, "跨月")
     plan = await request_rebuild(
         db_session,
@@ -227,7 +232,10 @@ async def test_an_episode_crossing_a_month_is_extracted_exactly_once(
 async def test_the_january_shard_reads_past_its_own_month(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """1 月那片要向后多读到 2 月，才判得出跨月这次到底有没有达标。"""
+    """验证月度分片读取范围会按前后缓冲向邻月延伸。
+
+    Args: db_session, worker_sessions。
+    """
     room_id = await make_room(db_session, "越界")
     plan = await request_rebuild(
         db_session,
@@ -241,7 +249,6 @@ async def test_the_january_shard_reads_past_its_own_month(
     reader = context.reader
     assert isinstance(reader, StubReader)
     start, end = reader.windows[0]
-    # 向前 12 小时（数全停时长）、向后 100 分钟（判达标上限）
     assert start == datetime(2025, 12, 31, 12, 0, tzinfo=UTC)
     assert end == datetime(2026, 2, 1, 1, 40, tzinfo=UTC)
 
@@ -249,20 +256,16 @@ async def test_the_january_shard_reads_past_its_own_month(
 async def test_the_batch_is_on_disk_before_the_plan_is_handed_back(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """⚠ 计划交出去之前，批次与分片必须已经落盘。
+    """验证重建请求在返回分片计划前已提交批次与分片记录。
 
-    投递跑在响应发出的那一刻，而 FastAPI 把「发响应」放在 yield 依赖的退出栈
-    **里面**（`Response.__call__` 发完就地 await 后台任务）——那时
-    `get_session` 还没提交。消费者于是会先于提交读到消息，`run_shard` 看见
-    「批次不存在」，那一片被当成迟到消息跳过：线上两轮全史重算都恰好卡在最早
-    的两个月（2022-12、2023-01），日志时刻显示它们在建批次后 56ms 就「跑完」
-    了，而那两行分片的 updated_at 至今还是播种时刻。
+    Args: db_session, monkeypatch。
     """
     room_id = await make_room(db_session, "先落盘")
     commits: list[str] = []
     committing = db_session.commit
 
     async def counted_commit() -> None:
+        """记录提交次数并转发实际提交操作。"""
         commits.append("commit")
         await committing()
 
@@ -280,7 +283,10 @@ async def test_the_batch_is_on_disk_before_the_plan_is_handed_back(
 async def test_the_february_shard_sees_the_start_but_does_not_write_it(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """2 月那片看得见 1 月的起机，但不归它写——否则同一次开机会有两份。"""
+    """验证后一月分片不会重复写入归属前一月的开机事件。
+
+    Args: db_session, worker_sessions。
+    """
     room_id = await make_room(db_session, "归属")
     plan = await request_rebuild(
         db_session,
@@ -297,7 +303,10 @@ async def test_the_february_shard_sees_the_start_but_does_not_write_it(
 async def test_replaying_a_message_writes_no_duplicate(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """队列是 at-least-once：同一条消息重放，事件与进度都不该翻倍。"""
+    """验证重复消费同一分片消息不会产生重复事件或累加完成数。
+
+    Args: db_session, worker_sessions。
+    """
     room_id = await make_room(db_session, "重放")
     plan = await request_rebuild(
         db_session,
@@ -322,11 +331,9 @@ async def test_replaying_a_message_writes_no_duplicate(
 async def test_a_shard_persists_the_idle_minutes_it_counted(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """⚠ 分片写事件走的是 Core 路径的取值表，漏一列不会报错。
+    """验证分片写入开机事件时会持久化统计得到的全停时长。
 
-    状态机数出来的全停时长（AC_MODEL_DESIGN §2.5）如果停在那张表外面，
-    蓄热特征就永远是 NaN——训练照跑、指标照出，只是少了一个特征，
-    而没有任何地方会说起这件事。
+    Args: db_session, worker_sessions。
     """
     room_id = await make_room(db_session, "蓄热")
     plan = await request_rebuild(

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 报告模板列表与创建、导入入口。 */
+/** @fileoverview 报告模板列表管理、新建与导入入口页面。 */
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import {
@@ -32,6 +32,7 @@ import { GRANULARITIES } from '../scripts/reportDocument'
 import CreateTemplateDialog from './components/CreateTemplateDialog.vue'
 import ImportDialog from './components/ImportDialog.vue'
 
+// 报告模板表格列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '报告名称', card: 'title' },
   { key: 'code', label: '编码', width: '13rem' },
@@ -91,6 +92,10 @@ const headerItems = computed<DtToolbarItem[]>(() => [
     : []),
 ])
 
+/**
+ * 响应顶部工具栏操作项选择事件。
+ * @param item 被选中的工具栏项
+ */
 function onHeaderAction(item: DtToolbarItem): void {
   if (item.id === 'renders') void router.push('/reports/renders')
   else if (item.id === 'schedules') void router.push('/reports/schedules')
@@ -113,6 +118,10 @@ const emptyState = computed(() =>
 
 onMounted(() => void list.reload())
 
+/**
+ * 确认后删除指定报告模板并刷新列表。
+ * @param id 模板标识
+ */
 async function remove(id: string): Promise<void> {
   if (
     !(await confirm.ask({

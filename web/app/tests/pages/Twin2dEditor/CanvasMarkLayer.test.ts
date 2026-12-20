@@ -1,14 +1,4 @@
-/**
- * @fileoverview 契约：编辑器的标注层。四件事各锁一遍——按 `zOrder` 分两层且层序与
- * 运行态舞台逐层对上；一次手势只在收场那一下上抛一次改动；拖到一半被卸载要补上这
- * 一次；手势期间一个字都不写回文档。
- *
- * ⚠ 分层错了不报错：配 `below` 的标注在编辑器里看着在上面、上了大屏跑到下面，
- * 所见即所得在这一项上是假的。
- * ⚠ 逐帧上抛同样不报错，只是拖一条标注就往撤销栈里塞进几百格，撤销键从此按不回
- * 上一步。
- * ⚠ 卸载不补那一次也不报错：拖到一半切走的改动既没进撤销栈也没落库。
- */
+/** @fileoverview CanvasMarkLayer 组件的标注分层、拖动、缩放与端点交互契约测试。 */
 import {
   Twin2dMarkShape,
   Twin2dStage,
@@ -34,17 +24,19 @@ import type {
 } from '@/pages/Twin2dEditor/scripts/useCanvasPointer'
 import type { Twin2dClientPoint } from '@/pages/Twin2dEditor/scripts/viewportOps'
 
-/** 画布：800 × 600，栅格 20。 */
-const CANVAS = normalizeCanvas({ width: 800, height: 600 })
+const CANVAS = normalizeCanvas({ width: 800, height: 600 }) // 测试用画布配置
 
-/** 造一条归一化过的标注。 */
+/**
+ * 创建并校验归一化后的标注测试对象。
+ * @param raw 原始标注配置对象
+ */
 function markOf(raw: Record<string, unknown>): Twin2dMark {
   const mark = normalizeMark(raw)
   if (mark === null) throw new Error('标注造不出来')
   return mark
 }
 
-/** 两条在下层的辅助框，一条在上层的辅助线。 */
+/** 生成包含上下两层标注的测试夹具列表。 */
 function fixtureMarks(): readonly Twin2dMark[] {
   return [
     markOf({ id: 'a', kind: 'rect', x: 100, y: 100, w: 200, h: 100 }),
@@ -61,14 +53,14 @@ function fixtureMarks(): readonly Twin2dMark[] {
   ]
 }
 
-/** 上抛的改动、选中与参考线，按发生顺序记下来。 */
+/** 记录标注层上抛事件的对象接口。 */
 interface Recorder {
   changes: (readonly Twin2dMark[])[]
   picks: { id: string; additive: boolean }[]
   guides: (readonly Twin2dGuideLine[])[]
 }
 
-/** 画布宿主持有的那台手势状态机，各层共用同一台。 */
+/** 指针手势总线测试句柄接口。 */
 interface Bus {
   wrapper: ReturnType<typeof mount>
   start: (spec: Twin2dGestureSpec) => boolean
@@ -77,15 +69,19 @@ interface Bus {
 let rec: Recorder
 let bus: Bus
 
-/** 测试里视口不缩不移，client 坐标直接当设计坐标用。 */
+/**
+ * 将客户端坐标直接作为设计坐标返回。
+ * @param at 客户端指针坐标
+ */
 function identity(at: Twin2dClientPoint): Pt {
   return { x: at.clientX, y: at.clientY }
 }
 
-/** 装一台指针总线；卸载它就等于画布宿主走了。 */
+/** 挂载共用指针手势总线宿主并返回句柄。 */
 function mountBus(): Bus {
   const holder = shallowRef<Twin2dCanvasPointer | null>(null)
   const host = defineComponent({
+    /** 初始化指针手势总线实例。 */
     setup() {
       holder.value = useCanvasPointer({ toDesign: identity })
       return () => h('div')
@@ -102,7 +98,10 @@ beforeEach(() => {
   bus = mountBus()
 })
 
-/** 这一层挂起来要交代的那几样；`layer` 与 `selectedIds` 逐例换。 */
+/**
+ * 挂载标注层组件并接入事件记录器。
+ * @param patch 需要覆盖的组件 props
+ */
 function mountLayer(patch: Record<string, unknown> = {}) {
   return mount(CanvasMarkLayer, {
     props: {
@@ -128,12 +127,23 @@ function mountLayer(patch: Record<string, unknown> = {}) {
   })
 }
 
-/** 一次 `pointerdown`。 */
+/**
+ * 构造 pointerdown 测试事件。
+ * @param x 横坐标
+ * @param y 纵坐标
+ * @param init 附加事件选项
+ */
 function down(x: number, y: number, init: PointerEventInit = {}): PointerEvent {
   return new PointerEvent('pointerdown', { clientX: x, clientY: y, ...init })
 }
 
-/** window 上的后续帧：指针早拖到画布外去了，监听本来就挂在那里。 */
+/**
+ * 在 window 上派发指针事件。
+ * @param type 事件类型名称
+ * @param x 横坐标
+ * @param y 纵坐标
+ * @param init 附加事件选项
+ */
 function fire(
   type: 'pointermove' | 'pointerup' | 'pointercancel',
   x: number,
@@ -145,7 +155,12 @@ function fire(
   )
 }
 
-/** 抓住一条标注：命中面上落一次 `pointerdown`。 */
+/**
+ * 在指定标注的命中面上派发 pointerdown 事件。
+ * @param wrapper 组件挂载包装器
+ * @param id 标注标识
+ * @param at 指针事件对象
+ */
 function grab(
   wrapper: ReturnType<typeof mountLayer>,
   id: string,
@@ -156,7 +171,10 @@ function grab(
     .element.dispatchEvent(at)
 }
 
-/** 从最后一次上抛里取某一条。 */
+/**
+ * 从最近一次变更记录中获取指定标注。
+ * @param id 标注标识
+ */
 function lastMark(id: string): Twin2dMark {
   const next = rec.changes.at(-1)
   const mark = next?.find((item) => item.id === id)
@@ -164,11 +182,17 @@ function lastMark(id: string): Twin2dMark {
   return mark
 }
 
+/** 验证标注按 zOrder 分层渲染及只读状态契约。 */
 describe('按 zOrder 分两层', () => {
+  /** 验证单层仅渲染归属自身层级的标注。 */
   it('一层只画自己那一档', () => {
     const below = mountLayer()
     const above = mountLayer({ layer: 'above' })
 
+    /**
+     * 提取挂载标注层内所有标注标识。
+     * @param wrapper 组件挂载包装器
+     */
     const idsOf = (wrapper: ReturnType<typeof mountLayer>) =>
       wrapper.findAll('[data-test="mark"]').map((m) => m.attributes('data-id'))
 
@@ -178,8 +202,7 @@ describe('按 zOrder 分两层', () => {
     above.unmount()
   })
 
-  // ⚠ 两边各按自己那套分的话，配 below 的标注在编辑器里看着在上面、上了大屏跑到
-  // 下面，而两边单看都对——所以两边分出来的必须逐条相等
+  /** 验证编辑层划分结果与运行态舞台一致。 */
   it('两层分出来的与运行态舞台那两层逐条相同', () => {
     const config = normalizeTwin2dConfig({
       canvas: { width: 800, height: 600 },
@@ -196,13 +219,19 @@ describe('按 zOrder 分两层', () => {
         containerSize: { w: 800, h: 600 },
       },
     })
-    // ⚠ 先落到一个有类型的根上：`.vue` 的模块在 typescript-eslint 眼里是 any，
-    // 直接在 `wrapper.element` 上查 DOM 会整串判成不安全调用
     const root: Element = stage.element
+    /**
+     * 提取运行态舞台指定图层下的标注标识。
+     * @param layer 目标图层名称
+     */
     const stageIds = (layer: string) =>
       [
         ...root.querySelectorAll(`[data-layer="${layer}"] [data-test="mark"]`),
       ].map((el) => el.getAttribute('data-id'))
+    /**
+     * 提取编辑层组件内的标注标识。
+     * @param wrapper 组件挂载包装器
+     */
     const editorIds = (wrapper: ReturnType<typeof mountLayer>) =>
       wrapper.findAll('[data-test="mark"]').map((m) => m.attributes('data-id'))
     const below = mountLayer()
@@ -215,7 +244,7 @@ describe('按 zOrder 分两层', () => {
     stage.unmount()
   })
 
-  // ⚠ 形状件两边各一份的话，同一条标注在编辑器与大屏上会长得不一样，而两边单看都对
+  /** 验证标注复用运行态形状渲染组件。 */
   it('形状件与运行态是同一个组件，编辑器不另留一份', () => {
     const wrapper = mountLayer()
     const shape = wrapper.getComponent(Twin2dMarkShape)
@@ -224,6 +253,7 @@ describe('按 zOrder 分两层', () => {
     wrapper.unmount()
   })
 
+  /** 验证只读模式下隐藏命中面与交互把手。 */
   it('只读时不出命中面也不出把手', () => {
     const wrapper = mountLayer({ editable: false, selectedIds: ['a'] })
 
@@ -233,7 +263,9 @@ describe('按 zOrder 分两层', () => {
   })
 })
 
+/** 验证一次完整手势仅提交一次变更的契约。 */
 describe('一手势一步撤销', () => {
+  /** 验证连续拖动多帧仅在松手时上抛一次变更。 */
   it('拖过几十帧也只在松手那一下上抛一次', () => {
     const wrapper = mountLayer()
 
@@ -250,6 +282,7 @@ describe('一手势一步撤销', () => {
     wrapper.unmount()
   })
 
+  /** 验证点击未拖动仅触发选中而不提交变更。 */
   it('点一下不拖不上抛任何改动', () => {
     const wrapper = mountLayer()
 
@@ -261,6 +294,7 @@ describe('一手势一步撤销', () => {
     wrapper.unmount()
   })
 
+  /** 验证指针取消时放弃本次拖动变更。 */
   it('系统抢走指针时整段作废', () => {
     const wrapper = mountLayer()
 
@@ -272,6 +306,7 @@ describe('一手势一步撤销', () => {
     wrapper.unmount()
   })
 
+  /** 验证拖动中途宿主卸载时补交一次最终变更。 */
   it('拖到一半画布宿主走了也补上那一次', () => {
     const wrapper = mountLayer()
 
@@ -284,6 +319,7 @@ describe('一手势一步撤销', () => {
     wrapper.unmount()
   })
 
+  /** 验证宿主卸载后忽略后续全局指针事件。 */
   it('宿主走了之后 window 上再动指针一声不响', () => {
     const wrapper = mountLayer()
 
@@ -297,7 +333,9 @@ describe('一手势一步撤销', () => {
   })
 })
 
+/** 验证标注拖动、吸附、多选与辅助线联动契约。 */
 describe('拖动', () => {
+  /** 验证松手后按网格吸附并提交完整标注列表。 */
   it('松手落在网格上，整份标注一起交出去', async () => {
     const wrapper = mountLayer()
 
@@ -315,6 +353,7 @@ describe('拖动', () => {
     wrapper.unmount()
   })
 
+  /** 验证关闭吸附后保留原始位移坐标。 */
   it('关掉吸附之后一个像素都不吸', () => {
     const wrapper = mountLayer({
       snap: { ...TWIN_2D_DEFAULT_SNAP, enabled: false },
@@ -328,6 +367,7 @@ describe('拖动', () => {
     wrapper.unmount()
   })
 
+  /** 验证按住 Alt 键时禁用当帧吸附。 */
   it('按住 Alt 这一帧一点都不吸', () => {
     const wrapper = mountLayer()
 
@@ -339,6 +379,7 @@ describe('拖动', () => {
     wrapper.unmount()
   })
 
+  /** 验证多选拖动时全部选中标注同步平移。 */
   it('多选时整批同走一个偏移，不各吸各的', () => {
     const wrapper = mountLayer({ selectedIds: ['a', 'b'] })
 
@@ -351,6 +392,7 @@ describe('拖动', () => {
     wrapper.unmount()
   })
 
+  /** 验证拖动辅助线时两个端点同步位移。 */
   it('辅助线整条走，两个端点一起挪', () => {
     const wrapper = mountLayer({ layer: 'above' })
 
@@ -362,6 +404,7 @@ describe('拖动', () => {
     wrapper.unmount()
   })
 
+  /** 验证吸附外部目标时输出参考线并在松手后清空。 */
   it('吸住层外的盒时交出参考线，松手即收', () => {
     const peers: readonly Twin2dSnapBox[] = [{ x: 500, y: 300, w: 100, h: 100 }]
     const wrapper = mountLayer({ peers })
@@ -382,7 +425,9 @@ describe('拖动', () => {
   })
 })
 
+/** 验证标注点选、加选与把手显示规则。 */
 describe('选中', () => {
+  /** 验证按下未选中标注时触发单选事件。 */
   it('抓住没选中的那一条时交代一次选中', () => {
     const wrapper = mountLayer()
 
@@ -393,6 +438,7 @@ describe('选中', () => {
     wrapper.unmount()
   })
 
+  /** 验证按下已选中标注时不重复触发单选。 */
   it('抓住已经选中的那一条时不再交代，整批才拖得走', () => {
     const wrapper = mountLayer({ selectedIds: ['a', 'b'] })
 
@@ -403,6 +449,7 @@ describe('选中', () => {
     wrapper.unmount()
   })
 
+  /** 验证按住 Ctrl 点击仅切换选中状态而不启动拖动。 */
   it('按住 Ctrl 点只切换去留，不起拖动', () => {
     const wrapper = mountLayer({ selectedIds: ['a'] })
 
@@ -415,6 +462,7 @@ describe('选中', () => {
     wrapper.unmount()
   })
 
+  /** 验证 Meta 键与 Ctrl 键具有相同的加选语义。 */
   it('⌘ 与 Ctrl 同档', () => {
     const wrapper = mountLayer()
 
@@ -425,6 +473,7 @@ describe('选中', () => {
     wrapper.unmount()
   })
 
+  /** 验证仅在对应层级单选时渲染标注把手。 */
   it('把手只在单选时出，且只出在它自己那一层', () => {
     const single = mountLayer({ selectedIds: ['a'] })
     const many = mountLayer({ selectedIds: ['a', 'b'] })
@@ -439,7 +488,9 @@ describe('选中', () => {
   })
 })
 
+/** 验证矩形标注八向缩放交互契约。 */
 describe('八向缩放', () => {
+  /** 验证拖动右下角仅改变宽高。 */
   it('拖右下角只动宽高，左上角钉住', () => {
     const wrapper = mountLayer({ selectedIds: ['a'] })
 
@@ -451,6 +502,7 @@ describe('八向缩放', () => {
     wrapper.unmount()
   })
 
+  /** 验证拖动左上角同时更新原点与尺寸且固定右下角。 */
   it('拖左上角同时挪起点与尺寸，右下角钉住', () => {
     const wrapper = mountLayer({ selectedIds: ['a'] })
 
@@ -462,6 +514,7 @@ describe('八向缩放', () => {
     wrapper.unmount()
   })
 
+  /** 验证拖动边手柄仅调整单轴尺寸。 */
   it('拖边上那一枚只动一条轴', () => {
     const wrapper = mountLayer({ selectedIds: ['a'] })
 
@@ -473,6 +526,7 @@ describe('八向缩放', () => {
     wrapper.unmount()
   })
 
+  /** 验证关闭吸附后缩放按原始偏移计算。 */
   it('关掉吸附时缩放也一个像素都不吸', () => {
     const wrapper = mountLayer({
       selectedIds: ['a'],
@@ -487,6 +541,7 @@ describe('八向缩放', () => {
     wrapper.unmount()
   })
 
+  /** 验证缩放至极小时受最小尺寸限制。 */
   it('缩到反过去时被最小边长挡住，不翻面', () => {
     const wrapper = mountLayer({ selectedIds: ['a'] })
 
@@ -499,7 +554,9 @@ describe('八向缩放', () => {
   })
 })
 
+/** 验证辅助线端点拖动契约。 */
 describe('端点', () => {
+  /** 验证拖动终点仅修改终点坐标。 */
   it('拖终点只改那一端，起点不动', () => {
     const wrapper = mountLayer({ layer: 'above', selectedIds: ['c'] })
     const second = wrapper.findAll('[data-test="mark-endpoint"]')[1]
@@ -512,6 +569,7 @@ describe('端点', () => {
     wrapper.unmount()
   })
 
+  /** 验证端点位置对齐当前落点而不累计抓取偏移。 */
   it('端点跟着落点走，抓偏了也不会一路累计', () => {
     const wrapper = mountLayer({ layer: 'above', selectedIds: ['c'] })
     const first = wrapper.findAll('[data-test="mark-endpoint"]')[0]
@@ -525,9 +583,9 @@ describe('端点', () => {
   })
 })
 
-// ⚠ 一次正常的点击几乎总带一两帧亚像素的 pointermove：没越过起手阈值也照样落库的话，
-// 点一下标注就压一格撤销、脏标记亮起，离网格的还被吸走一截
+/** 验证未超过起手阈值的轻微移动不触发修改。 */
 describe('没越过起手阈值', () => {
+  /** 验证轻微抖动的点击不上抛标注改动。 */
   it('点一下标注、手抖了一像素，不上抛改动', () => {
     const wrapper = mountLayer({
       marks: [markOf({ id: 'a', kind: 'rect', x: 103, y: 107, w: 50, h: 50 })],
@@ -541,6 +599,7 @@ describe('没越过起手阈值', () => {
     wrapper.unmount()
   })
 
+  /** 验证缩放把手的轻微点击不改变标注尺寸。 */
   it('点一下缩放把手不改尺寸', () => {
     const wrapper = mountLayer({ selectedIds: ['a'] })
 
@@ -552,6 +611,7 @@ describe('没越过起手阈值', () => {
     wrapper.unmount()
   })
 
+  /** 验证端点把手的轻微点击不改变端点位置。 */
   it('点一下端点把手不挪端点', () => {
     const wrapper = mountLayer({ layer: 'above', selectedIds: ['c'] })
     const second = wrapper.findAll('[data-test="mark-endpoint"]')[1]
@@ -565,9 +625,9 @@ describe('没越过起手阈值', () => {
   })
 })
 
-// ⚠ 按着标注时 ⌘Z 照样生效：草稿是按撤销之前那份算的，松手照交的话那一步撤销被
-// 悄悄撤回，重做栈也一起没了
+/** 验证手势中途外部标注数据替换后的安全放弃行为。 */
 describe('手势中途文档换了一份', () => {
+  /** 验证文档引用更新后松手不再提交旧草稿。 */
   it('松手时不再交按旧文档算出来的草稿', async () => {
     const wrapper = mountLayer()
 
@@ -581,7 +641,9 @@ describe('手势中途文档换了一份', () => {
   })
 })
 
+/** 验证标注层仅响应主键交互。 */
 describe('只认主键', () => {
+  /** 验证右键点击标注不选中也不启动拖动。 */
   it('右键按在标注上既不选中也不起拖动', () => {
     const wrapper = mountLayer()
 
@@ -594,6 +656,7 @@ describe('只认主键', () => {
     wrapper.unmount()
   })
 
+  /** 验证右键点击缩放把手不触发尺寸修改。 */
   it('右键按在缩放把手上不改尺寸', () => {
     const wrapper = mountLayer({ selectedIds: ['a'] })
 
@@ -608,8 +671,7 @@ describe('只认主键', () => {
   })
 })
 
-// ⚠ 浏览器不保证松手前一定还有一次 pointermove：按倒数第二帧落库的话，标注停在离松手
-// 处差一帧的地方
+/** 验证松手提交采用 pointerup 事件所在帧的位置。 */
 it('落库的是松手那一帧的位置，不是倒数第二帧', () => {
   const wrapper = mountLayer({
     snap: { ...TWIN_2D_DEFAULT_SNAP, enabled: false },

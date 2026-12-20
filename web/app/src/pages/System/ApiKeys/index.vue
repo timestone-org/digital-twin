@@ -1,15 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview API 密钥管理：签发、查看、吊销（ADR-0013）。
- *
- * ⚠ 普通前端会话一律用账号令牌；唯一例外是 iframe 嵌入首航，它会从 URL
- * 读取有限期或永久 API 密钥，换取短期 access 后立即清理地址栏。
- *
- * ⚠ 列表里永远没有明文，只有前缀。明文只在签发那一次弹窗里出现，之后库里只
- * 剩散列，我们自己也取不回来。
- *
- * ⚠ 只吊销不删除，所以已吊销的行会一直堆着——默认筛掉，要看得自己勾。
- */
+/** @fileoverview API 密钥管理页面，支持签发、分页查看、筛选已吊销记录与吊销操作。 */
 import { onMounted, ref } from 'vue'
 import type { ApiKey, DtDataColumn } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -34,6 +24,7 @@ import IssueKeyDialog from './components/IssueKeyDialog.vue'
 import KeyStateTag from './components/KeyStateTag.vue'
 import SecretRevealDialog from './components/SecretRevealDialog.vue'
 
+// 列表列配置
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '用途', card: 'title' },
   { key: 'owner', label: '归属账号', width: '12rem' },
@@ -69,20 +60,31 @@ const userNames = useDirectoryLabels(
   async (id, signal) => (await admin.getUser(id, signal)).username,
 )
 
+/**
+ * 切换是否显示已吊销密钥并刷新列表。
+ * @param next 是否包含已吊销记录
+ */
 async function toggleRevoked(next: boolean): Promise<void> {
   showRevoked.value = next
   await list.reloadFromFirstPage()
 }
 
+/**
+ * 展示新签发密钥并刷新列表。
+ * @param result 签发结果
+ */
 async function onIssued(result: {
   name: string
   secret: string
 }): Promise<void> {
-  // ⚠ 先亮明文再刷列表：刷新失败也不能吃掉这唯一一次展示的机会
   issued.value = result
   await list.reload()
 }
 
+/**
+ * 确认并吊销指定 API 密钥。
+ * @param row 目标密钥记录
+ */
 async function revoke(row: ApiKey): Promise<void> {
   const ok = await confirm.ask({
     title: '吊销密钥',
@@ -115,8 +117,6 @@ onMounted(() => void list.reload())
       </PermGuard>
     </template>
 
-    <!-- h-full + min-h-0：AppShell 的 main 不再滚动，根节点不吃满高度的话
-         表格拿不到有界高度，超出的行会被裁掉且滚不到 -->
     <div class="flex h-full min-h-0 flex-col gap-4">
       <DtDataView
         v-model:view="view"
@@ -154,7 +154,6 @@ onMounted(() => void list.reload())
           <p class="m-0 truncate text-text-primary" :title="row.name">
             {{ row.name }}
           </p>
-          <!-- 明文只有这 8 位留得下来，吊销时靠它对上是哪一枚 -->
           <p class="m-0 font-mono text-2xs text-text-disabled">
             dtk_{{ row.prefix }}_••••
           </p>

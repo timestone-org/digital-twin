@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 开机事件列表。游标翻页，上一页 / 下一页**替换**当前页。
- *
- * ⚠ 被人工排除的行**置灰保留、不移除**（AC_STARTUP_DESIGN §8）：删掉它
- * 会让人以为自己排掉的那条从数据里没了，于是反复排第二遍。
- * ⚠ 不可用的结局默认也列出来——丢弃原因说明数据为什么少，藏起来这件事就没人看见。
- * ⚠ 分页是游标不是页码，因此不给 DtDataView 传 `pagination`：时序集合按页码翻
- * 会静默重复或漏行，而且这个端点根本给不出 total。
- */
+/** @fileoverview 开机事件游标分页列表，支持查看曲线、排除与撤销排除操作。 */
 import type { DtDataColumn } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtDataView, DtIconButton, DtPagination, DtTag } from '@dt/ui'
@@ -15,8 +7,7 @@ import { DtDataView, DtIconButton, DtPagination, DtTag } from '@dt/ui'
 import PermGuard from '@/components/PermGuard.vue'
 import type { EpisodeRow } from '../scripts/startupView'
 
-// ⚠ 列宽按固定排布写死、最小表宽要装得进 1280 宽屏下事件那一栏（约 48rem）：
-// 不固定的话一条长排除原因就把表撑宽，操作列被挤出视口且看不到滚动条
+// 开机事件表格列配置
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'started', label: '起始时刻', width: '21%', card: 'title' },
   { key: 'combination', label: '运行组合', width: '24%', card: 'meta' },
@@ -35,7 +26,7 @@ const COLUMNS: readonly DtDataColumn[] = [
 const props = defineProps<{
   rows: readonly EpisodeRow[]
   loading: boolean
-  /** 1 起的页序；没有总数，所以只报到这里。 */
+  /** 当前页码（从 1 开始）。 */
   page: number
   size: number
   hasNext: boolean

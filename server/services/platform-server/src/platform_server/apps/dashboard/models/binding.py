@@ -1,4 +1,4 @@
-"""绑定表：把节点的一个数据槽接到一个数据来源上。"""
+"""定义画布节点数据槽与数据来源的绑定表模型。"""
 
 import uuid
 from typing import Any
@@ -20,18 +20,14 @@ from platform_server.apps.dashboard.source_kinds import (
     sql_values,
 )
 
-MAX_FIELD_KEY_LENGTH = 128
-MAX_NODE_KEY_LENGTH = 256
+MAX_FIELD_KEY_LENGTH = 128  # 数据槽键最大长度
+MAX_NODE_KEY_LENGTH = 256  # 点位标识最大长度
 
-_SOURCE_KIND_VALUES = sql_values(SOURCE_KINDS)
+_SOURCE_KIND_VALUES = sql_values(SOURCE_KINDS)  # 允许的来源类型字面量列表
 
 
 class DashboardBinding(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一条绑定。
-
-    ⚠ `node_id` 是**画布节点**的 id，`node_key` 是**采集点位**的身份
-    `{source_id}:{point_code}`——两个 node 不是一回事。
-    """
+    """表示画布节点数据槽与数据来源之间的一条绑定关系。"""
 
     __tablename__ = "dashboard_bindings"
 
@@ -55,7 +51,6 @@ class DashboardBinding(UuidPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     __table_args__ = (
-        # 同一个槽被绑两次时，取哪个就只看行序了
         UniqueConstraint(
             "node_id",
             "field_key",
@@ -73,7 +68,6 @@ class DashboardBinding(UuidPrimaryKeyMixin, TimestampMixin, Base):
             f"length(node_key) BETWEEN 1 AND {MAX_NODE_KEY_LENGTH}",
             name="node_key_sized",
         ),
-        # 实时来源必须指向点位，否则这条绑定永远产不出数据
         CheckConstraint(
             "source_kind <> 'opcua' OR node_key IS NOT NULL",
             name="opcua_has_node_key",

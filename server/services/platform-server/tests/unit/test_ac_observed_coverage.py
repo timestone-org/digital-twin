@@ -25,12 +25,14 @@ from platform_server.apps.hvac.services.ac_training_inputs import (
 )
 from platform_server.apps.hvac.startups import BATCH_STATUS_READY
 
-START = datetime(2026, 1, 1, tzinfo=UTC)
-END = START + timedelta(days=1)
+START = datetime(2026, 1, 1, tzinfo=UTC)  # 原训练窗口起始时刻
+END = START + timedelta(days=1)  # 原训练窗口结束时刻
+# 测试机组及其指标上限配置
 UNITS = [RoomUnit("A", {METRIC_WORKSHOP_TEMP: MetricBand(None, Decimal(25))})]
 
 
 def _model() -> AcModel:
+    """构造测试用已训练模型记录。"""
     return AcModel(
         id=uuid4(),
         window_start=START,
@@ -43,6 +45,7 @@ def _model() -> AcModel:
 
 
 def _batch() -> AcStartupBatch:
+    """构造测试用已就绪开机批次记录。"""
     return AcStartupBatch(
         id=uuid4(),
         window_start=START,
@@ -55,6 +58,10 @@ def _batch() -> AcStartupBatch:
 
 
 def _event(at: datetime, minutes: int = 12) -> EpisodeSample:
+    """构造指定时刻和时长的测试开机事件样本。
+
+    Args: at, minutes。
+    """
     return EpisodeSample(
         StartConditions(at, ("A",), None, {"A": {METRIC_WORKSHOP_TEMP: 30.0}}),
         minutes,
@@ -62,6 +69,7 @@ def _event(at: datetime, minutes: int = 12) -> EpisodeSample:
 
 
 def test_daily_extension_keeps_only_original_curated_training_events() -> None:
+    """验证批次窗口每日延长时仅统计原训练窗内经甄别的有效事件。"""
     model, batch = _model(), _batch()
     rows = [_event(START + timedelta(minutes=i)) for i in range(MIN_SAMPLES)]
     rows += [
@@ -94,6 +102,10 @@ def test_daily_extension_keeps_only_original_curated_training_events() -> None:
 def test_changed_training_evidence_is_rejected(
     field: str, value: object
 ) -> None:
+    """验证关联批次证据元数据被修改时拒绝统计。
+
+    Args: field, value。
+    """
     model, batch = _model(), _batch()
     setattr(batch, field, value)
     with pytest.raises(TrainingRejected, match="批次"):
@@ -101,5 +113,6 @@ def test_changed_training_evidence_is_rejected(
 
 
 def test_changed_training_sample_count_is_rejected() -> None:
+    """验证筛选后样本数与模型记录不一致时拒绝统计。"""
     with pytest.raises(TrainingRejected, match="样本数"):
         training_window_counts(_model(), _batch(), [], UNITS, "UTC")

@@ -40,6 +40,7 @@ from llmcore.turn.types import TurnOutcome
 
 
 def _messages() -> list[BaseMessage]:
+    """构造用于压缩验证的多轮测试消息列表。"""
     return [
         SystemMessage(content="系统规则"),
         HumanMessage(content="早先要求" + "温度" * 2000),
@@ -52,6 +53,10 @@ def _messages() -> list[BaseMessage]:
 def _context(
     model: AsyncMock, updates: list[ContextPayload], *, capacity: int = 4096
 ) -> ContextModel:
+    """构造绑定测试替身与容量参数的上下文模型。
+
+    Args: model, updates, capacity。
+    """
     folder = AsyncMock()
     folder.fold.return_value = Summary(
         through_seq=2, text="早前要求与已有结论", model="default:summary"
@@ -62,6 +67,7 @@ def _context(
 
 
 async def test_short_history_compacts_without_mutation() -> None:
+    """验证超容历史会触发压缩且不修改原始消息列表。"""
     model = AsyncMock()
     model.respond.return_value = AIMessage(content="完成")
     updates: list[ContextPayload] = []
@@ -86,6 +92,7 @@ async def test_short_history_compacts_without_mutation() -> None:
 
 
 async def test_current_user_can_quote_the_summary_prefix() -> None:
+    """验证包含摘要前缀文本的当前用户消息不会被误折叠。"""
     model = AsyncMock()
     model.respond.return_value = AIMessage(content="完成")
     context = _context(model, [])
@@ -103,6 +110,7 @@ async def test_current_user_can_quote_the_summary_prefix() -> None:
 
 
 async def test_each_step_replaces_the_original_internal_summary() -> None:
+    """验证每一步调用都会以最新摘要替换原始内部摘要。"""
     model = AsyncMock()
     model.respond.return_value = AIMessage(content="完成")
     context = _context(model, [], capacity=100000)
@@ -131,6 +139,7 @@ async def test_each_step_replaces_the_original_internal_summary() -> None:
 async def test_provider_usage_is_reported_and_calibrates_future_estimates() -> (
     None
 ):
+    """验证上游用量会被上报并用于校准后续估算比例。"""
     model = AsyncMock()
     model.respond.return_value = AIMessage(
         content="完成",
@@ -153,6 +162,7 @@ async def test_provider_usage_is_reported_and_calibrates_future_estimates() -> (
 
 
 def test_split_never_leaves_orphaned_tool_results() -> None:
+    """验证消息切分不会留下缺少对应调用的工具结果。"""
     messages = [
         SystemMessage(content="规则"),
         HumanMessage(content="旧内容" * 3000),
@@ -178,6 +188,7 @@ def test_split_never_leaves_orphaned_tool_results() -> None:
 
 
 def _oversized_last_batch() -> list[BaseMessage]:
+    """构造末批工具结果超长的测试消息列表。"""
     return [
         HumanMessage(content="旧要求" * 500),
         AIMessage(content="旧结论"),
@@ -192,6 +203,7 @@ def _oversized_last_batch() -> list[BaseMessage]:
 
 
 def test_split_falls_back_to_the_last_safe_cut_before_the_final_batch() -> None:
+    """验证末批超限时切分回退到其前的最近安全位置。"""
     messages = _oversized_last_batch()
     dropped, kept = split_messages(messages, 1000, None)
     assert dropped == messages[:3]
@@ -199,6 +211,7 @@ def test_split_falls_back_to_the_last_safe_cut_before_the_final_batch() -> None:
 
 
 async def test_oversized_last_batch_still_folds_the_earlier_turns() -> None:
+    """验证末批超限时仍会折叠更早的对话轮次。"""
     messages = _oversized_last_batch()
     model = AsyncMock()
     model.respond.return_value = AIMessage(content="完成")
@@ -214,6 +227,7 @@ async def test_oversized_last_batch_still_folds_the_earlier_turns() -> None:
 
 
 def test_tool_facts_are_available_to_the_compaction_summary() -> None:
+    """验证工具消息内容会被保留在压缩摘要输入中。"""
     rows = rows_of(
         [ToolMessage(content="点位 code=T001，温度 26.5", tool_call_id="a")], 0
     )
@@ -222,6 +236,7 @@ def test_tool_facts_are_available_to_the_compaction_summary() -> None:
 
 
 def test_matching_assistant_body_does_not_split_a_tool_batch() -> None:
+    """验证文本与当前要求相同的助手消息不会拆分工具批次。"""
     call = asks("read", "c1")
     call.content = "当前要求"
     result = ToolMessage(content="T001 温度26.5", tool_call_id="c1")
@@ -247,6 +262,7 @@ def test_matching_assistant_body_does_not_split_a_tool_batch() -> None:
 def test_estimator_counts_schema_arguments_and_images_without_base64_size() -> (
     None
 ):
+    """验证 token 估算计入工具参数与图片且不按 base64 长度膨胀。"""
     plain = tokens_of([HumanMessage(content="你好")])
     image = HumanMessage(
         content=[
@@ -275,6 +291,7 @@ def test_estimator_counts_schema_arguments_and_images_without_base64_size() -> (
 
 
 def _overflow() -> ModelRejected:
+    """构造上下文长度超限的模型拒绝异常。"""
     cause = BadRequestError(
         "private upstream details",
         response=httpx.Response(
@@ -288,6 +305,7 @@ def _overflow() -> ModelRejected:
 
 
 async def test_structured_overflow_only_retries_current_request_once() -> None:
+    """验证结构化上下文超限错误仅在压缩后重试当前请求一次。"""
     model = AsyncMock()
     model.respond.side_effect = [_overflow(), AIMessage(content="恢复")]
     context = _context(model, [], capacity=100000)
@@ -305,10 +323,15 @@ async def test_structured_overflow_only_retries_current_request_once() -> None:
 async def test_recovered_stream_usage_starts_from_the_compressed_input() -> (
     None
 ):
+    """验证超限恢复后的流式用量基于压缩后的输入重新累加。"""
     model = AsyncMock()
     updates: list[ContextPayload] = []
 
     async def generate(**kwargs: object) -> AIMessage:
+        """首次抛出超限并在重试时模拟流式输出。
+
+        Args: kwargs。
+        """
         if model.respond.await_count == 1:
             raise _overflow()
         compressed = next(
@@ -338,6 +361,7 @@ async def test_recovered_stream_usage_starts_from_the_compressed_input() -> (
 
 
 async def test_a_second_overflow_and_other_rejections_are_not_looped() -> None:
+    """验证二次超限与其他模型拒绝错误不会被无限重试。"""
     for errors, expected in [
         ([_overflow(), _overflow()], 2),
         ([ModelRejected("credentials")], 1),
@@ -353,6 +377,7 @@ async def test_a_second_overflow_and_other_rejections_are_not_looped() -> None:
 
 
 async def test_failed_summary_leaves_input_and_reports_ready() -> None:
+    """验证摘要失败时保留原输入并将状态恢复为就绪。"""
     model = AsyncMock()
     model.respond.return_value = AIMessage(content="继续")
     context = _context(model, [], capacity=9000)
@@ -366,6 +391,7 @@ async def test_failed_summary_leaves_input_and_reports_ready() -> None:
 
 
 async def test_stream_orders_usage_and_runs_tools_once() -> None:
+    """验证流式输出按序上报压缩状态且工具仅执行一次。"""
     model = AsyncMock()
     model.respond.side_effect = [asks("read", "one"), AIMessage(content="完成")]
     queue: asyncio.Queue[ContextEvent | Exception | None] = asyncio.Queue()
@@ -391,6 +417,7 @@ async def test_stream_orders_usage_and_runs_tools_once() -> None:
 
 
 def test_long_rows_trigger_persisted_summary_before_count_window() -> None:
+    """验证超长历史记录会在条数窗口前触发摘要切分。"""
     rows = rows_of(_messages(), 0)
     dropped, kept = summary_partition(rows, 4096)
     assert dropped
@@ -401,9 +428,14 @@ def test_long_rows_trigger_persisted_summary_before_count_window() -> None:
 async def test_overflow_after_partial_output_does_not_repeat_the_response() -> (
     None
 ):
+    """验证已产生部分输出后发生超限不会重复发起响应。"""
     model = AsyncMock()
 
     async def partial(**kwargs: object) -> AIMessage:
+        """发送部分文本后抛出上下文超限错误。
+
+        Args: kwargs。
+        """
         sink = kwargs["on_delta"]
         assert callable(sink)
         sink("text", "已显示的内容")
@@ -424,6 +456,7 @@ async def test_overflow_after_partial_output_does_not_repeat_the_response() -> (
 
 
 async def test_no_compressible_history_resets_compressing_state() -> None:
+    """验证无历史可压缩时压缩状态会重置为就绪。"""
     model = AsyncMock()
     model.respond.return_value = AIMessage(content="完成")
     updates: list[ContextPayload] = []
@@ -439,6 +472,7 @@ async def test_no_compressible_history_resets_compressing_state() -> None:
 
 
 async def test_stream_surfaces_failure_and_cancels_pending_model() -> None:
+    """验证流式调用透传异常并在关闭时取消挂起模型任务。"""
     model = AsyncMock()
     model.respond.side_effect = ModelRejected("失败")
     context = _context(model, [])
@@ -451,6 +485,10 @@ async def test_stream_surfaces_failure_and_cancels_pending_model() -> None:
     started, cancelled = asyncio.Event(), asyncio.Event()
 
     async def waiting(**_kwargs: object) -> AIMessage:
+        """标记启动后等待取消信号。
+
+        Args: _kwargs。
+        """
         started.set()
         try:
             await asyncio.Event().wait()
@@ -469,6 +507,7 @@ async def test_stream_surfaces_failure_and_cancels_pending_model() -> None:
 
 
 def test_multimodal_current_request_is_never_folded() -> None:
+    """验证包含多模态内容的当前请求不会被折叠丢弃。"""
     current = HumanMessage(
         content=[
             {"type": "text", "text": "当前要求"},
@@ -493,10 +532,15 @@ def test_multimodal_current_request_is_never_folded() -> None:
 
 
 async def test_generation_updates_usage_before_the_model_finishes() -> None:
+    """验证模型生成期间会实时递增并上报已用 token 数。"""
     model = AsyncMock()
     updates: list[ContextPayload] = []
 
     async def generate(**kwargs: object) -> AIMessage:
+        """流式吐出文本并断言已用 token 递增。
+
+        Args: kwargs。
+        """
         sink = kwargs["on_delta"]
         assert callable(sink)
         sink("text", "温度" * 150)
@@ -515,6 +559,7 @@ async def test_generation_updates_usage_before_the_model_finishes() -> None:
 
 
 def test_summary_inputs_are_bounded_even_for_small_model_windows() -> None:
+    """验证小模型窗口下摘要输入与旧摘要长度均被有界裁剪。"""
     rows = rows_of(_messages(), 0)
     previous = Summary(
         through_seq=0, text="更早结论" * 2000, model="default:summary"
@@ -527,6 +572,7 @@ def test_summary_inputs_are_bounded_even_for_small_model_windows() -> None:
 
 
 def test_long_history_does_not_dilute_the_newly_dropped_rows() -> None:
+    """验证较长历史不会稀释新移出窗口的记录内容。"""
     fresh_text = "口径：T001 按小时均值" + "细节" * 100
     rows = [
         HistoryRow(role="user", seq=seq, content_json={"text": fresh_text})
@@ -541,6 +587,7 @@ def test_long_history_does_not_dilute_the_newly_dropped_rows() -> None:
 
 
 def test_a_large_window_keeps_the_previous_summary_in_the_fold_input() -> None:
+    """验证大窗口折叠输入中保留上一轮摘要内容。"""
     rows = [
         HistoryRow(role="tool", seq=seq, content_json={"text": "回执" * 3000})
         for seq in range(400)
@@ -557,10 +604,18 @@ def test_a_large_window_keeps_the_previous_summary_in_the_fold_input() -> None:
 
 
 def test_base_tool_argument_schema_counts_toward_the_context_budget() -> None:
+    """验证结构化工具参数模式定义会计入上下文预算。"""
+
     class SearchArgs(BaseModel):
+        """用于测试参数预算统计的查询入参模型。"""
+
         query: str = Field(description="温度标识与允许范围" * 300)
 
     def echo(query: str) -> str:
+        """原样返回查询文本。
+
+        Args: query。
+        """
         return query
 
     tool = StructuredTool(

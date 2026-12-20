@@ -1,6 +1,5 @@
 /**
- * @fileoverview @dt/twin2d 中危缺陷验证：跨舞台渐变 ID 隔离、旋转/翻转节点悬浮卡
- * 逆变换避让，以及 badgeShape 的方角/菱形变体生效。
+ * @fileoverview 验证跨舞台 SVG 渐变标识隔离、旋转与翻转坐标系下的悬浮卡避让换算以及 badgeShape 预置变体行为。
  */
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -19,6 +18,7 @@ import {
 import { flipHoverPopups } from '../../src/render/hoverPopupFlip'
 import { pin } from '../../src/testing/layoutPin'
 
+// 渐变填充测试节点样式
 const GRADIENT_STYLE: Twin2dNodeStyle = {
   id: 'grad-box',
   name: '渐变测试盒',
@@ -76,6 +76,10 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/**
+ * 构造带有指定 CSS 变换的舞台与悬浮卡测试 DOM 结构。
+ * @param transformCss 应用于节点元素的 CSS transform 字符串
+ */
 function buildTransformedStage(transformCss: string): {
   node: HTMLElement
   popup: HTMLElement
@@ -101,7 +105,9 @@ function buildTransformedStage(transformCss: string): {
   return { node, popup }
 }
 
+/** 验证多舞台共存时的 SVG 渐变标识隔离契约。 */
 describe('Twin2dStage 跨舞台 SVG 渐变 ID 隔离', () => {
+  /** 验证同一文档内挂载两个包含同名节点的舞台时渐变 DOM 标识互不冲突。 */
   it('同一文档内挂载两个含同名节点的舞台时不产生重复渐变 DOM ID', () => {
     const node = normalizeNode({
       id: 'pump-1',
@@ -119,9 +125,9 @@ describe('Twin2dStage 跨舞台 SVG 渐变 ID 隔离', () => {
       edgeStyles: [],
     }
 
-    // ⚠ 必须在同一个 Vue app 内挂两份：`useId()` 按应用实例计数
     const pair = mount(
       defineComponent({
+        /** 挂载一对共享相同节点配置的舞台组件。 */
         setup() {
           return () =>
             h('div', [h(Twin2dStage, stageProps), h(Twin2dStage, stageProps)])
@@ -158,7 +164,9 @@ describe('Twin2dStage 跨舞台 SVG 渐变 ID 隔离', () => {
   })
 })
 
+/** 验证旋转与翻转坐标系下悬浮卡避让的逆变换换算。 */
 describe('flipHoverPopups 旋转与翻转坐标系逆变换', () => {
+  /** 验证垂直翻转与 180 度旋转节点下悬浮卡仍沿屏幕方向向上翻转。 */
   it('flipY 与 rotate(180deg) 反向补偿局部 dy，避免继续把悬浮卡推离舞台', () => {
     const flipped = buildTransformedStage(
       'translate(10px, 20px) rotate(0deg) scale(1, -1)',
@@ -173,6 +181,7 @@ describe('flipHoverPopups 旋转与翻转坐标系逆变换', () => {
     expect(rotated180.popup.style.getPropertyValue('translate')).toBe('0 320px')
   })
 
+  /** 验证 90 度与 270 度旋转节点将位移映射回对应的局部横向轴。 */
   it('rotate(90deg) 与 rotate(270deg) 映回局部横向轴，保证屏幕方向仍垂直翻转', () => {
     const rotated90 = buildTransformedStage(
       'translate(10px, 20px) rotate(90deg) scale(1, 1)',
@@ -187,6 +196,7 @@ describe('flipHoverPopups 旋转与翻转坐标系逆变换', () => {
     expect(rotated270.popup.style.getPropertyValue('translate')).toBe('320px 0')
   })
 
+  /** 验证矩阵写法、单参缩放及计算样式变换下的悬浮卡避让换算。 */
   it('支持解析 matrix(...) 与单参 scale(-1)，并可从计算样式读取无内联 transform 的矩阵', () => {
     const matrix90 = buildTransformedStage('matrix(0, 1, -1, 0, 10, 20)')
     flipHoverPopups(matrix90.node)
@@ -212,6 +222,7 @@ describe('flipHoverPopups 旋转与翻转坐标系逆变换', () => {
     }
   })
 
+  /** 验证奇异矩阵与非有限数变换参数安全回退至原始未旋转位移。 */
   it('退化奇异矩阵与非有限数变换参数安全回退到未旋转的原始位移', () => {
     const singular = buildTransformedStage('matrix(0, 0, 0, 0, 0, 0)')
     flipHoverPopups(singular.node)
@@ -233,7 +244,9 @@ describe('flipHoverPopups 旋转与翻转坐标系逆变换', () => {
   })
 })
 
+/** 验证内置设备样式中 badgeShape 预置变体的生效情况。 */
 describe('badgeShape 内置预置变体生效', () => {
+  /** 验证全部带角标的内置设备样式支持方角与菱形角标变体及文字反旋。 */
   it('全部带角标的内置设备样式对 square 与 diamond 均覆盖角标形状与菱形反旋文字', () => {
     const chromeStyles = TWIN_2D_BUILTIN_NODE_STYLES.filter((style) =>
       style.prims.some((prim) => prim.id === TWIN_2D_BADGE_PRIM_ID),

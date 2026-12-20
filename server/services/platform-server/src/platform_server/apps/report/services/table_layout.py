@@ -1,4 +1,4 @@
-"""报告表格的列宽权重分配、边框、表头、单元格样式与跨页控制。"""
+"""提供报告表格的列宽分配、边框样式、单元格排版与跨页控制能力。"""
 
 import math
 import re
@@ -28,19 +28,20 @@ from platform_server.apps.report.services.ooxml import (
 )
 from platform_server.apps.report.services.typography import set_font_size
 
+# WordprocessingML XML 命名空间
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-_EMU_PER_DXA = 635
-_MIN_COL_RATIO = 0.08
-_MAX_COL_RATIO = 0.45
-_WIDE_TABLE_COLS = 7
-_ULTRA_WIDE_TABLE_COLS = 10
-_SAMPLE_LIMIT = 120
-_ASCII_MAX = 127
+_EMU_PER_DXA = 635  # 每 DXA 对应的 EMU 数
+_MIN_COL_RATIO = 0.08  # 单列最小宽度比例
+_MAX_COL_RATIO = 0.45  # 单列最大宽度比例
+_WIDE_TABLE_COLS = 7  # 宽表列数阈值
+_ULTRA_WIDE_TABLE_COLS = 10  # 超宽表列数阈值
+_SAMPLE_LIMIT = 120  # 列宽估算采样行数上限
+_ASCII_MAX = 127  # ASCII 字符编码上界
 
 
 @dataclass(frozen=True)
 class CellStyleOverride:
-    """编辑器静态表格单元格的显式视觉覆盖。"""
+    """表格单元格的显式视觉样式覆盖配置。"""
 
     background: str | None = None
     color: str | None = None
@@ -51,7 +52,7 @@ class CellStyleOverride:
 
 @dataclass(frozen=True)
 class TableFormatOptions:
-    """表格版式与列宽覆写选项。"""
+    """表格版式与列宽覆写配置选项。"""
 
     has_header: bool = True
     header_rows: int = 1
@@ -62,17 +63,21 @@ class TableFormatOptions:
 
 
 class Cell(Protocol):
-    """表格单元格需要的排版写面。"""
+    """表格单元格排版读写接口协议。"""
 
     @property
-    def text(self) -> str: ...
+    def text(self) -> str:
+        """获取单元格纯文本内容。"""
+        ...
 
     @property
-    def paragraphs(self) -> list[Paragraph]: ...
+    def paragraphs(self) -> list[Paragraph]:
+        """获取单元格内的段落列表。"""
+        ...
 
 
 class ParagraphSpacing(Protocol):
-    """第三方动态段落格式的最小读写口。"""
+    """段落行距与段间距的最小读写接口协议。"""
 
     line_spacing: object
     line_spacing_rule: object
@@ -81,7 +86,7 @@ class ParagraphSpacing(Protocol):
 
 
 def visual_width(text: str) -> float:
-    """估算字符串视觉宽度（中文/全角计 2，ASCII 计 1）。Args: text。"""
+    """估算字符串的排版视觉宽度。Args: text。"""
     total = 0.0
     for char in text:
         code = ord(char)
@@ -100,7 +105,7 @@ def compute_column_weights(
     *,
     col_count: int | None = None,
 ) -> list[float]:
-    """按表头与前 120 行数据的 P90 视觉宽度计算归一化列宽比例。
+    """根据表头与数据内容计算归一化列宽比例。
 
     Args: headers, rows, col_count。
     """
@@ -125,14 +130,13 @@ def compute_column_weights(
             data_w = cell_widths[p90_index]
         else:
             data_w = header_w
-        # 表头预留 1.15 倍余量避免短表头竖排，数据宽上限防极长列饿死他列
         effective = max(4.0, header_w * 1.15, min(data_w, 42.0))
         raw_weights.append(effective)
     return normalize_ratios(raw_weights)
 
 
 def normalize_ratios(weights: Sequence[float]) -> list[float]:
-    """将正权重列表归一化并施加最小/最大列宽保护。Args: weights。"""
+    """将列宽权重归一化并约束在合理范围内。Args: weights。"""
     count = len(weights)
     if count == 0:
         return []
@@ -149,6 +153,7 @@ def normalize_ratios(weights: Sequence[float]) -> list[float]:
 
 
 def _content_width_emu(document: Document, override: int | None) -> int:
+    """计算表格可用的页面正文宽度。Args: document, override。"""
     if override is not None and override > 0:
         return override
     section = document.sections[0]
@@ -163,6 +168,7 @@ def _content_width_emu(document: Document, override: int | None) -> int:
 def _apply_column_widths(
     table: Table, width_emu: int, ratios: Sequence[float]
 ) -> list[int]:
+    """将计算后的列宽应用到表格及其列定义。Args: table, width_emu, ratios。"""
     col_count = len(table.columns)
     norm = (
         normalize_ratios(ratios)
@@ -171,7 +177,6 @@ def _apply_column_widths(
     )
     total_dxa = max(col_count * 200, round(width_emu / _EMU_PER_DXA))
     col_dxa = [max(180, round(total_dxa * ratio)) for ratio in norm]
-    # 把舍入误差补在最宽列上，确保总宽严丝合缝
     diff = total_dxa - sum(col_dxa)
     widest = max(range(col_count), key=lambda index: col_dxa[index])
     col_dxa[widest] = max(180, col_dxa[widest] + diff)
@@ -211,6 +216,7 @@ def _apply_column_widths(
 
 
 def _set_cell_width(cell: object, span_dxa: int) -> None:
+    """设置单个单元格的显式宽度。Args: cell, span_dxa。"""
     tc = cast(XmlElement, vars(cell)["_tc"])
     tc_pr = tc.find(qn("w:tcPr"))
     if tc_pr is None:
@@ -222,11 +228,11 @@ def _set_cell_width(cell: object, span_dxa: int) -> None:
         XmlElement,
         parse_xml(f'<w:tcW xmlns:w="{_W_NS}" w:w="{span_dxa}" w:type="dxa"/>'),
     )
-    # CT_TcPr 顺序：tcW 必须排在 gridSpan / vMerge / shd / tcMar 之前
     tc_pr.insert(0, new_w)
 
 
 def _cell_span(cell: object) -> int:
+    """读取单元格横向跨列数。Args: cell。"""
     tc = cast(XmlElement, vars(cell)["_tc"])
     tc_pr = tc.find(qn("w:tcPr"))
     if tc_pr is None:
@@ -239,7 +245,7 @@ def _cell_span(cell: object) -> int:
 
 
 def _density_params(col_count: int) -> tuple[float, int, int]:
-    """按列数选择自适应字号与单元格留白。Args: col_count。"""
+    """按列数确定表格字号与单元格留白参数。Args: col_count。"""
     if col_count >= _ULTRA_WIDE_TABLE_COLS:
         return 8.5, 32, 52
     if col_count >= _WIDE_TABLE_COLS:
@@ -254,7 +260,7 @@ def format_table(
     has_header: bool = True,
     options: TableFormatOptions | None = None,
 ) -> None:
-    """应用统一且自适应列宽的表格样式，保留显式文字与单元格格式。
+    """为表格应用统一版式与自适应列宽。
 
     Args: table, document, has_header, options。
     """
@@ -277,8 +283,6 @@ def format_table(
         "_tbl",
     )
     font_pt, pad_v, pad_h = _density_params(col_count)
-    # ⚠ `row.cells` 对合并格按跨列、跨行各回一次同一个 tc：按元素对象去重，
-    # 否则叠出多份 shd / tcMar 并违反 CT_TcPr 元素顺序。
     seen: set[object] = set()
     for row_index, row in enumerate(table.rows):
         append_property(row, "trPr", f'<w:cantSplit xmlns:w="{_W_NS}"/>', "_tr")
@@ -304,13 +308,13 @@ def format_table(
                 pad_v=pad_v,
                 pad_h=pad_h,
             )
-            # 追加式写入的 shd / tcMar 要排在 vAlign 前面（CT_TcPr 的元素序）
             cell.vertical_alignment = _v_align(override)
 
 
 def _v_align(
     override: CellStyleOverride | None,
 ) -> WD_CELL_VERTICAL_ALIGNMENT:
+    """解析单元格垂直对齐方式。Args: override。"""
     if override and override.align_v == "top":
         return WD_CELL_VERTICAL_ALIGNMENT.TOP
     if override and override.align_v == "bottom":
@@ -319,6 +323,7 @@ def _v_align(
 
 
 def _h_align(align: str | None) -> WD_ALIGN_PARAGRAPH | None:
+    """解析段落水平对齐方式。Args: align。"""
     mapping = {
         "left": WD_ALIGN_PARAGRAPH.LEFT,
         "center": WD_ALIGN_PARAGRAPH.CENTER,
@@ -333,6 +338,7 @@ def _cell_fill_color(
     opts: TableFormatOptions,
     override: CellStyleOverride | None,
 ) -> str:
+    """确定单元格的背景填充颜色。Args: row_index, opts, override。"""
     if override and override.background:
         return override.background
     is_head = (override and override.is_header) or (
@@ -352,6 +358,10 @@ def _format_paragraph(
     override: CellStyleOverride | None,
     font_pt: float,
 ) -> None:
+    """设置单元格内段落的行距、对齐与文字样式。
+
+    Args: paragraph, cell_text, is_head, override, font_pt。
+    """
     formatting = cast(ParagraphSpacing, paragraph.paragraph_format)
     if formatting.line_spacing is None:
         formatting.line_spacing = Pt(round(font_pt * 1.38, 1))
@@ -388,7 +398,10 @@ def _format_cell(
     pad_v: int,
     pad_h: int,
 ) -> None:
-    """设置单元格底色、留白、自适应最小行距和对齐。"""
+    """设置单元格底色、留白、对齐与段落样式。
+
+    Args: cell, row_index, opts, override, font_pt, pad_v, pad_h。
+    """
     color = _cell_fill_color(row_index, opts, override)
     is_head = bool(
         (override and override.is_header)

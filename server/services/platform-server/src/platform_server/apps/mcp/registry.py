@@ -1,9 +1,6 @@
 """已登记的平台业务操作分组、稳定操作名、中文摘要与只读动作表。"""
 
-# 每项显式列出方法；给 REST 新增方法不会自动扩大 MCP 的权限面。
-# 现场下发写值（:write）、/internal/*、探针、匿名公开面、AI 供应商密钥与
-# 历史部署密钥、原始二进制文件下载均有意保留在目录之外。
-GROUPS: dict[str, dict[str, str]] = {
+GROUPS: dict[str, dict[str, str]] = {  # 业务分组与允许的 HTTP 方法
     "collection": {
         "collect-sources": "get post",
         "collect-sources/{source_id}": "get patch delete",
@@ -242,7 +239,7 @@ GROUPS: dict[str, dict[str, str]] = {
     },
 }
 
-GROUP_DESCRIPTIONS: dict[str, str] = {
+GROUP_DESCRIPTIONS: dict[str, str] = {  # 各业务分组中文说明
     "collection": (
         "数据源（OPC UA / Modbus / HTTP）、TLS 证书、"
         "点位管理、批量导入与历史聚合"
@@ -277,8 +274,7 @@ GROUP_DESCRIPTIONS: dict[str, str] = {
     ),
 }
 
-# 仅为新增路由消歧或提供语义清晰的短名；存量 124 项操作名保持原样兼容。
-OPERATION_NAMES: dict[tuple[str, str, str], str] = {
+OPERATION_NAMES: dict[tuple[str, str, str], str] = {  # 路由短名显式映射
     ("equipment", "ac-units/{ac_unit_id}/data-bindings", "get"): (
         "list_ac_data_bindings"
     ),
@@ -471,7 +467,7 @@ OPERATION_NAMES: dict[tuple[str, str, str], str] = {
     ): "reset_report_params",
 }
 
-OPERATION_SUMMARIES: dict[str, str] = {
+OPERATION_SUMMARIES: dict[str, str] = {  # 操作中文摘要映射
     "equipment.list_ac_models": "空调预测模型列表",
     "equipment.get_ac_model": "空调预测模型详情",
     "equipment.delete_ac_model": "删除空调预测模型",
@@ -549,8 +545,7 @@ OPERATION_SUMMARIES: dict[str, str] = {
     "runtime_params.reset_report_params": "恢复一组报告定时运行参数的默认值",
 }
 
-# 无状态查询、预检、导出或推理类 POST 操作，归入只读工具 platform_read。
-READ_POST_OPERATIONS: frozenset[str] = frozenset(
+READ_POST_OPERATIONS: frozenset[str] = frozenset(  # 只读 POST 操作集合
     {
         "collection.browse_source",
         "collection.browse_subtree",

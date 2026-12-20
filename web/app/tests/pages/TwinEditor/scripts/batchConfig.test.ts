@@ -1,4 +1,4 @@
-/** @fileoverview 批量复制只修改指定配置，替换只作用于选中对象绑定。 */
+/** @fileoverview 批量配置复制与绑定替换测试，验证修改范围隔离、撤销恢复及替换校验行为。 */
 import { createTwinDoc } from '@/pages/TwinEditor/scripts/twinDoc'
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { expect, it } from 'vitest'
@@ -8,6 +8,7 @@ import {
   replacedBindings,
 } from '@/pages/TwinEditor/scripts/batchConfig'
 import { createBinding } from '@/features/dashboard/editorDoc'
+/** 验证复制效果规则时保留目标染色与点位绑定并支持撤销。 */
 it('复制效果规则保留目标染色与点位，整批支持撤销', () => {
   const config = normalizeTwinConfig({
     parts: [
@@ -41,6 +42,7 @@ it('复制效果规则保留目标染色与点位，整批支持撤销', () => {
   doc.undo()
   expect(doc.config.value).toEqual(config)
 })
+/** 验证复制外观设置时保留目标身份、节点、层级与取景配置。 */
 it('复制外观时保留目标身份、节点、层级和取景', () => {
   const config = normalizeTwinConfig({
     parts: [
@@ -67,6 +69,7 @@ it('复制外观时保留目标身份、节点、层级和取景', () => {
   expect(next.parts[2]).toEqual(config.parts[2])
   expect(config.parts[1]?.look.color).toBe('')
 })
+/** 验证绑定替换按字面量匹配且仅作用于选中的信息牌。 */
 it('替换按字面量且只匹配选中的信息牌', () => {
   const config = normalizeTwinConfig({
     panels: [
@@ -94,6 +97,7 @@ it('替换按字面量且只匹配选中的信息牌', () => {
     ['panelValues[1].value', 'source:pump.1.temp', 'source:pump.2.temp'],
   ])
 })
+/** 验证批量字段变更与绑定清理可整批撤销且不影响未选中对象。 */
 it('整批字段变更连同绑定可以一次撤销，不清洗未选中对象', () => {
   const config = normalizeTwinConfig({
     parts: [
@@ -118,6 +122,7 @@ it('整批字段变更连同绑定可以一次撤销，不清洗未选中对象'
   expect(doc.bindings.value).toEqual([binding])
   expect(doc.canUndo.value).toBe(false)
 })
+/** 验证点击与样式复制保留目标字段，且空选择或缺失来源不产生变更。 */
 it('点击复制保留目标取景，样式复制保留目标标题，空选择不记变更', () => {
   const config = normalizeTwinConfig({
     parts: [
@@ -142,6 +147,7 @@ it('点击复制保留目标取景，样式复制保留目标标题，空选择�
   expect(copyPartSettings(config, 'a', [], ['look'])).toBe(config)
   expect(copyPartSettings(config, 'missing', ['b'], ['look'])).toBe(config)
 })
+/** 验证执行替换时保留绑定标识并跳过校验后已发生变更的绑定。 */
 it('替换保持绑定标识，拒绝覆盖校验之后改变的绑定', () => {
   const binding = {
     ...createBinding('n', 'panelValues[0].value'),

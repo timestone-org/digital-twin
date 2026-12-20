@@ -1,10 +1,4 @@
-/**
- * @fileoverview 运行参数出参的线形与它到载荷的映射。
- *
- * ⚠ 线形字段名以 `openapi.json` 的 `RuntimeParamOut` 为准（default_value /
- * is_overridden）：此前这里写的是 `default` / `overridden`，与后端从未一致，
- * 表现是弹窗里默认值恒空、「已覆盖」徽标永远不亮，而 typecheck 与单测全绿。
- */
+/** @fileoverview 运行参数线上数据结构及其到前端载荷的校验与转换函数。 */
 import type {
   RuntimeParamDanger,
   RuntimeParamItem,
@@ -21,6 +15,7 @@ import {
 
 import { TransportError } from './client'
 
+/** 单个运行参数项的线上数据结构。 */
 export interface RuntimeParamItemWire {
   section: string
   key: string
@@ -45,12 +40,10 @@ export interface RuntimeParamItemWire {
 }
 
 /**
- * 从闭合集合里认出一个值。
- * ⚠ 认不出就抛：冒出第二种值意味着前后端的目录漂了，把它当成已知的某一段
- * 处理会让用户在错的页面上改错的旋钮。
- * @param raw 线上的值
- * @param known 闭合集合
- * @param what 报错时说人话用
+ * 校验并窄化闭合枚举集合中的取值，无法识别时抛出错误。
+ * @param raw 线上原始取值
+ * @param known 允许的取值集合
+ * @param what 报错文案使用的字段名称
  */
 function narrowed<ValueT extends string>(
   raw: unknown,
@@ -65,8 +58,8 @@ function narrowed<ValueT extends string>(
 }
 
 /**
- * 一个运行参数项的载荷。
- * @param wire 线上的参数项
+ * 将线上运行参数项转换为前端载荷。
+ * @param wire 线上的运行参数项
  */
 export function toRuntimeParamItem(
   wire: RuntimeParamItemWire,

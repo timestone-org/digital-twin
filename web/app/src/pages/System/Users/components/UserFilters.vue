@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 用户列表的筛选条：关键词、角色、状态三个条件与一个查询按钮。
- * 抽出来是给页面主体腾行数，取值仍由页面持有。
- */
+/** @fileoverview 用户列表筛选栏，提供关键词、角色与状态筛选及查询触发。 */
 import { computed } from 'vue'
 import type { DtSelectOption, RoleSummary } from '@dt/contracts'
 import { DtButton, DtIcon, DtInput, DtSelect } from '@dt/ui'
@@ -21,7 +18,7 @@ const emit = defineEmits<{
   search: []
 }>()
 
-/** 状态筛选的三档 */
+// 账号启停状态筛选选项
 const STATUS_OPTIONS: readonly DtSelectOption[] = [
   { value: '', label: '全部状态' },
   { value: 'yes', label: '已启用' },
@@ -34,8 +31,8 @@ const roleOptions = computed<readonly DtSelectOption[]>(() => [
 ])
 
 /**
- * 下拉一改就重查：挑一个筛选值本身就是「我要看这一批」，再点一次按钮是多余的。
- * @param value 选中的角色 id，空串表示全部
+ * 更新角色筛选条件并触发查询。
+ * @param value 选中的角色 ID，空串表示全部角色
  */
 function pickRole(value: string): void {
   emit('update:roleId', value)
@@ -43,8 +40,8 @@ function pickRole(value: string): void {
 }
 
 /**
- * 同上，按启停状态筛。
- * @param value `yes` / `no` / 空串
+ * 更新启停状态筛选条件并触发查询。
+ * @param value 状态筛选值，空串表示全部状态
  */
 function pickActive(value: string): void {
   emit('update:active', value)

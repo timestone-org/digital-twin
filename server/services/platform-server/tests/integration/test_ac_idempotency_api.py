@@ -1,8 +1,4 @@
-"""建模、重训与重算这几个长任务入口支持 `Idempotency-Key`（api-contract §7）。
-
-⚠ 守的是「超时后的一次重试」：首次其实成功了，同键重试必须拿回首次结果，
-而不是撞上「同名」「已在排队」「已有批次在跑」的 409。
-"""
+"""验证建模、重训与重建接口的幂等键重试与隔离契约。"""
 
 import uuid
 
@@ -23,12 +19,16 @@ from integration.test_ac_startup_window_api import bound_room
 
 pytestmark = pytest.mark.requires_postgres
 
-ACCEPTED = 202
+ACCEPTED = 202  # 异步任务受理状态码
 
 
 async def test_a_retried_create_returns_the_first_model(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
+    """验证携带相同幂等键重复创建模型返回首次结果。
+
+    Args: app_client, db_session, sign。
+    """
     seeded = await seed_room(db_session)
     headers = {
         **sign(TRAIN_PERMISSIONS),
@@ -49,6 +49,10 @@ async def test_a_retried_create_returns_the_first_model(
 async def test_a_retried_retrain_is_not_a_conflict(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
+    """验证携带相同幂等键重复触发重训不会产生冲突。
+
+    Args: app_client, db_session, sign。
+    """
     seeded = await seed_room(db_session)
     data = await create_model(
         app_client,
@@ -72,6 +76,10 @@ async def test_a_retried_retrain_is_not_a_conflict(
 async def test_a_retried_rebuild_returns_the_first_batch(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证携带相同幂等键重复触发重建返回首次批次。
+
+    Args: app_client, db_session。
+    """
     room_id = await bound_room(db_session, "幂等重算")
     path = f"{PREFIX}/rooms/{room_id}/startup-batches:rebuild"
     body = {
@@ -89,7 +97,10 @@ async def test_a_retried_rebuild_returns_the_first_batch(
 async def test_a_key_reused_on_another_model_is_not_replayed(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
-    """⚠ 幂等键按路径上的模型分开：同一个键换一个模型，回放的是别人的结果。"""
+    """验证同一幂等键在不同模型上互不串用回放结果。
+
+    Args: app_client, db_session, sign。
+    """
     seeded = await seed_room(db_session)
     manage = sign(TRAIN_PERMISSIONS)
     first_id = (await create_model(app_client, manage, seeded))["id"]

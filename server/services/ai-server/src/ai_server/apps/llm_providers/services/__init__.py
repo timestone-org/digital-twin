@@ -1,4 +1,4 @@
-"""模型供应商的服务面。跨功能模块只走这里，不许深链到内部文件。"""
+"""模型供应商业务服务层的对外统一导出。"""
 
 from ai_server.apps.llm_providers.services import (
     assignment_service,

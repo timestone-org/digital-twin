@@ -1,7 +1,4 @@
-/**
- * @fileoverview 开机事件页的呈现规则：结局的中文说法、组合覆盖度排序、
- * 达标时长的显示，以及下钻曲线取哪一段。都是纯函数，与 Vue 无关。
- */
+/** @fileoverview 开机事件页面的纯函数视图格式化、覆盖度排序与曲线时间窗计算。 */
 import type {
   CombinationCoverage,
   SourceRange,
@@ -14,11 +11,7 @@ import { STARTUP_OUTCOMES } from '@dt/contracts'
 
 import { formatDateTime } from '@/utils/datetime'
 
-/**
- * 结局的中文说法。
- * ⚠ 丢弃原因与「可用」一样要显示：它们说明数据为什么少，藏起来等于把
- * 「抽取规则把大半样本判掉了」这件事一起藏了。
- */
+// 开机事件结果的中文标签映射
 const OUTCOME_LABELS: Record<string, string> = {
   usable: '可用',
   set_changed: '中途改了组合',
@@ -27,6 +20,7 @@ const OUTCOME_LABELS: Record<string, string> = {
   unassessed: '未评估',
 }
 
+// 开机事件结果对应的标签语义映射
 const OUTCOME_INTENTS: Record<string, DtIntent> = {
   usable: 'success',
   set_changed: 'warning',
@@ -34,22 +28,27 @@ const OUTCOME_INTENTS: Record<string, DtIntent> = {
   data_gap: 'danger',
 }
 
-// 未达标事件画到哪：与 §3 的 100 分钟上限同值，只用于取图，不是判定规则
-const TIMEOUT_MINUTES = 100
-// 曲线前后各多留一点，好看清起始那一下与达标那一刻
-const CURVE_PAD_MINUTES = 10
-const MINUTE_MS = 60_000
+const TIMEOUT_MINUTES = 100 // 未达标事件的曲线默认展示时长（分钟）
+const CURVE_PAD_MINUTES = 10 // 曲线起止前后预留缓冲分钟数
+const MINUTE_MS = 60_000 // 单分钟对应的毫秒数
 
-/** 结局的中文说法；后端出了目录外的新值就原样显示，不吞掉。 */
+/**
+ * 获取开机事件结果的中文标签，未知取值原样返回。
+ * @param outcome 事件结果编码
+ */
 export function outcomeLabel(outcome: string): string {
   return OUTCOME_LABELS[outcome] ?? outcome
 }
 
+/**
+ * 获取开机事件结果对应的展示语义。
+ * @param outcome 事件结果编码
+ */
 export function outcomeIntent(outcome: string): DtIntent {
   return OUTCOME_INTENTS[outcome] ?? 'neutral'
 }
 
-/** 结局筛选器的选项，含「全部」。 */
+/** 生成包含全部选项的事件结果筛选器选项列表。 */
 export function outcomeOptions(): DtSelectOption[] {
   return [
     { value: '', label: '全部结果' },
@@ -57,22 +56,26 @@ export function outcomeOptions(): DtSelectOption[] {
   ]
 }
 
-/** 运行组合的显示：序号用顿号连起来；空组合说清是空的。 */
+/**
+ * 将运行组合序号列表格式化为展示文本。
+ * @param serials 参与运行的空调序号列表
+ */
 export function formatRunningSet(serials: readonly string[]): string {
   return serials.length === 0 ? '（无）' : serials.join('、')
 }
 
 /**
- * 达标时长的显示。
- * ⚠ **0 要显示成 0 分钟**——风机一起来房间就已经在范围内，实测占三成多。
- * 写成 `minutes || '—'` 会把这三成静默显示成「没达标」。
- * @param minutes 达标时长，null 表示没达标
+ * 将达标时长格式化为展示文案，空值显示占位符。
+ * @param minutes 达标时长（分钟），未达标为 null
  */
 export function formatDuration(minutes: number | null): string {
   return minutes === null ? '—' : `${minutes} 分钟`
 }
 
-/** 覆盖度按可用条数从多到少排；同数的按组合名稳定排。 */
+/**
+ * 按可用事件数降序排列组合覆盖度，数量相同时按组合名稳定排序。
+ * @param items 组合覆盖度列表
+ */
 export function sortedCoverage(
   items: readonly CombinationCoverage[],
 ): CombinationCoverage[] {
@@ -86,25 +89,22 @@ export function sortedCoverage(
   })
 }
 
-// 低于这个条数的组合另标一下：样本太少，训练出来的结论不可信
-export const THIN_THRESHOLD = 20
+export const THIN_THRESHOLD = 20 // 样本量偏少告警阈值
+export const EPISODE_PAGE_SIZE = 20 // 单页展示的开机事件条数
 
-// 一页事件的条数。翻页是替换不是追加，所以它同时就是 DOM 里的行数上限
-export const EPISODE_PAGE_SIZE = 20
-
+/** 左栏组合覆盖度列表的行视图模型。 */
 export interface CoverageRow {
-  /** 传给运行组合筛选器的取值，与 `combinationOptions` 同一口径。 */
+  /** 运行组合筛选器使用的取值。 */
   value: string
   label: string
   count: number
-  /** 组内最多的那个条数，条形按它取比例。 */
+  /** 当前列表内的最大事件数。 */
   max: number
   isThin: boolean
 }
 
 /**
- * 覆盖度摊成左栏的行：条形按组内最大值取比例，一眼看得出哪三四个组合占了绝大多数。
- * ⚠ `max` 至少为 1：一条都还没攒到时按 0 去除会得到 NaN，整排条形静默消失。
+ * 将组合覆盖度转换为左栏展示所需的行视图模型。
  * @param items 当前批次的组合覆盖度
  */
 export function coverageRows(
@@ -121,7 +121,10 @@ export function coverageRows(
   }))
 }
 
-/** 运行组合筛选器的选项，取自覆盖度——那就是实际出现过的组合。 */
+/**
+ * 生成包含全部选项的运行组合筛选器选项列表。
+ * @param items 当前批次的组合覆盖度
+ */
 export function combinationOptions(
   items: readonly CombinationCoverage[],
 ): DtSelectOption[] {
@@ -135,10 +138,8 @@ export function combinationOptions(
 }
 
 /**
- * 下钻曲线取哪一段：起始前 10 分钟到达标后 10 分钟。
- * ⚠ 没达标的事件没有 `complied_at`，退到起始 + 100 分钟——那是判超时的上限，
- * 正好覆盖到它被判掉的那一刻。
- * @param episode 要看的那次开机
+ * 计算单次开机事件下钻曲线的起止时间窗。
+ * @param episode 目标开机事件
  */
 export function curveWindow(episode: StartupEpisode): {
   from: string
@@ -155,26 +156,29 @@ export function curveWindow(episode: StartupEpisode): {
   }
 }
 
-/** 批次进度的百分比；分片总数为 0 时算 0，不做除零。 */
+/**
+ * 计算抽取批次的分片完成百分比。
+ * @param batch 当前抽取批次
+ */
 export function batchProgress(batch: StartupBatch): number {
   if (batch.shard_total <= 0) return 0
   return Math.round((batch.shard_done / batch.shard_total) * 100)
 }
 
-/** 批次覆盖的时间窗，给人看的那一行。 */
+/**
+ * 格式化抽取批次覆盖的时间窗文本。
+ * @param batch 当前抽取批次
+ */
 export function formatWindow(batch: StartupBatch): string {
   return `${formatDateTime(batch.window_start)} — ${formatDateTime(batch.window_end)}`
 }
 
-// 分片按「房间 + 月」切，所以跨几个月就是几片（§5）
-const DAYS_PER_MONTH = 30.44
-const DAY_MS = 86_400_000
+const DAYS_PER_MONTH = 30.44 // 估算月度分片数使用的平均每月天数
+const DAY_MS = 86_400_000 // 单日对应的毫秒数
 
 /**
- * 抽取区间是否可以提交；不行时给一句能显示的原因。
- * ⚠ 两端都留空是合法的，那表示「全部可用历史」——由后端按数据源实际范围算，
- * 前端不写死任何日期。只填一端也合法，另一端同样交给后端。
- * @param range 当前填的区间
+ * 校验自定义抽取时间区间是否合法，合法时返回 null。
+ * @param range 当前选择的抽取区间
  */
 export function rebuildRangeProblem(range: {
   from: string
@@ -186,14 +190,17 @@ export function rebuildRangeProblem(range: {
   return null
 }
 
-/** 有没有指定区间。两端都空就是全部历史。 */
+/**
+ * 判断抽取区间是否表示全部可用历史。
+ * @param range 当前选择的抽取区间
+ */
 export function isFullHistory(range: { from: string; to: string }): boolean {
   return range.from === '' && range.to === ''
 }
 
 /**
- * 这一段大概跨多少个月分片，用来在确认框里说清这次要跑多大。
- * @param range 抽取区间，两端都要有取值才估得出来
+ * 估算指定时间区间大约跨越的月度分片数。
+ * @param range 抽取时间区间
  */
 export function estimatedShards(range: { from: string; to: string }): number {
   const span = Date.parse(range.to) - Date.parse(range.from)
@@ -202,11 +209,9 @@ export function estimatedShards(range: { from: string; to: string }): number {
 }
 
 /**
- * 确认框里那句话：抽哪一段、大概几片。
- * ⚠ 没填区间时按 `source` 给的实际范围来估——那才是「全部历史」的真实跨度，
- * 前端不猜、也不写死任何日期。
- * @param range 抽取区间
- * @param source 数据源里实际有数据的那一段，取不到时为 null
+ * 生成触发抽取前的确认提示文案。
+ * @param range 用户选择的抽取区间
+ * @param source 数据源实际可用时间范围
  */
 export function describeRebuild(
   range: { from: string; to: string },
@@ -225,12 +230,16 @@ export function describeRebuild(
   return `将抽取 ${span}，约 ${shards} 个月度分片。${tail}`
 }
 
-/** 数据源实际有数据的那一段，说给用户听。 */
+/**
+ * 格式化数据源可用历史范围的提示文案。
+ * @param source 数据源可用时间范围
+ */
 export function describeSourceRange(source: SourceRange | null): string {
   if (source === null) return ''
   return `数据源现有 ${formatDateTime(source.start)} — ${formatDateTime(source.end)}`
 }
 
+/** 开机事件表格的行视图模型。 */
 export interface EpisodeRow {
   id: string
   started: string
@@ -244,10 +253,8 @@ export interface EpisodeRow {
 }
 
 /**
- * 摊成表格行，显示串一次算好。
- * ⚠ 被排除的行照样出现，只是带上标记——让它消失会让人以为自己排掉的那条
- * 从数据里没了（AC_STARTUP_DESIGN §8）。
- * @param episodes 当前这一页的事件
+ * 将开机事件列表转换为表格展示所需的行视图模型。
+ * @param episodes 当前页开机事件列表
  */
 export function toEpisodeRows(
   episodes: readonly StartupEpisode[],

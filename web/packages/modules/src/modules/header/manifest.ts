@@ -14,22 +14,22 @@ import {
   isModernHeaderVariant,
 } from './options'
 
-/** 使用传统纹理、扫描线与标题装饰的轮廓。 */
+// 使用传统纹理、扫描线与标题装饰的轮廓列表
 const DECORATED_VARIANTS = HEADER_VARIANTS.filter(
   (item) => item.value !== 'plain' && !isModernHeaderVariant(item.value),
 ).map((item) => item.value)
 
-/** 画底部辉光线的那几档。「翼台」的下沿归轮廓收口，不画线。 */
+// 绘制底部辉光线的轮廓列表
 const GLOW_LINE_VARIANTS = DECORATED_VARIANTS.filter(
   (value) => value !== 'podium',
 )
 
-/** 有装饰条的那几档；「无」档下中缝没有意义。 */
+// 启用两侧装饰条的装饰档位列表
 const DECORATED_STYLES = HEADER_DECOS.filter(
   (item) => item.value !== 'none',
 ).map((item) => item.value)
 
-/** 扫光的四个从属项，只在扫光开着时露出来。 */
+// 横向扫光相关配置字段
 const SCAN_FIELDS: ConfigField[] = [
   {
     key: 'scanWidth',
@@ -58,7 +58,6 @@ const SCAN_FIELDS: ConfigField[] = [
     when: { key: 'scan', in: [true] },
   },
   {
-    // 默认给变量而不是字面色值，换主题时扫光跟着卡片描边色一起变
     key: 'scanColor',
     label: '扫光颜色',
     type: 'color',
@@ -92,8 +91,6 @@ export default defineModule({
   isContainer: true,
   region: 'header',
   contentKeys: [CONTAINER_CONFIG_KEY],
-  // 壳里没有标题条，整套标题键都没有消费点。少登记一个 = 面板上多一个
-  // 「配了没反应」的控件
   unsupportedChromeKeys: [
     'showTitle',
     'titleColor',
@@ -116,7 +113,6 @@ export default defineModule({
     'titleRuleOpacity',
   ],
   defaultSize: { width: 1920, height: 108, minWidth: 240, minHeight: 48 },
-  // 新节点采用独立轮廓，旧文档仍从下方字段的 default 读取经典斜纹。
   defaultConfig: {
     variant: 'terrace',
     __cardStyle: { corners: false, borderStyle: 'none' },
@@ -148,9 +144,7 @@ export default defineModule({
       config: {
         variant: 'podium',
         bgImage: PODIUM_BACKGROUND,
-        // 两侧不放装饰条：标题、地点与时钟都是子节点，装饰条会与它们抢位置
         deco: 'none',
-        // CRT 扫描线走大屏级的全屏一层，页头这层再来一遍会明显更脏
         scanlines: false,
         scan: true,
         scanWidth: 30,
@@ -214,7 +208,6 @@ export default defineModule({
       help: '填充轮廓和底图下方的底色。留空可透出大屏背景。',
     },
     {
-      // 底图单独一层：滤镜只染底图，不把子节点的文字一起偏色
       key: 'bgImage',
       label: '背景底图',
       type: 'image',
@@ -242,8 +235,6 @@ export default defineModule({
       default: 'bars',
       span: 'half',
       help: '沿中线左右对称的一对装饰；选「无」即不添加。',
-      // ⚠ 「素净」把花纹层整个关掉，装饰条在它下面根本不画（Component.vue 的
-      //   `isDecorated`）。不声明这个条件的话，面板上摆着一个选了没反应的下拉
       when: { key: 'variant', in: DECORATED_VARIANTS },
       options: [...HEADER_DECOS],
     },
@@ -291,11 +282,9 @@ export default defineModule({
       default: true,
       span: 'half',
       help: '页头表面的横向扫描线纹理。',
-      // 「素净」风格把花纹层整个关掉，这个开关在它下面调了没有任何变化 → 面板同步隐藏
       when: { key: 'variant', in: DECORATED_VARIANTS },
     },
     {
-      // 默认关闭：会动的光带是显式选项，不默认加在页头上
       key: 'scan',
       label: '横向扫光',
       type: 'boolean',
@@ -312,7 +301,6 @@ export default defineModule({
       type: 'object',
       span: 'full',
       group: '内容布局',
-      // ⚠ 整块缺省写在这里，不从子字段拼：两个形状一定会漂（shared/config.ts）
       default: { pad: CONTAINER_PAD_DEFAULT_PX },
       help: '按设计像素向内缩进标题、时钟等子节点的布局区域。只换外观时可沿用原值。',
       fields: [
@@ -328,9 +316,6 @@ export default defineModule({
       ],
     },
   ],
-  // 页头自己不取数：标题、时钟、读数都是子节点，各自绑各自的
   bindings: [],
-  // 刻意不给 preview：页头自带花纹与底线，空着也看得见，编一份演示配置只会让画布与
-  // 运行态长得不一样
   component: () => import('./Component.vue'),
 })

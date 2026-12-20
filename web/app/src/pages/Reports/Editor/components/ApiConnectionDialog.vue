@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 第三方 HTTP/HTTPS 连接在线管理弹窗（加密存储凭据，兼容环境变量与 BDM 连接）。 */
+/** @fileoverview 第三方 HTTP/HTTPS 连接在线管理弹窗。 */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import {
   DtButton,
@@ -21,6 +21,7 @@ import { useFormDirty } from '@/composables/useFormDirty'
 import { describeError } from '@/composables/useAsyncList'
 import { REPORT_CODE_PATTERN } from '../../scripts/reportDocument'
 
+/** 第三方 HTTP 连接认证方式。 */
 type AuthType = ReportSchemas['ReportApiAuthType']
 
 const props = withDefaults(
@@ -36,6 +37,7 @@ const emit = defineEmits<{
   changed: []
 }>()
 
+// 认证方式下拉选项
 const AUTH_OPTIONS: { value: AuthType; label: string }[] = [
   { value: 'none', label: '无认证' },
   { value: 'bearer', label: 'Bearer Token' },
@@ -44,6 +46,7 @@ const AUTH_OPTIONS: { value: AuthType; label: string }[] = [
   { value: 'custom_headers', label: '自定义认证请求头（JSON）' },
 ]
 
+// 连接来源标签文案映射
 const ORIGIN_LABEL: Record<string, string> = {
   database: '在线配置',
   env: '环境变量',
@@ -109,6 +112,7 @@ watch(
 
 onBeforeUnmount(() => raced.cancel())
 
+/** 加载已配置的 HTTP 连接列表。 */
 function load(): void {
   loading.value = true
   error.value = ''
@@ -125,6 +129,7 @@ function load(): void {
   })
 }
 
+/** 打开新建连接表单并重置输入项。 */
 function openCreate(): void {
   editing.value = null
   code.value = ''
@@ -142,6 +147,7 @@ function openCreate(): void {
   isFormVisible.value = true
 }
 
+/** 打开编辑连接表单并回填连接信息。 @param item 待编辑的连接记录 */
 function openEdit(item: ReportApiConnectionItem): void {
   editing.value = item
   code.value = item.code
@@ -159,6 +165,7 @@ function openEdit(item: ReportApiConnectionItem): void {
   isFormVisible.value = true
 }
 
+/** 设置当前选择的认证方式。 @param value 认证方式取值 */
 function setAuthType(value: string): void {
   if (
     value === 'none' ||
@@ -171,6 +178,7 @@ function setAuthType(value: string): void {
   }
 }
 
+/** 解析并校验附加请求头 JSON 字符串。 */
 function parseHeaders(): Record<string, string> {
   const parsed: unknown = JSON.parse(headersText.value.trim() || '{}')
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -186,6 +194,7 @@ function parseHeaders(): Record<string, string> {
   return out
 }
 
+/** 校验连接表单必填项与附加请求头。 */
 function validateFormInput(): {
   trimmedCode: string
   trimmedName: string
@@ -218,6 +227,7 @@ function validateFormInput(): {
   return { trimmedCode, trimmedName, trimmedUrl, headers }
 }
 
+/** 组装当前认证方式对应的请求字段。 */
 function buildAuthFields() {
   return {
     auth_type: authType.value,
@@ -227,6 +237,7 @@ function buildAuthFields() {
   }
 }
 
+/** 提交新建或编辑 HTTP 连接请求。 */
 async function submit(): Promise<void> {
   error.value = ''
   const valid = validateFormInput()
@@ -270,6 +281,7 @@ async function submit(): Promise<void> {
   }
 }
 
+/** 确认并删除指定的 HTTP 连接。 @param item 待删除的连接记录 */
 async function remove(item: ReportApiConnectionItem): Promise<void> {
   if (!item.id) return
   const ok = await confirm.ask({

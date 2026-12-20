@@ -1,13 +1,5 @@
 /**
- * @fileoverview 锁住「清单上声明的子编辑器真的打得开」。
- *
- * ⚠ `ModuleSubEditor.routeName` 写错既不报错也不失败：属性面板照样画出入口按钮，
- * 点下去 `router.push` 抛一个没人看的异常，用户看到的是「点了没反应」。
- * 这条只能靠契约测试兜。顺带把入口的另外两个静默失效点也钉住：
- * 声明的 `configKey` 必须真在这个模块的 `configSchema` 里（不在的话入口永不出现），
- * 而且路由必须同时接 `dashboardId` 与 `nodeId` 两个参数（少一个就跳到一个空页）。
- * 最后把「按钮 → 入口 → 真路由表」这一段整个走一遍：三条静态检查各自都绿、
- * 连起来仍可能跳不动（面板没画按钮、参数没喂上），只有点一次才看得出来。
+ * @fileoverview 校验模块清单声明的子编辑器路由、参数、配置键、访问权限及入口跳转契约。
  */
 import { PERMISSION_CODES } from '@dt/contracts'
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
@@ -36,7 +28,7 @@ const declared = listModules().flatMap((manifest) =>
     : [{ type: manifest.type, manifest, subEditor: manifest.subEditor }],
 )
 
-/** 被编辑的那个节点：入口只从它身上取 id 与大屏 id。 */
+// 示例大屏节点
 const NODE: DashboardNodePayload = {
   id: 'node-1',
   dashboardId: 'dash-1',
@@ -55,13 +47,9 @@ const NODE: DashboardNodePayload = {
   bindings: [],
 }
 
-/** 页面组件的空壳。 */
 const Blank = defineComponent({ name: 'BlankPage', render: () => null })
 
-/**
- * 只借真路由表的路径与名字，页面组件一律换成空壳——点一下入口就把子编辑器整页
- * （连同它的三维依赖）拉进测试进程，是这条契约最容易变成随机红灯的地方。
- */
+/** 创建仅保留路由名称与路径的测试路由实例。 */
 function stubRouter(): Router {
   const records: RouteRecordRaw[] = routes.flatMap((route) =>
     route.name === undefined
@@ -71,11 +59,15 @@ function stubRouter(): Router {
   return createRouter({ history: createMemoryHistory(), routes: records })
 }
 
-/** 装上入口的属性面板：点掉那个按钮，返回跳完之后的路由。 */
+/**
+ * 挂载属性面板并点击子编辑器入口按钮，返回跳转后的路由实例。
+ * @param manifest 待测试的模块清单
+ */
 async function clickEntry(manifest: ModuleManifest): Promise<Router> {
   const router = stubRouter()
   const Host = defineComponent({
     name: 'EntryHost',
+    /** 注入子编辑器入口并返回属性面板渲染函数。 */
     setup() {
       useSubEditorEntry({
         dashboardId: () => NODE.dashboardId,
@@ -104,22 +96,27 @@ beforeEach(() => {
   installConfigControls()
 })
 
+/** 校验子编辑器清单声明的完整性。 */
 describe('子编辑器的声明', () => {
+  /** 确认至少存在一个声明了子编辑器的模块。 */
   it('至少有一个模块声明了子编辑器，否则这条契约在空跑', () => {
     expect(declared.length).toBeGreaterThan(0)
   })
 
+  /** 校验子编辑器声明的路由名已注册。 */
   it.each(declared)('$type 的路由名在路由表里存在', ({ subEditor }) => {
     const names = routes.map((route) => route.name)
     expect(names).toContain(subEditor.routeName)
   })
 
+  /** 校验子编辑器路由包含大屏与节点路径参数。 */
   it.each(declared)('$type 的路由接 dashboardId 与 nodeId', ({ subEditor }) => {
     const route = routes.find((item) => item.name === subEditor.routeName)
     expect(route?.path).toContain(':dashboardId')
     expect(route?.path).toContain(':nodeId')
   })
 
+  /** 校验子编辑器声明的配置键存在于模块配置模式中。 */
   it.each(declared)(
     '$type 声明的 configKey 在它自己的 schema 里',
     ({ manifest, subEditor }) => {
@@ -129,6 +126,7 @@ describe('子编辑器的声明', () => {
   )
 })
 
+/** 校验编辑器及子编辑器路由同时要求大屏查看与编辑权限。 */
 it.each([
   'dashboard-editor',
   ...declared.map(({ subEditor }) => subEditor.routeName),
@@ -145,7 +143,9 @@ it.each([
   ).toBe(true)
 })
 
+/** 校验点击入口按钮后的实际路由跳转行为。 */
 describe('入口真的跳得过去', () => {
+  /** 校验点击入口后跳转到声明的路由名称。 */
   it.each(declared)(
     '$type 的入口按钮点下去落在它声明的那一页',
     async ({ manifest, subEditor }) => {
@@ -155,7 +155,7 @@ describe('入口真的跳得过去', () => {
     },
   )
 
-  // 参数没喂上时路由照样匹配得到，跳过去的却是一个没有大屏也没有节点的空页
+  /** 校验点击入口跳转时携带大屏与节点标识参数。 */
   it.each(declared)(
     '$type 跳过去时带上大屏与节点两个参数',
     async ({ manifest }) => {

@@ -1,4 +1,4 @@
-"""页面定位的数据边界：保留路径与标签，丢弃 URL 中的凭据载体。"""
+"""提供页面上下文路径提取与快照脱敏能力。"""
 
 from typing import Any, cast
 
@@ -6,6 +6,7 @@ from ai_assistant.apps.chat.skills.routing import page_path
 
 
 def path_of(context: dict[str, Any] | None) -> str | None:
+    """从上下文中提取规范化的页面路径。Args: context。"""
     if context is None or "page" not in context:
         return None
     page: object = context["page"]
@@ -17,7 +18,7 @@ def path_of(context: dict[str, Any] | None) -> str | None:
 def snapshot_of(
     context: dict[str, Any] | None, label: str
 ) -> dict[str, Any] | None:
-    """页面字段只作为有界数据进入状态块。Args: context, label。"""
+    """构建仅含受控页面路径与标签的上下文快照。Args: context, label。"""
     if context is None and not label:
         return None
     result = dict(context or {})

@@ -1,7 +1,4 @@
-"""闸 2：每条采集面端点自己判权限码，绕过边缘直连端口时它照样生效。
-
-守的是「读、改配置、碰现场」三档不许互相顶替。
-"""
+"""验证采集面端点按读取、管理与现场操作权限码独立鉴权。"""
 
 import httpx
 import pytest
@@ -27,6 +24,10 @@ pytestmark = pytest.mark.requires_postgres
 async def test_reading_sources_needs_the_view_code(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证读取采集源列表需要查看权限码。
+
+    Args: app_client, sign。
+    """
     response = await app_client.get(SOURCES, headers=sign([COLLECT_MANAGE]))
     assert response.status_code == 403
 
@@ -34,6 +35,10 @@ async def test_reading_sources_needs_the_view_code(
 async def test_the_view_code_alone_cannot_create_a_source(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证仅有查看权限码时无法创建采集源。
+
+    Args: app_client, sign。
+    """
     response = await app_client.post(
         SOURCES, json=source_body(), headers=sign([COLLECT_VIEW])
     )
@@ -43,6 +48,10 @@ async def test_the_view_code_alone_cannot_create_a_source(
 async def test_the_manage_code_cannot_touch_the_field(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证管理权限码不能执行采集源连接测试。
+
+    Args: app_client, sign。
+    """
     source = await create_source(app_client)
     response = await app_client.post(
         f"{SOURCES}/{source['id']}:test", headers=sign([COLLECT_MANAGE])
@@ -53,6 +62,10 @@ async def test_the_manage_code_cannot_touch_the_field(
 async def test_the_operate_code_cannot_change_the_configuration(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证操作权限码不能创建采集源配置。
+
+    Args: app_client, sign。
+    """
     response = await app_client.post(
         SOURCES, json=source_body(), headers=sign([COLLECT_OPERATE])
     )
@@ -62,6 +75,10 @@ async def test_the_operate_code_cannot_change_the_configuration(
 async def test_writing_a_value_needs_the_operate_code(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证点位写值操作需要现场操作权限码。
+
+    Args: app_client, sign。
+    """
     source = await create_source(app_client)
     batch = await create_points(app_client, source["id"])
     response = await app_client.post(
@@ -78,6 +95,10 @@ async def test_writing_a_value_needs_the_operate_code(
 async def test_reading_history_needs_the_view_code(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证读取历史数据需要查看权限码。
+
+    Args: app_client, sign。
+    """
     response = await app_client.get(
         HISTORIES,
         params={
@@ -93,6 +114,10 @@ async def test_reading_history_needs_the_view_code(
 async def test_an_unsigned_caller_is_unauthenticated(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证缺少有效签名的采集请求返回 401。
+
+    Args: app_client。
+    """
     response = await app_client.get(
         SOURCES, headers={"X-Auth-User-Id": "", "X-Auth-Sig": ""}
     )
@@ -102,5 +127,9 @@ async def test_an_unsigned_caller_is_unauthenticated(
 async def test_a_dashboard_only_caller_cannot_read_sources(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证仅具大屏查看权限的调用方不能读取采集源。
+
+    Args: app_client, sign。
+    """
     response = await app_client.get(SOURCES, headers=sign(["dashboard:view"]))
     assert response.status_code == 403

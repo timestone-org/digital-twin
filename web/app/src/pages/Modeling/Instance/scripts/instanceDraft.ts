@@ -1,7 +1,13 @@
 /** @fileoverview 实例配置草稿上改一个节点的一项参数。 */
 import type { EditorState } from './instanceState'
 
-/** 把一项参数写进 JSON 草稿；草稿解析不了时不动。 */
+/**
+ * 将指定节点的参数项写入配置草稿。
+ * @param state 编辑器状态
+ * @param node 目标节点 ID
+ * @param key 参数字段名
+ * @param value 新的参数值
+ */
 export function changeDraft(
   state: EditorState,
   node: string,

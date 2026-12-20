@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 台账数据分区的记录、修正和下游重算，见 docs/DATASET_DESIGN.md §7.4。 */
+/** @fileoverview 台账数据分区的管理面板，提供时间筛选、记录增删改、人工修正撤销及公式重算入口。 */
 import { computed, onMounted, ref, watch } from 'vue'
 import type { DatasetColumn, DatasetTable } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -22,7 +22,7 @@ import { useRecordRefresh } from '../scripts/useRecordRefresh'
 const props = defineProps<{
   table: DatasetTable | null
   columns: readonly DatasetColumn[]
-  /** 详情页那边有一次列的重排或删除在飞。 */
+  /** 是否存在正在进行的列操作。 */
   busy: boolean
 }>()
 
@@ -44,8 +44,6 @@ const hasColumn = computed(() => props.columns.length > 0)
 const hasFormulaColumn = computed(() =>
   props.columns.some((column) => column.source === 'formula'),
 )
-// 行内动作在「详情页正忙」或「本分区正忙」时一起禁掉：删一列与删一行同时在飞，
-// 后回来的那个会拿着一份已经不成立的行去发请求
 const isBusy = computed(
   () => props.busy || ops.busy.value || ops.recomputing.value,
 )
@@ -60,7 +58,6 @@ onMounted(() => {
   if (props.table !== null) void records.reload()
 })
 
-// 详情页换了一张台账（同一条路由换 :tableId）时组件不会重挂，得自己重来一遍
 watch(
   () => props.table?.id ?? '',
   (id) => {
@@ -71,6 +68,7 @@ watch(
   },
 )
 
+/** 校验并应用时间范围筛选。 */
 function applyRangeFilter(): void {
   if (isRangeInverted(draftSince.value, draftUntil.value)) {
     rangeError.value = '起始时间不能晚于结束时间'
@@ -80,6 +78,7 @@ function applyRangeFilter(): void {
   void records.applyRange(draftSince.value, draftUntil.value)
 }
 
+/** 清空时间范围筛选并刷新列表。 */
 function clearRangeFilter(): void {
   draftSince.value = ''
   draftUntil.value = ''
@@ -87,6 +86,11 @@ function clearRangeFilter(): void {
   void records.clearRange()
 }
 
+/**
+ * 撤销指定单元格的人工修正。
+ * @param column 目标列定义
+ * @param row 目标数据行
+ */
 function onRevoke(column: DatasetColumn, row: RecordRow): void {
   void ops.revokeCell({
     row,
@@ -104,7 +108,6 @@ function onRevoke(column: DatasetColumn, row: RecordRow): void {
       message="当前台账尚未配置数据列。请先在「列配置」中添加列，再录入数据或执行计算。"
     />
 
-    <!-- ⚠ 只有重算按钮受权限限制，所有读者都需要知道公式结果已过期。 -->
     <PageWarning
       v-if="records.isStale.value"
       title="公式结果需要重算"
@@ -166,8 +169,6 @@ function onRevoke(column: DatasetColumn, row: RecordRow): void {
         </span>
       </form>
 
-      <!-- 本页的修正总数：角标散在表里数不过来。迁移那一批单列一句，
-           免得用户看见一片角标以为有人在动他的数据 -->
       <span v-if="stats.total > 0" class="text-xs text-text-secondary">
         本页有 {{ stats.total }} 格人工修正<template v-if="stats.migration > 0"
           >，其中
@@ -197,7 +198,6 @@ function onRevoke(column: DatasetColumn, row: RecordRow): void {
             批量撤销修正
           </DtButton>
         </PermGuard>
-        <!-- 全表重算与回填同码：它大批量改写历史行且吃满数据库 -->
         <PermGuard
           v-if="hasFormulaColumn || records.isStale.value"
           :codes="[PERMISSION_CODES.datasetBackfill]"

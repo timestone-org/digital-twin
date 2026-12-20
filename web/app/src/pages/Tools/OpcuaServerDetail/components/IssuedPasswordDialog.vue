@@ -1,27 +1,18 @@
 <script setup lang="ts">
-/**
- * @fileoverview 刚签发出来的那一次性明文口令。
- *
- * ⚠ 明文口令只在创建回执里回一次，之后任何接口都取不到。所以它必须当场、
- * 显眼地摆出来，并说清关掉就没了——做成一条会自己消失的 toast，用户就失去了
- * 唯一一次抄走的机会，只能删了凭据重建。
- *
- * ⚠ 复制走 `copyText` 而不是直接 `navigator.clipboard`：本平台按内网 IP 走
- * 纯 HTTP，那里剪贴板 API 不存在，只在现场失效。
- */
+/** @fileoverview 展示新签发的一次性明文口令并提供复制入口。 */
 import { DtButton, DtIcon, DtModal, DtNotice, useToast } from '@dt/ui'
 
 import { copyText } from '@/utils/clipboard'
 
 const props = defineProps<{
-  /** 非 null 时弹出。用户名与明文口令。 */
+  /** 非空时弹出弹窗，包含用户名与明文口令。 */
   issued: { username: string; password: string } | null
 }>()
 const emit = defineEmits<{ close: [] }>()
 
 const toast = useToast()
 
-/** 口令只此一次，能一键抄走就少一次抄错。 */
+/** 复制当前签发的明文口令并提示结果。 */
 async function copy(): Promise<void> {
   const issued = props.issued
   if (issued === null) return
@@ -32,7 +23,6 @@ async function copy(): Promise<void> {
 </script>
 
 <template>
-  <!-- 唯一一份明文：点遮罩不关，Esc 先提示一次，只有明确的关闭动作才关 -->
   <DtModal
     :model-value="issued !== null"
     title="口令仅显示一次"

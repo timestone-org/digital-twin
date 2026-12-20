@@ -1,14 +1,4 @@
-"""计划：模型的执行清单，写在会话上、每轮渲染进提示词（ADR-0024）。
-
-⚠ 计划**落库不落内存**。api 角色无状态，续跑可能落到另一个副本上——与
-`awaiting_client` 待续状态同一个理由。
-
-⚠ `plan.write` 是**整份重写**，不是增量：增量要 id 对齐与合并语义，模型在
-这两件事上的错误率远高于「把整份列表再说一遍」。
-
-⚠ 入参校验宽严有别：格式坏（不是列表、缺标题）就抛，让模型收到失败自己纠正；
-「两项同时 in_progress」这种纪律问题就地扶正，不值得多一次往返。
-"""
+"""提供会话执行计划的校验、提示词渲染与持久化工具能力（ADR-0024）。"""
 
 import uuid
 from collections.abc import Callable
@@ -21,37 +11,35 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_assistant.apps.chat.models import ChatSession
 
-# 开一个数据库会话的口子。与 advance_service 的同形；不从那边 import 是因为
-# 那边要 import 本模块，方向反了就是环
+# 数据库异步会话工厂类型
 SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
-# 一份计划最多几项。再多的活该拆成几次对话，而不是一张读不完的清单
-MAX_PLAN_ITEMS = 30
-MAX_ITEM_TITLE_CHARS = 200
-MAX_NOTE_CHARS = 500
+MAX_PLAN_ITEMS = 30  # 单份计划最大条目数
+MAX_ITEM_TITLE_CHARS = 200  # 计划标题与条目标题字符上限
+MAX_NOTE_CHARS = 500  # 计划条目备注字符上限
 
-PLAN_WRITE = "plan.write"
+PLAN_WRITE = "plan.write"  # 计划写入工具名
 
+# 合法条目状态
 ITEM_STATUSES = ("pending", "in_progress", "done", "skipped", "failed")
-# 到这几档就算这一项走完了；全部走完计划自动完结
-TERMINAL_STATUSES = frozenset({"done", "skipped", "failed"})
+TERMINAL_STATUSES = frozenset({"done", "skipped", "failed"})  # 终态条目状态集合
 
-PLAN_STATES = ("active", "done")
+PLAN_STATES = ("active", "done")  # 合法计划状态
 
 
 class PlanInvalid(ValueError):
-    """计划入参不成形。抛给模型让它自己纠正。"""
+    """表示计划工具入参不符合格式或约束要求。"""
 
 
 @dataclass(frozen=True)
 class PlanUpdate:
-    """计划变了：把整份快照推给前端。"""
+    """表示待推送给前端的最新计划快照事件。"""
 
     plan: dict[str, Any]
 
 
 def is_plan_tool(name: str) -> bool:
-    """这个工具名归不归计划子系统管。
+    """判断工具名是否属于计划子系统。
 
     Args: name。
     """
@@ -59,15 +47,13 @@ def is_plan_tool(name: str) -> bool:
 
 
 def plan_of(arguments: dict[str, Any]) -> dict[str, Any]:
-    """把 `plan.write` 的入参收成一份合法计划。
+    """校验并将计划写入参数规整为合法计划结构。
 
     Args: arguments。
     """
     given = arguments.get("items")
     if not isinstance(given, list) or not given:
         raise PlanInvalid("items 必须是非空列表")
-    # ⚠ 收窄一次而不是逐处断言：`isinstance` 从 `Any` narrow 出来的是
-    # `list[Unknown]`，不收的话未知类型一路传染到渲染层
     raw = cast("list[object]", given)
     if len(raw) > MAX_PLAN_ITEMS:
         raise PlanInvalid(f"计划最多 {MAX_PLAN_ITEMS} 项，拆小一点")
@@ -78,7 +64,7 @@ def plan_of(arguments: dict[str, Any]) -> dict[str, Any]:
 
 
 def _item_of(given: object) -> dict[str, Any]:
-    """收一项。
+    """校验并规整单个计划条目对象。
 
     Args: given。
     """
@@ -100,7 +86,7 @@ def _item_of(given: object) -> dict[str, Any]:
 
 
 def _keep_single_in_progress(items: list[dict[str, Any]]) -> None:
-    """至多一项进行中；多出来的就地退回待办，不值得为纪律问题多一次往返。
+    """确保计划条目中至多只有一项处于进行中状态。
 
     Args: items。
     """
@@ -114,7 +100,7 @@ def _keep_single_in_progress(items: list[dict[str, Any]]) -> None:
 
 
 def _state_of(items: list[dict[str, Any]]) -> str:
-    """全部走完计划就算完结。
+    """根据条目状态计算计划整体状态。
 
     Args: items。
     """
@@ -123,10 +109,7 @@ def _state_of(items: list[dict[str, Any]]) -> str:
 
 
 def render(plan: dict[str, Any] | None) -> str:
-    """把计划渲染成提示词的一段；没有活跃计划就是空串。
-
-    ⚠ 进行中的那一项**单独点名**——这一句就是当前这一步的专属提示词。
-    埋在清单里的话，模型十次里有几次接着做的是别的项。
+    """将活跃计划渲染为供提示词使用的文本段落。
 
     Args: plan。
     """
@@ -150,7 +133,7 @@ def render(plan: dict[str, Any] | None) -> str:
     return "\n".join(one for one in parts if one)
 
 
-_MARKS = {
+_MARKS = {  # 计划条目状态的文本标记映射
     "pending": "[ ]",
     "in_progress": "[>]",
     "done": "[x]",
@@ -160,7 +143,7 @@ _MARKS = {
 
 
 def _as_item(given: object) -> dict[str, object]:
-    """库里读回来的一项收成确定形状；不是对象就当空项。
+    """将读取的计划条目规整为字典结构。
 
     Args: given。
     """
@@ -170,6 +153,10 @@ def _as_item(given: object) -> dict[str, object]:
 
 
 def _line_of(index: int, item: dict[str, object]) -> str:
+    """格式化单条计划项目的展示文本行。
+
+    Args: index, item。
+    """
     mark = _MARKS.get(str(item.get("status")), "[ ]")
     note = str(item.get("note") or "").strip()
     tail = f"（{note}）" if note else ""
@@ -177,7 +164,7 @@ def _line_of(index: int, item: dict[str, object]) -> str:
 
 
 def _current_line(items: list[dict[str, object]]) -> str:
-    """点名当前项：有进行中的说它，没有就说该开哪一项。
+    """生成指示当前执行项或下一待办项的提示语句。
 
     Args: items。
     """
@@ -195,20 +182,14 @@ def _current_line(items: list[dict[str, object]]) -> str:
 
 @dataclass
 class PlanTools:
-    """计划工具的执行面。按回合造，握着会话 id 与开库会话的口子。
-
-    ⚠ 不并进 `ServerTools`：那一包按「转发身份头打 platform」组织，而计划
-    读写的是**本服务自己的库**。混在一起，两种失败（上游不可达 / 本库写不进）
-    就分不开档了。
-    """
+    """执行面向指定聊天会话的计划读写工具。"""
 
     sessions: SessionFactory
     chat_session_id: uuid.UUID
-    # 本回合最近一次写下的计划快照；编排层据它推 `plan` 事件
-    latest: dict[str, Any] | None = field(default=None)
+    latest: dict[str, Any] | None = field(default=None)  # 最近写入的计划快照
 
     async def run(self, name: str, arguments: dict[str, Any]) -> Any:
-        """跑一个计划工具。
+        """校验并持久化执行指定的计划工具。
 
         Args: name, arguments。
         """

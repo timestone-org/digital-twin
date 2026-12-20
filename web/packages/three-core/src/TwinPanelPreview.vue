@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 配置用平面卡片预览，复用运行态卡片渲染器。 */
+/** @fileoverview 配置用平面卡片预览组件，支持常规卡片、详情布局与表格布局预览。 */
 import { buildDetailTable } from './detailTable'
 import type { TwinPanel, TwinPanelValues } from '@dt/twin-config'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -16,9 +16,11 @@ const props = defineProps<{
 }>()
 const host = ref<HTMLDivElement | null>(null)
 let views: PanelFieldView[] = []
+/** 刷新预览卡片中的实时字段数值。 */
 function paint(): void {
   for (const view of views) paintPanelField(view, props.values)
 }
+/** 按当前卡片配置与布局模式重建预览内容。 */
 function build(): void {
   const element = host.value
   if (element === null) return

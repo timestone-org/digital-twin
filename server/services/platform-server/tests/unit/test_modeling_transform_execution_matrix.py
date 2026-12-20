@@ -7,12 +7,13 @@ import pytest
 from platform_server.apps.modeling.operators import Frame, registry
 from unit.transform_execution_fakes import ExecutionCase, execution_cases
 
-CASES = execution_cases()
+CASES = execution_cases()  # 预处理与特征算子的执行用例矩阵
 
 
 def test_execution_matrix_covers_every_preprocess_and_feature_operator() -> (
     None
 ):
+    """验证执行矩阵完整覆盖所有预处理与特征算子。"""
     expected = {
         spec.code
         for spec in registry.specs()
@@ -26,6 +27,10 @@ def test_execution_matrix_covers_every_preprocess_and_feature_operator() -> (
 def test_transform_executes_the_hand_calculated_projection(
     case: ExecutionCase,
 ) -> None:
+    """验证转换算子输出与预期值、列声明及报告契约一致。
+
+    Args: case。
+    """
     operator, config = registry.build(case.code, case.config)
     operator.bind_runtime(tz_offset_minutes=0, split_plan=None)
     output = operator.run(case.inputs)["frame"]

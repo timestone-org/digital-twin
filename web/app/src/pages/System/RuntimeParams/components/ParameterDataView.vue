@@ -23,6 +23,7 @@ import ParamTierTag from './ParamTierTag.vue'
 import ParamValueDisplay from './ParamValueDisplay.vue'
 import ParameterCard from './ParameterCard.vue'
 
+/** 运行参数列表展示行数据。 */
 interface ParamRow extends RuntimeParamItem {
   id: string
   auditText: string | null
@@ -45,6 +46,7 @@ const emit = defineEmits<{
   retry: []
 }>()
 
+// 基础列定义
 const BASE_COLUMNS: readonly DtDataColumn[] = [
   { key: 'parameter', label: '参数', card: 'title' },
   { key: 'configured', label: '当前生效值', width: '11rem' },
@@ -52,6 +54,7 @@ const BASE_COLUMNS: readonly DtDataColumn[] = [
   { key: 'timing', label: '生效方式', width: '7.5rem' },
 ]
 
+// 操作列定义
 const ACTION_COLUMNS: readonly DtDataColumn[] = [
   {
     key: 'actions',

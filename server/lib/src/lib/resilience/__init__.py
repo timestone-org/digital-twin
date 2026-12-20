@@ -1,4 +1,7 @@
-"""韧性件：断路。超时与重试的口径见 docs/agents/runtime-resilience.md。"""
+"""导出断路器韧性组件与类型定义。
+
+口径见 docs/agents/runtime-resilience.md。
+"""
 
 from lib.resilience.breaker import (
     BreakerOpen,

@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 跨流水线的运行记录表。
- *
- * ⚠ 失败要**说出原因**：一次运行可能因为取数取不到、也可能因为某个算子的参数
- * 配错了，两者的补救办法完全不同。只标一个「失败」等于让用户去逐个节点找。
- */
+/** @fileoverview 跨工作流的训练运行记录表，展示状态、指标、结果摘要与行操作。 */
 import type {
   DtDataColumn,
   DtDataViewMode,
@@ -18,6 +13,7 @@ import RunActions from './RunActions.vue'
 import RunStatus from './RunStatus.vue'
 import { formatDateTime } from '@/utils/datetime'
 
+// 训练记录表格列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'pipeline', label: '工作流', card: 'title' },
   { key: 'status', label: '状态', width: '7.5rem' },
@@ -35,11 +31,13 @@ const COLUMNS: readonly DtDataColumn[] = [
   },
 ]
 
+// 空列表提示文案
 const EMPTY = {
   title: '暂无训练记录',
   hint: '打开工作流配置数据和算子，然后点击「开始训练」或「训练并发布」。',
 }
 
+// 触发方式中文标签
 const TRIGGER_LABELS: Record<string, string> = {
   manual: '手动',
   api: '接口',
@@ -70,14 +68,20 @@ defineEmits<{
   retry: []
 }>()
 
-/** 耗时。还没跑完时给空，不显示成 0 秒。 */
+/**
+ * 格式化训练耗时文案。
+ * @param ms 耗时毫秒数
+ */
 function duration(ms: number | null): string {
   if (ms === null) return '—'
   if (ms < 1000) return `${ms} 毫秒`
   return `${(ms / 1000).toFixed(1)} 秒`
 }
 
-/** 结果摘要：失败或发布失败优先给出原因；成功记录展示产物与创建者，避免整列空白。 */
+/**
+ * 生成运行记录的结果摘要文案与错误标识。
+ * @param row 训练运行记录
+ */
 function summaryOf(row: ModelingRunSummary): {
   text: string
   isError: boolean

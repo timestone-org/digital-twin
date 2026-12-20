@@ -1,9 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左栏：部件列表与格列表，这一页的结构真源。
- * ⚠ 部件表是**卡片级**的——所有格共用这一份，所以它排在格前面：先定长什么样，
- * 再说有几个。摆反了会让人以为部件是逐格配的。
- */
+/** @fileoverview 自定义卡片编辑器的结构栏，用于管理卡片的共用部件列表与数据格列表。 */
 import { DtButton, DtIcon } from '@dt/ui'
 
 import type { StructureRow } from '../scripts/structureRows'
@@ -11,7 +7,7 @@ import type { StructureRow } from '../scripts/structureRows'
 defineProps<{
   parts: readonly StructureRow[]
   cells: readonly StructureRow[]
-  /** 选中的是哪一项，形如 `part:0` / `cell:2`；空串 = 什么都没选。 */
+  /** 当前选中项标识，未选中时为空字符串。 */
   activeKey: string
   canRemovePart: boolean
   canRemoveCell: boolean

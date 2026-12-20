@@ -1,9 +1,5 @@
 /**
- * @fileoverview 契约：聚合组件按 `openName` 开对弹窗，落库跑完发
- * `changed` / `select-project` / `close`，以及两条要连开两个弹窗的接力
- * （模板库 → 新建大屏、建完 → 未解析绑定）。
- *
- * ⚠ 弹窗名与 prop 名写错时 typecheck 与 lint 双双放行，只能靠这一份兜。
+ * @fileoverview 验证工作台聚合弹窗按打开名称切换弹窗、提交后发出事件及处理弹窗接力流程。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
@@ -32,6 +28,7 @@ import { useAuthStore } from '@/stores/auth'
 const push = vi.fn()
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 
+// 示例项目摘要
 const PROJECT: ProjectSummary = {
   id: 'p1',
   name: 'A 园区',
@@ -43,6 +40,7 @@ const PROJECT: ProjectSummary = {
   updatedAt: '2026-08-01T00:00:00Z',
 }
 
+// 示例大屏摘要
 const DASHBOARD: DashboardSummary = {
   id: 'd1',
   projectId: 'p1',
@@ -58,6 +56,7 @@ const DASHBOARD: DashboardSummary = {
   updatedAt: '2026-08-01T00:00:00Z',
 }
 
+// 示例模板摘要
 const TEMPLATE: DashboardTemplateSummary = {
   id: 't1',
   name: '光伏模板',
@@ -69,6 +68,10 @@ const TEMPLATE: DashboardTemplateSummary = {
   updatedAt: '2026-08-01T00:00:00Z',
 }
 
+/**
+ * 构造大屏详情载荷。
+ * @param name 大屏名称
+ */
 function payload(name: string): DashboardPayload {
   return {
     id: 'd9',
@@ -88,6 +91,10 @@ function payload(name: string): DashboardPayload {
   }
 }
 
+/**
+ * 构造包含未解析绑定的导入结果。
+ * @param name 大屏名称
+ */
 function withDangling(name: string): DashboardImportResult {
   return {
     ...payload(name),
@@ -102,10 +109,12 @@ function withDangling(name: string): DashboardImportResult {
   }
 }
 
+/** 构造单条模板的分页响应。 */
 function templatePage(): Page<DashboardTemplateSummary> {
   return { items: [TEMPLATE], total: 1, page: 1, size: 100 }
 }
 
+// 空大屏导出载荷
 const EMPTY_PACKAGE: DashboardExportPayload = {
   schemaVersion: 1,
   name: '光伏总览',
@@ -117,7 +126,7 @@ const EMPTY_PACKAGE: DashboardExportPayload = {
   nodes: [],
 }
 
-/** 存盘的文件是线形的（snake_case），与后端导出的那份同形。 */
+/** 构造导出格式的大屏 JSON 文件。 */
 function exportFile(): File {
   const wire = {
     schema_version: 1,
@@ -132,6 +141,10 @@ function exportFile(): File {
   return new File([JSON.stringify(wire)], 'x.json')
 }
 
+/**
+ * 挂载工作台弹窗聚合组件。
+ * @param openName 当前打开的弹窗名称
+ */
 function mountDialogs(openName: WorkbenchDialogName | null) {
   return mount(WorkbenchDialogs, {
     props: {
@@ -145,6 +158,10 @@ function mountDialogs(openName: WorkbenchDialogName | null) {
   })
 }
 
+/**
+ * 设置当前登录用户及权限集合。
+ * @param codes 授权权限码列表
+ */
 function signIn(codes: readonly string[]): void {
   const auth = useAuthStore()
   auth.user = {
@@ -157,6 +174,11 @@ function signIn(codes: readonly string[]): void {
   auth.accessToken = 'token'
 }
 
+/**
+ * 按文本内容查找并点击按钮。
+ * @param wrapper 组件挂载封装
+ * @param label 目标按钮文案片段
+ */
 async function clickText(
   wrapper: ReturnType<typeof mountDialogs>,
   label: string,
@@ -201,7 +223,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 新建项目流程契约。 */
 describe('新建项目', () => {
+  /** 验证创建成功后依次通知刷新、选中新项目并关闭弹窗。 */
   it('建成后依次发 changed / select-project / close', async () => {
     vi.spyOn(dashboardApi, 'createProject').mockResolvedValue({
       ...PROJECT,
@@ -219,6 +243,7 @@ describe('新建项目', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
+  /** 验证创建失败时不通知刷新且保持弹窗打开。 */
   it('建失败时既不通知重拉也不关弹窗', async () => {
     vi.spyOn(dashboardApi, 'createProject').mockRejectedValue(new Error('炸了'))
     const wrapper = mountDialogs('new-project')
@@ -232,7 +257,9 @@ describe('新建项目', () => {
   })
 })
 
+/** 模板库跳转至新建大屏流程契约。 */
 describe('模板库到新建大屏的接力', () => {
+  /** 验证选择模板后关闭模板库并进入预选该模板的新建大屏弹窗。 */
   it('点一张模板会关掉模板库并把新建大屏顶上来，且预选了这张模板', async () => {
     const wrapper = mountDialogs('template-library')
     await flushPromises()
@@ -245,6 +272,7 @@ describe('模板库到新建大屏的接力', () => {
     expect(wrapper.text()).toContain('使用所选模板的布局和设计尺寸')
   })
 
+  /** 验证缺少编辑权限时不进入新建大屏弹窗。 */
   it('没有建屏权限时只提示，不把新建大屏顶上来', async () => {
     signIn([PERMISSION_CODES.dashboardView])
     const wrapper = mountDialogs('template-library')
@@ -258,7 +286,9 @@ describe('模板库到新建大屏的接力', () => {
   })
 })
 
+/** 建屏与未解析绑定提示衔接契约。 */
 describe('建屏与未解析绑定的接力', () => {
+  /** 验证创建结果含未解析绑定时提示对应数量。 */
   it('建出来的屏有绑定没接上时，接着弹未解析绑定', async () => {
     vi.spyOn(templatesApi, 'instantiateDashboardTemplate').mockResolvedValue(
       withDangling('模板屏'),
@@ -275,6 +305,7 @@ describe('建屏与未解析绑定的接力', () => {
     expect(wrapper.text()).toContain('有 1 条绑定')
   })
 
+  /** 验证点击预览跳转到新创建的大屏视图。 */
   it('去预览跳到新建出来的那张屏', async () => {
     vi.spyOn(templatesApi, 'instantiateDashboardTemplate').mockResolvedValue(
       withDangling('模板屏'),
@@ -294,6 +325,7 @@ describe('建屏与未解析绑定的接力', () => {
     })
   })
 
+  /** 验证无未解析绑定时不弹出提示弹窗。 */
   it('全部接上时不弹未解析绑定', async () => {
     vi.spyOn(dashboardApi, 'createDashboard').mockResolvedValue(payload('空屏'))
     const wrapper = mountDialogs('new-dashboard')
@@ -306,7 +338,9 @@ describe('建屏与未解析绑定的接力', () => {
   })
 })
 
+/** 跨项目复制来源加载契约。 */
 describe('复制来源跨项目', () => {
+  /** 验证打开新建大屏时可获取其他项目的复制来源。 */
   it('开新建大屏时拉一次全量，别的项目的屏也能当复制来源', async () => {
     const other: DashboardSummary = {
       ...DASHBOARD,
@@ -329,6 +363,7 @@ describe('复制来源跨项目', () => {
     ).toMatchObject({ p1: [DASHBOARD], p2: [other] })
   })
 
+  /** 验证拉取复制来源失败时回退使用当前已有列表。 */
   it('拉不到时退回页面已有的那份，而不是给个空列表', async () => {
     vi.spyOn(dashboardApi, 'listDashboards').mockRejectedValue(
       new Error('炸了'),
@@ -342,7 +377,9 @@ describe('复制来源跨项目', () => {
   })
 })
 
+/** 项目自定义主题按需加载契约。 */
 describe('自定义主题在开设置时才拉', () => {
+  /** 验证仅在打开项目设置弹窗时请求主题列表。 */
   it('开项目设置才拉一次，别的弹窗不拉', async () => {
     mountDialogs('project-settings')
     await flushPromises()
@@ -356,7 +393,9 @@ describe('自定义主题在开设置时才拉', () => {
   })
 })
 
+/** 项目设置弹窗交互契约。 */
 describe('项目设置', () => {
+  /** 验证保存当前项目设置后通知刷新并关闭弹窗。 */
   it('保存打的是当前选中项目，成功后通知重拉项目并关窗', async () => {
     const spy = vi
       .spyOn(dashboardApi, 'updateProject')
@@ -377,6 +416,7 @@ describe('项目设置', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
+  /** 验证取消删除确认时不发起删除请求。 */
   it('删项目先问一遍，答不删就不发请求', async () => {
     const spy = vi.spyOn(dashboardApi, 'deleteProject').mockResolvedValue()
     const wrapper = mountDialogs('project-settings')
@@ -389,6 +429,7 @@ describe('项目设置', () => {
     expect(spy).not.toHaveBeenCalled()
   })
 
+  /** 验证确认删除项目后调用删除接口并通知刷新。 */
   it('答应删了才删，删完通知重拉项目', async () => {
     const spy = vi.spyOn(dashboardApi, 'deleteProject').mockResolvedValue()
     const wrapper = mountDialogs('project-settings')
@@ -402,6 +443,7 @@ describe('项目设置', () => {
     expect(wrapper.emitted('changed')).toEqual([['projects']])
   })
 
+  /** 验证新建项目主题后关联当前项目并重新加载主题列表。 */
   it('新建一套主题会落到当前项目下，并整组重拉一次', async () => {
     const spy = vi
       .spyOn(themesApi, 'createProjectTheme')
@@ -420,7 +462,9 @@ describe('项目设置', () => {
   })
 })
 
+/** 模板保存与删除契约。 */
 describe('模板的两个写操作', () => {
+  /** 验证另存为模板提交当前大屏并关闭弹窗。 */
   it('另存为模板打的是当前这张屏，成功后关窗', async () => {
     const spy = vi
       .spyOn(templatesApi, 'createDashboardTemplate')
@@ -439,6 +483,7 @@ describe('模板的两个写操作', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
+  /** 验证确认删除模板后调用删除接口并刷新模板列表。 */
   it('删模板先问一遍，答应了才删并重拉模板库', async () => {
     const spy = vi
       .spyOn(templatesApi, 'deleteDashboardTemplate')
@@ -455,7 +500,9 @@ describe('模板的两个写操作', () => {
   })
 })
 
+/** 大屏导入两步流程契约。 */
 describe('导入的两步', () => {
+  /** 验证选择导入文件后展示包含大屏名称的确认弹窗。 */
   it('选完文件才把导入确认框顶上来，并摆出包里的名字', async () => {
     const wrapper = mountDialogs('import')
     expect(wrapper.text()).toContain('选择导出的大屏 JSON 文件')
@@ -467,6 +514,7 @@ describe('导入的两步', () => {
     expect(wrapper.text()).toContain('新大屏名称')
   })
 
+  /** 验证确认导入后调用导入接口、通知刷新并关闭弹窗。 */
   it('确认后打导入端点，成功则通知重拉大屏并关窗', async () => {
     const spy = vi
       .spyOn(transferApi, 'importDashboard')
@@ -487,7 +535,9 @@ describe('导入的两步', () => {
   })
 })
 
+/** 弹窗关闭事件转发契约。 */
 describe('关闭', () => {
+  /** 验证取消操作时向上转发关闭事件。 */
   it('弹窗自己要关时把 close 转出去', async () => {
     const wrapper = mountDialogs('new-project')
 
@@ -497,7 +547,9 @@ describe('关闭', () => {
   })
 })
 
+/** 绑定自检异步竞态隔离契约。 */
 describe('绑定自检竞态隔离', () => {
+  /** 验证切换目标大屏后过期自检结果不会覆盖当前展示。 */
   it('切换大屏自检时，前一张大屏晚到的自检结果不覆盖当前大屏', async () => {
     let resolveFirst:
       ((value: dashboardApi.ValidationReport) => void) | undefined

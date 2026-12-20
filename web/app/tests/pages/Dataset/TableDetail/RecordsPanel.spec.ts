@@ -1,10 +1,5 @@
 /**
- * @fileoverview 数据分区的契约：**「下游过期」的横幅所有人可见、只有重算按钮
- * 挂码**；三颗写动作各挂各的码；删行与撤销修正都要二次确认，且撤销的那句话里
- * 不许出现一个具体的数。
- *
- * ⚠ 横幅那条是产品判断不是长相：过期是这个人改历史行造成的**事实**，把横幅
- * 一起藏掉，他就永远不知道自己该去找谁重算。
+ * @fileoverview 数据分区面板组件的测试套件，验证数据加载、自动刷新、权限门控、下游过期提示、删除、撤销修正、重算任务与时间筛选行为。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
@@ -26,6 +21,7 @@ import RecordsPanel from '@/pages/Dataset/TableDetail/components/RecordsPanel.vu
 import { RECOMPUTE_POLL_MS } from '@/pages/Dataset/TableDetail/scripts/useRecompute'
 import { useAuthStore } from '@/stores/auth'
 
+/** 确认弹窗请求参数结构。 */
 interface ConfirmAsk {
   title?: string
   message: string
@@ -59,8 +55,12 @@ vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
-const STAMP = '2026-01-01T00:00:00.000Z'
+const STAMP = '2026-01-01T00:00:00.000Z' // 测试默认时间戳
 
+/**
+ * 构造台账列测试对象。
+ * @param over 需要覆盖的列字段
+ */
 function column(over: Partial<DatasetColumn> = {}): DatasetColumn {
   return {
     id: 'c1',
@@ -84,11 +84,16 @@ function column(over: Partial<DatasetColumn> = {}): DatasetColumn {
   }
 }
 
+// 台账列测试列表
 const COLUMNS = [
   column(),
   column({ id: 'c2', key: 'ratio', name: '单耗', source: 'formula' }),
 ]
 
+/**
+ * 构造数据行测试对象。
+ * @param over 需要覆盖的数据行字段
+ */
 function record(over: Partial<DatasetRecord> = {}): DatasetRecord {
   return {
     row_id: 'r1',
@@ -108,10 +113,15 @@ function record(over: Partial<DatasetRecord> = {}): DatasetRecord {
   }
 }
 
+/**
+ * 构造游标分页响应对象。
+ * @param items 当前页数据行列表
+ */
 function page(items: DatasetRecord[] = [record()]): CursorPage<DatasetRecord> {
   return { items, next: null, has_more: false }
 }
 
+/** 构造台账详情测试对象。 */
 function table(): DatasetTable {
   return {
     id: 't1',
@@ -130,6 +140,10 @@ function table(): DatasetTable {
   }
 }
 
+/**
+ * 设置当前测试用户的权限并标记为已登录。
+ * @param codes 权限代码列表
+ */
 function signIn(codes: string[]): void {
   const auth = useAuthStore()
   auth.user = {
@@ -173,7 +187,6 @@ beforeEach(() => {
   vi.spyOn(dataset, 'startDatasetRecompute').mockResolvedValue(
     recomputeJob({ status: 'running', recomputed: 0 }),
   )
-  // 挂载时读一次以接上刷新前起的任务；默认没有
   vi.spyOn(dataset, 'getDatasetRecompute').mockResolvedValue(null)
 })
 
@@ -184,6 +197,12 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/**
+ * 按指定权限、列配置和页签激活状态挂载数据分区组件。
+ * @param codes 权限代码列表
+ * @param columns 台账列配置
+ * @param active 当前页签是否处于激活状态
+ */
 async function render(codes: string[], columns = COLUMNS, active = ref(true)) {
   signIn(codes)
   const wrapper = mount(RecordsPanel, {
@@ -199,6 +218,10 @@ async function render(codes: string[], columns = COLUMNS, active = ref(true)) {
   return wrapper
 }
 
+/**
+ * 构造公式重算任务状态对象。
+ * @param overrides 需要覆盖的任务字段
+ */
 function recomputeJob(
   overrides: Partial<DatasetRecomputeJob> = {},
 ): DatasetRecomputeJob {
@@ -222,10 +245,10 @@ function recomputeJob(
 }
 
 /**
- * 点下重算、让后台算完：受理回执是 running，要推进一次轮询才读到终态。
- * @param wrapper 挂好的面板
- * @param label 按钮文字
- * @param done 轮询读到的终态
+ * 触发重算按钮并推进一次轮询以读取任务终态。
+ * @param wrapper 组件挂载包装器
+ * @param label 目标按钮文字
+ * @param done 轮询返回的任务状态
  */
 async function recomputeUntil(
   wrapper: ReturnType<typeof mount>,
@@ -239,11 +262,18 @@ async function recomputeUntil(
   await flushPromises()
 }
 
+/**
+ * 按按钮文本查找挂载组件中的按钮。
+ * @param wrapper 组件挂载包装器
+ * @param text 目标按钮文字
+ */
 function button(wrapper: ReturnType<typeof mount>, text: string) {
   return wrapper.findAll('button').find((one) => one.text().trim() === text)
 }
 
+/** 验证初始取数、主动刷新与修正统计提示行为。 */
 describe('取数', () => {
+  /** 验证定时刷新后展示新采集的记录值。 */
   it('五分钟台账产生新记录后，保持打开的页面会自动显示新值', async () => {
     vi.useFakeTimers()
     const wrapper = await render(['dataset:view'])
@@ -265,6 +295,7 @@ describe('取数', () => {
     expect(wrapper.text()).toContain('57.87')
   })
 
+  /** 验证只读权限用户可通过刷新按钮重新拉取记录。 */
   it('回填后只读账号也能主动刷新数据，仍从真实记录列表读取', async () => {
     const wrapper = await render(['dataset:view'])
     const refresh = button(wrapper, '刷新数据')
@@ -273,6 +304,7 @@ describe('取数', () => {
     await flushPromises()
     expect(dataset.listDatasetRecords).toHaveBeenCalledTimes(2)
   })
+  /** 验证挂载后按游标方式加载首页数据。 */
   it('挂载就取第一页，按游标不按页码', async () => {
     await render(['dataset:view'])
     expect(dataset.listDatasetRecords).toHaveBeenCalledWith(
@@ -282,11 +314,13 @@ describe('取数', () => {
     )
   })
 
+  /** 验证工具栏展示当前页人工修正总数。 */
   it('本页的修正总数摆在工具条上：角标散在表里数不过来', async () => {
     const wrapper = await render(['dataset:view'])
     expect(wrapper.text()).toContain('本页有 1 格人工修正')
   })
 
+  /** 验证迁移写入的修正记录单独计数提示。 */
   it('迁移带进来的那一批单列一句，免得以为有人在动数据', async () => {
     vi.mocked(dataset.listDatasetRecords).mockResolvedValue(
       page([
@@ -302,6 +336,7 @@ describe('取数', () => {
   })
 })
 
+/** 验证调整每页条数后清空旧游标并重新请求首页。 */
 it('数据行更换每页条数后丢弃旧游标，只请求一次首页', async () => {
   const list = vi.mocked(dataset.listDatasetRecords)
   list.mockResolvedValueOnce({ ...page(), next: 'older', has_more: true })
@@ -319,9 +354,11 @@ it('数据行更换每页条数后丢弃旧游标，只请求一次首页', asyn
   ])
 })
 
+/** 验证自动刷新轮询、暂停恢复与异常处理逻辑。 */
 describe('自动刷新', () => {
   beforeEach(() => vi.useFakeTimers())
 
+  /** 验证人工录入或停用状态的台账不触发自动轮询。 */
   it.each([{ collect_mode: 'manual' as const }, { is_enabled: false }])(
     '人工或停用台账不轮询：%j',
     async (overrides) => {
@@ -332,6 +369,7 @@ describe('自动刷新', () => {
     },
   )
 
+  /** 验证浏览历史页时不自动跳回第一页。 */
   it('查看历史页时保持当前页，不自动跳回最新数据', async () => {
     vi.mocked(dataset.listDatasetRecords).mockResolvedValueOnce({
       ...page(),
@@ -346,6 +384,7 @@ describe('自动刷新', () => {
     expect(dataset.listDatasetRecords).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证打开录入弹窗期间暂停刷新并在关闭后恢复。 */
   it('编辑弹窗打开期间暂停，关闭后继续按分钟刷新', async () => {
     const wrapper = await render(['dataset:view', 'dataset:record:write'])
     await button(wrapper, '录入数据')?.trigger('click')
@@ -356,6 +395,7 @@ describe('自动刷新', () => {
     expect(dataset.listDatasetRecords).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证页面隐藏时暂停轮询并在恢复可见时立即刷新。 */
   it('浏览器隐藏时暂停，重新可见时立即刷新', async () => {
     await render(['dataset:view'])
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
@@ -368,6 +408,7 @@ describe('自动刷新', () => {
     expect(dataset.listDatasetRecords).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证页面隐藏时中止进行中的后台请求并在恢复后重新拉取。 */
   it('隐藏时中止在途后台请求，恢复后可以重新读取', async () => {
     const wrapper = await render(['dataset:view'])
     vi.mocked(dataset.listDatasetRecords).mockReturnValueOnce(
@@ -386,6 +427,7 @@ describe('自动刷新', () => {
     expect(wrapper.text()).toContain('本页 1 条')
   })
 
+  /** 验证暂停后台刷新不会中止非后台的首次加载请求。 */
   it('暂停后台刷新不会中止人工台账的首次加载', async () => {
     vi.mocked(dataset.listDatasetRecords).mockReturnValueOnce(
       new Promise(() => undefined),
@@ -399,6 +441,7 @@ describe('自动刷新', () => {
     expect(signal?.aborted).toBe(false)
   })
 
+  /** 验证工作页签失活时暂停刷新并在激活时刷新、卸载时清理定时器。 */
   it('失活的工作页签暂停，回来立即刷新，卸载后释放定时器', async () => {
     const active = ref(true)
     const wrapper = await render(['dataset:view'], COLUMNS, active)
@@ -414,6 +457,7 @@ describe('自动刷新', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  /** 验证慢请求期间不重叠发起轮询且保留当前展示数据。 */
   it('慢请求不重复发送，后台读取期间保留已显示的表格', async () => {
     const wrapper = await render(['dataset:view'])
     vi.mocked(dataset.listDatasetRecords).mockReturnValue(
@@ -427,6 +471,7 @@ describe('自动刷新', () => {
     expect(signal?.aborted).toBe(true)
   })
 
+  /** 验证轮询失败展示错误并在后续请求成功后恢复正常。 */
   it('读取失败明确提示，下一次成功读取后恢复', async () => {
     const wrapper = await render(['dataset:view'])
     vi.mocked(dataset.listDatasetRecords).mockRejectedValueOnce(
@@ -440,7 +485,9 @@ describe('自动刷新', () => {
   })
 })
 
+/** 验证录入、批量撤销与重算入口各自的权限控制。 */
 describe('闸 3：三颗写动作各挂各的码', () => {
+  /** 验证只读账号隐藏全部写操作入口。 */
   it('只读账号一个写入口都没有', async () => {
     const wrapper = await render(['dataset:view'])
     expect(button(wrapper, '录入数据')).toBeUndefined()
@@ -448,6 +495,7 @@ describe('闸 3：三颗写动作各挂各的码', () => {
     expect(button(wrapper, '重算公式列')).toBeUndefined()
   })
 
+  /** 验证录入与批量撤销入口分别绑定对应权限。 */
   it('录入要 dataset:record:write，批量撤销要 dataset:override', async () => {
     const write = await render(['dataset:view', 'dataset:record:write'])
     expect(button(write, '录入数据')).toBeDefined()
@@ -456,6 +504,7 @@ describe('闸 3：三颗写动作各挂各的码', () => {
     expect(button(override, '批量撤销修正')).toBeDefined()
   })
 
+  /** 验证重算按钮需具备回填权限且表内存在公式列。 */
   it('重算与回填同码，且没有公式列就不摆这颗', async () => {
     const wrapper = await render(['dataset:view', 'dataset:backfill'])
     expect(button(wrapper, '重算公式列')).toBeDefined()
@@ -466,6 +515,7 @@ describe('闸 3：三颗写动作各挂各的码', () => {
     expect(button(noFormula, '重算公式列')).toBeUndefined()
   })
 
+  /** 验证无列配置时提示配置数据列并禁用录入按钮。 */
   it('一列都没有时指路去列配置，并把录入按钮禁掉', async () => {
     const wrapper = await render(['dataset:view', 'dataset:record:write'], [])
     expect(wrapper.text()).toContain('尚未配置数据列')
@@ -473,7 +523,9 @@ describe('闸 3：三颗写动作各挂各的码', () => {
   })
 })
 
+/** 验证下游数据过期横幅与重算操作行为。 */
 describe('下游过期', () => {
+  /** 验证无重算权限时仍展示过期横幅但隐藏立即重算按钮。 */
   it('⚠ 横幅所有人可见，只有「立即重算」挂码', async () => {
     vi.mocked(dataset.deleteDatasetRecord).mockResolvedValue({
       deleted_row_id: 'r1',
@@ -486,6 +538,7 @@ describe('下游过期', () => {
     expect(button(wrapper, '立即重算')).toBeUndefined()
   })
 
+  /** 验证具备回填权限时展示立即重算按钮。 */
   it('有重算权限的人才看得到那颗按钮', async () => {
     vi.mocked(dataset.deleteDatasetRecord).mockResolvedValue({
       deleted_row_id: 'r1',
@@ -501,6 +554,7 @@ describe('下游过期', () => {
     expect(button(wrapper, '立即重算')).toBeDefined()
   })
 
+  /** 验证重算完整完成后关闭下游过期横幅。 */
   it('算干净了才放下横幅', async () => {
     vi.useFakeTimers()
     vi.mocked(dataset.deleteDatasetRecord).mockResolvedValue({
@@ -519,6 +573,7 @@ describe('下游过期', () => {
     expect(wrapper.text()).not.toContain('仍是按旧数据算的')
   })
 
+  /** 验证重算被截断时继续保留下游过期横幅。 */
   it('⚠ 触顶那一次不放下横幅：没算完却收起提示等于说已经算好了', async () => {
     vi.useFakeTimers()
     vi.mocked(dataset.deleteDatasetRecord).mockResolvedValue({
@@ -542,7 +597,9 @@ describe('下游过期', () => {
   })
 })
 
+/** 验证删除数据行的二次确认与请求参数。 */
 describe('删行', () => {
+  /** 验证确认后携带行标识与时间戳调用删除接口。 */
   it('二次确认点名是哪一刻的数据，且带上分区键 ts', async () => {
     const wrapper = await render(['dataset:view', 'dataset:record:write'])
     await wrapper.find('[aria-label="删除数据行"]').trigger('click')
@@ -555,6 +612,7 @@ describe('删行', () => {
     })
   })
 
+  /** 验证取消确认时不发起删除请求。 */
   it('点了取消就什么都不发', async () => {
     confirmSpy.mockResolvedValue(false)
     const wrapper = await render(['dataset:view', 'dataset:record:write'])
@@ -564,7 +622,9 @@ describe('删行', () => {
   })
 })
 
+/** 验证撤销单格人工修正的确认文案与回执处理。 */
 describe('撤销单格修正', () => {
+  /** 验证确认提示不承诺撤销后的具体数值。 */
   it('⚠ 确认里不许承诺撤销后是哪个数——自动值不在任何一个响应里', async () => {
     const wrapper = await render(['dataset:view', 'dataset:override'])
     await wrapper.find('[aria-label="撤销人工修正：用电量"]').trigger('click')
@@ -575,6 +635,7 @@ describe('撤销单格修正', () => {
     expect(asked).not.toContain('12')
   })
 
+  /** 验证撤销成功后仅清理目标列并刷新当前页。 */
   it('撤成功后只撤那一列，并原地重取当前页', async () => {
     const wrapper = await render(['dataset:view', 'dataset:override'])
     await wrapper.find('[aria-label="撤销人工修正：用电量"]').trigger('click')
@@ -586,6 +647,7 @@ describe('撤销单格修正', () => {
     expect(dataset.listDatasetRecords).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证未撤销任何单元格时按提示信息处理而非报错。 */
   it('⚠ 回执里一格都没撤不是失败：那一格早就没有修正了', async () => {
     vi.mocked(dataset.clearDatasetRecordOverrides).mockResolvedValue({
       record: record({ overrides: null }),
@@ -600,17 +662,18 @@ describe('撤销单格修正', () => {
   })
 })
 
+/** 验证异步公式重算任务的启动、轮询、恢复与清理行为。 */
 describe('重算是后台任务', () => {
   const ALL = ['dataset:view', 'dataset:record:write', 'dataset:backfill']
 
   beforeEach(() => vi.useFakeTimers())
 
+  /** 验证重算运行期间禁用写操作并在完成后恢复。 */
   it('跑的时候按钮写「重算中」、写动作一并禁用；读到终态才放开', async () => {
     const wrapper = await render(ALL)
     await button(wrapper, '重算公式列')?.trigger('click')
     await flushPromises()
 
-    // ⚠ 重算按开跑那一刻的数据算，中途改的行会被它盖回旧口径
     expect(button(wrapper, '重算中')?.attributes('disabled')).toBeDefined()
     expect(button(wrapper, '录入数据')?.attributes('disabled')).toBeDefined()
     expect(toastSuccess).not.toHaveBeenCalled()
@@ -624,6 +687,7 @@ describe('重算是后台任务', () => {
     expect(button(wrapper, '录入数据')?.attributes('disabled')).toBeUndefined()
   })
 
+  /** 验证任务仍在运行时继续轮询而不提前提示完成。 */
   it('还在跑就接着轮询，不提前报回执', async () => {
     const wrapper = await render(ALL)
     await recomputeUntil(
@@ -636,6 +700,7 @@ describe('重算是后台任务', () => {
     expect(button(wrapper, '重算中')).toBeDefined()
   })
 
+  /** 验证任务失败时提示失败原因并保留过期横幅。 */
   it('任务失败报原因，且不放下「下游过期」的横幅', async () => {
     vi.mocked(dataset.deleteDatasetRecord).mockResolvedValue({
       deleted_row_id: 'r1',
@@ -662,6 +727,7 @@ describe('重算是后台任务', () => {
     expect(wrapper.text()).toContain('仍是按旧数据算的')
   })
 
+  /** 验证轮询接口异常时不弹错误提示并维持进行中状态。 */
   it('读进度失败不弹吐司，按钮保持「重算中」直到读到终态', async () => {
     const wrapper = await render(ALL)
     await button(wrapper, '重算公式列')?.trigger('click')
@@ -676,6 +742,7 @@ describe('重算是后台任务', () => {
     expect(button(wrapper, '重算中')).toBeDefined()
   })
 
+  /** 验证挂载时自动接管刷新前已启动的重算任务。 */
   it('刷新页面之前起的重算，挂载时接上', async () => {
     vi.mocked(dataset.getDatasetRecompute).mockResolvedValue(
       recomputeJob({ status: 'running', recomputed: 0 }),
@@ -685,6 +752,7 @@ describe('重算是后台任务', () => {
     expect(button(wrapper, '重算中')).toBeDefined()
   })
 
+  /** 验证启动重算失败时提示错误并恢复按钮状态。 */
   it('起不来就报错并放开按钮', async () => {
     vi.mocked(dataset.startDatasetRecompute).mockRejectedValue(
       new TransportError(409, '正在回填或重算'),
@@ -697,6 +765,7 @@ describe('重算是后台任务', () => {
     expect(button(wrapper, '重算公式列')).toBeDefined()
   })
 
+  /** 验证组件卸载后停止继续轮询任务进度。 */
   it('卸载之后不再轮询', async () => {
     const wrapper = await render(ALL)
     await button(wrapper, '重算公式列')?.trigger('click')
@@ -712,7 +781,9 @@ describe('重算是后台任务', () => {
   })
 })
 
+/** 验证时间范围筛选表单的校验、查询与清空行为。 */
 describe('时间范围筛选', () => {
+  /** 验证起止时间合法时携带范围重载首页，倒挂时拦截并支持清空恢复。 */
   it('填写起止时间后携带 since/until 重新取首页，倒挂时拦在前端，清空后恢复全量查询', async () => {
     const list = vi.mocked(dataset.listDatasetRecords)
     const wrapper = await render(['dataset:view'])
@@ -722,7 +793,6 @@ describe('时间范围筛选', () => {
     expect(sinceInput).toBeDefined()
     expect(untilInput).toBeDefined()
 
-    // 起始晚于结束：提示错误且不发请求
     sinceInput?.vm.$emit('update:modelValue', '2026-01-02T00:00:00.000Z')
     untilInput?.vm.$emit('update:modelValue', '2026-01-01T00:00:00.000Z')
     await flushPromises()
@@ -733,7 +803,6 @@ describe('时间范围筛选', () => {
     )
     expect(list).toHaveBeenCalledTimes(1)
 
-    // 合法时间范围：带 since / until 重载第一页
     sinceInput?.vm.$emit('update:modelValue', '2026-01-01T00:00:00.000Z')
     untilInput?.vm.$emit('update:modelValue', '2026-01-02T00:00:00.000Z')
     await flushPromises()
@@ -749,7 +818,6 @@ describe('时间范围筛选', () => {
       expect.any(AbortSignal),
     )
 
-    // 清空后回到无时间范围查询
     await wrapper.get('[data-test="records-range-clear"]').trigger('click')
     await flushPromises()
     expect(list).toHaveBeenLastCalledWith(

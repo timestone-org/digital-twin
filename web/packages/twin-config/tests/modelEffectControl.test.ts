@@ -1,4 +1,4 @@
-/** @fileoverview 模型特效配置归一化、绑定重映射与单变量求值单测。 */
+/** @fileoverview 模型特效配置归一化、绑定重映射与单变量求值测试。 */
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -17,12 +17,15 @@ import {
   twinSceneValues,
 } from '../src'
 
+/** 验证模型特效配置归一化的默认值与清洗规则。 */
 describe('normalizeModelEffect', () => {
+  /** 验证缺失与非法输入回落到默认关闭配置。 */
   it('缺省与非法输入回落到关闭状态', () => {
     expect(normalizeModelEffect(undefined)).toEqual(DEFAULT_MODEL_EFFECT)
     expect(normalizeModelEffect('invalid')).toEqual(DEFAULT_MODEL_EFFECT)
   })
 
+  /** 验证变量列表去重保序及非法模式与数值清洗。 */
   it('变量列表去重保序并清洗非法模式与数字', () => {
     const result = normalizeModelEffect({
       enabled: true,
@@ -85,7 +88,9 @@ describe('normalizeModelEffect', () => {
   })
 })
 
+/** 验证模型特效绑定行生成、重映射与标量求值。 */
 describe('模型特效绑定行与实时求值', () => {
+  /** 验证变量绑定行生成、值缝合与重排对齐。 */
   it('按变量控制顺序生成绑定行、缝合值并在重排时保持绑定对齐', () => {
     const before = normalizeTwinConfig({
       model: {
@@ -133,9 +138,9 @@ describe('模型特效绑定行与实时求值', () => {
     ])
   })
 
+  /** 验证默认、固定、点位映射、布尔与异常回退求值。 */
   it('resolveModelEffectScalar 支持默认、固定、点位映射、布尔与掉线回退', () => {
     expect(resolveModelEffectScalar(undefined, 99, 42)).toBe(42)
-    // 自动/默认模式下若存在有效实时点位读数，直接按比例/偏移生效（避免绑点位静默无效）；无读数回退默认值
     const defaultCtrl = {
       key: 'a',
       label: '',
@@ -197,6 +202,7 @@ describe('模型特效绑定行与实时求值', () => {
     ).toHaveLength(1)
   })
 
+  /** 验证变量标签生成、模型行筛选、配置诊断与图例去重。 */
   it('持久化变量中文名与单位反映到绑定行标签，并支持模型行收窄、巡检与图例扩展', () => {
     const cfg = normalizeTwinConfig({
       model: {

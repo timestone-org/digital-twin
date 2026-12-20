@@ -1,9 +1,4 @@
-"""用途分配的读写编排：把一个用途指到一路供应商上的一个模型，或清掉。
-
-⚠ 写入时把用途、模型与种类校验对齐：嵌入用途不许指对话模型，看图用途不许
-指不接图的模型。留到消费方那一侧才发现的话，表现是「界面上分配了、那一侧却
-还在用环境变量那一档」，而两边代码单看都对。
-"""
+"""模型用途分配的查询、绑定与清除服务。"""
 
 import uuid
 
@@ -50,10 +45,7 @@ def purpose_out(
     row: LlmAssignment | None,
     provider: LlmProvider | None,
 ) -> LlmPurposeOut:
-    """一个用途摊成出参。
-
-    Args: spec, row（分配行；没分配是 None）, provider（被指的那一路）。
-    """
+    """将用途规格与分配记录转换为响应模型。Args: spec, row, provider。"""
     return LlmPurposeOut(
         purpose=spec.code,
         label=spec.label,
@@ -70,10 +62,7 @@ def purpose_out(
 
 
 async def list_purposes(session: AsyncSession) -> list[LlmPurposeOut]:
-    """全部用途，按目录顺序，带各自此刻的分配。
-
-    Args: session。
-    """
+    """按目录顺序查询全部用途及其当前分配。Args: session。"""
     rows = {one.purpose: one for one in await crud.assignment.list_all(session)}
     providers = {one.id: one for one in await crud.provider.list_all(session)}
     return [
@@ -93,10 +82,7 @@ async def assign(
     *,
     actor: str,
 ) -> LlmPurposeOut:
-    """把一个用途指到一路供应商上的一个模型。
-
-    Args: session, purpose, body, actor。
-    """
+    """将用途分配到指定供应商与模型。Args: session, purpose, body, actor。"""
     spec = _spec(purpose)
     provider = await crud.provider.get(session, body.provider_id)
     if provider is None:
@@ -125,10 +111,7 @@ async def assign(
 
 
 async def clear(session: AsyncSession, purpose: str, *, actor: str) -> None:
-    """清掉一个用途的分配；本来就没分配也算成功（幂等）。
-
-    Args: session, purpose, actor。
-    """
+    """清除指定用途的分配（幂等）。Args: session, purpose, actor。"""
     _spec(purpose)
     row = await crud.assignment.get(session, purpose)
     if row is None:
@@ -143,6 +126,7 @@ async def clear(session: AsyncSession, purpose: str, *, actor: str) -> None:
 
 
 def _spec(purpose: str) -> PurposeSpec:
+    """按用途码获取用途规格。Args: purpose。"""
     spec = purpose_of(purpose)
     if spec is None:
         raise LlmPurposeUnknown("未登记的用途")
@@ -150,13 +134,9 @@ def _spec(purpose: str) -> PurposeSpec:
 
 
 def _check_kind(spec: PurposeSpec, provider: LlmProvider) -> None:
-    """这一路的接入形态接不接得了这个用途。
-
-    Args: spec, provider。
-    """
+    """校验供应商接入形态是否支持该用途。Args: spec, provider。"""
     kind = provider_kind_of(provider.kind)
-    # pragma 理由：库里那一格由 CHECK 约束拦着
-    if kind is None:  # pragma: no cover
+    if kind is None:  # pragma: no cover  # 形态码由数据库约束保证
         return
     rejected = purpose_mismatch(kind, spec)
     if rejected is not None:
@@ -164,10 +144,7 @@ def _check_kind(spec: PurposeSpec, provider: LlmProvider) -> None:
 
 
 def _check_model(spec: PurposeSpec, provider: LlmProvider, name: str) -> None:
-    """这一路上有没有这个模型，以及它配不配得上这个用途。
-
-    Args: spec, provider, name。
-    """
+    """校验供应商上的指定模型是否匹配用途要求。Args: spec, provider, name。"""
     models = models_of(provider)
     rejected = assignment_mismatch(spec, provider.name, models, name)
     if rejected is not None:
@@ -182,6 +159,7 @@ def _check_model(spec: PurposeSpec, provider: LlmProvider, name: str) -> None:
 
 
 def _constraint_name(error: IntegrityError) -> str | None:
+    """提取完整性异常对应的约束名称。Args: error。"""
     cause = getattr(error.orig, "__cause__", None)
     found = getattr(cause, "constraint_name", None)
     if isinstance(found, str):
@@ -193,4 +171,5 @@ def _constraint_name(error: IntegrityError) -> str | None:
 def _provider_of(
     row: LlmAssignment | None, providers: dict[uuid.UUID, LlmProvider]
 ) -> LlmProvider | None:
+    """获取分配记录关联的供应商对象。Args: row, providers。"""
     return None if row is None else providers.get(row.provider_id)

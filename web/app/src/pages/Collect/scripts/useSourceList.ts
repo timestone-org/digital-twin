@@ -1,4 +1,4 @@
-/** @fileoverview 协议采集页的数据源查询、选中详情与运行态轮询。 */
+/** @fileoverview 管理协议采集页的数据源列表查询、选中详情与定时刷新。 */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { CollectProtocol, CollectSource, Page } from '@dt/contracts'
@@ -10,13 +10,15 @@ import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 import { COLLECT_PROTOCOL_PAGES } from '@/features/collect/protocols'
 import { useActiveSource, type ActiveSource } from './useActiveSource'
 
-const REFRESH_MS = 10_000
-export const SOURCE_LIST_SIZE = 100
+const REFRESH_MS = 10_000 // 数据源列表轮询间隔毫秒数
+export const SOURCE_LIST_SIZE = 100 // 数据源列表单页数量
 
+/** 附带当前选中详情的数据源分页结果。 */
 interface SourcePage extends Page<CollectSource> {
   detail: CollectSource | null
 }
 
+/** 数据源列表流程上下文。 */
 interface SourceListContext {
   protocol: CollectProtocol
   route: ReturnType<typeof useRoute>
@@ -26,6 +28,7 @@ interface SourceListContext {
   raced: RacedFetch
 }
 
+/** 创建数据源列表状态集合。 */
 function createSourceState() {
   return {
     sources: ref<CollectSource[]>([]),
@@ -39,6 +42,11 @@ function createSourceState() {
   }
 }
 
+/**
+ * 加载数据源分页及不在当前页的选中详情。
+ * @param query 列表查询条件
+ * @param selectedId 当前选中数据源 ID
+ */
 async function loadSourcePage(
   query: collect.SourceQuery,
   selectedId: string | null,
@@ -55,12 +63,22 @@ async function loadSourcePage(
   return { ...page, detail }
 }
 
+/**
+ * 判断当前路由是否仍位于所属协议页面。
+ * @param ctx 列表上下文
+ */
 function isCurrentPage(ctx: SourceListContext): boolean {
   return ctx.route.matched.some(
     (record) => record.path === COLLECT_PROTOCOL_PAGES[ctx.protocol].path,
   )
 }
 
+/**
+ * 应用数据源分页查询结果并同步选中状态。
+ * @param ctx 列表上下文
+ * @param page 查询返回的分页结果
+ * @param selectedId 发起请求时的选中 ID
+ */
 function applyPage(
   ctx: SourceListContext,
   page: SourcePage,
@@ -89,6 +107,10 @@ function applyPage(
   if (page.detail === null) selection.reconcile(page.items.map((one) => one.id))
 }
 
+/**
+ * 发起当前页数据源列表查询。
+ * @param ctx 列表上下文
+ */
 async function loadSources(ctx: SourceListContext): Promise<void> {
   if (!isCurrentPage(ctx)) return
   const { state } = ctx
@@ -113,6 +135,11 @@ async function loadSources(ctx: SourceListContext): Promise<void> {
   )
 }
 
+/**
+ * 注册数据源列表定时刷新与卸载清理。
+ * @param ctx 列表上下文
+ * @param reload 刷新数据源列表的回调
+ */
 function useSourceRefresh(
   ctx: SourceListContext,
   reload: () => Promise<void>,
@@ -133,8 +160,8 @@ function useSourceRefresh(
 }
 
 /**
- * 装配固定协议页面的数据源状态，卸载时停止轮询并作废请求。
- * @param protocol 页面入口指定的协议
+ * 管理固定协议页面的数据源列表与选中状态。
+ * @param protocol 获取页面所属协议
  */
 export function useSourceList(protocol: () => CollectProtocol) {
   const ctx: SourceListContext = {
@@ -145,6 +172,7 @@ export function useSourceList(protocol: () => CollectProtocol) {
     selection: useActiveSource(),
     raced: useRacedFetch(),
   }
+  /** 刷新当前协议的数据源列表。 */
   const reload = () => loadSources(ctx)
   useSourceRefresh(ctx, reload)
   const { selectedDetail, ...state } = ctx.state

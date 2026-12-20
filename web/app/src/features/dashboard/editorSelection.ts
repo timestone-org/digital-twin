@@ -1,10 +1,11 @@
-/**
- * @fileoverview 选中集的纯操作：末位是主选中；toggle 累积、set 去重防幽灵、
- * prune 随节点表收敛。
- */
+/** @fileoverview 编辑器选中集切换、清洗与收敛纯函数。 */
 import type { DashboardNodePayload } from '@dt/contracts'
 
-/** Shift 点击：在集合里就移出，不在就追加为主选中。 */
+/**
+ * 切换指定节点的选中状态。
+ * @param selection 当前选中节点标识列表
+ * @param nodeId 目标节点标识
+ */
 export function toggledSelection(
   selection: readonly string[],
   nodeId: string,
@@ -14,7 +15,11 @@ export function toggledSelection(
     : [...selection, nodeId]
 }
 
-/** 整体换选中集：不存在的 id 剔除、重复保首个出现位。 */
+/**
+ * 过滤不存在的节点标识并去除重复项。
+ * @param nodeIds 待清洗的节点标识列表
+ * @param nodes 当前全量节点列表
+ */
 export function sanitizedSelection(
   nodeIds: readonly string[],
   nodes: readonly DashboardNodePayload[],
@@ -31,7 +36,11 @@ export function sanitizedSelection(
   return next
 }
 
-/** 节点表变化后收敛选中集；一项没少时返回原引用，免得触发无谓重算。 */
+/**
+ * 根据最新节点列表收敛选中集，无剔除项时保留原引用。
+ * @param selection 当前选中节点标识列表
+ * @param nodes 最新全量节点列表
+ */
 export function prunedSelection(
   selection: readonly string[],
   nodes: readonly DashboardNodePayload[],

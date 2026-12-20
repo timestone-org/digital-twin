@@ -1,4 +1,4 @@
-"""试算编排：冻结数据取值、指标求值与正文节点折算。"""
+"""提供报告模板的试算编排与正文节点求值能力。"""
 
 from datetime import UTC, datetime
 
@@ -38,14 +38,12 @@ from platform_server.apps.report.services.metrics import (
 )
 from platform_server.apps.report.services.table import build_table
 
-# 取数失败的节点占位；出稿前凭它拒绝整份报告
-UNAVAILABLE_TEXT = "[数据不可用]"
-# 尚未填表达式的节点占位，与 Word 成品里缺值节点同一句
-UNCONFIGURED_TEXT = "[数据未配置]"
+UNAVAILABLE_TEXT = "[数据不可用]"  # 取数失败占位文本
+UNCONFIGURED_TEXT = "[数据未配置]"  # 未配置表达式占位文本
 
 
 async def preview(session: AsyncSession, context: PreviewContext) -> PreviewOut:
-    """试算一份模板，所有降级显式返回。Args: session, context。"""
+    """试算报告模板并返回指标、节点值与提示信息。Args: session, context。"""
     checked = validate_template(context.template)
     if not checked.is_valid:
         return PreviewOut(
@@ -80,7 +78,6 @@ async def preview(session: AsyncSession, context: PreviewContext) -> PreviewOut:
         timezone=context.timezone,
         metrics=metrics,
         nodes=nodes,
-        # ⚠ 去重：同一段里两处一样的节点报同一句，而前端按原文做列表键
         warnings=list(dict.fromkeys(warnings)),
         api_results=_api_results(context),
         collect_results=_collect_results(context),
@@ -91,11 +88,7 @@ async def preview(session: AsyncSession, context: PreviewContext) -> PreviewOut:
 def _metric_warnings(
     context: PreviewContext, metrics: list[MetricValue]
 ) -> list[str]:
-    """来源与指标两层的提示。
-
-    ⚠ 没被任何指标引用的来源取数失败也要算进去：出稿那一路会因为它整份失败。
-    Args: context, metrics。
-    """
+    """汇总数据来源与指标层面的异常及降级提示。Args: context, metrics。"""
     warnings = list(dict.fromkeys(context.api_errors.values()))
     warnings.extend(dict.fromkeys(context.collect_errors.values()))
     warnings.extend(
@@ -113,6 +106,7 @@ def _metric_warnings(
 
 
 def _collect_results(context: PreviewContext) -> list[ReportApiResult]:
+    """汇总各采集数据来源的试算结果与样例行。Args: context。"""
     results: list[ReportApiResult] = []
     for source in context.template.collect_sources:
         key = f"collect:{source.code}"
@@ -154,6 +148,7 @@ def _collect_results(context: PreviewContext) -> list[ReportApiResult]:
 
 
 def _api_results(context: PreviewContext) -> list[ReportApiResult]:
+    """汇总各 API 数据来源的试算结果与样例行。Args: context。"""
     results: list[ReportApiResult] = []
     for source in context.template.api_sources:
         key = f"api:{source.code}"
@@ -200,8 +195,11 @@ async def _node_value(
     node: DocumentNode,
     metrics: list[MetricValue],
 ) -> NodeValue:
+    """计算单个业务正文节点的试算取值。
+
+    Args: session, context, node, metrics。
+    """
     if node.type in ("metricRef", "condText"):
-        # ⚠ 空表达式在校验里只是提示；交给公式引擎会抛错并让每次出稿失败
         if not text_attr(node, "expr"):
             return NodeValue(kind=node.type, text=UNCONFIGURED_TEXT)
         return _text_node(node, metrics, context.template.metrics)
@@ -230,7 +228,7 @@ async def _node_value(
 
 
 def _precision(node: DocumentNode) -> int | None:
-    """正文数字的小数位；显式 null 表示按原值输出。Args: node。"""
+    """解析正文数字节点的小数位配置。Args: node。"""
     if node.type != "metricRef":
         return None
     if "precision" in node.attrs and node.attrs["precision"] is None:
@@ -243,6 +241,7 @@ def _text_node(
     metrics: list[MetricValue],
     definitions: list[MetricDef],
 ) -> NodeValue:
+    """计算文本类表达式节点的展示结果。Args: node, metrics, definitions。"""
     expression = text_attr(node, "expr")
     references = report_formula.metric_references(expression)
     by_name = {metric.name: metric for metric in metrics}
@@ -263,10 +262,7 @@ def _text_node(
 def _unit(
     node: DocumentNode, expression: str, definitions: list[MetricDef]
 ) -> str:
-    """正文数字的单位：节点自己的优先，没填时回落到直接引用的那个指标。
-
-    Args: node, expression, definitions。
-    """
+    """解析正文数字节点的显示单位。Args: node, expression, definitions。"""
     if node.type != "metricRef":
         return ""
     own = text_attr(node, "unit")
@@ -283,6 +279,7 @@ def _unit(
 
 
 def _expression_value(expression: str, metrics: list[MetricValue]) -> object:
+    """计算表达式在当前指标集合下的结果值。Args: expression, metrics。"""
     direct = next(
         (
             metric

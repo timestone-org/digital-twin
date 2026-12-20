@@ -1,6 +1,4 @@
-/**
- * @fileoverview 多特效槽位编排状态管理：增删改排、版本清单拉取、5 秒撤回与热更新通知。
- */
+/** @fileoverview 多特效槽位编排状态管理：增删改排、版本清单加载与撤回。 */
 import type {
   EffectPlugin,
   EffectPluginDetail,
@@ -30,13 +28,15 @@ import {
   type DraftPluginSlot,
 } from './modelEffectComposer'
 
-const UNDO_TIMEOUT_MS = 5000
+const UNDO_TIMEOUT_MS = 5000 // 移除槽位后允许撤回的时长毫秒数
 
+/** 可撤回的已移除槽位记录。 */
 export interface RemovedSlotUndo {
   slot: DraftPluginSlot
   index: number
 }
 
+/** 槽位管理器对外触发的变更通知回调。 */
 export interface SlotManagerCallbacks {
   onStructuralChange: () => void
   onSlotConfigChange: (slotKey: string, config: Record<string, unknown>) => void
@@ -44,6 +44,7 @@ export interface SlotManagerCallbacks {
   onVariablesSync: () => void
 }
 
+/** 槽位管理器内部共享的响应式状态集合。 */
 interface SlotManagerState {
   slots: Ref<DraftPluginSlot[]>
   activeSlotKey: Ref<string>
@@ -55,6 +56,7 @@ interface SlotManagerState {
   undoEntry: Ref<RemovedSlotUndo | null>
 }
 
+/** 创建槽位版本详情异步补全器。 @param state 槽位内部状态 @param callbacks 变更通知回调 */
 function createSlotHydrator(
   state: SlotManagerState,
   callbacks: SlotManagerCallbacks,
@@ -62,6 +64,7 @@ function createSlotHydrator(
   const fetchersById = new Map<string, RacedFetch>()
   const inFlightIds = new Set<string>()
 
+  /** 判断当前槽位列表中是否存在引用指定插件 ID 的槽位。 @param pluginId 目标插件 ID */
   function slotMatchesPluginId(pluginId: string): boolean {
     return state.slots.value.some(
       (slot) =>
@@ -71,6 +74,7 @@ function createSlotHydrator(
     )
   }
 
+  /** 加载单个插件详情并同步变量与结构定义。 @param id 目标插件 ID */
   function hydrateOne(id: string): Promise<void> {
     inFlightIds.add(id)
     const fetcher = fetchersById.get(id) ?? useRacedFetch()
@@ -90,6 +94,7 @@ function createSlotHydrator(
     })
   }
 
+  /** 批量补全指定槽位缺失的插件版本详情。 @param targetSlots 待补全的槽位列表 */
   async function hydrateSlotVersionDetails(
     targetSlots: readonly DraftPluginSlot[],
   ): Promise<void> {
@@ -111,6 +116,7 @@ function createSlotHydrator(
     await Promise.all([...ids].map(hydrateOne))
   }
 
+  /** 取消全部在途的插件详情请求。 */
   function cancel(): void {
     for (const fetcher of fetchersById.values()) fetcher.cancel()
     inFlightIds.clear()
@@ -119,6 +125,7 @@ function createSlotHydrator(
   return { hydrateSlotVersionDetails, cancel }
 }
 
+/** 创建槽位重置、新增、移除与撤回操作。 @param state 槽位内部状态 @param callbacks 变更通知回调 @param hydrator 版本详情补全器 */
 function createSlotMutators(
   state: SlotManagerState,
   callbacks: SlotManagerCallbacks,
@@ -130,6 +137,7 @@ function createSlotMutators(
   },
 ) {
   let undoTimer: ReturnType<typeof setTimeout> | null = null
+  /** 清理撤回定时器并清空待撤回记录。 */
   function clearUndo(): void {
     if (undoTimer !== null) {
       clearTimeout(undoTimer)
@@ -137,6 +145,7 @@ function createSlotMutators(
     }
     state.undoEntry.value = null
   }
+  /** 移除指定槽位并按需提供限时撤回。 @param key 目标槽位键名 */
   function removeSlot(key: string): void {
     const idx = state.slots.value.findIndex((s) => s.key === key)
     const target = idx >= 0 ? state.slots.value[idx] : undefined
@@ -163,6 +172,7 @@ function createSlotMutators(
     callbacks.onVariablesSync()
     callbacks.onStructuralChange()
   }
+  /** 恢复最近一次被移除的槽位及其原位置。 */
   function undoRemoveSlot(): void {
     const entry = state.undoEntry.value
     if (entry === null) return
@@ -207,6 +217,7 @@ function createSlotMutators(
   }
 }
 
+/** 创建槽位重命名、排序、配置更新与显隐切换操作。 @param state 槽位内部状态 @param callbacks 变更通知回调 */
 function createSlotEditActions(
   state: SlotManagerState,
   callbacks: SlotManagerCallbacks,
@@ -242,7 +253,7 @@ function createSlotEditActions(
   }
 }
 
-/** 管理模型特效方案的插件槽位增删改排、版本清单解析与 5 秒撤回。 */
+/** 管理模型特效方案的插件槽位增删改排、版本清单解析与限时撤回。 @param callbacks 槽位变更通知回调 */
 export function useModelSlotManager(callbacks: SlotManagerCallbacks) {
   const slots = ref<DraftPluginSlot[]>([])
   const activeSlotKey = ref('')

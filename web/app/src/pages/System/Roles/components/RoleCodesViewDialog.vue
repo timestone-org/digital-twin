@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 只读地看一个角色持有的权限码，并说清这里为什么改不了。
- *
- * ⚠ 目录取数失败不留白：读路径没有破坏性提交，码已经在手上却拒绝显示是纯
- * 损失，故降级成扁平 chips 并把失败原因一并显示。
+ * @fileoverview 角色权限只读弹窗，展示指定角色持有的权限码并支持以此角色为模板新建角色。
  */
 import { computed, ref, watch } from 'vue'
 import type { RoleSummary } from '@dt/contracts'
@@ -36,11 +33,10 @@ watch(
     await catalog.ensure()
     error.value = catalog.error.value
   },
-  // ⚠ immediate：组件在「已经是打开态」时被挂载时，只监听变化的 watch 一次都不跑
   { immediate: true },
 )
 
-/** 内置角色改不了的出路：把这一组码带去新建一个自定义角色。 */
+/** 以当前角色为模板触发新建角色并关闭弹窗。 */
 function cloneIt(): void {
   const role = props.role
   if (role === null) return

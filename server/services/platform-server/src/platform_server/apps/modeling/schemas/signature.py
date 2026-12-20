@@ -1,4 +1,4 @@
-"""已部署模型的公开输入输出说明；见 MODELING_THIRD_PARTY_API.md。"""
+"""定义已部署模型公开输入输出签名的响应契约。"""
 
 from typing import Literal
 
@@ -9,14 +9,14 @@ from platform_server.apps.modeling.schemas.common import OutputModel
 
 
 class OpenModelMissingPolicyOut(OutputModel):
-    """冻结推理格式声明的缺值处理策略。"""
+    """模型推理输入缺值处理策略契约。"""
 
     on_missing: Literal["reject", "fitted_default"]
     on_null: Literal["return_null", "fitted_default"]
 
 
 class OpenModelInputOut(OutputModel):
-    """调用方在每行 rows 对象中提供的一个字段。"""
+    """模型调用单行输入字段契约。"""
 
     model_config = ConfigDict(extra="allow")
 
@@ -30,7 +30,7 @@ class OpenModelInputOut(OutputModel):
 
 
 class OpenModelDerivedOut(OutputModel):
-    """推理链生成的字段，不需要调用方提供。"""
+    """推理阶段自动生成的字段契约。"""
 
     model_config = ConfigDict(extra="allow")
 
@@ -40,7 +40,7 @@ class OpenModelDerivedOut(OutputModel):
 
 
 class OpenModelOutputOut(OutputModel):
-    """固定模型版本的输出说明。"""
+    """固定模型版本的输出字段契约。"""
 
     model_config = ConfigDict(extra="allow")
 
@@ -52,7 +52,7 @@ class OpenModelOutputOut(OutputModel):
 
 
 class OpenModelFixedDataPeriodOut(OutputModel):
-    """固定时长的数据周期。"""
+    """固定时长数据周期契约。"""
 
     kind: Literal["fixed"]
     interval_ms: int = Field(gt=0, description="每行输入代表的数据周期，毫秒")
@@ -61,7 +61,7 @@ class OpenModelFixedDataPeriodOut(OutputModel):
 
 
 class OpenModelCalendarDataPeriodOut(OutputModel):
-    """按业务时区计算的日历周期。"""
+    """按业务时区计算的日历数据周期契约。"""
 
     kind: Literal["calendar"]
     interval_ms: None = None
@@ -70,7 +70,7 @@ class OpenModelCalendarDataPeriodOut(OutputModel):
 
 
 class OpenModelSignatureOut(OutputModel):
-    """公开签名与推荐调用地址，不包含训练分布。"""
+    """模型公开签名与推荐调用路径契约。"""
 
     model_config = ConfigDict(extra="allow")
 

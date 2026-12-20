@@ -1,4 +1,4 @@
-"""层级图测试数据与隔离 PostgreSQL、Redis 连接。"""
+"""提供层级图测试所需的配置夹具、示例文档与认证请求头工具。"""
 
 import json
 import os
@@ -21,11 +21,12 @@ from lib.auth import (
 )
 from lib.utils.timeutils import utcnow
 
-OWNER = UUID("10000000-0000-0000-0000-000000000001")
+OWNER = UUID("10000000-0000-0000-0000-000000000001")  # 默认测试用户标识
 
 
 @pytest.fixture
 def document() -> HierarchyDocument:
+    """提供示例层级图文档测试数据。"""
     return HierarchyDocument.model_validate(
         json.loads((Path(__file__).parent / "fixtures/sample.json").read_text())
     )
@@ -33,6 +34,7 @@ def document() -> HierarchyDocument:
 
 @pytest.fixture
 def settings() -> Settings:
+    """提供测试环境下的层级图服务配置。"""
     return Settings(
         _env_file=None,
         postgres_host=os.getenv("HIERARCHY_POSTGRES_HOST", "127.0.0.1"),
@@ -54,6 +56,10 @@ def headers(
     owner: UUID = OWNER,
     codes: tuple[str, ...] = ("hierarchy:view", "hierarchy:manage"),
 ) -> dict[str, str]:
+    """构造已签名的测试认证请求头。
+
+    Args: owner, codes。
+    """
     permissions = encode_permissions(codes)
     expires = int(utcnow().timestamp()) + 900
     role = encode_identity("tester")
@@ -75,6 +81,10 @@ def headers(
 
 @pytest.fixture
 async def client(settings: Settings) -> AsyncIterator[httpx.AsyncClient]:
+    """提供已挂载测试应用的异步 HTTP 客户端。
+
+    Args: settings。
+    """
     app = build_app(settings)
     async with (
         app.router.lifespan_context(app),

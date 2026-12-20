@@ -1,4 +1,4 @@
-"""对外模型。ORM 模型不直接返给 HTTP 层，一律经过这里。"""
+"""导出实例模块的对外数据模型。"""
 
 from opcua_server.apps.instance.schemas.common import (
     InputModel,

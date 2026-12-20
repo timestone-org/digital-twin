@@ -1,8 +1,4 @@
-"""命令总线的传输面：Redis list 做的一问一答。
-
-键名与信封字段的唯一真源是 `collectwire`，两侧共用（ADR-0017）。
-零业务逻辑——载荷怎么解释归 `apps/collect/bus/consumer.py`。
-"""
+"""提供采集侧命令总线的一问一答消息传输能力。"""
 
 import json
 from asyncio import get_running_loop, sleep
@@ -20,7 +16,8 @@ from lib.logging import current_traceparent, get_logger
 
 _logger = get_logger("collect.commands")
 
-POLL_INTERVAL_S = 0.1
+POLL_INTERVAL_S = 0.1  # 命令拉取轮询间隔（秒）
+# 原子校验租约并弹出待处理请求脚本
 _TAKE_SCRIPT = """
 if redis.call('GET', KEYS[1]) == ARGV[1] then
     return redis.call('RPOP', KEYS[2])
@@ -30,27 +27,30 @@ return false
 
 
 class CommandTransport(Protocol):
-    """命令总线的最小面。真实现打 Redis，测试用进程内假件。"""
+    """定义命令总线消息接收、应答与关闭协议。"""
 
-    async def take(self, *, block_s: float) -> dict[str, Any] | None: ...
+    async def take(self, *, block_s: float) -> dict[str, Any] | None:
+        """在等待时长内获取一条待处理请求。Args: block_s。"""
+        ...
 
     async def reply(
         self, request_id: str, payload: Mapping[str, Any], *, ttl_s: int
-    ) -> None: ...
+    ) -> None:
+        """发送请求应答并设置过期时间。Args: request_id, payload, ttl_s。"""
+        ...
 
-    async def close(self) -> None: ...
+    async def close(self) -> None:
+        """关闭传输资源并释放连接。"""
+        ...
 
 
 class RedisCommandTransport:
-    """Redis list 实现。"""
+    """提供命令总线的远程队列传输实现。"""
 
     def __init__(
         self, *, url: str, lease: RedisLease, timeout_s: float
     ) -> None:
-        """按连接串初始化。
-
-        Args: url, lease, timeout_s。
-        """
+        """初始化命令总线传输客户端。Args: url, lease, timeout_s。"""
         # pyright: ignore 的理由 —— redis-py 的 from_url 形参标成 Unknown
         self._client: Redis = (
             Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
@@ -63,10 +63,7 @@ class RedisCommandTransport:
         self._lease = lease
 
     async def take(self, *, block_s: float) -> dict[str, Any] | None:
-        """在等待预算内取一条仍由本次租约持有的请求。
-
-        Args: block_s。
-        """
+        """在等待预算内拉取一条由当前租约持有的命令请求。Args: block_s。"""
         loop = get_running_loop()
         deadline = loop.time() + block_s
         token = self._lease.token
@@ -90,11 +87,7 @@ class RedisCommandTransport:
     async def reply(
         self, request_id: str, payload: Mapping[str, Any], *, ttl_s: int
     ) -> None:
-        """回一条应答并给它设存活期。
-
-        ⚠ 必须带 traceparent：发起方在另一个进程里等这条应答，不带它链路就
-        在这一跳断开（observability §4.2）。
-        ⚠ 必须设 TTL：发起方超时走人后没人来取，不过期就会一直堆在 Redis 里。
+        """回传带链路上下文与存活期的命令应答。
 
         Args: request_id, payload, ttl_s。
         """
@@ -113,11 +106,12 @@ class RedisCommandTransport:
         await self._run(pipeline.execute())
 
     async def close(self) -> None:
-        """关闭连接池。"""
+        """关闭命令总线连接资源。"""
         await self._client.aclose()
 
     @staticmethod
     async def _run(awaitable: Any) -> Any:
+        """执行底层传输操作并统一转换依赖不可用异常。Args: awaitable。"""
         try:
             return await awaitable
         except RedisError as error:
@@ -127,10 +121,7 @@ class RedisCommandTransport:
 
 
 def _sanitize_payload(value: object) -> object:
-    """递归净化应答载荷中的孤立代理字符与非有限浮点。
-
-    Args: value。
-    """
+    """递归净化应答载荷中的异常字符与非有限数值。Args: value。"""
     if isinstance(value, Mapping):
         return {
             replace_surrogates(str(key)): _sanitize_payload(item)
@@ -145,12 +136,7 @@ def _sanitize_payload(value: object) -> object:
 
 
 def _decode(raw: object) -> dict[str, Any] | None:
-    """把 Redis 中的载荷解成请求信封；解不出给 None。
-
-    ⚠ 一条坏消息不许让消费循环退出——那会让整个采集副本停止响应命令。
-
-    Args: raw。
-    """
+    """将原始消息载荷解码为命令请求对象。Args: raw。"""
     if not isinstance(raw, str):
         return None
     try:
@@ -165,5 +151,4 @@ def _decode(raw: object) -> dict[str, Any] | None:
             "command_payload_not_object", "请求不是 JSON 对象，已跳过"
         )
         return None
-    # JSON 的边界：未知类型在这里收敛成有类型的信封，不许流进业务层
     return cast("dict[str, Any]", decoded)

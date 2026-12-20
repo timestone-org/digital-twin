@@ -1,13 +1,4 @@
-"""窗口外那一截怎么折，以及折出来的那段什么时候许重折。
-
-守的是两件互相拉扯的事。一是**别把结论丢了**：跑了几十轮的会话，最早那几十条
-里查到的点位与定下的口径不该凭空消失。二是**别把前缀缓存打光**：摘要排在历史区
-前面，同一个台阶内它必须逐字不变，否则它就是 ADR-0025 之外的第五个断点——
-而断点没有任何运行期迹象，只有账单和延迟会慢慢变难看。
-
-还守一条降级：折不出来时回合照常走完。让一个本来能跑完的回合因为摘要没折成
-就发不出去，是这里最坏的一种错法。
-"""
+"""验证会话历史摘要的复用、重折、输入裁剪与失败降级契约。"""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -31,16 +22,24 @@ from llmcore.memory import Summary, history, summarize
 from llmcore.testing import ScriptedChat
 from unit.summarize_fakes import RecordingSession, RecordingSummarizer
 
-STAMP = "default:summary"
+STAMP = "default:summary"  # 测试用摘要模型标识
 
 
 def _row(role: str, text: str, seq: int) -> ChatMessage:
+    """构造单条聊天历史消息样本。
+
+    Args: role, text, seq。
+    """
     return ChatMessage(
         session_id=uuid.uuid4(), seq=seq, role=role, content_json={"text": text}
     )
 
 
 def _talk(count: int, *, start: int = 1) -> list[ChatMessage]:
+    """构造交替角色的多条聊天历史消息样本。
+
+    Args: count, start。
+    """
     return [
         _row("user" if index % 2 else "assistant", f"第 {index} 句", index)
         for index in range(start, start + count)
@@ -48,38 +47,50 @@ def _talk(count: int, *, start: int = 1) -> list[ChatMessage]:
 
 
 def _model(reply: str = "折好的那一段", error: Exception | None = None):
+    """构造返回固定文本或抛出指定异常的受保护模拟模型。
+
+    Args: reply, error。
+    """
     chat = ScriptedChat(reply=AIMessage(content=reply), error=error)
 
     async def source(_choice: ModelChoice):
+        """返回预设的模拟对话模型实例。
+
+        Args: _choice。
+        """
         return chat
 
     return GuardedModel(source=source, breaker=CircuitBreaker(name="test"))
 
 
 class TestReuse:
-    """同台阶复用，跨台阶重折——这一条是整个模块存在的理由。"""
+    """验证摘要按边界与模型标识决定复用或重折。"""
 
     def test_the_same_step_keeps_the_stored_summary_verbatim(self) -> None:
+        """验证边界与模型标识未变时直接复用既有摘要。"""
         stored = Summary(through_seq=20, text="旧的那段", model=STAMP)
         assert summarize.reuse(stored, 20, STAMP) is stored
 
     def test_crossing_a_step_asks_for_a_refold(self) -> None:
+        """验证边界推进到新台阶时要求重新折叠摘要。"""
         stored = Summary(through_seq=20, text="旧的那段", model=STAMP)
         assert summarize.reuse(stored, 30, STAMP) is None
 
     def test_a_different_model_asks_for_a_refold(self) -> None:
-        """两截摘要由不同模型折出来时口径能差很远，而拼在一起看不出接缝。"""
+        """验证摘要模型标识变化时要求重新折叠摘要。"""
         stored = Summary(through_seq=20, text="旧的那段", model="codex:summary")
         assert summarize.reuse(stored, 20, STAMP) is None
 
     def test_nothing_stored_asks_for_a_fold(self) -> None:
+        """验证无既有摘要时返回空以触发首次折叠。"""
         assert summarize.reuse(None, 20, STAMP) is None
 
 
 class TestStoredShape:
-    """JSONB 是无类型的，一行脏数据不该让这个会话从此发不出任何一句。"""
+    """验证持久化摘要记录的反序列化容错行为。"""
 
     def test_a_well_formed_row_comes_back(self) -> None:
+        """验证结构完整的摘要记录可正确解析还原。"""
         got = summarize.stored_of(
             {"through_seq": 12, "text": "一段", "model": STAMP}
         )
@@ -96,17 +107,22 @@ class TestStoredShape:
         ],
     )
     def test_a_broken_row_reads_as_nothing(self, body: object) -> None:
+        """验证缺字段或类型非法的摘要记录会被解析为空值。
+
+        Args: body。
+        """
         assert summarize.stored_of(body) is None
 
 
 class TestPlacement:
-    """摘要挂在历史区最前面，且要说清它不是用户刚说的话。"""
+    """验证摘要消息的生成与非用户输入标识。"""
 
     def test_no_summary_hangs_nothing(self) -> None:
+        """验证无摘要时不生成任何注入消息。"""
         assert summarize.messages_of(None) == []
 
     def test_the_block_says_it_is_not_the_user_speaking(self) -> None:
-        """不说的话模型会回一句「你贴的这个是什么意思」（与状态块同一个坑）。"""
+        """验证摘要消息正文声明其内容并非用户输入并保留原文。"""
         said = summarize.messages_of(
             Summary(through_seq=1, text="一段", model=STAMP)
         )
@@ -117,30 +133,33 @@ class TestPlacement:
 
 
 class TestFoldInput:
-    """喂进去的只有「上一段摘要 + 新脱落的那几条」，不是从头再来一遍。"""
+    """验证摘要折叠输入的增量范围、角色过滤与长度裁剪。"""
 
     def test_only_rows_after_the_previous_boundary_go_in(self) -> None:
+        """验证增量折叠仅包含既有摘要及其边界之后的新消息。"""
         previous = Summary(through_seq=5, text="更早的结论", model=STAMP)
         body = summarize._fold_input(_talk(10), previous)
         assert "更早的结论" in body
-        # 第 1–4 句在上一段摘要里了，不该再喂一遍
         assert "第 1 句" not in body
         assert "第 6 句" in body
 
     def test_the_first_fold_takes_everything_dropped(self) -> None:
+        """验证无既有摘要时输入包含全部待折叠消息且不含已有摘要标题。"""
         body = summarize._fold_input(_talk(4), None)
         assert "第 1 句" in body
         assert "已有摘要" not in body
 
     def test_tool_messages_do_not_go_in(self) -> None:
-        """过程不是结论：调了哪个工具、报了什么错，折进去只会占字数。"""
+        """验证工具回执消息不会进入摘要折叠输入。"""
         rows = [*_talk(2), _row("tool", "工具回执", 3)]
         assert "工具回执" not in summarize._fold_input(rows, None)
 
     def test_an_empty_stretch_folds_to_nothing(self) -> None:
+        """验证无待折叠消息且无既有摘要时折叠输入为空字符串。"""
         assert summarize._fold_input([], None) == ""
 
     def test_overflow_trims_the_new_rows_not_the_previous_summary(self) -> None:
+        """验证总长超限时优先保留既有摘要并裁剪新增消息。"""
         previous = Summary(through_seq=1, text="更早的结论", model=STAMP)
         rows = [
             _row("user", "开头" * summarize.MAX_FOLD_CHARS, 1),
@@ -152,6 +171,7 @@ class TestFoldInput:
         assert len(body) == summarize.MAX_FOLD_CHARS
 
     def test_overflow_without_a_previous_summary_keeps_the_tail(self) -> None:
+        """验证无既有摘要且超限时保留消息尾部内容并满足上限。"""
         rows = [
             _row("user", "开头" * summarize.MAX_FOLD_CHARS, 1),
             _row("user", "最新一句", 2),
@@ -161,6 +181,7 @@ class TestFoldInput:
         assert len(body) == summarize.MAX_FOLD_CHARS
 
     def test_an_oversized_previous_summary_still_respects_the_cap(self) -> None:
+        """验证既有摘要本身超长时最终输入仍严格不超过上限。"""
         previous = Summary(
             through_seq=1, text="结论" * summarize.MAX_FOLD_CHARS, model=STAMP
         )
@@ -170,11 +191,12 @@ class TestFoldInput:
 
 
 class TestModelSummarizer:
-    """真折那一路：折得出来就落一段，折不出来给 None。"""
+    """验证模型摘要器与空摘要器的输出及异常降级契约。"""
 
     async def test_a_fold_carries_the_boundary_and_the_model_stamp(
         self,
     ) -> None:
+        """验证成功折叠的摘要携带正文、边界序号与模型标识。"""
         folded = await summarize.ModelSummarizer(
             model=_model("结论一二三"), profile="default"
         ).fold(_talk(12), through_seq=13, previous=None)
@@ -184,7 +206,7 @@ class TestModelSummarizer:
         assert folded.model == STAMP
 
     async def test_it_folds_on_the_summary_kind_not_the_chat_one(self) -> None:
-        """摘要单列一档是为了断路器：它连挂不该短路掉用户正在说的那句话。"""
+        """验证模型摘要器使用独立的摘要用途档位。"""
         assert (
             summarize.ModelSummarizer(
                 model=_model(), profile="codex"
@@ -195,7 +217,7 @@ class TestModelSummarizer:
     async def test_a_dead_endpoint_folds_to_nothing_instead_of_raising(
         self,
     ) -> None:
-        """折不成是可接受的降级；抛出去会让一个本来能跑完的回合发不出去。"""
+        """验证模型端点连接失败时摘要器降级返回空值而非抛异常。"""
         broken = _model(error=APIConnectionError(request=None))  # type: ignore[arg-type]  # 理由：假件只用它的类型分档
         folded = await summarize.ModelSummarizer(
             model=broken, profile="default"
@@ -203,13 +225,14 @@ class TestModelSummarizer:
         assert folded is None
 
     async def test_an_empty_answer_folds_to_nothing(self) -> None:
+        """验证模型返回空白文本时摘要器返回空值。"""
         folded = await summarize.ModelSummarizer(
             model=_model("   "), profile="default"
         ).fold(_talk(12), through_seq=13, previous=None)
         assert folded is None
 
     async def test_the_null_one_never_folds(self) -> None:
-        """装不上摘要那一档时如实缺席，不是半个实现。"""
+        """验证空摘要器始终返回空值而不触发折叠。"""
         got = await summarize.NullSummarizer().fold(
             _talk(12), through_seq=13, previous=None
         )
@@ -219,8 +242,14 @@ class TestModelSummarizer:
 def _deps(
     folder: RecordingSummarizer, session: RecordingSession
 ) -> AdvanceDeps:
+    """构造绑定模拟摘要器与会话对象的推进依赖集合。
+
+    Args: folder, session。
+    """
+
     @asynccontextmanager
     async def sessions() -> AsyncIterator[Any]:
+        """提供预置的模拟数据库会话上下文。"""
         yield session
 
     return AdvanceDeps(
@@ -232,16 +261,20 @@ def _deps(
 
 
 def _loaded(rows: list[ChatMessage], stored: Summary | None) -> LoadedContext:
+    """构造包含历史消息与既有摘要的已加载上下文样本。
+
+    Args: rows, stored。
+    """
     return LoadedContext(
         rows=rows, plan=None, summary=stored, choice=ModelChoice()
     )
 
 
 class TestSummaryOrchestration:
-    """读原料 → 该不该重折 → 落库，三步各自的边界。"""
+    """验证摘要编排的触发条件、持久化与失败回退行为。"""
 
     async def test_a_short_session_gets_no_summary_at_all(self) -> None:
-        """没脱落就没什么可折的，别为了有而有。"""
+        """验证未超出窗口的短会话不会触发摘要生成。"""
         folder, session = RecordingSummarizer(None), RecordingSession()
         got = await _summary_of(
             _deps(folder, session), uuid.uuid4(), _loaded(_talk(4), None)
@@ -250,7 +283,7 @@ class TestSummaryOrchestration:
         assert folder.calls == 0
 
     async def test_the_same_step_never_calls_the_model(self) -> None:
-        """复用是逐字的，也是免费的——同一个台阶内不该再折一次。"""
+        """验证处于同一台阶时直接复用摘要而不调用模型或写库。"""
         rows = _talk(MAX_HISTORY_MESSAGES + 12)
         _, kept = history.split(rows, MAX_HISTORY_MESSAGES)
         stored = Summary(through_seq=kept[0].seq, text="旧的", model=STAMP)
@@ -264,6 +297,7 @@ class TestSummaryOrchestration:
         assert session.written == []
 
     async def test_crossing_a_step_refolds_and_persists(self) -> None:
+        """验证跨越台阶时携带旧摘要触发增量重折并持久化新结果。"""
         rows = _talk(MAX_HISTORY_MESSAGES + 12)
         _, kept = history.split(rows, MAX_HISTORY_MESSAGES)
         stale = Summary(through_seq=1, text="很旧的", model=STAMP)
@@ -275,12 +309,11 @@ class TestSummaryOrchestration:
         )
         assert got is fresh
         assert folder.calls == 1
-        # ⚠ 增量折：上一段要交给折叠器，否则每跨一个台阶都要从头再喂一遍
         assert folder.previous is stale
         assert len(session.written) == 1
 
     async def test_a_failed_fold_falls_back_and_writes_nothing(self) -> None:
-        """折不成就退回上一段：它仍然逐字稳定，比没有强，也比抛出去强。"""
+        """验证重折失败时回退保留既有摘要且不写入新记录。"""
         rows = _talk(MAX_HISTORY_MESSAGES + 12)
         stale = Summary(through_seq=1, text="很旧的", model=STAMP)
         folder, session = RecordingSummarizer(None), RecordingSession()
@@ -294,7 +327,7 @@ class TestSummaryOrchestration:
     async def test_a_failed_first_fold_leaves_the_turn_without_a_summary(
         self,
     ) -> None:
-        """一次都没折成过时也照常走完，历史退回今天的「那一截直接丢」。"""
+        """验证首次折叠失败时返回空摘要且回合可继续。"""
         folder, session = RecordingSummarizer(None), RecordingSession()
         got = await _summary_of(
             _deps(folder, session),

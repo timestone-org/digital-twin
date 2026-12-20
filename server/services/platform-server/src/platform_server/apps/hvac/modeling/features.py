@@ -1,6 +1,5 @@
-"""开机事件 → 特征向量 —— 训练与试算共用的唯一实现。
+"""提供开机事件到特征向量的统一构造能力。
 
-训练与在线试算必须走同一条路径，否则两边各算一份就是训练/服务偏差。
 特征口径见 docs/AC_MODEL_DESIGN.md §2.4。
 """
 
@@ -16,16 +15,13 @@ from platform_server.apps.hvac.rooms import (
     RoomUnit,
 )
 
-# ⚠ 改特征算法的人手动 +1，纪律同 LOGIC_VERSION：模型上存着训练时的取值，
-# 页面据此提示「特征口径已更新，建议重训」。
-FEATURE_VERSION = 4
+FEATURE_VERSION = 4  # 特征口径版本号
 
-# 外部条件与供冷能力的代理测点（datasets.py 里的列名）
-_FRESH_TEMP = "fresh_air_temp"
-_FRESH_HUMIDITY = "fresh_air_humidity"
-_CHILLED_TEMP = "chilled_water_supply_temp"
+_FRESH_TEMP = "fresh_air_temp"  # 新风温度测点键
+_FRESH_HUMIDITY = "fresh_air_humidity"  # 新风湿度测点键
+_CHILLED_TEMP = "chilled_water_supply_temp"  # 冷冻水供水温度测点键
 
-PREDICTION_READING_METRICS = (
+PREDICTION_READING_METRICS = (  # 在线预测所需测点键
     METRIC_WORKSHOP_TEMP,
     METRIC_WORKSHOP_HUMIDITY,
     _FRESH_TEMP,
@@ -33,22 +29,21 @@ PREDICTION_READING_METRICS = (
     _CHILLED_TEMP,
 )
 
-_RETURN_TEMP = "return_air_temp"
-_RETURN_HUMIDITY = "return_air_humidity"
-_SUPPLY_TEMP = "supply_air_temp"
-_SETPOINT_TEMP = "ac_temp_setpoint"
-_SETPOINT_HUMIDITY = "ac_humidity_setpoint"
+_RETURN_TEMP = "return_air_temp"  # 回风温度测点键
+_RETURN_HUMIDITY = "return_air_humidity"  # 回风湿度测点键
+_SUPPLY_TEMP = "supply_air_temp"  # 送风温度测点键
+_SETPOINT_TEMP = "ac_temp_setpoint"  # 温度设定值测点键
+_SETPOINT_HUMIDITY = "ac_humidity_setpoint"  # 湿度设定值测点键
 
-# 工作时段的本地小时界（左闭右开）
-_WORK_START_HOUR = 8
-_WORK_END_HOUR = 18
+_WORK_START_HOUR = 8  # 工作时段起始小时
+_WORK_END_HOUR = 18  # 工作时段结束小时
 
 Readings = Mapping[str, Mapping[str, float | None]]
 
 
 @dataclass(frozen=True)
 class StartConditions:
-    """一次开机（真实的或试算假想的）的起始条件。"""
+    """单次开机事件的起始工况条件。"""
 
     started_at: datetime
     running_set: tuple[str, ...]
@@ -61,7 +56,7 @@ class StartConditions:
 
 @dataclass(frozen=True)
 class EpisodeSample:
-    """训练用的一条可用事件：起始条件 + 答案，与 ORM 解耦。"""
+    """用于模型训练的单条事件样本。"""
 
     conditions: StartConditions
     duration_minutes: int
@@ -70,7 +65,7 @@ class EpisodeSample:
 def prediction_conditions(
     conditions: StartConditions, *, should_keep_idle: bool
 ) -> StartConditions:
-    """把历史起始条件限制为线上输入。
+    """按在线预测可用范围裁剪历史起始条件。
 
     Args: conditions, should_keep_idle。
     """
@@ -89,9 +84,9 @@ def prediction_conditions(
 
 
 def feature_names(units: Sequence[RoomUnit]) -> tuple[str, ...]:
-    """特征列名，顺序即矩阵列序；组合指示列随房间机组数变。
+    """返回指定机组集合对应的特征列名列表。
 
-    Args: units（serial 升序）。
+    Args: units。
     """
     return (
         "mean_temp",
@@ -132,7 +127,7 @@ def build_row(
     units: Sequence[RoomUnit],
     timezone: str,
 ) -> list[float]:
-    """一次起始条件的特征行。缺测一律 NaN，不插值不填充。
+    """构造单次开机起始条件的特征向量。
 
     Args: conditions, units, timezone。
     """
@@ -175,7 +170,7 @@ def build_row(
 def instant_compliance(
     conditions: StartConditions, *, units: Sequence[RoomUnit], timezone: str
 ) -> float | None:
-    """起始达标事实：1 达标、0 超限、None 未定。
+    """判定开机起始时刻房间是否已达标，信息不足时返回 None。
 
     Args: conditions, units, timezone。
     """
@@ -202,6 +197,10 @@ def instant_compliance(
 def _season_flags(
     units: Sequence[RoomUnit], conditions: StartConditions, timezone: str
 ) -> list[float]:
+    """生成各机组在起始时刻的冬季标识。
+
+    Args: units, conditions, timezone。
+    """
     return [
         (
             1.0
@@ -218,7 +217,7 @@ def build_matrix(
     units: Sequence[RoomUnit],
     timezone: str,
 ) -> list[list[float]]:
-    """一批事件的特征矩阵，行序与入参一致。
+    """按输入顺序批量构造事件样本的特征矩阵。
 
     Args: samples, units, timezone。
     """
@@ -231,7 +230,7 @@ def build_matrix(
 def _values(
     readings: Readings, units: Sequence[RoomUnit], metric: str
 ) -> list[float]:
-    """全部机组在某个指标上的有效读数（房间初始条件按全房间算）。
+    """提取全部机组在指定指标上的有效读数。
 
     Args: readings, units, metric。
     """
@@ -242,7 +241,7 @@ def _values(
 def _running_values(
     readings: Readings, running: frozenset[str], metric: str
 ) -> list[float]:
-    """运行机组在某个指标上的有效读数（外部条件只看在跑的那几台）。
+    """提取运行机组在指定指标上的有效读数。
 
     Args: readings, running, metric。
     """
@@ -251,7 +250,7 @@ def _running_values(
 
 
 def _mean(values: Sequence[float]) -> float:
-    """均值；没有一台有读数就是 NaN。
+    """计算数值序列的平均值，空序列返回缺失值。
 
     Args: values。
     """
@@ -261,7 +260,7 @@ def _mean(values: Sequence[float]) -> float:
 
 
 def _edges(unit: RoomUnit, metric: str, value: float) -> list[float]:
-    """一台机组在某个指标上「距各配置边界」的带符号距离（正 = 超限）。
+    """计算机组某指标读数相对于达标边界的带符号偏差。
 
     Args: unit, metric, value。
     """
@@ -279,10 +278,8 @@ def _edges(unit: RoomUnit, metric: str, value: float) -> list[float]:
 def _worst_over(
     readings: Readings, units: Sequence[RoomUnit], metric: str
 ) -> float:
-    """最不利那台的超限量：max(下界−值, 值−上界, 0) 的全房间最大值。
+    """计算房间内最不利机组的指标超限量。
 
-    ⚠ 达标由最不利那台决定（AC_STARTUP_DESIGN §3.5），只给均值的话模型
-    看不见真正卡住达标的那个量。
     Args: readings, units, metric。
     """
     found = [
@@ -299,7 +296,7 @@ def _worst_over(
 def _worst_margin(
     readings: Readings, units: Sequence[RoomUnit], metric: str
 ) -> float:
-    """房间级带内余量：负 = 已在带内的富余，正 = 距带边的欠账。
+    """计算房间级最不利机组的达标带余量。
 
     Args: readings, units, metric。
     """
@@ -320,9 +317,8 @@ def _setpoint_gap(
     metric: str,
     setpoint: str,
 ) -> float:
-    """当前值距设定值的平均差（正 = 高于设定值）。
+    """计算房间各机组当前读数相对设定值的平均偏差。
 
-    控制器追的是设定值不是达标带：距设定值越远，机组要做的功越多。
     Args: readings, units, metric, setpoint。
     """
     found: list[float] = []
@@ -336,7 +332,7 @@ def _setpoint_gap(
 
 
 def _spread(values: Sequence[float]) -> float:
-    """全房间读数的极差：梯度大说明气流没混匀，达标要等最慢的角落。
+    """计算一组读数的极差。
 
     Args: values。
     """
@@ -346,9 +342,8 @@ def _spread(values: Sequence[float]) -> float:
 
 
 def _enthalpy(temp_c: float, humidity_pct: float) -> float:
-    """湿空气比焓（kJ/kg 干空气），温湿度合一的真实热负荷量。
+    """根据温度与相对湿度计算湿空气比焓。
 
-    采用 Buck 饱和蒸气压公式与 ASHRAE 常数。
     Args: temp_c, humidity_pct。
     """
     if temp_c >= 0:
@@ -363,7 +358,7 @@ def _enthalpy(temp_c: float, humidity_pct: float) -> float:
 
 
 def _enthalpies(readings: Readings, units: Sequence[RoomUnit]) -> list[float]:
-    """各台车间空气的比焓；温湿度缺一台就少一台。
+    """计算各机组车间空气的比焓。
 
     Args: readings, units。
     """
@@ -380,7 +375,7 @@ def _enthalpies(readings: Readings, units: Sequence[RoomUnit]) -> list[float]:
 def _enthalpy_gaps(
     readings: Readings, units: Sequence[RoomUnit]
 ) -> list[float]:
-    """各台「当前焓 − 设定焓」：比温差更接近机组真正要做的功。
+    """计算各机组当前空气比焓与设定比焓之差。
 
     Args: readings, units。
     """
@@ -408,7 +403,7 @@ def _pair_gaps(
     first: str,
     second: str,
 ) -> list[float]:
-    """运行机组上两个测点的差（新风−回风=新风负荷，送风−回风=处理能力）。
+    """计算运行机组上两个指定测点读数的差值。
 
     Args: readings, running, first, second。
     """
@@ -423,7 +418,7 @@ def _pair_gaps(
 
 
 def _clock(started_at: datetime, timezone: str) -> list[float]:
-    """时段与季节的周期编码，按房间当地时折算。
+    """根据当地时区生成起始时刻的周期时间与工作时段特征。
 
     Args: started_at, timezone。
     """

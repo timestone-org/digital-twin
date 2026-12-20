@@ -1,4 +1,4 @@
-"""建模面用例共用的 URL、请求体、建资源的捷径，以及「扮演一次 worker」。"""
+"""提供建模集成测试共用的路径常量、请求构造与运行驱动辅助能力。"""
 
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -20,31 +20,36 @@ from platform_server.apps.modeling.services.workflow_publication import (
     complete_training,
 )
 
-PIPELINES = "/api/v1/platform/modeling-pipelines"
-RUNS = "/api/v1/platform/modeling-runs"
-OPERATORS = "/api/v1/platform/modeling-operators"
+PIPELINES = "/api/v1/platform/modeling-pipelines"  # 建模流水线接口路径
+RUNS = "/api/v1/platform/modeling-runs"  # 建模运行记录接口路径
+OPERATORS = "/api/v1/platform/modeling-operators"  # 建模算子目录接口路径
 
-HTTP_OK = 200
-HTTP_CREATED = 201
-HTTP_ACCEPTED = 202
-HTTP_NO_CONTENT = 204
-HTTP_BAD_REQUEST = 400
-HTTP_NOT_FOUND = 404
-HTTP_CONFLICT = 409
+HTTP_OK = 200  # 请求成功状态码
+HTTP_CREATED = 201  # 资源创建成功状态码
+HTTP_ACCEPTED = 202  # 异步任务已受理状态码
+HTTP_NO_CONTENT = 204  # 无内容响应状态码
+HTTP_BAD_REQUEST = 400  # 请求参数错误状态码
+HTTP_NOT_FOUND = 404  # 资源不存在状态码
+HTTP_CONFLICT = 409  # 资源冲突状态码
 
-# 造数用的三列：能耗 = 2×温度 + 3×负荷 + 5
-TEMPERATURE = "温度"
-LOAD = "负荷"
-ENERGY = "能耗"
+TEMPERATURE = "温度"  # 测试数据温度列名
+LOAD = "负荷"  # 测试数据负荷列名
+ENERGY = "能耗"  # 测试数据能耗列名
 
 
 def data_of(response: httpx.Response) -> Any:
-    """取信封里的 data。"""
+    """提取响应信封中的数据载荷。
+
+    Args: response。
+    """
     return response.json()["data"]
 
 
 def code_of(response: httpx.Response) -> int:
-    """取信封里的错误码。"""
+    """提取响应信封中的业务状态码。
+
+    Args: response。
+    """
     return int(response.json()["code"])
 
 
@@ -144,14 +149,8 @@ async def drive_run(
     is_publication_enabled: bool = True,
     hvac_reader: AcSourceReader | None = None,
 ) -> DispatchReport:
-    """扮演一次 worker，把队列里那次运行就地跑完。
+    """执行指定建模运行并按配置完成训练结果发布。
 
-    ⚠ 用例这一侧不起进程池：算子直跑就够验编排，而进程池在单测里只会把用例
-    时长变成主要成本。真进程池由 `run_pool` 自己的用例守着。
-    ⚠ 会话工厂必须落在用例那条回滚事务上——编排自己开短事务，另开一条连接的话
-    它看不见用例经 HTTP 种下的数据，而现象是「运行说台账不存在」。
-    ⚠ 给了 `store` 才写得出二进制产物与全量结果：默认不给，绝大多数用例不关心
-    那两样，而每次都真写会把用例时长变成主要成本。
     Args: sessions, run_id, store, is_publication_enabled, hvac_reader。
     """
     pool = NodePool(factory=lambda: ThreadPoolExecutor(max_workers=1))

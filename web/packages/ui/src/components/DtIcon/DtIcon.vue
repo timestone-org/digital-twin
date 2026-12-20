@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtIcon —— 按名字从受控注册表取图标。颜色继承 currentColor。
- * ⚠ 未登记的名字静默不渲染、不报错；名字的正确性只能靠契约测试兜。
- */
+/** @fileoverview 图标组件，按名称从受控注册表渲染矢量图标。 */
 import { computed } from 'vue'
 import { ICONS, isIconName } from './registry'
 
@@ -20,7 +17,7 @@ const paths = computed<readonly string[]>(() =>
   isIconName(props.name) ? ICONS[props.name] : [],
 )
 
-/** 非法尺寸（NaN / 负数）会产出 width="NaN" 这种非法属性，回退默认值。 */
+/** 无效尺寸回退为默认值。 */
 const safeSize = computed(() =>
   Number.isFinite(props.size) && props.size > 0 ? props.size : 18,
 )

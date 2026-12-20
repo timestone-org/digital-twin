@@ -17,6 +17,7 @@ import type { EffectPluginInstanceSpec } from '@dt/three-core'
 
 import { effectPluginProtectedFileBaseUrl } from '@/api/effectPlugins'
 
+// 特效分类显示名称映射
 export const CATEGORY_LABELS: Readonly<Record<EffectPluginCategory, string>> = {
   fluid: '流体风道',
   thermal: '热力加湿',
@@ -28,12 +29,14 @@ export const CATEGORY_LABELS: Readonly<Record<EffectPluginCategory, string>> = {
   custom: '自定义',
 }
 
+// 特效运行形态显示名称映射
 export const RUNTIME_LABELS: Readonly<Record<EffectPluginRuntime, string>> = {
   declarative: '声明式',
   shader: '着色器 GLSL',
   esm: '脚本 ESM',
 }
 
+// 特效发布状态标签与语义色映射
 export const STATUS_META: Readonly<
   Record<EffectPluginStatus, { label: string; intent: DtIntent }>
 > = {
@@ -43,11 +46,16 @@ export const STATUS_META: Readonly<
   disabled: { label: '已停用', intent: 'danger' },
 }
 
+/**
+ * 深拷贝插件配置值。
+ * @param val 原始配置值
+ */
 export function cloneConfigValue(val: unknown): unknown {
   if (val === undefined) return undefined
   return JSON.parse(JSON.stringify(val)) as unknown
 }
 
+// 各配置字段类型的默认值工厂映射
 const TYPE_DEFAULT_FACTORY: Readonly<
   Record<string, (field: EffectPluginConfigField) => unknown>
 > = {
@@ -65,7 +73,10 @@ const TYPE_DEFAULT_FACTORY: Readonly<
   select: (f) => f.options?.[0]?.value ?? '',
 }
 
-/** 按单字段类型给出安全缺省值。 */
+/**
+ * 按单字段类型给出安全缺省值。
+ * @param field 配置字段定义
+ */
 export function defaultValueForField(field: EffectPluginConfigField): unknown {
   if (field.default !== undefined && field.default !== null) {
     return cloneConfigValue(field.default)
@@ -74,7 +85,10 @@ export function defaultValueForField(field: EffectPluginConfigField): unknown {
   return factory !== undefined ? factory(field) : ''
 }
 
-/** 为列表项的 `itemFields` 构造一个默认条目对象。 */
+/**
+ * 为列表项字段定义构造默认条目对象。
+ * @param itemFields 列表项子字段定义
+ */
 export function buildDefaultListItem(
   itemFields: readonly EffectPluginConfigField[],
 ): Record<string, unknown> {
@@ -85,7 +99,10 @@ export function buildDefaultListItem(
   return out
 }
 
-/** 从插件清单的 `configSchema` 生成完整默认配置对象。 */
+/**
+ * 从插件清单配置模式生成默认配置对象。
+ * @param manifest 插件清单
+ */
 export function buildDefaultPluginConfig(
   manifest: EffectPluginManifest | undefined,
 ): Record<string, unknown> {
@@ -96,7 +113,10 @@ export function buildDefaultPluginConfig(
   return out
 }
 
-/** 把变量缺省值归一化为可滑块模拟的数值映射。 */
+/**
+ * 将变量缺省值归一化为可供模拟的数值映射。
+ * @param variables 变量定义列表
+ */
 export function buildDefaultPluginVars(
   variables: readonly ModelEffectVariable[] | undefined,
 ): Record<string, number> {
@@ -113,7 +133,12 @@ export function buildDefaultPluginVars(
   return out
 }
 
-/** 计算字段级 `when` 条件是否满足。 */
+/**
+ * 计算字段级显示条件是否满足。
+ * @param field 目标字段定义
+ * @param current 当前作用域配置对象
+ * @param root 根级配置对象
+ */
 export function isFieldVisible(
   field: EffectPluginConfigField,
   current: Readonly<Record<string, unknown>>,
@@ -130,7 +155,13 @@ export function isFieldVisible(
   return actual === cond.value
 }
 
-/** 构造可供 `@dt/three-core` 执行的单插件运行时实例规格。 */
+/**
+ * 构造单插件运行时实例规格。
+ * @param plugin 特效插件信息
+ * @param version 目标插件版本
+ * @param config 实例配置对象
+ * @param key 实例标识键
+ */
 export function buildPluginInstanceSpec(
   plugin: EffectPlugin,
   version: EffectPluginVersion,
@@ -165,6 +196,10 @@ export function buildPluginInstanceSpec(
   }
 }
 
+/**
+ * 将模型特效变量序列化为方案定义结构。
+ * @param v 变量定义
+ */
 function serializeVariableForV2(
   v: ModelEffectVariable,
 ): Record<string, unknown> {
@@ -182,7 +217,10 @@ function serializeVariableForV2(
   }
 }
 
-/** 将试演台当前的插件与配置打包成可直接保存到模型的 `schemaVersion: 2` 特效定义。 */
+/**
+ * 将当前插件与配置打包成模型特效 v2 定义。
+ * @param params 方案打包参数
+ */
 export function buildV2DefinitionFromPlugin(params: {
   schemeName: string
   description: string
@@ -231,13 +269,17 @@ export function buildV2DefinitionFromPlugin(params: {
   }
 }
 
+/** 模型特效方案槽位摘要。 */
 export interface ModelEffectSlotSummary {
   key: string
   label: string
   defaultEnabled: boolean
 }
 
-/** 提取模型特效方案的人类可读图层/插件槽位摘要（不暴露内部 slug@version）。 */
+/**
+ * 提取模型特效方案的人类可读槽位摘要。
+ * @param effect 模型特效方案
+ */
 export function buildModelEffectSlotSummaries(
   effect: ModelEffect,
 ): readonly ModelEffectSlotSummary[] {

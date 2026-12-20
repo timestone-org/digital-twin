@@ -1,4 +1,4 @@
-"""层 3 切块：一份解析结果切成检索单位。"""
+"""文档切块能力公开导出入口。"""
 
 from knowledge_server.apps.knowledge.services.chunking.ports import (
     Chunk,

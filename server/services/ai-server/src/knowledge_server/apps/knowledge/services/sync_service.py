@@ -1,4 +1,4 @@
-"""来源分页与快照在事务外准备，文档和游标统一提交，失败另存安全说明。"""
+"""编排来源分页拉取、原件准备、记录登记与失败补偿。"""
 
 import asyncio
 import hashlib
@@ -38,15 +38,14 @@ from lib.utils.ids import uuid7
 from lib.utils.timeutils import utcnow
 
 _logger = get_logger("knowledge.sync")
-MAX_PAGES = 20
-# ⚠ 单次同步翻页预算，须显著低于边缘 180s 读超时，超预算即回 has_more
-MAX_SYNC_DURATION_S = 90.0
+MAX_PAGES = 20  # 单次同步最大翻页数
+MAX_SYNC_DURATION_S = 90.0  # 单次同步时间预算秒数
 Sessions = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 
 @dataclass(frozen=True)
 class SyncOutcome:
-    """一次来源同步的结果。"""
+    """表示单次来源同步的结果摘要。"""
 
     registered: int
     skipped: int
@@ -56,7 +55,7 @@ class SyncOutcome:
 
 @dataclass(frozen=True)
 class SyncDeps:
-    """来源同步的外部依赖与分页上限。"""
+    """封装来源同步所需的依赖与运行上限。"""
 
     sources: tuple[KnowledgeSource, ...]
     store: ObjectStore
@@ -72,6 +71,8 @@ class SyncDeps:
 
 @dataclass(frozen=True)
 class _SourceState:
+    """保存待同步来源的配置与游标快照。"""
+
     id: uuid.UUID
     base_id: uuid.UUID
     kind: str
@@ -82,11 +83,17 @@ class _SourceState:
 
 @dataclass(frozen=True)
 class _Batch:
+    """保存单批准备完成的待登记条目与下一页游标。"""
+
     documents: tuple[source_versions.SourceItem, ...]
     cursor: str | None
 
 
 async def _read_state(sessions: Sessions, source_id: uuid.UUID) -> _SourceState:
+    """读取指定来源的当前配置与游标状态。
+
+    Args: sessions, source_id。
+    """
     async with sessions() as session:
         source = await crud.source.get_source(session, source_id)
         if source is None:
@@ -104,6 +111,10 @@ async def _read_state(sessions: Sessions, source_id: uuid.UUID) -> _SourceState:
 def _document_write(
     source: _SourceState, item: DiscoveredItem
 ) -> crud.document.DocumentWrite:
+    """根据来源条目构建文档写入参数。
+
+    Args: source, item。
+    """
     document_id = uuid7()
     key = document_key(
         source.base_id, document_id, suffix_of(item.title) or ".md"
@@ -124,6 +135,10 @@ def _document_write(
 async def _prepare(
     deps: SyncDeps, source: _SourceState, keys: list[str]
 ) -> _Batch:
+    """分页发现来源条目并上传原件快照。
+
+    Args: deps, source, keys。
+    """
     picked = source_for(source.kind, deps.sources)
     cursor = source.cursor
     documents: list[source_versions.SourceItem] = []
@@ -132,7 +147,6 @@ async def _prepare(
         page = await picked.discover(source.config, cursor)
         for item in page.items:
             write = _document_write(source, item)
-            # ⚠ 写结果未知时也要核对归属，键必须在上传前登记。
             keys.append(write.object_key)
             await deps.store.put_bytes(
                 write.object_key,
@@ -153,6 +167,10 @@ async def _prepare(
 async def _register(
     session: AsyncSession, deps: SyncDeps, item: source_versions.SourceItem
 ) -> bool:
+    """登记来源条目并在需要时投递摄取任务。
+
+    Args: session, deps, item。
+    """
     result = await source_versions.observe(
         session, item, deps.pending_retry_after
     )
@@ -170,6 +188,10 @@ async def _register(
 def _matches(
     current: crud.source.KnowledgeSource, expected: _SourceState
 ) -> bool:
+    """校验来源配置与游标是否仍与快照一致。
+
+    Args: current, expected。
+    """
     return (
         current.base_id,
         current.kind,
@@ -188,6 +210,10 @@ def _matches(
 async def _save(
     sessions: Sessions, deps: SyncDeps, source: _SourceState, batch: _Batch
 ) -> SyncOutcome:
+    """登记本批来源文档并推进同步游标。
+
+    Args: sessions, deps, source, batch。
+    """
     async with sessions() as session:
         current = await crud.source.get_source(
             session, source.id, is_locked=True
@@ -221,6 +247,10 @@ async def _save(
 async def _cleanup(
     sessions: Sessions, store: ObjectStore, keys: Sequence[str]
 ) -> None:
+    """清理未被文档记录引用的临时原件对象。
+
+    Args: sessions, store, keys。
+    """
     if not keys:
         return
     try:
@@ -248,6 +278,10 @@ async def _cleanup(
 
 
 def _failure_reason(error: Exception | asyncio.CancelledError) -> str:
+    """将同步异常转换为可展示的安全失败说明。
+
+    Args: error。
+    """
     if isinstance(error, asyncio.CancelledError):
         return "来源同步已取消，请重新同步"
     if isinstance(error, AppError):
@@ -262,6 +296,10 @@ async def _finish(
     keys: Sequence[str],
     reason: str,
 ) -> None:
+    """清理未登记原件并在失败时记录原因。
+
+    Args: sessions, deps, source, keys, reason。
+    """
     await _cleanup(sessions, deps.store, keys)
     if not reason:
         return
@@ -290,7 +328,10 @@ async def _settle(
     keys: Sequence[str],
     reason: str = "",
 ) -> None:
-    # ⚠ 请求取消不能中断原件补偿；保留强引用并等清理任务完成。
+    """确保同步收尾清理在取消场景下也能执行完成。
+
+    Args: sessions, deps, source, keys, reason。
+    """
     cleanup = asyncio.create_task(_finish(sessions, deps, source, keys, reason))
     is_cancelled = False
     while not cleanup.done():
@@ -304,6 +345,10 @@ async def _settle(
 
 
 def sync_out(made: SyncOutcome) -> SyncOut:
+    """将同步结果摘要转换为响应结构。
+
+    Args: made。
+    """
     return SyncOut(
         registered=made.registered, skipped=made.skipped, has_more=made.has_more
     )
@@ -312,7 +357,7 @@ def sync_out(made: SyncOutcome) -> SyncOut:
 async def sync_source(
     sessions: Sessions, deps: SyncDeps, source_id: uuid.UUID
 ) -> SyncOutcome:
-    """事务外准备原件，统一登记并补偿未提交快照。
+    """执行单次来源同步，完成原件准备、记录登记与异常清理。
 
     Args: sessions, deps, source_id。
     """

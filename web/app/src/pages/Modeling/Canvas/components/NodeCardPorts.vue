@@ -27,12 +27,22 @@ const sides = computed(
       { side: 'out', ports: outputs.value },
     ] as const,
 )
+/**
+ * 获取端口在当前连线状态下的样式类名。
+ * @param side 端口所在方向
+ * @param name 端口名称
+ */
 function portMood(side: 'in' | 'out', name: string): string {
   if (props.openPorts === null) return ''
   return props.openPorts.has(`${side}:${name}`)
     ? 'dt-ml-node__port--open'
     : 'dt-ml-node__port--shut'
 }
+/**
+ * 生成端口悬停提示文本。
+ * @param port 端口定义
+ * @param side 端口所在方向
+ */
 function hint(port: ModelingPort, side: 'in' | 'out'): string {
   return [
     port.label || port.name,

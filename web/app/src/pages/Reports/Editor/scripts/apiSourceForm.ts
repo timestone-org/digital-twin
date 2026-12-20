@@ -6,19 +6,31 @@ import type {
   ReportMetric,
 } from '@dt/contracts'
 
+/** API 数据源配置项类型。 */
 export type ApiSource = NonNullable<ReportBody['api_sources']>[number]
+/** API 数据源字段映射项类型。 */
 export type ApiColumn = ApiSource['columns'][number]
 
+// 时间窗口过滤模式选项
 export const TIME_WINDOW_MODES = [
   { value: 'filter', label: '自动过滤期内数据（推荐）' },
   { value: 'ignore', label: '保留全部返回行（不做时间窗口过滤）' },
   { value: 'strict', label: '严格校验（超出报告期直接报错）' },
 ] as const
 
+/**
+ * 判断取值是否为普通对象记录。
+ * @param value 待判断取值
+ */
 export function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+/**
+ * 将 JSON 文本解析为普通对象，失败时抛出中文错误。
+ * @param text 原始 JSON 文本
+ * @param label 错误提示用字段标签
+ */
 export function jsonObject(
   text: string,
   label: string,
@@ -33,6 +45,10 @@ export function jsonObject(
   return value
 }
 
+/**
+ * 解析并校验查询参数 JSON 对象，要求所有值为字符串。
+ * @param text 查询参数 JSON 文本
+ */
 export function queryObject(text: string): Record<string, string> {
   const value = jsonObject(text, '查询参数')
   const result: Record<string, string> = {}
@@ -43,12 +59,22 @@ export function queryObject(text: string): Record<string, string> {
   return result
 }
 
+/**
+ * 校验字符串是否为合法 JSON Pointer。
+ * @param pointer 待校验指针字符串
+ */
 export function validPointer(pointer: string): boolean {
   return (
     (pointer === '' || pointer.startsWith('/')) && !/~(?![01])/u.test(pointer)
   )
 }
 
+/**
+ * 判断指定 API 数据源是否仍被指标或正文引用。
+ * @param document 模板正文文档
+ * @param metrics 指标清单
+ * @param code API 来源编码
+ */
 export function sourceIsUsed(
   document: ReportDocument,
   metrics: readonly ReportMetric[],
@@ -56,6 +82,10 @@ export function sourceIsUsed(
 ): boolean {
   const table = `api:${code}`
   if (metrics.some((metric) => metric.table === table)) return true
+  /**
+   * 递归检查值树中是否引用了目标来源表名。
+   * @param value 待检查节点或属性值
+   */
   function uses(value: unknown): boolean {
     if (Array.isArray(value)) return value.some((item: unknown) => uses(item))
     if (!isObject(value)) return false
@@ -64,12 +94,14 @@ export function sourceIsUsed(
   return uses(document)
 }
 
-const CODE = /^[A-Za-z_][A-Za-z0-9_]*$/u
-/** 单份模板允许配置的第三方 API 来源上限，与后端 `TemplateBody.api_sources` 一致。 */
-export const MAX_API_SOURCES = 10
-/** 单个来源可映射的字段数，与后端 `api_source.MAX_COLUMNS` 一致。 */
-export const MAX_API_COLUMNS = 300
+const CODE = /^[A-Za-z_][A-Za-z0-9_]*$/u // 来源与字段编码格式正则
+export const MAX_API_SOURCES = 10 // 单份模板允许的 API 来源上限
+export const MAX_API_COLUMNS = 300 // 单个 API 来源允许映射的字段上限
 
+/**
+ * 校验 API 数据源完整配置，不合法时抛出中文错误。
+ * @param source 待校验的 API 数据源
+ */
 export function validateSource(source: ApiSource): void {
   if (!CODE.test(source.code) || source.code.length > 60)
     throw new Error(
@@ -82,6 +114,10 @@ export function validateSource(source: ApiSource): void {
   validateColumns(source.columns)
 }
 
+/**
+ * 校验 API 相对路径格式安全性与合法性。
+ * @param value 原始相对路径
+ */
 function validatePath(value: string): void {
   let path: string
   try {
@@ -98,6 +134,10 @@ function validatePath(value: string): void {
     throw new Error('API 路径须以 / 开头，不含完整网址、查询参数或跳转路径')
 }
 
+/**
+ * 校验 API 数据源的报告期偏移与根指针配置。
+ * @param source 待校验的 API 数据源
+ */
 function validateMapping(source: ApiSource): void {
   const offset = source.offset ?? 0
   if (!Number.isInteger(offset) || Math.abs(offset) > 120)
@@ -107,6 +147,10 @@ function validateMapping(source: ApiSource): void {
     throw new Error('JSON Pointer 须为空或以 / 开头；~ 仅使用 ~0 和 ~1 转义')
 }
 
+/**
+ * 校验 API 数据源的映射字段列表。
+ * @param columns 字段映射列表
+ */
 function validateColumns(columns: readonly ApiColumn[]): void {
   if (!columns.length || columns.length > MAX_API_COLUMNS)
     throw new Error(`请配置 1～${MAX_API_COLUMNS} 个映射字段`)
@@ -120,9 +164,15 @@ function validateColumns(columns: readonly ApiColumn[]): void {
   }
 }
 
+/** 日期变量支持的单位类型。 */
 export type DateUnit = 'year' | 'month' | 'day'
 
-/** 拼出日期变量，语法与后端 `api_variable.py` 一致。 */
+/**
+ * 构造用于请求参数的日期占位变量。
+ * @param unit 日期单位
+ * @param shift 相对偏移量
+ * @param layout 可选格式模板
+ */
 export function dateToken(
   unit: DateUnit,
   shift: number,
@@ -132,6 +182,10 @@ export function dateToken(
   return `{{${unit}${moved}${layout ? `:${layout}` : ''}}}`
 }
 
+/**
+ * 推断单行列表响应项对应的字段数据类型。
+ * @param item 响应样例中的单项值
+ */
 function listItemType(item: unknown): NonNullable<ApiColumn['data_type']> {
   if (typeof item === 'boolean') return 'boolean'
   if (typeof item === 'number') return 'number'
@@ -141,7 +195,11 @@ function listItemType(item: unknown): NonNullable<ApiColumn['data_type']> {
   throw new Error('列表的每一项须为数字、文本或是否值')
 }
 
-/** 由响应样例生成映射列；同位置已有的编码与名称保留，避免断开指标引用。 */
+/**
+ * 由 JSON 数组样例生成映射字段，同位置优先保留原编码与名称。
+ * @param text JSON 列表样例文本
+ * @param existing 当前已配置的字段列表
+ */
 export function columnsFromSample(
   text: string,
   existing: readonly ApiColumn[],
@@ -168,8 +226,8 @@ export function columnsFromSample(
 }
 
 /**
- * 将一键接口探针识别的字段合入映射表，同 JSON Pointer 优先保留原编码与中文名称。
- * @param probe 后端探针返回结果
+ * 将接口探针识别的字段合入映射表，同指针优先保留原编码与名称。
+ * @param probe 探针返回结果
  * @param existing 当前已配置字段
  */
 export function columnsFromProbe(
@@ -195,9 +253,13 @@ export function columnsFromProbe(
   })
 }
 
-const MAX_METRIC_NAME = 64
+const MAX_METRIC_NAME = 64 // 自动生成指标名称的最大长度
 
-/** 为来源里尚无指标的列各建一条取值指标（支持行对象与单行列表两种形态）。 */
+/**
+ * 为来源中尚未建立指标的字段各创建一条取值指标。
+ * @param source API 数据源定义
+ * @param metrics 已有指标清单
+ */
 export function metricsForSource(
   source: ApiSource,
   metrics: readonly ReportMetric[],
@@ -224,7 +286,12 @@ export function metricsForSource(
   return created
 }
 
-/** 插入指标数字节点的属性：列表来源的数字按接口原样进正文，其余默认两位小数；带上指标的单位。 */
+/**
+ * 生成插入指标数字节点时的默认属性。
+ * @param expr 指标引用表达式
+ * @param metrics 指标清单
+ * @param sources API 数据源清单
+ */
 export function metricRefAttrs(
   expr: string,
   metrics: readonly ReportMetric[],
@@ -235,7 +302,6 @@ export function metricRefAttrs(
     (source) =>
       source.row_shape === 'single' && `api:${source.code}` === metric?.table,
   )
-  // 服务端只按节点上的单位排版：不带过去的话，指标上配的单位一处都不显示
   const unit = metric?.unit?.trim() ?? ''
   return {
     expr,

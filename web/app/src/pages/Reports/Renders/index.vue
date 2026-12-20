@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 生成记录、状态轮询、在线 Word 预览、产物下载与警告。 */
+/** @fileoverview 报告生成记录列表、状态轮询、在线预览与产物下载页面。 */
 import {
   computed,
   defineAsyncComponent,
@@ -37,6 +37,7 @@ const ReportDocumentPreview = defineAsyncComponent(
   () => import('@/features/reports/components/ReportDocumentPreview.vue'),
 )
 
+// 生成记录表格列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'template', label: '报告模板' },
   { key: 'period', label: '报告期', width: '9rem', card: 'title' },
@@ -84,6 +85,11 @@ const labels = {
 }
 let timer: ReturnType<typeof setInterval> | undefined
 
+/**
+ * 按当前查询条件拉取生成记录列表或单条记录。
+ * @param after 分页游标
+ * @param signal 请求取消信号
+ */
 function fetchRows(after: string | null, signal: AbortSignal) {
   const id = renderId.value
   return id
@@ -132,12 +138,20 @@ onBeforeUnmount(() => {
 
 const toast = useToast()
 
+/**
+ * 生成指定报告记录的下载文件名。
+ * @param row 报告生成记录
+ */
 function fileNameOf(row: ReportRender): string {
   const template = row.template_id ? templateNames.value[row.template_id] : ''
   const stem = template ? `${template}-${row.period}` : `report-${row.id}`
   return `${stem.replace(/[\\/:*?"<>|]/g, '_')}.docx`
 }
 
+/**
+ * 打开指定生成记录的在线预览弹窗并加载文件内容。
+ * @param row 报告生成记录
+ */
 function openPreview(row: ReportRender): void {
   previewRow.value = row
   previewBlob.value = null
@@ -156,6 +170,7 @@ function openPreview(row: ReportRender): void {
   })
 }
 
+/** 关闭在线预览弹窗并取消未完成的预览请求。 */
 function closePreview(): void {
   previewFetch.cancel()
   previewRow.value = null
@@ -164,6 +179,10 @@ function closePreview(): void {
   previewLoading.value = false
 }
 
+/**
+ * 触发或取消指定生成记录的文件下载。
+ * @param row 报告生成记录
+ */
 async function download(row: ReportRender): Promise<void> {
   const current = downloads.value.get(row.id)
   if (current) {
@@ -180,6 +199,10 @@ async function download(row: ReportRender): Promise<void> {
   })
 }
 
+/**
+ * 移除指定生成记录的进行中下载句柄。
+ * @param id 生成记录标识
+ */
 function forgetDownload(id: string): void {
   const remaining = new Map(downloads.value)
   remaining.delete(id)

@@ -1,8 +1,4 @@
-"""策略怎么用重排：多召一批、按新分截断、排不成就如实退回。
-
-守的是那条最要紧的：**重排挂了不许把整次检索带塌**，而且退回融合名次时要
-说出来——不说的话，质量忽然变了却没有任何一处报错。
-"""
+"""验证重排步骤的候选扩召、结果排序、零分过滤与失败回退。"""
 
 import uuid
 from collections.abc import Sequence
@@ -26,7 +22,7 @@ from llmcore.rerank import RerankScore
 
 
 class _Reranker:
-    """按脚本回分的假重排；也可以恒抛。"""
+    """可预置返回分数或异常的重排替身。"""
 
     def __init__(
         self,
@@ -35,6 +31,7 @@ class _Reranker:
         can_rerank: bool = True,
         raises: Exception | None = None,
     ) -> None:
+        """配置重排替身行为。Args: scores, can_rerank, raises。"""
         self.id = "remote-rerank"
         self.model = "rerank-1"
         self.can_rerank = can_rerank
@@ -45,6 +42,7 @@ class _Reranker:
     async def rerank(
         self, query: str, documents: Sequence[str], *, top_n: int
     ) -> list[RerankScore]:
+        """记录请求并返回预置分数或异常。Args: query, documents, top_n。"""
         self.asked.append((query, list(documents), top_n))
         if self.raises is not None:
             raise self.raises
@@ -52,6 +50,7 @@ class _Reranker:
 
 
 def _hit(text: str, score: float = 0.5) -> Hit:
+    """构造检索命中条目。Args: text, score。"""
     return Hit(
         chunk_id=uuid.uuid4(),
         document_id=uuid.uuid4(),
@@ -65,18 +64,17 @@ def _hit(text: str, score: float = 0.5) -> Hit:
 
 
 def test_the_candidate_width_is_wider_than_what_is_asked_for() -> None:
-    """⚠ 只送 limit 条的话，重排能做的只有把这几条换个顺序。"""
+    """验证候选召回宽度按倍率大于目标返回数。"""
     assert candidate_width(5) == 5 * RERANK_WIDEN
 
 
 def test_the_candidate_width_is_capped() -> None:
-    """⚠ 每条候选的全文都随请求发出去：不封顶就是一次必然超限的调用。"""
+    """验证候选召回宽度受上限约束。"""
     assert candidate_width(50) == RERANK_MAX_CANDIDATES
 
 
 async def test_an_absent_lane_just_truncates_and_says_nothing() -> None:
-    """⚠ 没接是这套部署的常态，说它的地方是 /capabilities——
-    每次检索都念一句的话，真正的失败反而被淹掉。"""
+    """验证未启用重排时按原顺序截断且不附带降级说明。"""
     rows = [_hit("甲"), _hit("乙"), _hit("丙")]
     hits, note = await reranked(NullReranker(), "问", rows, 2)
     assert [one.text for one in hits] == ["甲", "乙"]
@@ -84,6 +82,7 @@ async def test_an_absent_lane_just_truncates_and_says_nothing() -> None:
 
 
 async def test_an_empty_batch_never_reaches_the_endpoint() -> None:
+    """验证空候选列表不会触发重排调用。"""
     lane = _Reranker([])
     hits, note = await reranked(lane, "问", [], 3)
     assert hits == ()
@@ -92,6 +91,7 @@ async def test_an_empty_batch_never_reaches_the_endpoint() -> None:
 
 
 async def test_the_new_order_wins_and_carries_its_score() -> None:
+    """验证重排成功时按新顺序与新分数返回结果。"""
     rows = [_hit("甲"), _hit("乙"), _hit("丙")]
     lane = _Reranker(
         [
@@ -109,8 +109,7 @@ async def test_the_new_order_wins_and_carries_its_score() -> None:
 
 
 async def test_a_zero_scored_candidate_is_not_returned() -> None:
-    """⚠ 打分只排序不取舍，得分为 0 的一律不返回（设计文档 §1.3）：
-    硬凑几条出来的话，调用方会以为「就这些了」然后从里面挑一条。"""
+    """验证重排得分为零的候选不会出现在结果中。"""
     rows = [_hit("甲"), _hit("乙")]
     lane = _Reranker(
         [RerankScore(index=0, score=0.7), RerankScore(index=1, score=0.0)]
@@ -120,8 +119,7 @@ async def test_a_zero_scored_candidate_is_not_returned() -> None:
 
 
 async def test_a_failed_rerank_falls_back_and_says_so() -> None:
-    """⚠ 重排是排序增强：它挂了不该让用户拿到一句「检索失败」，
-    而资料明明查得到。反过来，**不标注**才是那条真正的坑。"""
+    """验证重排失败时回退原顺序并返回降级说明。"""
     rows = [_hit("甲"), _hit("乙"), _hit("丙")]
     lane = _Reranker(raises=RerankFailed("端点未响应"))
     hits, note = await reranked(lane, "问", rows, 2)

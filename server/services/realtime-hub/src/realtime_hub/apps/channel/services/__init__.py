@@ -1,4 +1,4 @@
-"""业务服务。事务边界在这一层持有，外部 IO 一律在事务之外。"""
+"""导出实时通道的业务服务与会话类型。"""
 
 from realtime_hub.apps.channel.services.code_catalog import CodeCatalog
 from realtime_hub.apps.channel.services.connections import (

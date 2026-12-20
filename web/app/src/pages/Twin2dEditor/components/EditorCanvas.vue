@@ -1,14 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 2D 孪生编辑器的视口壳：平移与缩放、屏幕 ⇄ 设计坐标换算，以及一条
- * 指针总线——各画布层从插槽里接过手势入口，自己不碰视口也不另装监听。
- *
- * ⚠ sprite 宿主在这里挂一次（运行态那一份挂在 `Twin2dStage` 里）：漏挂时
- * `<use href="#…">` 解析不到任何东西——图标**静默消失**，而 `<use>` 元素还在。
- * ⚠ 手势期间只写视口这份纯状态，松手那一下才由 `onEnd` 收一次场：逐帧落库的话，
- * 拖一次画布就能往撤销栈里塞进几百帧。
- * ⚠ 容器宽高为 0（首帧、被隐藏的页签）时取景一律回单位视口：
- * `translate(NaN, NaN)` 会让整块空白，而 devtools 里看什么都正常。
+ * @fileoverview 2D 孪生编辑器视口容器，负责平移缩放、坐标换算、手势分发及样式拖放接收。
  */
 import { Twin2dIconSprite } from '@dt/twin2d'
 import type { Pt, Twin2dCanvas } from '@dt/twin2d'
@@ -38,68 +30,51 @@ import type {
 } from '../scripts/viewportOps'
 import CanvasGrid from './CanvasGrid.vue'
 
-/** 鼠标左键。 */
-const LEFT_BUTTON = 0
+const LEFT_BUTTON = 0 // 鼠标左键按键码
+const MIDDLE_BUTTON = 1 // 鼠标中键按键码
 
-/** 鼠标中键：任何工具下按住它都是平移。 */
-const MIDDLE_BUTTON = 1
-
-/**
- * 画布交给各层的那一套：视口、当前手势、两个方向的换算，以及手势总线。
- * ⚠ 各层只认这一份：自己再量一次宿主、或自己装一副 window 监听，就是第二份真源，
- * 而两份视口对不上的表现是「画出来的位置与点得中的位置差一截」。
- */
+/** 视口容器向子层暴露的视口状态、坐标换算与手势接口。 */
 interface Twin2dCanvasApi {
   view: Twin2dViewport
-  /** 正在进行的那一帧手势；没有手势时 null。 */
+  /** 当前进行中的手势帧数据。 */
   gesture: Twin2dGestureFrame | null
-  /** 指针 → 设计坐标；宿主还没挂上时 null。 */
+  /** 将屏幕坐标转换为画布设计坐标。 */
   toDesign: (at: Twin2dClientPoint) => Pt | null
-  /** 设计坐标 → 宿主内屏幕坐标，屏幕坐标系的浮层按它摆位。 */
+  /** 将画布设计坐标转换为宿主局部屏幕坐标。 */
   toLocal: (design: Pt) => Pt
-  /** 起一次手势；起点算不出来时返回 false。 */
+  /** 启动一次画布手势。 */
   startGesture: (spec: Twin2dGestureSpec) => boolean
-  /** 主动收场，按「取消」算。 */
+  /** 取消当前进行中的手势。 */
   cancelGesture: () => void
 }
 
 const props = withDefaults(
   defineProps<{
-    /** 画布自己的坐标系、栅格与网格开关。 */
+    /** 画布坐标系、栅格步长与网格开关配置。 */
     canvas: Twin2dCanvas
-    /** 「适应」的信号：每加一次就重新取一次景。 */
+    /** 触发适应视口取景的递增信号。 */
     fitRequest?: number
-    /** 手型工具：按下左键即平移，这一按不再落到各层上。 */
+    /** 是否启用手型平移模式。 */
     panMode?: boolean
-    /**
-     * 容器尺寸（CSS 像素）；给了就用它，不给才装 `ResizeObserver` 自己量。
-     * ⚠ 用例必须给：happy-dom 的 `getBoundingClientRect` 恒 0，量出来的是 0×0。
-     */
+    /** 外部指定的容器尺寸，未提供时自动测量。 */
     hostSize?: Twin2dViewBox | null
   }>(),
   { fitRequest: 0, panMode: false, hostSize: null },
 )
 
 const emit = defineEmits<{
-  /** 视口变了（平移、缩放、取景）；顶栏的倍率读数按它刷新。 */
+  /** 视口平移、缩放或适应变化时触发。 */
   viewChange: [view: Twin2dViewport]
-  /**
-   * 左键按在空白上：清选中还是起框选由页面定。
-   * ⚠ 各层接下这一按时必须 `stopPropagation`，否则「点节点」会连带被当成点空白。
-   */
+  /** 在画布空白区域按下左键时触发。 */
   backgroundDown: [event: PointerEvent]
-  /**
-   * 调色板上那一项落在画布上了；给的是**设计坐标**的落点。
-   * ⚠ 只有这一层接得住：落点要过宿主矩形与视口两道换算才成设计坐标，而这两样
-   * 都只在本层，各层从插槽里接到的也是本层这一份。
-   */
+  /** 从调色板拖入样式并在画布松手时触发。 */
   dropStyle: [styleId: string, at: Pt]
 }>()
 
 defineSlots<{
-  /** 舞台内（设计坐标系）的各层：节点、连线、标注、把手。 */
+  /** 设计坐标系内的画布内容插槽。 */
   default: (props: Twin2dCanvasApi) => unknown
-  /** 宿主内（屏幕坐标系）的浮层：读数浮标、比例尺一类不随倍率缩放的东西。 */
+  /** 屏幕坐标系内的浮层插槽。 */
   overlay: (props: Twin2dCanvasApi) => unknown
 }>()
 
@@ -108,14 +83,14 @@ const view = ref<Twin2dViewport>({ ...TWIN_2D_IDENTITY_VIEW })
 const measured = ref<Twin2dViewBox>({ width: 0, height: 0 })
 
 let observer: ResizeObserver | null = null
-/** 用户动过视口；之后容器再变尺寸也不动用户调好的取景。 */
+/** 用户是否已手动调整过视口取景。 */
 let adjusted = false
 
 const box = computed<Twin2dViewBox>(() => props.hostSize ?? measured.value)
 
 /**
- * 换一份视口并广播出去。
- * @param next 新视口
+ * 更新视口状态并通知上层。
+ * @param next 最新视口状态
  */
 function setView(next: Twin2dViewport): void {
   view.value = next
@@ -123,32 +98,31 @@ function setView(next: Twin2dViewport): void {
 }
 
 /**
- * 用户亲手改视口：缩放与平移都走这里。
- * @param next 新视口
+ * 记录用户手动操作并更新视口状态。
+ * @param next 最新视口状态
  */
 function adjustView(next: Twin2dViewport): void {
   adjusted = true
   setView(next)
 }
 
-/** 取景：整张画布等比缩进容器并居中，之后重新跟随容器尺寸。 */
+/** 将整张画布等比缩放并居中显示在当前容器内。 */
 function fit(): void {
   adjusted = false
   setView(fitView(props.canvas, box.value))
 }
 
 /**
- * 工具栏那一档缩放：锚在视口正中。
- * @param factor 这一次的倍率，放大给一档、缩小给它的倒数
+ * 以视口中心为锚点按指定倍率缩放画布。
+ * @param factor 缩放倍率系数
  */
 function zoomBy(factor: number): void {
   adjustView(zoomByFactor(view.value, box.value, factor))
 }
 
 /**
- * 指针 → 设计坐标。
- * ⚠ 宿主还没挂上时回 null：这一帧换算不出来，手势就不起（`useCanvasPointer` 的口径）。
- * @param at 指针事件
+ * 将屏幕坐标转换为画布设计坐标。
+ * @param at 屏幕坐标点
  */
 function toDesign(at: Twin2dClientPoint): Pt | null {
   const el = host.value
@@ -158,8 +132,8 @@ function toDesign(at: Twin2dClientPoint): Pt | null {
 }
 
 /**
- * 设计坐标 → 宿主内屏幕坐标。
- * @param design 设计坐标
+ * 将画布设计坐标转换为宿主局部屏幕坐标。
+ * @param design 画布设计坐标
  */
 function toLocal(design: Pt): Pt {
   return toLocalPoint(view.value, design)
@@ -181,15 +155,15 @@ const stage = computed(() => stageStyle(view.value, props.canvas))
 const panning = computed(() => pointer.kind.value === 'pan')
 
 /**
- * 起一次平移。
- * ⚠ 每一帧都从**起手那一刻**的视口算起：`clientDx` 是累计位移，拿当前视口去累加
- * 会让画面越拖越快（第 n 帧挪了 n 倍），而那看起来像「鼠标飘了」。
- * ⚠ `'interrupted'`（卸载、被下一次起手顶掉）与 `'done'` 同档收：拖到一半切走的
- * 那段位移是真的，退回去等于把用户刚找到的取景丢了。
- * @param event 起手的那个 pointerdown
+ * 启动画布平移手势。
+ * @param event 起手指针事件
  */
 function startPan(event: PointerEvent): void {
   const base = view.value
+  /**
+   * 根据当前手势帧位移计算平移后的视口。
+   * @param frame 当前手势帧
+   */
   const moved = (frame: Twin2dGestureFrame): Twin2dViewport =>
     panBy(base, frame.clientDx, frame.clientDy)
   pointer.start({
@@ -205,8 +179,8 @@ function startPan(event: PointerEvent): void {
 }
 
 /**
- * 这一按是不是平移。
- * @param event 起手的那个 pointerdown
+ * 判断当前指针按下事件是否应触发画布平移。
+ * @param event 指针按下事件
  */
 function isPanPress(event: PointerEvent): boolean {
   if (event.button === MIDDLE_BUTTON) return true
@@ -214,23 +188,19 @@ function isPanPress(event: PointerEvent): boolean {
 }
 
 /**
- * ⚠ 走捕获相：手型工具与中键要压过各层自己的手势，冒泡相抢不过——那时节点已经
- * 跟着走了半程。
- * @param event 起手的那个 pointerdown
+ * 在捕获阶段拦截平移操作并启动画布平移手势。
+ * @param event 指针按下事件
  */
 function onCaptureDown(event: PointerEvent): void {
   if (!isPanPress(event)) return
   event.stopPropagation()
-  // 中键按下的默认动作是自动滚动，左键的是选文字，两样都会打断拖拽
   event.preventDefault()
   startPan(event)
 }
 
 /**
- * 左键按在空白上。
- * ⚠ 三道闸都不能省：非左键留给右键菜单，平移那一按已经在捕获相接走了，而手势进行
- * 中的这一按是同一次按下冒泡上来的（捕获与冒泡在**同一个元素**上都会触发）。
- * @param event 这一次 pointerdown
+ * 处理画布空白区域的左键按下事件。
+ * @param event 指针按下事件
  */
 function onHostDown(event: PointerEvent): void {
   if (event.button !== LEFT_BUTTON) return
@@ -239,8 +209,8 @@ function onHostDown(event: PointerEvent): void {
 }
 
 /**
- * 滚轮缩放，锚在指针底下。
- * @param event 这一次 wheel
+ * 以当前指针位置为锚点响应滚轮缩放。
+ * @param event 滚轮事件
  */
 function onWheel(event: WheelEvent): void {
   const el = host.value
@@ -250,36 +220,26 @@ function onWheel(event: WheelEvent): void {
 }
 
 /**
- * 这一手拖的是不是调色板上的样式。
- * ⚠ 只认 `types`：`dragover` 阶段按规范读不到 dataTransfer 里的**数据**，那时
- * `getData` 恒回空串——拿它当判据的话，整个画布对任何一手拖拽都判「这里不收」。
- * @param event 那一下拖拽事件
+ * 判断拖拽事件是否携带调色板样式数据。
+ * @param event 拖拽事件
  */
 function isStyleDrag(event: DragEvent): boolean {
   return event.dataTransfer?.types.includes(TWIN_2D_STYLE_DRAG_MIME) === true
 }
 
 /**
- * 拖着东西悬在画布上（`dragenter` 与 `dragover` 同一支）。
- * ⚠ 收得下时必须 `preventDefault`：不拦掉浏览器的缺省动作，`drop` 根本不会发——
- * 表现是从左栏拖下来松手，画布上什么都没有且零报错。
- * ⚠ 两个事件都要拦：只拦 `dragover` 时 Chrome 照常收，Firefox 那一路却是进不来的。
- * ⚠ 不认识的那些一律不拦：拦了的话，从别处拖进来的文件与文字也会在这里被「接住」，
- * 而画布对它们一个字都做不了，只剩一个骗人的「可以放」光标。
- * @param event 那一下 dragenter / dragover
+ * 处理样式拖拽悬停画布时的放置反馈。
+ * @param event 拖拽进入或悬停事件
  */
 function onDragHover(event: DragEvent): void {
   if (!isStyleDrag(event)) return
   event.preventDefault()
-  // 光标带个「+」：这一手是照着样式新建，不是把左栏那一项搬走
   if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'copy'
 }
 
 /**
- * 在画布上松手。
- * ⚠ 落点换算不出来（宿主还没挂上）时什么都不做：硬落一个的话，节点会出现在
- * 画布原点上，而用户以为自己拖歪了。
- * @param event 那一下 drop
+ * 处理样式拖放到画布上的事件并抛出目标设计坐标。
+ * @param event 拖放完成事件
  */
 function onDrop(event: DragEvent): void {
   if (!isStyleDrag(event)) return
@@ -291,8 +251,8 @@ function onDrop(event: DragEvent): void {
 }
 
 /**
- * 量一次容器。
- * @param el 宿主元素
+ * 测量并记录宿主容器当前尺寸。
+ * @param el 宿主 DOM 元素
  */
 function measure(el: HTMLElement): void {
   const rect = el.getBoundingClientRect()
@@ -309,7 +269,6 @@ onMounted(() => {
   observer.observe(el)
 })
 
-// ⚠ 卸载必清理：Observer 不摘就跟着元素一起留在观察表里，这一页开几天就是一串
 onBeforeUnmount(() => {
   observer?.disconnect()
   observer = null
@@ -317,7 +276,6 @@ onBeforeUnmount(() => {
 
 watch(() => props.fitRequest, fit)
 
-// ⚠ 用户动手前容器每变一次都重新取景：分栏展开前量到的是窄容器，只取一次景图就缩在角上
 watch(
   box,
   (current) => {
@@ -373,8 +331,6 @@ defineExpose({ view, fit, zoomBy, cancelGesture })
   height: 100%;
   overflow: hidden;
   background: var(--surface-base);
-  // ⚠ 不写这一条，触屏与触控板会把拖拽认成滚动页面：pointermove 中途就断了，
-  // 表现是「拖一下就松手」，而鼠标上一切正常
   touch-action: none;
 }
 
@@ -386,7 +342,6 @@ defineExpose({ view, fit, zoomBy, cancelGesture })
   cursor: grabbing;
 }
 
-// 设计坐标系的根：尺寸与那一串 transform 全由 `stageStyle` 出，这里只定位
 .dt-twin2d-canvas__stage {
   position: absolute;
   top: 0;

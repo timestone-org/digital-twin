@@ -1,10 +1,4 @@
-/**
- * @fileoverview 趋势分析页「数据台账」这一面的选表：列台账、选一张、取它的列。
- *
- * ⚠ 深链带来的 `tableId` 找不到时**不静默改选第一张**：那会让人以为看的就是
- * 自己点进来的那一张，而图上画的是另一张表的数（docs/DATASET_DESIGN.md §7.13
- * 的口径——宁可说不知道，不许假装知道）。没带深链时才落到第一张。
- */
+/** @fileoverview 趋势分析页数据台账选择器状态与台账列表、列定义加载编排。 */
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 
 import type {
@@ -17,9 +11,9 @@ import { getDatasetTable, listDatasetTables } from '@/api/dataset'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 
-/** 一次列多少张台账。集合有界，一页取完免得再做一个翻页器。 */
-const TABLE_PAGE_SIZE = 200
+const TABLE_PAGE_SIZE = 200 // 单页拉取的台账数量上限
 
+/** 数据台账选择器对外暴露的状态与操作接口。 */
 export interface DatasetPicker {
   tables: Ref<DatasetTableSummary[]>
   options: ComputedRef<DtSelectOption[]>
@@ -27,16 +21,16 @@ export interface DatasetPicker {
   columns: Ref<DatasetColumn[]>
   loading: Ref<boolean>
   error: Ref<string | null>
-  /** 深链指向的台账不在了；这不是加载失败，页面照常可用。 */
+  /** 链接指定的台账不存在时的提示文案。 */
   missingLink: Ref<string | null>
-  /** 拉台账清单，并按深链预选。 */
+  /** 加载台账列表并按指定 ID 预选。 */
   load: (wantedId: string | null) => Promise<void>
-  /** 换一张表，连列一起换。 */
+  /** 切换选中台账并加载其列定义。 */
   select: (id: string) => Promise<void>
   dispose: () => void
 }
 
-/** 选表这一面要写的那几格。 */
+/** 台账选择器内部响应式状态。 */
 interface PickerState {
   tables: Ref<DatasetTableSummary[]>
   tableId: Ref<string>
@@ -46,6 +40,7 @@ interface PickerState {
   missingLink: Ref<string | null>
 }
 
+/** 创建初始化的台账选择器状态。 */
 function createState(): PickerState {
   return {
     tables: ref<DatasetTableSummary[]>([]),
@@ -58,10 +53,10 @@ function createState(): PickerState {
 }
 
 /**
- * 换一张表：列先清空再取，取回来之前界面上不许留着上一张表的列。
- * @param state 要写的那几格
- * @param raced 竞态守卫
- * @param id 台账 id
+ * 切换选中台账并拉取对应列定义。
+ * @param state 选择器状态
+ * @param raced 竞态请求控制器
+ * @param id 目标台账 ID
  */
 async function selectTable(
   state: PickerState,
@@ -84,11 +79,11 @@ async function selectTable(
 }
 
 /**
- * 拉台账清单，并按深链预选。
- * @param state 要写的那几格
- * @param listing 清单那条的竞态守卫
- * @param detail 详情那条的竞态守卫
- * @param wantedId 深链带来的台账 id，没带就是 null
+ * 拉取台账列表并根据可选预选 ID 选中目标台账。
+ * @param state 选择器状态
+ * @param listing 列表请求的竞态控制器
+ * @param detail 详情请求的竞态控制器
+ * @param wantedId 预选台账 ID；未指定时为 null
  */
 async function loadTables(
   state: PickerState,
@@ -113,7 +108,6 @@ async function loadTables(
       settled: () => (state.loading.value = false),
     },
   )
-  // 清单都没取到时说不出深链那张在不在，只留取清单的那句错
   if (!isListed) return
   const found = state.tables.value.some((table) => table.id === wantedId)
   if (wantedId !== null && !found) {
@@ -124,6 +118,7 @@ async function loadTables(
   if (fallback !== '') await selectTable(state, detail, fallback)
 }
 
+/** 提供趋势分析页的数据台账选择与列加载能力。 */
 export function useDatasetPicker(): DatasetPicker {
   const state = createState()
   const listing = useRacedFetch()

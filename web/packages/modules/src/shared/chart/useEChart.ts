@@ -1,8 +1,4 @@
-/**
- * @fileoverview 图表挂载的唯一样板：建实例 → 首帧 → 尺寸/换肤跟随 → 释放，
- * 并把舞台缩放折进画布的位图分辨率。族组件因此只剩 props、空态口径与一个 build 闭包。
- * 容器不要求常驻：挂 v-if 或被 :key 置换时，元素出现即（重）建、消失即释放。
- */
+/** @fileoverview 图表实例挂载、生命周期同步与容器尺寸和主题跟随组合式函数。 */
 import type { InteractionEvent } from '@dt/contracts'
 import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 
@@ -10,39 +6,46 @@ import { chartDprOf, dprDrifted, tryCreate } from './chartHost'
 import type { ChartHandle, ECOption } from './echarts'
 import { useThemeRedraw } from './theme'
 
+/** 图表组合式函数配置项。 */
 export interface UseEChartOptions {
-  /** 读主题的级联根，同时是换肤侦测的起点。 */
+  /** 主题级联根元素引用。 */
   rootRef: Ref<HTMLElement | null>
-  /** 实例挂载点。 */
+  /** 图表挂载容器元素引用。 */
   chartRef: Ref<HTMLElement | null>
-  /** 出 option；`full` 透传给各族，多数族忽略它、始终整构建。 */
+  /** 生成图表配置选项的回调。 */
   build: (full: boolean) => ECOption
-  /** 触发全量重建的响应式源，通常 `() => props.config`。 */
+  /** 触发全量重绘的配置响应源。 */
   watchConfig: () => unknown
-  /** 触发部分刷新的响应式源，通常 `() => props.values`。 */
+  /** 触发增量刷新的数据响应源。 */
   watchValues: () => unknown
-  // ⚠ 这五项显式收 undefined：它们都是从壳的 props 原样透传下来的，
-  // `exactOptionalPropertyTypes` 下不写 `| undefined` 就没法直接转手
-  /** 空态判定；为真时清空画布，恢复非空时全量重绘。 */
+  /** 空态判定函数，为真时清空画布。 */
   isEmpty?: (() => boolean) | undefined
-  /** 值变时替换哪些键；缺省只换 series。 */
+  /** 局部刷新时替换的顶层键列表。 */
   partialMerge?: string[] | undefined
-  /** 值 watch 的 deep 开关；`watchValues` 返回签名串做短路时须给 false。 */
+  /** 是否深度监听数据响应源。 */
   valuesDeep?: boolean | undefined
-  /** 图元点击上抛联动事件；不传 = 不注册，点击行为完全不变。 */
+  /** 图元点击联动事件回调。 */
   onItemClick?: ((event: InteractionEvent) => void) | undefined
-  /** 点击取值口径；缺省「类目名，退回系列名」。 */
+  /** 从点击参数提取联动值的函数。 */
   itemValueOf?: ((params: unknown) => string) | undefined
 }
 
-/** 取出 option 中实际定义的顶层键（不含显式 undefined）。 */
+/**
+ * 提取选项对象中已定义的顶层键名。
+ * @param option 图表配置选项
+ */
 function definedKeysOf(option: ECOption): string[] {
   return Object.entries(option)
     .filter(([, value]) => value !== undefined)
     .map(([key]) => key)
 }
 
-/** 局部替换时若上次已画过的 `partialMerge` 顶层键本次被省略，需退回全量重建清掉旧组件。 */
+/**
+ * 判断新选项是否省略了上次已渲染的局部替换键。
+ * @param renderedKeys 已渲染的顶层键集合
+ * @param partial 局部替换键列表
+ * @param nextKeys 新选项顶层键集合
+ */
 function omitsRenderedPartialKey(
   renderedKeys: ReadonlySet<string>,
   partial: readonly string[],
@@ -51,7 +54,10 @@ function omitsRenderedPartialKey(
   return partial.some((key) => renderedKeys.has(key) && !nextKeys.has(key))
 }
 
-/** 清空画布；测试替身未实现 `clear` 时退回空 option 全量替换。 */
+/**
+ * 清空图表画布内容。
+ * @param chart 图表实例句柄
+ */
 function clearCanvas(chart: ChartHandle): void {
   if (chart.clear !== undefined) {
     chart.clear()
@@ -60,7 +66,13 @@ function clearCanvas(chart: ChartHandle): void {
   chart.setOption({}, { notMerge: true })
 }
 
-/** 画一帧：全量重建，或只换族指定的那几个键。 */
+/**
+ * 绘制图表并同步已渲染顶层键集合。
+ * @param chart 图表实例句柄
+ * @param opts 图表挂载配置
+ * @param full 是否全量重绘
+ * @param renderedKeys 已渲染的顶层键集合
+ */
 function paint(
   chart: ChartHandle,
   opts: UseEChartOptions,
@@ -89,37 +101,44 @@ function paint(
   for (const key of nextKeys) renderedKeys.add(key)
 }
 
-/** echarts 点击回调里我们要用的几样东西（zrender 事件裹着原生事件）。 */
+/** 图表点击回调参数结构。 */
 interface ChartClickParams {
   name?: unknown
   seriesName?: unknown
   event?: { event?: Event }
 }
 
-/** 缺省取值：类目名优先，退回系列名；都没有则空串 = 不上抛。 */
+/**
+ * 提取默认点击联动值，优先取类目名其次取系列名。
+ * @param raw 点击事件原始参数
+ */
 function defaultItemValue(raw: unknown): string {
   const params = (raw ?? {}) as ChartClickParams
   if (typeof params.name === 'string' && params.name) return params.name
   return typeof params.seriesName === 'string' ? params.seriesName : ''
 }
 
+/**
+ * 构造图元点击处理函数，阻止冒泡并上抛联动事件。
+ * @param opts 图表挂载配置
+ */
 function clickHandler(opts: UseEChartOptions): (raw: unknown) => void {
   const valueOf = opts.itemValueOf ?? defaultItemValue
   return (raw: unknown) => {
     const value = valueOf(raw)
     if (!value) return
-    // ⚠ 吞掉这次点击的原生冒泡：外层 host 可能开着「整块可点」，不吞就同一次
-    // 点击上抛两次，toggle 类动作当场自我抵消。
     ;(raw as ChartClickParams | null)?.event?.event?.stopPropagation()
     opts.onItemClick?.({ event: 'click', value })
   }
 }
 
 /**
- * 给新建的实例接上点击、画首帧全量，并跟着容器尺寸重排。
- * @param instance 刚建好的实例
- * @param el 承载画布的元素
- * @param opts 构建器与点击回调
+ * 为新实例绑定交互、渲染首帧并监听容器尺寸变化。
+ * @param instance 图表实例句柄
+ * @param el 挂载容器元素
+ * @param opts 图表挂载配置
+ * @param renderedKeys 已渲染的顶层键集合
+ * @param onEmpty 空态清理回调
  */
 function install(
   instance: ChartHandle,
@@ -128,7 +147,6 @@ function install(
   renderedKeys: Set<string>,
   onEmpty: (instance: ChartHandle) => void,
 ): ResizeObserver {
-  // 事件必须每次重建都重新注册：实例是 dispose 后新建的，监听不会跟着活过来
   if (opts.onItemClick) instance.onClick(clickHandler(opts))
   if (opts.isEmpty?.() === true) onEmpty(instance)
   else paint(instance, opts, true, renderedKeys)
@@ -137,28 +155,36 @@ function install(
   return observer
 }
 
-/** 实例与观察者的持有者，不碰 Vue 生命周期。 */
+/**
+ * 创建管理图表实例绑定、刷新与释放的控制器。
+ * @param opts 图表挂载配置
+ * @param hasLoadError 加载错误状态引用
+ */
 function createBinder(opts: UseEChartOptions, hasLoadError: Ref<boolean>) {
   let chart: ChartHandle | null = null
   let observer: ResizeObserver | null = null
   let boundEl: HTMLElement | null = null
-  // 建实例失败的那个容器；下一帧刷新时在它上面重试，不让图区永久空白
   let failedEl: HTMLElement | null = null
-  // 当前这个实例是按哪个分辨率倍率建的；echarts 只在 init 时读它，比值变了只能重建
   let builtDpr = 0
-  // 建实例要 await 动态 import；期间容器换了或已卸载，回来的实例必须当场扔掉
   let generation = 0
-  // 记录当前画布上已绘制的顶层键，供局部刷新识别被省略的退化键
   const renderedKeys = new Set<string>()
   let cleared = false
 
+  /**
+   * 清空指定实例并重置已渲染状态。
+   * @param instance 图表实例句柄
+   */
   function clearInstance(instance: ChartHandle): void {
     clearCanvas(instance)
     renderedKeys.clear()
     cleared = true
   }
 
-  /** 全量刷新与布局变化复查位图倍率。 */
+  /**
+   * 刷新图表内容并在需要时重建实例。
+   * @param full 是否全量刷新
+   * @param shouldPaint 无须重建时是否重新绘制
+   */
   function refresh(full: boolean, shouldPaint = true): void {
     const drifted = full && boundEl && chart && dprDrifted(boundEl, builtDpr)
     const rebuild = failedEl ?? (drifted ? boundEl : null)
@@ -173,6 +199,10 @@ function createBinder(opts: UseEChartOptions, hasLoadError: Ref<boolean>) {
     }
   }
 
+  /**
+   * 释放当前图表实例与尺寸监听并重置状态。
+   * @param shouldClearError 是否清除加载错误标记
+   */
   function release(shouldClearError = true): void {
     generation += 1
     observer?.disconnect()
@@ -186,13 +216,16 @@ function createBinder(opts: UseEChartOptions, hasLoadError: Ref<boolean>) {
     if (shouldClearError) hasLoadError.value = false
   }
 
+  /**
+   * 在指定容器上异步创建并绑定图表实例。
+   * @param el 挂载容器元素
+   */
   async function attach(el: HTMLElement): Promise<void> {
     release(false)
     const token = generation
     boundEl = el
     builtDpr = chartDprOf(el)
     const instance = await tryCreate(el, builtDpr)
-    // 期间被换掉的实例当场扔掉；建失败的容器记下来，下一帧刷新重试
     const isCurrent = token === generation
     if (isCurrent) hasLoadError.value = instance === null
     if (!isCurrent || instance === null) {
@@ -220,8 +253,8 @@ function createBinder(opts: UseEChartOptions, hasLoadError: Ref<boolean>) {
 }
 
 /**
- * 挂载图表并接线全部生命周期。
- * @param opts 容器、构建器与刷新源
+ * 挂载图表并同步容器、配置、数据、空态与主题生命周期。
+ * @param opts 图表挂载配置
  */
 export function useEChart(opts: UseEChartOptions): {
   getChart: () => ChartHandle | null
@@ -233,8 +266,6 @@ export function useEChart(opts: UseEChartOptions): {
   onMounted(() => {
     if (opts.chartRef.value) binder.bind(opts.chartRef.value)
   })
-  // 挂载时容器缺席（「无数据不渲染图区」）若不补这道 watch，实例永不初始化，
-  // 之后 config/values 再怎么变都是静默 no-op。
   watch(opts.chartRef, (el) => {
     if (el) binder.bind(el)
     else binder.detach()
@@ -249,7 +280,6 @@ export function useEChart(opts: UseEChartOptions): {
       else if (binder.isCleared()) binder.refresh(true)
     })
   }
-  // 换肤必须整图重算：只换 series 改不掉轴、图例与提示框的颜色。
   useThemeRedraw(
     opts.rootRef,
     () => binder.refresh(true),

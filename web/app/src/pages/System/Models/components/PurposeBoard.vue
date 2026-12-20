@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 用途分配板：每个用途此刻走哪一路的哪个模型，按消费方分两组。
- *
- * ⚠ 供应商下拉只列**登记了配得上这个用途的模型**的那几路：嵌入用途只认嵌入
- * 模型、看图用途只认接图的对话模型。全列出来的话，选了再报 400，而那条 400
- * 里不会提是哪一格配错了。
- * ⚠ 没分配时写清「沿用该服务环境变量里的配置」：空着与「没接」不是一回事。
- */
+/** @fileoverview 用途分配板，按消费方分组展示并编辑各用途绑定的供应商和模型。 */
 import { computed, ref, watch } from 'vue'
 import type {
   DtSelectOption,
@@ -38,7 +31,7 @@ const emit = defineEmits<{
   refreshPoints: []
 }>()
 
-/** 消费方在界面上叫什么。⚠ 与后端 `enums.py` 的 consumer 取值逐字对应 */
+// 消费方分组显示名称
 const CONSUMER_LABELS: Record<string, string> = {
   assistant: 'AI 助手',
   knowledge: '知识库',
@@ -50,6 +43,10 @@ const knowledgeEmbedding = computed(
     props.purposes.find((row) => row.purpose === 'knowledge.embedding') ?? null,
 )
 
+/**
+ * 获取用途未单独指定时的提示文案。
+ * @param purpose 用途信息
+ */
 function unassignedHint(purpose: LlmPurpose): string {
   if (purpose.purpose === 'platform.embedding') {
     const fallback = knowledgeEmbedding.value
@@ -62,21 +59,26 @@ function unassignedHint(purpose: LlmPurpose): string {
     : '未指定 · 当前部署不启用此功能'
 }
 
-/** 这一档在标签上用哪种色，认不出的种类按中性走。 */
+// 模型种类标签色意映射
 const KIND_INTENTS: Record<string, 'info' | 'neutral'> = {
   embedding: 'info',
   rerank: 'info',
 }
 
+/** 用途分配的未保存草稿。 */
 interface Draft {
   providerId: string
   modelName: string
 }
 
-/** 每个用途各自的草稿，键是用途码。 */
+/** 各用途的未保存草稿映射。 */
 const drafts = ref<Record<string, Draft>>({})
 
-/** 草稿是否偏离了那一行上一次的已存值，即用户动过还没存。 */
+/**
+ * 判断草稿是否偏离已保存的用途配置。
+ * @param draft 当前草稿
+ * @param saved 已保存的用途配置
+ */
 function isEdited(draft: Draft | undefined, saved: LlmPurpose | undefined) {
   if (draft === undefined || saved === undefined) return false
   return (
@@ -85,7 +87,6 @@ function isEdited(draft: Draft | undefined, saved: LlmPurpose | undefined) {
   )
 }
 
-// ⚠ 父层存完一行会换掉整组：只重填没动过的行，别的行没存的草稿要留着
 watch(
   () => props.purposes,
   (listed, previous) => {
@@ -120,7 +121,11 @@ const groups = computed(() => {
   }))
 })
 
-/** 这一路上配得上这个用途的模型。 */
+/**
+ * 筛选供应商中适用于指定用途的模型。
+ * @param provider 供应商信息
+ * @param purpose 用途信息
+ */
 function fittingModels(provider: LlmProvider, purpose: LlmPurpose) {
   return provider.models.filter(
     (model) =>
@@ -129,6 +134,10 @@ function fittingModels(provider: LlmProvider, purpose: LlmPurpose) {
   )
 }
 
+/**
+ * 生成指定用途可选的供应商下拉选项。
+ * @param purpose 用途信息
+ */
 function providerOptions(purpose: LlmPurpose): readonly DtSelectOption[] {
   return props.providers
     .filter(
@@ -142,6 +151,10 @@ function providerOptions(purpose: LlmPurpose): readonly DtSelectOption[] {
     }))
 }
 
+/**
+ * 生成指定用途当前所选供应商的可选模型选项。
+ * @param purpose 用途信息
+ */
 function modelOptions(purpose: LlmPurpose): readonly DtSelectOption[] {
   const draft = drafts.value[purpose.purpose]
   const provider = props.providers.find((one) => one.id === draft?.providerId)
@@ -155,20 +168,33 @@ function modelOptions(purpose: LlmPurpose): readonly DtSelectOption[] {
   }))
 }
 
+/**
+ * 更新用途草稿中的供应商并同步模型选项。
+ * @param purpose 用途信息
+ * @param providerId 选中的供应商 ID
+ */
 function pickProvider(purpose: LlmPurpose, providerId: string): void {
   const draft = drafts.value[purpose.purpose]
   if (!draft) return
   draft.providerId = providerId
-  // 换了供应商，上一路的模型名对不上新的一路，先清掉再让人挑
   const fitting = modelOptions(purpose)
   draft.modelName = fitting.length === 1 ? (fitting[0]?.value ?? '') : ''
 }
 
+/**
+ * 更新用途草稿中的模型名称。
+ * @param purpose 用途信息
+ * @param modelName 选中的模型名称
+ */
 function pickModel(purpose: LlmPurpose, modelName: string): void {
   const draft = drafts.value[purpose.purpose]
   if (draft) draft.modelName = modelName
 }
 
+/**
+ * 判断用途草稿相对当前配置是否有变更。
+ * @param purpose 用途信息
+ */
 function isChanged(purpose: LlmPurpose): boolean {
   const draft = drafts.value[purpose.purpose]
   if (!draft) return false
@@ -178,6 +204,10 @@ function isChanged(purpose: LlmPurpose): boolean {
   )
 }
 
+/**
+ * 判断用途草稿是否满足保存条件。
+ * @param purpose 用途信息
+ */
 function canSave(purpose: LlmPurpose): boolean {
   const draft = drafts.value[purpose.purpose]
   return (
@@ -189,6 +219,10 @@ function canSave(purpose: LlmPurpose): boolean {
   )
 }
 
+/**
+ * 提交指定用途的供应商与模型分配。
+ * @param purpose 用途信息
+ */
 function save(purpose: LlmPurpose): void {
   const draft = drafts.value[purpose.purpose]
   if (!draft || !canSave(purpose)) return
@@ -227,8 +261,6 @@ function save(purpose: LlmPurpose): void {
             v-if="purpose.provider_name === null"
             class="m-0 text-2xs text-text-disabled"
           >
-            <!-- ⚠ 没有环境变量兜底的用途不能说「沿用环境变量」：
-                 照着那句话去翻一个不存在的配置项，比不说更费时间 -->
             {{ unassignedHint(purpose) }}
           </p>
           <p v-else class="m-0 text-2xs text-text-disabled">
@@ -271,7 +303,6 @@ function save(purpose: LlmPurpose): void {
           >
             保存
           </DtButton>
-          <!-- 没分配时也占着这一格（只是看不见）：否则有无分配的两行下拉错开一截 -->
           <DtIconButton
             :class="{ invisible: purpose.provider_id === null }"
             :disabled="purpose.provider_id === null"

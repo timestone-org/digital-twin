@@ -1,4 +1,4 @@
-"""四种正常工况模型，内部留出校准并复用二进制发布通道。"""
+"""提供通用异常检测模型算子及其校准、评估与报告能力。"""
 
 from typing import Any
 
@@ -64,29 +64,32 @@ from platform_server.apps.modeling.operators.unsupervised_data import (
 
 @register_operator
 class AnomalyModel(OperatorBase):
-    CODE = "anomaly_model"
-    NAME = "通用异常检测模型"
-    DESCRIPTION = (
+    """基于正常样本训练并校准通用异常检测模型，输出异常分数与判定。"""
+
+    CODE = "anomaly_model"  # 算子唯一编码
+    NAME = "通用异常检测模型"  # 算子显示名称
+    DESCRIPTION = (  # 算子功能简介
         "孤立森林、局部离群、单类SVM或椭圆包络；"
         "正常训练段内校准，分数大于1判异常"
     )
-    CATEGORY = "model"
-    ICON = "activity"
-    CONFIG_MODEL = AnomalyModelConfig
-    MODEL_TASK = TASK_ANOMALY
-    INPUTS = (
+    CATEGORY = "model"  # 算子所属分类
+    ICON = "activity"  # 算子面板图标名
+    CONFIG_MODEL = AnomalyModelConfig  # 算子参数模型
+    MODEL_TASK = TASK_ANOMALY  # 对应模型任务类型
+    INPUTS = (  # 输入端口
         PortSpec(name="train", contract=CONTRACT_FRAME, label="正常训练样本"),
         PortSpec(name="test", contract=CONTRACT_FRAME, label="独立测试样本"),
     )
-    OUTPUTS = (
+    OUTPUTS = (  # 输出端口
         PortSpec(name="model", contract=CONTRACT_MODEL, label="异常模型"),
         PortSpec(name="scored", contract=CONTRACT_FRAME, label="异常判定"),
         PortSpec(name="metrics", contract=CONTRACT_METRICS, label="测试概况"),
     )
-    REQUIRES_FIT = True
-    SERVING_CHANNEL = "binary"
+    REQUIRES_FIT = True  # 需要训练拟合
+    SERVING_CHANNEL = "binary"  # 推理发布通道
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化通用异常检测模型算子。Args: config。"""
         super().__init__(config)
         self._anomaly = AnomalyModelConfig.model_validate(config.model_dump())
         self._profile: AnomalyProfile | None = None
@@ -97,10 +100,12 @@ class AnomalyModel(OperatorBase):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
+        """声明异常判定输出端口的固定列名。Args: config, inputs。"""
         del config, inputs
         return {"scored": (SCORE_KEY, FLAG_KEY)}
 
     def run(self, inputs: dict[str, object]) -> dict[str, object]:
+        """训练异常检测模型并输出模型产物、测试判定与指标。Args: inputs。"""
         train, test = frame_input(inputs, "train"), frame_input(inputs, "test")
         check_anomaly_pair(
             train, test, ANOMALY_ROW_LIMITS[self._anomaly.algorithm]
@@ -137,6 +142,7 @@ class AnomalyModel(OperatorBase):
         }
 
     def _fit(self, train: Frame) -> None:
+        """基于正常训练样本完成模型拟合与阈值校准。Args: train。"""
         config = self._anomaly
         rows = numeric_matrix(train, train.keys)
         cut = int(len(rows) * (1 - config.calibration_ratio))
@@ -182,6 +188,7 @@ class AnomalyModel(OperatorBase):
         self._estimator = estimator
 
     def predict_rows(self, frame: Frame) -> list[float]:
+        """计算输入样本帧各行的相对异常分数。Args: frame。"""
         profile, estimator = self._profile, self._estimator
         if profile is None or estimator is None:
             raise OperatorError("异常模型尚未训练或本体尚未加载")
@@ -211,9 +218,11 @@ class AnomalyModel(OperatorBase):
         return relative_scores(profile, raw)
 
     def trained_estimator(self) -> object | None:
+        """返回已训练的模型估计器对象。"""
         return self._estimator
 
     def attach_estimator(self, estimator: object) -> None:
+        """挂载并校验已加载的模型估计器对象。Args: estimator。"""
         if self._profile is None:
             raise OperatorError("异常模型缺少冻结校准参数")
         validate_anomaly_estimator(
@@ -224,6 +233,7 @@ class AnomalyModel(OperatorBase):
         self._estimator = estimator
 
     def dump_fitted(self) -> dict[str, Any]:
+        """导出异常检测校准参数。"""
         return (
             {}
             if self._profile is None
@@ -231,6 +241,7 @@ class AnomalyModel(OperatorBase):
         )
 
     def load_fitted(self, params: dict[str, Any]) -> None:
+        """加载并校验异常检测校准参数。Args: params。"""
         profile = _load_profile(params)
         if profile.algorithm != self._anomaly.algorithm:
             raise OperatorError("异常模型参数与算子算法不一致")
@@ -238,9 +249,11 @@ class AnomalyModel(OperatorBase):
 
     @classmethod
     def validate_fitted(cls, params: dict[str, Any]) -> None:
+        """校验异常检测校准参数是否合法。Args: params。"""
         _load_profile(params)
 
     def _metrics(self, scores: list[float]) -> dict[str, float | None]:
+        """汇总测试集异常判定与校准指标。Args: scores。"""
         profile = self._profile
         if profile is None:
             raise OperatorError("异常模型没有校准参数")
@@ -256,6 +269,7 @@ class AnomalyModel(OperatorBase):
         }
 
     def report(self) -> tuple[ReportBlock, ...]:
+        """生成异常检测拟合及测试判定报告块。"""
         profile, scores = self._profile, self._scores
         if profile is None:
             return ()
@@ -286,6 +300,7 @@ class AnomalyModel(OperatorBase):
         )
 
     def _fitted_report(self, profile: AnomalyProfile) -> ReportBlock:
+        """生成正常拟合与校准阶段的报告块。Args: profile。"""
         fitted = fits_block(
             BlockAt(zone="step", title="正常拟合与内部留出校准", port="model"),
             method=self._anomaly.algorithm,
@@ -321,6 +336,7 @@ class AnomalyModel(OperatorBase):
 
 
 def _load_profile(params: dict[str, Any]) -> AnomalyProfile:
+    """解析并校验异常模型校准参数。Args: params。"""
     try:
         return AnomalyProfile.model_validate(params)
     except ValidationError as error:

@@ -24,6 +24,7 @@ const paperBadge = computed(() => {
   return `${size} ${orient}`
 })
 
+/** 快捷插入项定义。 */
 interface QuickNodeDef {
   id: NodeKind
   label: string
@@ -32,6 +33,7 @@ interface QuickNodeDef {
   minWidth: number
 }
 
+// 快捷插入项清单
 const NODE_ITEMS: readonly QuickNodeDef[] = [
   {
     id: 'line',
@@ -95,10 +97,12 @@ const toolbarItems = computed<DtToolbarItem[]>(() => [
   },
 ])
 
+/** 判断工具栏项标识是否为业务节点类型。 @param value 工具栏项标识 */
 function isNodeKind(value: string): value is NodeKind {
   return NODE_ITEMS.some((entry) => entry.id === value)
 }
 
+/** 处理溢出菜单中的快捷插入项选择。 @param item 被选中的工具栏项 */
 function onOverflowSelect(item: DtToolbarItem): void {
   if (item.id === 'pageBreak') emit('insertPageBreak')
   else if (item.id === 'toc') emit('insertToc')

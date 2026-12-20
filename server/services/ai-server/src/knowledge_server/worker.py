@@ -1,11 +1,4 @@
-"""worker 角色的进程装配与关停编排。
-
-⚠ 关停顺序是「停收新活 → drain → 让资源」，**不是启动顺序的逆序**
-（docs/agents/runtime-resilience.md §8）。
-
-⚠ worker **不挂就绪探针也不开 HTTP**：它不接流量，「摘掉它」没有意义，
-能不能干活由队列深度与日志说话。
-"""
+"""提供知识库后台 worker 进程的装配、运行与优雅关停入口。"""
 
 import asyncio
 from collections.abc import Awaitable, Callable
@@ -52,50 +45,42 @@ _logger = get_logger("knowledge.worker")
 
 Wait = Callable[[], Awaitable[None]]
 
-# 收到停止信号后，最多等手上那条活跑完多久。⚠ 比一份文档的解析超时短：
-# 等满一次解析等于让编排器的强杀先到，而那会把这份文档留在 `parsing` 上
-DRAIN_TIMEOUT_S = 30.0
+DRAIN_TIMEOUT_S = 30.0  # 停止信号后等待当前任务收尾的超时（秒）
 
 
 class Consumer(Protocol):
-    """一条消费循环的最小面：跑、停收新活、等手上那条跑完。"""
+    """定义后台消费循环的运行、停收与排空契约。"""
 
-    async def run(self) -> None: ...
+    async def run(self) -> None:
+        """启动消费循环。"""
+        ...
 
-    def stop(self) -> None: ...
+    def stop(self) -> None:
+        """停止接收新任务。"""
+        ...
 
-    async def drain(self, timeout_s: float) -> None: ...
+    async def drain(self, timeout_s: float) -> None:
+        """等待当前处理中任务完成。
+
+        Args: timeout_s。
+        """
+        ...
 
 
 @dataclass(frozen=True)
 class WorkerRuntime:
-    """一次 worker 运行：跑什么、等什么信号。"""
+    """封装单次 worker 运行所需的消费循环、容器与停止信号。"""
 
     consumers: tuple[Consumer, ...]
     container: Container
     wait: Wait
-    # 解析用的进程池。⚠ 只有 worker 角色有它：api 角色一行解析都不跑，
-    # 给它开一个池子等于白占一份内存
-    pool: RecyclingPool | None = None
+    pool: RecyclingPool | None = None  # 文档解析工作池；仅 worker 角色创建
 
 
 def build_runtime(container: Container, wait: Wait) -> WorkerRuntime:
-    """按容器装出这一次要跑的消费循环。
+    """基于容器与停止等待函数装配 worker 运行时。
 
-    ⚠ 消费者是一个显式元组，不靠 import 副作用登记：隐式登记让「这个进程在跑
-    什么」取决于 import 顺序，而顺序在测试里与生产里可以不同。
-
-    ⚠ 解析走**进程池**而不是线程池：解析是纯 CPU 的活，线程池救不了 GIL——
-    池里跑着一份 xlsx 时，整条消费循环连同健康探针一起冻住。
-
-    ⚠ 池子**单工**（`max_workers=1`）：一份文档解到一半吃满内存是常事，
-    并行两份的峰值内存翻倍，而 worker 的内存上限是编排给的。要更快就多起
-    一个 worker 副本——那是队列消费组本来就支持的。
-
-    ⚠ 收的是容器而不是配置：模型目录、嵌入档与队列客户端都是一个进程一份的
-    长生命周期对象，自己再造一份的话，刷新与断路器各算各的。
-
-    Args: container, wait（等停止信号，测试换一个立刻返回的）。
+    Args: container, wait。
     """
     pool = RecyclingPool()
     regular = container.ingest_group()
@@ -118,9 +103,13 @@ def build_runtime(container: Container, wait: Wait) -> WorkerRuntime:
 def _refresh_for_reembedding(
     container: Container,
 ) -> Callable[[], Awaitable[object]]:
-    """每次构建批次核对当前目录。Args: container。"""
+    """创建用于重嵌入批次前确认目录状态的回调。
+
+    Args: container。
+    """
 
     async def refresh() -> object:
+        """确认当前模型目录快照为最新状态。"""
         return await container.catalog.confirm_current()
 
     return refresh
@@ -129,6 +118,10 @@ def _refresh_for_reembedding(
 def _reembedding_consumer(
     container: Container, target: StreamGroup
 ) -> ReembeddingConsumer:
+    """装配文档重嵌入与来源恢复消费者。
+
+    Args: container, target。
+    """
     recovery = SourceVersionRecovery(
         container.database.session,
         container.stream,
@@ -156,13 +149,9 @@ def _reembedding_consumer(
 def _ingest_consumer(
     container: Container, pool: RecyclingPool, target: StreamGroup
 ) -> IngestConsumer:
-    """装出摄取消费者。
+    """装配文档摄取消费者。
 
-    ⚠ 把目录的刷新口子交给管线：`can_embed` 问的是手上那份快照，而这个进程
-    里没有别的地方刷它（api 那一侧有启动钩子与能力面，worker 一个都没有）。
-    不接的话每一份文档都会跳过嵌入走到 ready，而界面上说的是「已接」。
-
-    Args: container, pool。
+    Args: container, pool, target。
     """
     settings = container.settings
     return IngestConsumer(
@@ -194,7 +183,7 @@ def _ingest_consumer(
 
 
 async def run_until_stopped(runtime: WorkerRuntime) -> None:
-    """把消费循环全跑起来，等停止信号，然后按顺序收摊。
+    """启动全部消费循环并在收到停止信号后优雅关停。
 
     Args: runtime。
     """
@@ -212,10 +201,7 @@ async def run_until_stopped(runtime: WorkerRuntime) -> None:
 async def _shutdown(
     runtime: WorkerRuntime, tasks: list[asyncio.Task[None]]
 ) -> None:
-    """停收新活 → drain → 收资源。
-
-    ⚠ 先 `stop()` 再 drain：反过来的话，drain 期间还在不停地取新消息，
-    而那条循环永远排不空。
+    """停止接收新任务、等待排空并释放运行时资源。
 
     Args: runtime, tasks。
     """
@@ -228,8 +214,6 @@ async def _shutdown(
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
     if runtime.pool is not None:
-        # ⚠ 不等在跑的那一个：drain 已经等过一轮了，再等下去只会让编排器的
-        # 强杀先到
         runtime.pool.close()
     await close_embedding(runtime.container.embedder)
     await close_reranker(runtime.container.reranker)
@@ -240,7 +224,7 @@ async def _shutdown(
 
 
 async def run_worker(settings: Settings) -> None:
-    """worker 角色的入口。
+    """初始化日志与依赖并启动 worker 主循环。
 
     Args: settings。
     """
@@ -253,10 +237,7 @@ async def run_worker(settings: Settings) -> None:
     )
     container = build_container(settings)
     if container.previewer is not None:
-        # ⚠ 开关开着却缺可执行文件要在接队列前失败，不能让每份 DOCX 都静默降级
         await container.previewer.probe()
-    # ⚠ 读事实排在装配之前：消费者在装配那一刻就要知道向量列是多少维，
-    # 之后再读的话它手上那份索引比的仍是配置值
     await read_schema_facts(
         container.database,
         container.schema,

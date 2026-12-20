@@ -1,7 +1,4 @@
-"""表格解码器：xlsx / xlsm / csv 摊成表头加数据行。
-
-解析本身在 `perception/tables.py`，这里只把它接到注册表的形状上。
-"""
+"""提供表格类文件（xlsx / xlsm / csv）的输入解码器。"""
 
 from dataclasses import dataclass
 
@@ -16,25 +13,25 @@ from ai_assistant.apps.chat.services.perception.tables import (
 
 @dataclass(frozen=True)
 class TableDecoder:
-    """点表这一路。现场拿到的表十有八九是 xlsx 或 csv。"""
+    """将表格文件内容解码为文本表示。"""
 
     @property
     def name(self) -> str:
-        """这一路解码器在注册表里的名字。"""
+        """返回解码器注册名称。"""
         return "table"
 
     @property
     def suffixes(self) -> tuple[str, ...]:
-        """认哪些后缀。⚠ 与 `tables.py` 共用同一份，不另抄。"""
+        """返回受支持的表格文件后缀列表。"""
         return TABLE_SUFFIXES
 
     @property
     def media_types(self) -> tuple[str, ...]:
-        """按后缀判就够了：表格类的 media type 各家浏览器给的都不一样。"""
+        """返回受支持的媒体类型列表。"""
         return ()
 
     def decode(self, raw: bytes, filename: str) -> Decoded:
-        """读成一段竖线表。
+        """将表格文件字节解码为文本内容对象。
 
         Args: raw, filename。
         """

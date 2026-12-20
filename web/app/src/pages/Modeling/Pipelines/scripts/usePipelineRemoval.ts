@@ -6,6 +6,11 @@ import { deleteModelingPipeline } from '@/api/modeling'
 import { useWorkspace } from '@/features/workspace/context'
 import { useModelingDeletion } from '../../scripts/useModelingDeletion'
 
+/**
+ * 创建带保存锁与工作区标签清理的工作流删除操作。
+ * @param isSaving 与外层共享的保存中状态引用
+ * @param onDone 删除完成后的刷新回调
+ */
 export function usePipelineRemoval(isSaving: Ref<boolean>, onDone: () => void) {
   const toast = useToast()
   const workspace = useWorkspace()

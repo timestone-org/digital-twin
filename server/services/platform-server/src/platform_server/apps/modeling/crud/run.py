@@ -18,21 +18,23 @@ from platform_server.apps.modeling.models import (
 )
 from platform_server.apps.modeling.protocols import ACTIVE_RUN_STATUSES
 
-# 运行列表按发起时间倒序，同刻按 id 定序
+# 运行列表按发起时间倒序的默认排序。
 NEWEST_FIRST = (ModelingRun.created_at.desc(), ModelingRun.id.desc())
-# 节点明细按拓扑序
+# 节点明细按拓扑序号升序排列。
 BY_ORDINAL = (ModelingNodeRun.ordinal.asc(),)
 
 
 class RunCrud(CrudBase[ModelingRun]):
-    """`modeling_runs` 的数据访问。"""
+    """运行记录的数据访问。"""
 
     def __init__(self) -> None:
+        """初始化运行记录数据访问器。"""
         super().__init__(ModelingRun)
 
     async def pending_dispatch(
         self, session: AsyncSession, now: datetime
     ) -> ModelingRun | None:
+        """认领一条待派发或待取消的运行记录。Args: session, now。"""
         return await session.scalar(
             select(ModelingRun)
             .where(
@@ -56,6 +58,7 @@ class RunCrud(CrudBase[ModelingRun]):
     async def get_for_update(
         self, session: AsyncSession, identity: uuid.UUID
     ) -> ModelingRun | None:
+        """读取并锁定指定运行记录。Args: session, identity。"""
         return await session.get(
             ModelingRun,
             identity,
@@ -66,10 +69,7 @@ class RunCrud(CrudBase[ModelingRun]):
     async def list_for_update(
         self, session: AsyncSession, run_ids: list[uuid.UUID]
     ) -> list[ModelingRun]:
-        """按 id 批量加行锁重读运行，按主键定序并跳过被锁行。
-
-        Args: session, run_ids。
-        """
+        """批量读取并锁定指定运行记录。Args: session, run_ids。"""
         if not run_ids:
             return []
         rows = await session.execute(
@@ -84,12 +84,7 @@ class RunCrud(CrudBase[ModelingRun]):
     async def add_active(
         self, session: AsyncSession, run: ModelingRun
     ) -> ModelingRun:
-        """插一条在途运行；同一条流水线已有在途的即 409。
-
-        ⚠ 冲突是**数据库**判的（那条部分唯一索引），不是先查再插：先查再插在
-        并发下会同时通过（docs/MODELING_DESIGN.md D17）。
-        Args: session, run。
-        """
+        """新增在途运行记录，若已有在途运行则冲突失败。Args: session, run。"""
         self.add(session, run)
         try:
             await session.flush()
@@ -102,10 +97,7 @@ class RunCrud(CrudBase[ModelingRun]):
     async def active_of(
         self, session: AsyncSession, pipeline_id: uuid.UUID
     ) -> ModelingRun | None:
-        """一条流水线当前在途的那次运行。
-
-        Args: session, pipeline_id。
-        """
+        """查询流水线当前在途的运行记录。Args: session, pipeline_id。"""
         rows = await session.execute(
             select(ModelingRun).where(
                 ModelingRun.pipeline_id == pipeline_id,
@@ -117,6 +109,7 @@ class RunCrud(CrudBase[ModelingRun]):
     async def pending_publication_of(
         self, session: AsyncSession, pipeline_id: uuid.UUID
     ) -> ModelingRun | None:
+        """查询流水线最新的待发布运行记录。Args: session, pipeline_id。"""
         return await session.scalar(
             select(ModelingRun)
             .where(
@@ -130,10 +123,8 @@ class RunCrud(CrudBase[ModelingRun]):
     async def stale_ids(
         self, session: AsyncSession, *, before: datetime, limit: int
     ) -> list[uuid.UUID]:
-        """心跳陈旧、状态却还是在途的那些运行。
+        """查询心跳超时且仍处于在途状态的运行标识。
 
-        ⚠ 它们是「执行者跑飞了」的唯一线索：不落终态的话，那条部分唯一索引会
-        把这条流水线永久锁在「已有运行在途」上（§6.1 的 D17 补充）。
         Args: session, before, limit。
         """
         rows = await session.execute(
@@ -157,15 +148,8 @@ class RunCrud(CrudBase[ModelingRun]):
         exclude: frozenset[uuid.UUID],
         leftover_reasons: frozenset[str],
     ) -> list[uuid.UUID]:
-        """一条流水线里排在最近 `keep` 次之外、还有东西可收敛的运行 id。
+        """查询超出保留数量且仍需收敛的运行标识。
 
-        ⚠ 已发布过模型版本的运行**既不入名单、也不占 `keep` 名额**：让它们参与
-        计数只会把还想留着的那 20 次实验提前挤出去（§6.5）。
-        ⚠ 排序带第二个键：同一时刻建的两条运行不定序时，分页边界会来回抖。
-        ⚠ 明细已清的运行要先占住 `keep` 名额、取完名单才滤掉：滤在前面的话，
-        在途或没留下明细的新运行不占名额，收敛范围就变了。
-        ⚠ 没有明细不等于已收敛：字节写进存储、节点行没落上就断掉的运行同样没有
-        明细，它们靠失败原因 `leftover_reasons` 留在名单里。
         Args: session, pipeline_id, keep, exclude, leftover_reasons。
         """
         statement = select(ModelingRun.id, ModelingRun.error_text).where(
@@ -198,10 +182,8 @@ class RunCrud(CrudBase[ModelingRun]):
         before: datetime,
         limit: int,
     ) -> list[uuid.UUID]:
-        """过了保留期的运行 id。已发布过的与仍在途的一律跳过。
+        """查询已过保留期且未发布、非在途的运行标识。
 
-        ⚠ 已发布与否在库里判（反连接），不把全部已发布 id 拉回进程再绑成
-        `NOT IN`：那份清单随版本数无界增长，绑定参数个数也跟着涨。
         Args: session, before, limit。
         """
         statement = select(ModelingRun.id).where(
@@ -223,7 +205,10 @@ class RunCrud(CrudBase[ModelingRun]):
         exclude: frozenset[uuid.UUID],
         limit: int,
     ) -> list[uuid.UUID]:
-        """过了保留期且仍有节点明细的已封存非在途运行，保留运行行只收明细与临时产物。"""
+        """查询已过保留期且仍保留节点明细的运行标识。
+
+        Args: session, before, exclude, limit。
+        """
         statement = select(ModelingRun.id).where(
             ModelingRun.created_at < before,
             ModelingRun.status.not_in(ACTIVE_RUN_STATUSES),
@@ -243,10 +228,7 @@ class RunCrud(CrudBase[ModelingRun]):
     async def delete_by_ids(
         self, session: AsyncSession, run_ids: list[uuid.UUID]
     ) -> int:
-        """按 id 批量删运行，回真实删掉的行数。空清单不发 SQL。
-
-        Args: session, run_ids。
-        """
+        """按标识批量删除运行记录并返回删除数量。Args: session, run_ids。"""
         if not run_ids:
             return 0
         result = await session.execute(
@@ -256,26 +238,21 @@ class RunCrud(CrudBase[ModelingRun]):
 
     @staticmethod
     def touch(run: ModelingRun) -> None:
-        """记一次心跳。执行者每跑完一个节点调一次。
-
-        Args: run。
-        """
+        """更新运行的最新心跳时间。Args: run。"""
         run.heartbeat_at = datetime.now(UTC)
 
 
 class NodeRunCrud(CrudBase[ModelingNodeRun]):
-    """`modeling_node_runs` 的数据访问。"""
+    """节点执行记录的数据访问。"""
 
     def __init__(self) -> None:
+        """初始化节点执行记录数据访问器。"""
         super().__init__(ModelingNodeRun)
 
     async def list_by_run(
         self, session: AsyncSession, run_id: uuid.UUID
     ) -> list[ModelingNodeRun]:
-        """一次运行的全部节点记录，按拓扑序。
-
-        Args: session, run_id。
-        """
+        """按拓扑顺序查询运行的全部节点记录。Args: session, run_id。"""
         rows = await session.execute(
             select(ModelingNodeRun)
             .where(ModelingNodeRun.run_id == run_id)
@@ -286,10 +263,7 @@ class NodeRunCrud(CrudBase[ModelingNodeRun]):
     async def get_node(
         self, session: AsyncSession, *, run_id: uuid.UUID, node_id: str
     ) -> ModelingNodeRun | None:
-        """一次运行里某个节点的记录。
-
-        Args: session, run_id, node_id。
-        """
+        """查询运行中指定节点的执行记录。Args: session, run_id, node_id。"""
         rows = await session.execute(
             select(ModelingNodeRun).where(
                 ModelingNodeRun.run_id == run_id,
@@ -301,7 +275,7 @@ class NodeRunCrud(CrudBase[ModelingNodeRun]):
     async def list_operator_results(
         self, session: AsyncSession, run_id: uuid.UUID
     ) -> list[ModelingNodeRun]:
-        """用一条查询读取摘要所需的节点记录。Args: session, run_id。"""
+        """查询运行摘要所需的节点结果记录。Args: session, run_id。"""
         rows = await session.execute(
             select(ModelingNodeRun)
             .where(ModelingNodeRun.run_id == run_id)
@@ -326,10 +300,7 @@ class NodeRunCrud(CrudBase[ModelingNodeRun]):
     async def delete_by_run(
         self, session: AsyncSession, run_id: uuid.UUID
     ) -> int:
-        """清掉一次运行的全部节点记录，回删了几条。
-
-        Args: session, run_id。
-        """
+        """删除指定运行的全部节点记录并返回删除数量。Args: session, run_id。"""
         result = await session.execute(
             delete(ModelingNodeRun).where(ModelingNodeRun.run_id == run_id)
         )
@@ -338,10 +309,7 @@ class NodeRunCrud(CrudBase[ModelingNodeRun]):
     async def delete_by_runs(
         self, session: AsyncSession, run_ids: list[uuid.UUID]
     ) -> int:
-        """按运行 id 批量清掉节点记录，回删了几条。
-
-        Args: session, run_ids。
-        """
+        """批量删除多条运行的节点记录并返回删除数量。Args: session, run_ids。"""
         if not run_ids:
             return 0
         result = await session.execute(

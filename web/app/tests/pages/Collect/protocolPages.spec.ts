@@ -25,6 +25,7 @@ vi.mock('@/composables/useRealtimeChannel', () => ({
   useRealtimeChannel: () => ({ isConnected: ref(false), subscribe }),
 }))
 
+// 各采集协议页面的路由、标题与示例端点配置
 const CASES = [
   {
     protocol: 'opcua',
@@ -57,6 +58,11 @@ const CASES = [
   endpoint: string
 }[]
 
+/**
+ * 构造测试用数据源对象。
+ * @param protocol 数据源协议类型
+ * @param id 数据源标识
+ */
 function source(
   protocol: CollectProtocol,
   id: string = protocol,
@@ -96,6 +102,11 @@ function source(
   }
 }
 
+/**
+ * 包装数据源分页响应对象。
+ * @param items 当前页数据源列表
+ * @param total 匹配总数
+ */
 function page(
   items: CollectSource[],
   total = items.length,
@@ -103,6 +114,10 @@ function page(
   return { items, total, page: 1, size: 100 }
 }
 
+/**
+ * 设置当前登录操作员与权限列表。
+ * @param permissions 赋予用户的权限标识列表
+ */
 function signIn(
   permissions = ['collect:view', 'collect:manage', 'collect:operate'],
 ): void {
@@ -131,6 +146,10 @@ function signIn(
   }
 }
 
+/**
+ * 按指定路由挂载协议采集页面并等待初始化完成。
+ * @param path 初始路由地址
+ */
 async function render(path: string) {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -155,6 +174,11 @@ async function render(path: string) {
   return { wrapper, router }
 }
 
+/**
+ * 点击页面中文本完全匹配的按钮并等待渲染刷新。
+ * @param wrapper 已挂载的页面包装器
+ * @param text 目标按钮文本
+ */
 async function click(wrapper: VueWrapper, text: string): Promise<void> {
   const button = wrapper.findAll('button').find((one) => one.text() === text)
   if (button === undefined) throw new Error(`没有按钮 ${text}`)
@@ -162,6 +186,7 @@ async function click(wrapper: VueWrapper, text: string): Promise<void> {
   await flushPromises()
 }
 
+/** 创建可由外部手动兑现的延迟 Promise 句柄。 */
 function deferred<T>() {
   let resolve: ((value: T) => void) | undefined
   const promise = new Promise<T>((done) => {
@@ -209,7 +234,9 @@ afterEach(() => {
   localStorage.clear()
 })
 
+/** 协议页面路由隔离、证书入口、助手挂载与协议专属能力。 */
 describe('协议页面隔离', () => {
+  /** 验证仅 OPC UA 协议且具备管理权限时展示客户端证书入口。 */
   it.each(CASES)(
     '$title 按协议和管理权限显示客户端证书入口',
     async ({ protocol, path }) => {
@@ -222,6 +249,7 @@ describe('协议页面隔离', () => {
     },
   )
 
+  /** 验证启用加密源缺少证书时打开证书创建入口并等待用户确认。 */
   it('连接已停用的加密源缺少证书时直接打开创建入口并等待用户操作', async () => {
     const disabled = {
       ...source('opcua'),
@@ -249,6 +277,7 @@ describe('协议页面隔离', () => {
     expect(issue).not.toHaveBeenCalled()
   })
 
+  /** 验证无数据源时仍可从顶栏手动创建客户端证书。 */
   it('未配置任何数据源时仍可在顶栏手动创建证书', async () => {
     vi.mocked(collect.listSources).mockResolvedValue(page([]))
     const read = vi
@@ -262,6 +291,7 @@ describe('协议页面隔离', () => {
     expect(wrapper.text()).not.toContain('下载 DER 证书')
   })
 
+  /** 验证具备权限时可从各协议页进入只读助手工作面。 */
   it.each(CASES)(
     '$title 从当前协议进入只读助手',
     async ({ path, protocol }) => {
@@ -288,6 +318,7 @@ describe('协议页面隔离', () => {
     },
   )
 
+  /** 验证无助手权限时不挂载助手工作面。 */
   it('无助手权限的采集账号不会挂载助手工作面', async () => {
     signIn(['collect:view'])
     const { wrapper } = await render('/collect/opcua')
@@ -297,6 +328,7 @@ describe('协议页面隔离', () => {
     expect(activeSurface()?.kind).not.toBe('collect-source')
   })
 
+  /** 验证带尾斜杠或不同大小写的路径仍加载对应协议数据源。 */
   it.each(
     CASES.flatMap((one) => [
       { ...one, path: `${one.path}/` },
@@ -324,6 +356,7 @@ describe('协议页面隔离', () => {
     )
   })
 
+  /** 验证各协议页仅查询本协议数据源并展示对应功能入口。 */
   it.each(CASES)(
     '$title 只查询本协议并显示对应点位功能',
     async ({ protocol, path, title }) => {
@@ -360,6 +393,7 @@ describe('协议页面隔离', () => {
     },
   )
 
+  /** 验证新建表单锁定当前协议并应用安全默认值。 */
   it.each(CASES)(
     '$title 的新建表单固定协议并保留安全默认值',
     async ({ protocol, path, endpoint }) => {
@@ -368,8 +402,8 @@ describe('协议页面隔离', () => {
         .mockResolvedValue(source(protocol))
       const { wrapper } = await render(path)
       await click(wrapper, '新增数据源')
+      /** 获取当前打开的对话框包装器。 */
       const dialog = () => wrapper.get('[role="dialog"]')
-      // 协议由页面定死，表单里只读展示、没有可切换的下拉
       expect(dialog().text()).toContain(`协议：${protocolLabel(protocol)}`)
       await dialog().get('input[placeholder^="如："]').setValue('新数据源')
       await dialog()
@@ -401,6 +435,7 @@ describe('协议页面隔离', () => {
     },
   )
 
+  /** 验证各协议页空态展示对应的单一创建引导。 */
   it.each(CASES)(
     '$title 的空态只展示单一引导页并创建当前协议的数据源',
     async ({ path, title }) => {
@@ -417,6 +452,7 @@ describe('协议页面隔离', () => {
     },
   )
 
+  /** 验证只读账号在各协议页均隐藏写操作入口。 */
   it.each(CASES)(
     '$title 的只读账号没有新增、编辑和 JSON 导入入口',
     async ({ path }) => {
@@ -430,6 +466,7 @@ describe('协议页面隔离', () => {
     },
   )
 
+  /** 验证查找、翻页与定时刷新保持当前协议筛选条件。 */
   it('查找、翻页和周期刷新都保留协议条件', async () => {
     vi.mocked(collect.listSources).mockResolvedValue(
       page([source('http')], 101),
@@ -452,6 +489,7 @@ describe('协议页面隔离', () => {
     )
   })
 
+  /** 验证切换协议页时重置筛选、关闭弹窗并退订旧订阅。 */
   it('切换协议页清空筛选、关闭原表单并退订原数据源', async () => {
     const { wrapper, router } = await render('/collect/opcua')
     const unsubscribe = subscribe.mock.results[0]?.value
@@ -476,7 +514,9 @@ describe('协议页面隔离', () => {
   })
 })
 
+/** 数据源链接定位、旧路径重定向、竞态防护与轮询稳定性。 */
 describe('选中源与链接', () => {
+  /** 验证旧地址中的非 OPC UA 数据源自动跳转至对应协议页面。 */
   it.each([
     ['http', '/collect/http'],
     ['modbus_tcp', '/collect/modbus-tcp'],
@@ -502,6 +542,7 @@ describe('选中源与链接', () => {
     },
   )
 
+  /** 验证链接指向其他分页的同协议数据源时保留选中状态。 */
   it('链接指向本协议的其他分页数据源时保留选择', async () => {
     vi.mocked(collect.getSource).mockResolvedValue(source('http', 'offpage'))
     const { wrapper, router } = await render('/collect/http?source=offpage')
@@ -511,11 +552,13 @@ describe('选中源与链接', () => {
     expect(router.currentRoute.value.query.source).toBe('offpage')
   })
 
+  /** 验证指向已删除数据源的链接回落至首个可用源。 */
   it('已删除的链接回落到当前协议第一个数据源', async () => {
     const { router } = await render('/collect/http?source=gone')
     expect(router.currentRoute.value.query.source).toBe('http')
   })
 
+  /** 验证数据源详情失败时保留链接并支持重试。 */
   it('源详情读取失败保留链接并显示重试入口', async () => {
     vi.mocked(collect.getSource).mockRejectedValue(new Error('暂时不可用'))
     const { wrapper, router } = await render('/collect/http?source=offpage')
@@ -528,6 +571,7 @@ describe('选中源与链接', () => {
     )
   })
 
+  /** 验证切页前发起的慢响应不会覆盖新页面状态。 */
   it('切页前发出的慢请求返回后不能污染新页面或改写地址', async () => {
     const slow = deferred<Page<CollectSource>>()
     vi.mocked(collect.listSources).mockImplementationOnce(() => slow.promise)
@@ -543,6 +587,7 @@ describe('选中源与链接', () => {
     )
   })
 
+  /** 验证同页并发查询仅采用最后一次请求结果。 */
   it('同页快速查询只应用最后一次结果', async () => {
     const { wrapper } = await render('/collect/http')
     const slow = deferred<Page<CollectSource>>()
@@ -562,6 +607,7 @@ describe('选中源与链接', () => {
     expect(wrapper.find('main aside').text()).not.toContain('old 数据源')
   })
 
+  /** 验证轮询刷新不会关闭批量导入弹窗或清空已选文件。 */
   it('批量导入弹窗已选 CSV 后，数据源周期轮询不关闭窗口也不清空已选文件', async () => {
     const { wrapper } = await render('/collect/opcua')
     await click(wrapper, '批量导入')

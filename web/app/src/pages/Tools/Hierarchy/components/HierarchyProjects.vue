@@ -32,11 +32,12 @@ const emptyState = computed(() =>
 )
 const emit = defineEmits<{ open: [id: string] }>()
 const view = useViewMode('hierarchy-projects', 'card')
+// 视图切换选项
 const VIEW_OPTIONS: readonly DtSegmentedOption[] = [
   { value: 'table', label: '表格视图', icon: 'table', iconOnly: true },
   { value: 'card', label: '卡片视图', icon: 'layout-grid', iconOnly: true },
 ]
-const PAGE_SIZE = 20
+const PAGE_SIZE = 20 // 每页项目数量
 const pagination = computed(() => {
   const { page, total } = props.projects
   if (page.value === 1 && total.value <= PAGE_SIZE) return null
@@ -47,6 +48,7 @@ const pagination = computed(() => {
     sizeOptions: [PAGE_SIZE],
   }
 })
+// 项目表格列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'title', label: '项目', card: 'title' },
   { key: 'node_count', label: '计量节点', card: 'meta', width: '4.5rem' },

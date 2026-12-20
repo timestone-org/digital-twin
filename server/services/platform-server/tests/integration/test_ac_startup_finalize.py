@@ -1,8 +1,4 @@
-"""批次收尾打真实 Postgres：原子切换、失败隔离、人工排除与清理。
-
-⚠ 绝不先删后算：一片失败时上一批次必须一动不动地继续服务，页面看到的是完整
-的旧数据而不是半份新数据。
-"""
+"""验证批次收尾时的原子切换、失败隔离、排除计数、批次清理与发布契约。"""
 
 import logging
 import uuid
@@ -63,37 +59,36 @@ from platform_server.apps.hvac.startups import (
 
 
 class RecordingStream(Protocol):
-    """conftest 的 `stream` fixture 形状。
-
-    ⚠ 不从 `tests.conftest` 导入：`tests` 这个包名在 workspace 里被每个服务各
-    占一份，跨服务解析到谁全看 sys.path 顺序。
-    """
+    """描述消息流记录替身的协议接口。"""
 
     entries: list[StreamEntry]
 
 
-RULES = ExtractionRules()
-SERIAL = "K11"
-SOURCE_OBJECT = "KTStartData_K11"
-# 抽取区间：1 月与 2 月两片
-WINDOW = TimeWindow(
+RULES = ExtractionRules()  # 默认抽取规则
+SERIAL = "K11"  # 测试空调序列号前缀
+SOURCE_OBJECT = "KTStartData_K11"  # 测试源表名
+WINDOW = TimeWindow(  # 跨月测试抽取时间窗
     start=datetime(2026, 1, 1, tzinfo=UTC), end=datetime(2026, 3, 1, tzinfo=UTC)
 )
-# 跨月的那次开机：1 月 31 日 23:40 起机，2 月 1 日 00:10 达标
-STARTED_AT = datetime(2026, 1, 31, 23, 40, tzinfo=UTC)
-COMPLIED_AT = datetime(2026, 2, 1, 0, 10, tzinfo=UTC)
+STARTED_AT = datetime(2026, 1, 31, 23, 40, tzinfo=UTC)  # 跨月示例开机时刻
+COMPLIED_AT = datetime(2026, 2, 1, 0, 10, tzinfo=UTC)  # 跨月示例达标时刻
 
 
 class StubReader(AcSourceReader):
     """替掉取数的读取面，其余装配照旧。"""
 
     def __init__(self, rows: Sequence[SourceRow]) -> None:
+        """初始化内存源数据读取替身。
+
+        Args: rows。
+        """
         self.rows = list(rows)
         self.windows: list[tuple[datetime, datetime]] = []
         self.asked: list[tuple[str, int, int]] = []
 
     @property
     def timezone(self) -> str:
+        """返回数据源所属时区名称。"""
         return "Asia/Shanghai"
 
     async def fetch_samples(
@@ -104,6 +99,10 @@ class StubReader(AcSourceReader):
         window: TimeWindow,
         row_limit: int,
     ) -> list[SourceRow]:
+        """按时间窗筛选并返回预设源数据行。
+
+        Args: source_object, columns, window, row_limit。
+        """
         self.asked.append((source_object, len(columns), row_limit))
         self.windows.append((window.start, window.end))
         return [row for row in self.rows if window.start <= row.ts < window.end]
@@ -188,7 +187,10 @@ def context_for(rows: Sequence[SourceRow]) -> ExtractionContext:
 async def test_a_batch_becomes_current_only_after_every_shard_is_done(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """还没跑完就切换，页面会看到半份数据——那比看到旧数据危险得多。"""
+    """验证所有分片完成后批次才会晋升为当前批次。
+
+    Args: db_session, worker_sessions。
+    """
     room_id = await make_room(db_session, "半份")
     plan = await request_rebuild(
         db_session,
@@ -215,7 +217,10 @@ async def test_a_batch_becomes_current_only_after_every_shard_is_done(
 async def test_finalizing_twice_does_not_redo_the_swap(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """两个 worker 同时跑完最后两片时，收尾只能生效一次。"""
+    """验证重复触发收尾操作仅首次生效。
+
+    Args: db_session, worker_sessions。
+    """
     room_id = await make_room(db_session, "并发收尾")
     plan = await request_rebuild(
         db_session,
@@ -234,7 +239,10 @@ async def test_finalizing_twice_does_not_redo_the_swap(
 async def test_a_failed_shard_leaves_the_previous_batch_serving(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """⚠ 一片失败只让新批次判失败，上一批次一动不动，页面照常显示完整数据。"""
+    """验证新批次存在失败分片时保留原当前批次继续服务。
+
+    Args: db_session, worker_sessions。
+    """
     room_id = await make_room(db_session, "失败")
     first = await request_rebuild(
         db_session,
@@ -284,7 +292,10 @@ async def _shard_of(
 async def test_unmatched_exclusions_are_counted_on_the_batch(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """⚠ 对不上的人工排除必须报出来，否则人工判断会静默地烂掉。"""
+    """验证批次收尾时会统计未能匹配到事件的人工排除数量。
+
+    Args: db_session, worker_sessions。
+    """
     room_id = await make_room(db_session, "排除计数")
     db_session.add(
         AcStartupExclusion(
@@ -321,7 +332,10 @@ async def test_unmatched_exclusions_are_counted_on_the_batch(
 async def test_finalizing_keeps_only_the_three_newest_batches(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """每个房间保留最近三个批次，更老的在收尾时一并清理。"""
+    """验证批次收尾后仅保留最近的三个批次。
+
+    Args: db_session, worker_sessions。
+    """
     room_id = await make_room(db_session, "保留")
     context = context_for(crossing_rows())
     batch_ids: list[uuid.UUID] = []
@@ -333,7 +347,6 @@ async def test_finalizing_keeps_only_the_three_newest_batches(
             rules=RULES,
             timezone="Asia/Shanghai",
         )
-        # ⚠ now() 取的是事务开始时刻，同一个事务里建的批次时间会一模一样
         plan.batch.created_at = datetime(2026, 5, 1, tzinfo=UTC) + timedelta(
             days=index
         )
@@ -350,7 +363,10 @@ async def test_finalizing_keeps_only_the_three_newest_batches(
 async def test_late_delivery_skips_work_but_preserves_the_completed_shard(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """终态批次的重复投递不改已完成的分片。"""
+    """验证终态批次收到重复投递时会跳过并保留已完成分片状态。
+
+    Args: db_session, worker_sessions。
+    """
     room_id = await make_room(db_session, "迟到")
     plan = await request_rebuild(
         db_session,
@@ -375,7 +391,10 @@ async def test_late_delivery_skips_work_but_preserves_the_completed_shard(
 async def test_a_message_for_a_vanished_batch_reports_itself_orphaned(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """批次被清理掉之后没有可落状态的地方，只能报出来而不是假装跑完了。"""
+    """验证批次已不存在时消费分片返回孤儿状态。
+
+    Args: db_session, worker_sessions。
+    """
     room_id = await make_room(db_session, "无主")
     context = context_for(crossing_rows())
     ghost = ShardMessage(
@@ -392,7 +411,10 @@ async def test_a_message_for_a_vanished_batch_reports_itself_orphaned(
 async def test_a_room_with_no_bound_units_yields_no_episodes(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """没有一台空调绑了数据源时，这一片一分钟数据都读不到。"""
+    """验证无绑定空调的房间执行分片后标记已抽取且事件数为零。
+
+    Args: db_session, worker_sessions。
+    """
     workshop = Workshop(name=f"空房车间{uuid.uuid4().hex[:8]}")
     db_session.add(workshop)
     await db_session.flush()
@@ -408,7 +430,6 @@ async def test_a_room_with_no_bound_units_yields_no_episodes(
     )
     context = context_for(crossing_rows())
     run = await run_shard(worker_sessions, context, plan.messages[0])
-    # 读不到数据是「跑完了但一条没有」，不是跳过：这一片确实跑过
     assert run.outcome == SHARD_RUN_EXTRACTED
     assert run.episode_count == 0
 
@@ -416,7 +437,10 @@ async def test_a_room_with_no_bound_units_yields_no_episodes(
 async def test_a_unit_without_limits_still_reports_its_frames(
     db_session: AsyncSession,
 ) -> None:
-    """没配达标范围的空调不拖着房间：帧照出，只是永远算达标。"""
+    """验证未配置达标范围的空调仍正常加载且达标范围为空字典。
+
+    Args: db_session。
+    """
     workshop = Workshop(name=f"无范围车间{uuid.uuid4().hex[:8]}")
     db_session.add(workshop)
     await db_session.flush()
@@ -441,7 +465,10 @@ async def test_a_unit_without_limits_still_reports_its_frames(
 async def test_a_failed_shard_records_its_reason(
     db_session: AsyncSession,
 ) -> None:
-    """失败原因要落库给人看，只留日志的话页面上什么都看不到。"""
+    """验证标记分片失败时持久化记录失败原因。
+
+    Args: db_session。
+    """
     room_id = await make_room(db_session, "失败原因")
     plan = await request_rebuild(
         db_session,
@@ -462,7 +489,10 @@ async def test_a_failed_shard_records_its_reason(
 async def test_a_very_long_failure_reason_is_trimmed(
     db_session: AsyncSession,
 ) -> None:
-    """原因超长时截断，否则会撞上分片表的 CHECK 而把失败本身也弄丢。"""
+    """验证超长分片失败原因会被截断至最大长度限制。
+
+    Args: db_session。
+    """
     room_id = await make_room(db_session, "超长原因")
     plan = await request_rebuild(
         db_session,
@@ -485,7 +515,10 @@ async def test_a_configuration_change_is_not_logged_as_a_shard_failure(
     caplog: pytest.LogCaptureFixture,
     worker_sessions: MakerSessions,
 ) -> None:
-    """⚠ 抽取期间改了配置是人的操作，不能在日志里记成「有分片失败」的 ERROR。"""
+    """验证因配置变更导致批次失败时记录配置变更事件而非分片失败日志。
+
+    Args: db_session, caplog, worker_sessions。
+    """
     room_id = await make_room(db_session, "改配置")
     plan = await request_rebuild(
         db_session,
@@ -514,7 +547,10 @@ async def test_a_configuration_change_is_not_logged_as_a_shard_failure(
 async def test_a_fetch_that_hits_the_row_limit_fails_the_shard(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """⚠ 取数撞上行数上限说明尾部被截掉了，不能悄悄把这一片记成跑完。"""
+    """验证取数触及行数上限时分片执行抛出异常。
+
+    Args: db_session, worker_sessions。
+    """
     room_id = await make_room(db_session, "截断")
     plan = await request_rebuild(
         db_session,
@@ -533,7 +569,10 @@ async def test_a_fetch_that_hits_the_row_limit_fails_the_shard(
 async def test_an_empty_failure_reason_still_records_the_failure(
     db_session: AsyncSession,
 ) -> None:
-    """⚠ 空原因会撞上分片表的 CHECK，失败本身落不了库，批次就永远停在跑中。"""
+    """验证传入空失败原因时仍将分片置为失败并写入默认原因。
+
+    Args: db_session。
+    """
     room_id = await make_room(db_session, "空原因")
     plan = await request_rebuild(
         db_session,
@@ -554,8 +593,10 @@ async def test_an_empty_failure_reason_still_records_the_failure(
 async def test_an_empty_window_is_rejected_before_a_batch_exists(
     db_session: AsyncSession,
 ) -> None:
-    """⚠ 零片的批次收尾时「全跑完了」当场成立，会带着 0 条事件切成当前批次，
-    把这个房间的数据从页面上抹掉。空区间必须在建批次之前就拒掉。"""
+    """验证空时间窗重建请求在创建批次前被拒绝。
+
+    Args: db_session。
+    """
     room_id = await make_room(db_session, "空区间")
     empty = TimeWindow(start=WINDOW.start, end=WINDOW.start)
     with pytest.raises(TimeRangeInvalid):
@@ -571,7 +612,10 @@ async def test_an_empty_window_is_rejected_before_a_batch_exists(
 async def test_publishing_a_plan_puts_every_shard_on_the_stream(
     db_session: AsyncSession, stream: object
 ) -> None:
-    """入队要把每一片都投出去，少一片就少跑一个月。"""
+    """验证发布重建计划时将全部待跑分片及追踪上下文投递到消息流。
+
+    Args: db_session, stream。
+    """
     room_id = await make_room(db_session, "投递")
     plan = await request_rebuild(
         db_session,

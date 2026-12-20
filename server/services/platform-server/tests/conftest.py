@@ -1,4 +1,4 @@
-"""真实 PostgreSQL 上的隔离夹具与边缘签名身份头。"""
+"""平台服务测试共用的数据库隔离夹具与签名身份头工具。"""
 
 import os
 import socket
@@ -107,14 +107,8 @@ from platform_server.container import (
 from platform_server.deps import get_session, get_stream
 from platform_server.settings import Settings
 
-# 与 auth-server 的 AUTH_EDGE_PERMISSION_TTL_S 同量级，用例不依赖它的确切取值。
-# ⚠ 别往下调：身份头在夹具里签一次给整条用例用，CPU 受限的容器里从签发到发请求
-# 撑过这个数就是一片 40100，且每轮红的是不同的几条——看着像认证坏了，其实是慢。
-# 测过期的用例显式传 `lifetime_s=-1`，不吃这个默认值。
-HEADER_TTL_S = 300
-# ⚠ 每加一个受权限守着的功能面都要往这里补：漏了不是「那面没被测到」，
-# 而是那面**全部用例整片 403**，而失败信息只说不可迭代 None
-FULL_CODES = (
+HEADER_TTL_S = 300  # 测试签名身份头的默认有效秒数
+FULL_CODES = (  # 默认授予测试身份头的全量权限码集合
     *REPORT_CODES,
     AC_VIEW,
     AC_MANAGE,
@@ -142,15 +136,14 @@ FULL_CODES = (
     "llm:view",
     "llm:manage",
 )
-# 大屏绑定用例引用的点位。⚠ 采集配置面未落地，故点位台账在用例里是一份名单假件
+# 大屏绑定测试使用的预设数据源标识
 SEEDED_SOURCE_ID = "0192f0c0-0000-7000-8000-00000000abcd"
-SEEDED_NODE_KEYS = frozenset(
+SEEDED_NODE_KEYS = frozenset(  # 大屏绑定测试预设点位键集合
     f"{SEEDED_SOURCE_ID}:{name}"
     for name in ("outlet_temp", "inlet_temp", "run_state")
 )
-# 用例里的源时区固定住，断言里的 UTC 时刻才是可手写的常量
-SOURCE_TIMEZONE = "Asia/Shanghai"
-# 默认几个形状齐备的对象，够既有的绑定用例用
+SOURCE_TIMEZONE = "Asia/Shanghai"  # 测试用外部数据源时区
+# 测试用预设对象名称列表
 SEEDED_OBJECTS = ("KTStartData_K01", "KTStartData_K02", "KTStartData_K03")
 
 SignHeaders = Callable[..., dict[str, str]]
@@ -158,11 +151,12 @@ SignHeaders = Callable[..., dict[str, str]]
 
 @pytest.fixture
 def stream() -> InMemoryStream:
-    """一条空的进程内流。"""
+    """提供空的进程内消息流测试替身。"""
     return InMemoryStream()
 
 
 def _reachable(host: str, port: int) -> bool:
+    """探测目标主机端口在短超时内是否可连接。Args: host, port。"""
     try:
         with socket.create_connection((host, port), timeout=2):
             return True
@@ -172,7 +166,7 @@ def _reachable(host: str, port: int) -> bool:
 
 @pytest.fixture(scope="session")
 def settings() -> Settings:
-    """从 .env / 环境变量装载配置；缺配置直接跳过依赖真库的层。"""
+    """加载测试环境配置，配置缺失时跳过测试。"""
     try:
         return load_settings(Settings)
     except Exception as error:
@@ -181,6 +175,7 @@ def settings() -> Settings:
 
 @pytest.fixture(scope="session", autouse=True)
 def _logging() -> None:
+    """初始化测试进程的结构化日志配置。"""
     configure_logging(
         service="platform-server",
         role="test",
@@ -192,7 +187,7 @@ def _logging() -> None:
 
 @pytest.fixture(scope="session")
 def postgres_available(settings: Settings) -> bool:
-    """本机能否连到测试用的 Postgres。"""
+    """判断当前环境是否可连接测试数据库。Args: settings。"""
     if os.getenv("PLATFORM_TEST_SKIP_DB") == "true":
         return False
     return _reachable(settings.postgres_host, settings.postgres_port)
@@ -200,17 +195,14 @@ def postgres_available(settings: Settings) -> bool:
 
 @pytest.fixture
 def _require_postgres(postgres_available: bool) -> None:
-    """要求测试可使用真实 PostgreSQL。Args: postgres_available。"""
+    """在测试数据库不可用时跳过当前用例。Args: postgres_available。"""
     if not postgres_available:
         pytest.skip("本机连不到 Postgres")
 
 
 @pytest.fixture
 def sign(settings: Settings) -> SignHeaders:
-    """造一组边缘会下发的签名身份头。
-
-    Args: settings。
-    """
+    """生成带合法签名的测试身份请求头构造函数。Args: settings。"""
     secret = settings.edge_signing_secret.get_secret_value()
 
     def make(
@@ -220,6 +212,10 @@ def sign(settings: Settings) -> SignHeaders:
         role: str = "admin",
         account_id: uuid.UUID | None = None,
     ) -> dict[str, str]:
+        """按指定权限与身份属性构造签名请求头。
+
+        Args: codes, lifetime_s, role, account_id。
+        """
         user_id = str(account_id or uuid.uuid4())
         encoded_role = encode_identity(role)
         permissions = encode_permissions(codes)
@@ -246,25 +242,19 @@ def sign(settings: Settings) -> SignHeaders:
 
 @pytest.fixture
 def point_catalog() -> StaticPointCatalog:
-    """点位台账假件：只认 `SEEDED_NODE_KEYS` 里那几条。"""
+    """提供包含预设点位键的静态点位目录替身。"""
     return StaticPointCatalog(known_keys=SEEDED_NODE_KEYS)
 
 
 @pytest.fixture
 def ac_source() -> FakeAcSource:
-    """假外库，默认已有几个形状齐备的对象与一段数据跨度。
-
-    ⚠ 跨度是**本地时**：外库的 CT 列没有时区信息，换算由被测的
-    `AcSourceReader` 做，用例因此仍然能拦住时区口径写错。
-    """
+    """提供包含预设对象与本地时间跨度的空调外部数据源替身。"""
     shape = full_shape()
     return FakeAcSource(
         columns={name: dict(shape) for name in SEEDED_OBJECTS},
         shaped_objects=list(SEEDED_OBJECTS),
         extent=[
             {
-                # ⚠ 外库的 CT 列本来就是 naive 的当地时，假件必须照原样
-                # 回，换算才轮得到被测的 AcSourceReader 去做
                 "range_start": datetime(2023, 1, 1, 8, 0),  # noqa: DTZ001
                 "range_end": datetime(2026, 8, 12, 8, 0),  # noqa: DTZ001
             }
@@ -275,12 +265,10 @@ def ac_source() -> FakeAcSource:
 def _session_override(
     maker: async_sessionmaker[AsyncSession],
 ) -> Callable[[], AsyncIterator[AsyncSession]]:
-    """每个请求一个会话，与生产同构：失败即回滚到保存点，不毒死后续请求。
-
-    Args: maker。
-    """
+    """生成绑定到指定会话工厂的请求级数据库会话覆盖函数。Args: maker。"""
 
     async def override() -> AsyncIterator[AsyncSession]:
+        """产出单个请求周期的数据库会话并在结束时提交或回滚。"""
         async with maker() as session:
             try:
                 yield session
@@ -289,8 +277,6 @@ def _session_override(
                 raise
             else:
                 await session.commit()
-                # ⚠ 与 `lib.db.Database.session` 同构：不跑钩子的话，报脏这类
-                # 提交后副作用在用例里根本不发生，而它们在生产里是主路径
                 await run_after_commit_hooks(session)
 
     return override
@@ -298,11 +284,7 @@ def _session_override(
 
 @dataclass
 class AppContext:
-    """整装应用的客户端与一个**同连接**的会话。
-
-    ⚠ 两者必须共用一条连接：分开连就是两个事务，用例在会话里种下的数据在
-    HTTP 那边根本看不见，而现象是「接口返回空列表」，看着像业务逻辑写错了。
-    """
+    """测试应用客户端与共用事务连接的会话及外部替身集合。"""
 
     client: httpx.AsyncClient
     session: AsyncSession
@@ -326,10 +308,8 @@ class AppContext:
 async def history_source(
     settings: Settings, postgres_available: bool
 ) -> AsyncIterator[ReadOnlyHistorySource]:
-    """一条打真库的归档只读连接，用完就关。
+    """提供连接真实数据库的只读归档数据源，并在结束后释放连接。
 
-    ⚠ 用真库而不是假件：它验的就是「这条连接真的只读」这条数据库层的事实，
-    换成假件等于把要验的东西自己实现一遍。
     Args: settings, postgres_available。
     """
     if not postgres_available:
@@ -341,12 +321,7 @@ async def history_source(
 
 @pytest.fixture
 async def redis_url(settings: Settings) -> str:
-    """测试用 Redis 的连接串。
-
-    ⚠ 只探端口不够：本机常有一个**要口令**的 Redis 占着 6379，端口通而命令
-    一律被拒。这里真发一次 PING，连不上就按环境能力缺失跳过。
-    Args: settings。
-    """
+    """返回当前环境可用的 Redis 连接地址，不可用时跳过测试。Args: settings。"""
     url = settings.url()
     client = Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
         url, socket_timeout=2, socket_connect_timeout=2
@@ -364,10 +339,8 @@ async def redis_url(settings: Settings) -> str:
 async def viewer_source(
     settings: Settings, postgres_available: bool
 ) -> AsyncIterator[ReadOnlyViewerSource]:
-    """一条打真库的订阅表只读连接，用完就关。
+    """提供连接真实数据库的只读订阅数据源，并在结束后释放连接。
 
-    ⚠ 用真库而不是假件：它验的就是「这条连接真的写不了别人的 schema」这条
-    数据库层的事实，换成假件等于把要验的东西自己实现一遍。
     Args: settings, postgres_available。
     """
     if not postgres_available:
@@ -379,7 +352,7 @@ async def viewer_source(
 
 @pytest.fixture
 def collect_fakes() -> CollectFakes:
-    """一组空的采集面假件。用例按需往里填预置应答。"""
+    """提供采集链路相关的空测试替身集合。"""
     return CollectFakes(
         bus=FakeCommandTransport(),
         plans=FakeChannelPublisher(),
@@ -389,7 +362,7 @@ def collect_fakes() -> CollectFakes:
 
 @pytest.fixture
 def dirty_sink() -> FakeSetSink:
-    """台账报脏用的进程内集合。"""
+    """提供用于记录台账标脏事件的进程内集合替身。"""
     return FakeSetSink()
 
 
@@ -401,7 +374,7 @@ def external_fakes(
     node_writer: FakeNodeWriter,
     dirty_sink: FakeSetSink,
 ) -> ExternalFakes:
-    """把五组假件收成一包给 `app_context`。
+    """汇总应用测试所需的外部依赖替身。
 
     Args: ac_source, point_catalog, collect_fakes, node_writer, dirty_sink。
     """
@@ -416,7 +389,7 @@ def external_fakes(
 
 @pytest.fixture
 def node_writer() -> FakeNodeWriter:
-    """假下发面。默认一个节点都没有——要绑点位的用例自己 `add`。"""
+    """提供空的节点写入器测试替身。"""
     return FakeNodeWriter()
 
 
@@ -428,9 +401,8 @@ def _wire_fakes(
     validation: ValidationContext,
     object_store: FakeObjectStore,
 ) -> None:
-    """把会打网络的依赖换成假件。
+    """将应用的外部依赖替换为隔离测试替身。
 
-    ⚠ 事务、存储与报告队列经共享依赖覆盖，避免用例走到真实外部端口。
     Args: application, maker, fakes, validation, object_store。
     """
     application.dependency_overrides[get_session] = _session_override(maker)
@@ -440,8 +412,6 @@ def _wire_fakes(
         AcSourceReader(source=fakes.ac_source, timezone=SOURCE_TIMEZONE)
     )
     application.dependency_overrides[get_node_writer] = lambda: fakes.nodes
-    # 自己开短事务的那两个口都换成用例这条。⚠ 漏换一个的表现是它另开一条
-    # 连接，看不见用例种下的数据——而那一侧只会静默地记不上
     for opener in (
         get_sessions,
         get_modeling_sessions,
@@ -461,7 +431,10 @@ async def app_context(
     sign: SignHeaders,
     external_fakes: ExternalFakes,
 ) -> AsyncIterator[AppContext]:
-    """每个用例使用真实平台应用、同一条回滚连接与隔离的外部依赖。"""
+    """提供挂载回滚事务与外部替身的完整平台应用测试上下文。
+
+    Args: settings, _require_postgres, sign, external_fakes。
+    """
     application = build_app(settings)
     connection = await application.state.container.database.engine.connect()
     transaction = await connection.begin()
@@ -508,47 +481,37 @@ async def app_context(
 
 @pytest.fixture
 async def db_session(app_context: AppContext) -> AsyncSession:
-    """一个包在回滚事务里的会话，给不经 HTTP 的持久层用例用。
-
-    ⚠ 与 `app_client` 同一条连接：两边看见的是同一个事务里的数据。
-    """
+    """返回测试上下文中共用的回滚事务数据库会话。Args: app_context。"""
     return app_context.session
 
 
 @pytest.fixture
 async def app_client(app_context: AppContext) -> httpx.AsyncClient:
-    """整装应用的客户端，默认带全权身份头。"""
+    """返回默认携带全量权限身份头的测试 HTTP 客户端。Args: app_context。"""
     return app_context.client
 
 
 @pytest.fixture
 async def worker_sessions(app_context: AppContext) -> MakerSessions:
-    """扮演 worker 时用的会话工厂，与 HTTP 那侧共用同一条连接。"""
+    """返回与测试上下文共用连接的会话工厂。Args: app_context。"""
     return app_context.sessions
 
 
 @pytest.fixture
 async def dirty_marks(app_context: AppContext) -> FakeSetSink:
-    """与应用同一个报脏替身。
-
-    ⚠ 与 `app_client` 必须是同一个实例：各造一个的话，用例断言的是一个从来
-    没被应用碰过的空集合，而断言「没报脏」会恒真。
-    """
+    """返回与应用共享的台账标脏记录替身。Args: app_context。"""
     return app_context.dirty
 
 
 @pytest.fixture
 async def object_store(app_context: AppContext) -> FakeObjectStore:
-    """与应用同一个字节面替身。
-
-    ⚠ 与 `app_client` 必须是同一个实例：各造一个的话，用例断言的是一个
-    从来没被应用碰过的空桶，而断言「没搬过去」会恒真。
-    """
+    """返回与应用共享的对象存储测试替身。Args: app_context。"""
     return app_context.object_store
 
 
 @pytest.fixture
 async def training_stream(redis_url: str) -> AsyncIterator[RedisStream]:
+    """提供连接可用 Redis 的训练任务流并在结束后关闭。Args: redis_url。"""
     stream = RedisStream(url=redis_url, should_delete_on_ack=True)
     try:
         yield stream

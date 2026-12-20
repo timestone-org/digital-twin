@@ -1,4 +1,4 @@
-/** @fileoverview 模型特效文件管理面板组件单测：列表、上传、预览、替换确认、删除、摘要展示与工作台跳转事件。 */
+/** @fileoverview 模型特效管理面板测试用例，覆盖列表状态、上传预览、替换确认、删除及工作台切换事件。 */
 import { DtFilePicker } from '@dt/ui'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -31,6 +31,7 @@ vi.mock('@/api/assets', async () => ({
   deleteModelEffect: mocks.deleteModelEffect,
 }))
 
+// 示例三维模型素材
 const ASSET: Asset = {
   id: '0192f0aa-0000-7000-8000-000000000001',
   ref: 'asset:0192f0aa-0000-7000-8000-000000000001',
@@ -44,6 +45,10 @@ const ASSET: Asset = {
   variants: [],
 }
 
+/**
+ * 构造示例模型特效数据。
+ * @param id 特效标识
+ */
 function sampleEffect(
   id = '0192f0aa-0000-7000-8000-000000000002',
 ): ModelEffect {
@@ -80,7 +85,9 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+/** 验证模型特效列表面板的核心交互与状态呈现。 */
 describe('AssetEffectList', () => {
+  /** 验证加载失败、空态及管理权限对入口的控制。 */
   it('展示加载态、空态、失败提示并受 canManage 控制管理入口', async () => {
     mocks.listModelEffects.mockRejectedValueOnce(new Error('服务不可用'))
     const errWrapper = mount(AssetEffectList, {
@@ -99,6 +106,7 @@ describe('AssetEffectList', () => {
     expect(emptyWrapper.findComponent(DtFilePicker).exists()).toBe(true)
   })
 
+  /** 验证特效上传、预览切换、下载、替换确认与删除流程。 */
   it('支持上传、预览切换、下载、替换二次确认与删除特效', async () => {
     const first = sampleEffect()
     const uploaded = {
@@ -141,7 +149,6 @@ describe('AssetEffectList', () => {
     await wrapper.get('button[aria-label="下载特效文件"]').trigger('click')
     expect(clickSpy).toHaveBeenCalledOnce()
 
-    // 替换 JSON 文件前必须弹窗确认，取消时不覆写
     const updatedPickers = wrapper.findAllComponents(DtFilePicker)
     mocks.confirmAsk.mockResolvedValueOnce(false)
     updatedPickers[1]?.vm.$emit('select', [
@@ -176,6 +183,7 @@ describe('AssetEffectList', () => {
     wrapper.unmount()
   })
 
+  /** 验证组合方案槽位摘要展示与新建/编辑工作台事件派发。 */
   it('展示 v2 人类可读槽位摘要并向外派发新建/编辑工作台切换事件', async () => {
     const v2Effect = {
       ...sampleEffect(),

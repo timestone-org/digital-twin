@@ -42,17 +42,15 @@ from platform_server.apps.hvac.services.ac_source_reader import (
 from platform_server.apps.hvac.services.ac_startup_frames import to_finite_float
 from platform_server.apps.hvac.services.sessions import Sessions
 
-# 表格一次最多看一个月，折线图一次最多看一年——不给一个能拉全表的入口
-MAX_SAMPLES_SPAN = timedelta(days=31)
-MAX_SERIES_SPAN = timedelta(days=366)
+MAX_SAMPLES_SPAN = timedelta(days=31)  # 表格查询最大时间跨度
+MAX_SERIES_SPAN = timedelta(days=366)  # 折线图最大时间跨度
 # 折线图的桶档位，向上取到最近的一档
 BUCKET_MINUTES = (1, 5, 10, 15, 30, 60, 120, 360, 720, 1440)
 # 一次最多画几条线：再多前端也读不出来，而每条线都是一列聚合
 MAX_SERIES_METRICS = 8
-# 游标里锚点时刻与同刻已消费偏移的字段名
-CURSOR_TIME_FIELD = "ts"
-CURSOR_SKIP_FIELD = "skip"
-_CURSOR_FIELDS = frozenset({CURSOR_TIME_FIELD, CURSOR_SKIP_FIELD})
+CURSOR_TIME_FIELD = "ts"  # 游标锚点时刻字段名
+CURSOR_SKIP_FIELD = "skip"  # 游标同刻跳过计数字段名
+_CURSOR_FIELDS = frozenset({CURSOR_TIME_FIELD, CURSOR_SKIP_FIELD})  # 游标键集合
 # 同一时刻允许跨越的最大重复行数上限，防异常游标放大 TOP 触发拒绝服务
 MAX_CURSOR_SKIP = 10_000
 
@@ -81,8 +79,6 @@ async def list_source_objects(
             SourceObjectOut(
                 name=name,
                 caption=caption_for(name, captions),
-                # ⚠ 恒为 null：可绑定的都是视图，SQL Server 不为视图存行数
-                # 统计，真去数一次就是一次 190 万行的全扫描
                 row_count_hint=None,
             )
             for name in names
@@ -129,7 +125,6 @@ async def list_raw_samples(
         source_object=source_object,
         columns=columns,
         window=TimeWindow(start=anchor.ts, end=window.end),
-        # 跳过同刻已返回的行并多取一行判断还有没有下一页，省掉一次 count
         row_limit=cursor.limit + anchor.skip + 1,
     )
     return to_cursor_page(
@@ -180,12 +175,7 @@ async def list_raw_series(
 
 
 def ensure_window(window: TimeWindow, *, max_span: timedelta) -> None:
-    """区间必须带时区、左闭右开且不超上限。
-
-    ⚠ naive 时间一律拒绝：把它当成 UTC 还是当成服务器本地时都只是猜，而猜错
-    的表现是「同一个请求在不同机器上取到不同的数据」，两边都不报错。
-    Args: window, max_span。
-    """
+    """校验时间区间带时区、左闭右开且不超过上限。Args: window, max_span。"""
     if window.start.tzinfo is None or window.end.tzinfo is None:
         raise TimeRangeInvalid("时间必须带时区，形如 2026-08-12T00:00:00Z")
     if window.start >= window.end:
@@ -260,7 +250,6 @@ def decode_anchor(raw: str) -> SampleCursor:
     if parsed.tzinfo is None:
         raise _cursor_rejected()
     raw_skip = payload.get(CURSOR_SKIP_FIELD)
-    # 兼容旧格式纯时间戳游标：不含 skip 时视为锚点时刻已返回 1 行
     skip = 1 if raw_skip is None else _parse_skip(raw_skip)
     return SampleCursor(ts=to_utc(parsed), skip=skip)
 
@@ -326,8 +315,6 @@ def _next_cursor(
 ) -> str:
     """按本页末行时刻与同刻累计已消费行数构造下一页游标。
 
-    ⚠ 时刻写 `isoformat()` 而不是截断到毫秒的 `format_rfc3339`，避免亚毫秒
-    时间戳在翻页边界重复或遗漏。
     Args: visible, anchor。
     """
     last_ts = to_utc(visible[-1].ts)
@@ -362,4 +349,5 @@ def to_sample(row: SourceRow, columns: Sequence[str]) -> RawSampleOut:
 
 
 def _cursor_rejected() -> CursorInvalid:
+    """构造统一的游标不可解析异常。"""
     return CursorInvalid("游标不可解析，请从上一页响应里原样带回")

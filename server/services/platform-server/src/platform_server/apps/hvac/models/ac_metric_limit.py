@@ -18,22 +18,16 @@ from lib.db import TimestampMixin, UuidPrimaryKeyMixin
 from platform_server.apps.hvac.datasets import limitable_metric_keys
 from platform_server.apps.hvac.models.base import Base
 
-# 温湿度这类量 6 位整数 2 位小数绰绰有余；用 numeric 而非 float 是因为它是人配的
-# 精确值，不是测量值
-LIMIT_PRECISION = 8
-LIMIT_SCALE = 2
+LIMIT_PRECISION = 8  # 达标限值数值总精度
+LIMIT_SCALE = 2  # 达标限值小数位数
 
-_METRIC_VALUES = ", ".join(
+_METRIC_VALUES = ", ".join(  # 可配置限值的指标取值列表
     f"'{key}'" for key in sorted(limitable_metric_keys())
 )
 
 
 class AcMetricLimit(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一台空调某个指标的达标范围。
-
-    ⚠ 单边为 `null` 表示**该侧不限制**，不表示 0。两端都为 null 的记录没有意义，
-    由 CHECK 拦下——那种行只会让「配过」与「没配过」变得无法区分。
-    """
+    """记录空调单个指标的达标上下限范围，单侧为空表示该侧不限。"""
 
     __tablename__ = "hvac_ac_metric_limits"
 

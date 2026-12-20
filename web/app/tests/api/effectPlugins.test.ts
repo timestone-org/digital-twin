@@ -1,6 +1,4 @@
-/**
- * @fileoverview 特效插件线形窄化器与 API 客户端单元测试：覆盖全量端点、前缀、查询、校验与异常兜底。
- */
+/** @fileoverview 特效插件线形转换与接口调用的单元测试。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as client from '@/api/client'
@@ -31,6 +29,7 @@ import {
 } from '@/api/effectPluginsWire'
 import { PLATFORM_BASE_URL } from '@/config/app'
 
+// 示例插件版本响应数据
 const SAMPLE_VERSION_WIRE = {
   id: 'v-1',
   plugin_id: 'p-1',
@@ -198,6 +197,7 @@ const SAMPLE_VERSION_WIRE = {
   created_by: 'admin',
 }
 
+// 示例插件响应数据
 const SAMPLE_PLUGIN_WIRE = {
   id: 'p-1',
   slug: 'industrial.tank-level',
@@ -217,7 +217,9 @@ const SAMPLE_PLUGIN_WIRE = {
   created_by: 'admin',
 }
 
+/** 特效插件线形转换测试。 */
 describe('effectPluginsWire', () => {
+  /** 验证插件列表、详情、版本与导入回执的转换及无效项过滤。 */
   it('正确转换插件分页列表、详情、版本与导入回执并过滤无效项', () => {
     const list = toEffectPluginList({
       items: [SAMPLE_PLUGIN_WIRE],
@@ -251,6 +253,7 @@ describe('effectPluginsWire', () => {
     expect(imp.securityWarnings).toEqual(['ESM 受控运行'])
   })
 
+  /** 验证清单的能力、预览、变量、配置表单与预设解析。 */
   it('正确解析清单的能力、预览、变量、配置表单与预设并过滤无效项', () => {
     const manifest = toEffectPluginManifest(SAMPLE_VERSION_WIRE.manifest)
     expect(manifest.tags).toEqual(['液位'])
@@ -318,6 +321,7 @@ describe('effectPluginsWire', () => {
     ])
   })
 
+  /** 验证缺省或异常字段回退到默认取值。 */
   it('枚举、集合与数值缺省或类型异常时回退到安全默认值', () => {
     expect(toEffectPluginManifest(null)).toEqual({})
     const fallbackManifest = toEffectPluginManifest({
@@ -402,6 +406,7 @@ describe('effectPluginsWire', () => {
     expect(fallbackImport.securityWarnings).toEqual([])
   })
 
+  /** 验证顶层非对象输入触发传输异常。 */
   it('顶层非对象线形抛出 TransportError', () => {
     expect(() => toEffectPluginVersion(null)).toThrow(TransportError)
     expect(() => toEffectPlugin([])).toThrow(TransportError)
@@ -411,6 +416,7 @@ describe('effectPluginsWire', () => {
     expect(() => toEffectPluginRef(null)).toThrow(TransportError)
   })
 
+  /** 验证插件引用摘要的字段转换与缺省填充。 */
   it('正确转换插件引用摘要并处理缺省字段', () => {
     expect(
       toEffectPluginRef({
@@ -434,6 +440,7 @@ describe('effectPluginsWire', () => {
   })
 })
 
+/** 特效插件接口客户端测试。 */
 describe('effectPlugins API 客户端', () => {
   let requestDataSpy: ReturnType<typeof vi.fn<typeof client.requestData>>
   let requestSpy: ReturnType<typeof vi.fn<typeof client.request>>
@@ -449,6 +456,10 @@ describe('effectPlugins API 客户端', () => {
     vi.restoreAllMocks()
   })
 
+  /**
+   * 读取最近一次请求调用的路径与选项。
+   * @param spy 需要检查的请求替身
+   */
   function lastArgs(
     spy:
       | ReturnType<typeof vi.fn<typeof client.requestData>>
@@ -459,6 +470,7 @@ describe('effectPlugins API 客户端', () => {
     return [call?.[0] ?? '', call?.[1] ?? {}]
   }
 
+  /** 验证插件列表查询的平台前缀、参数处理与取消信号透传。 */
   it('列表查询正确拼接平台前缀、裁剪关键词并透传 AbortSignal', async () => {
     requestDataSpy.mockResolvedValue({
       items: [SAMPLE_PLUGIN_WIRE],
@@ -504,6 +516,7 @@ describe('effectPlugins API 客户端', () => {
     expect(lastArgs(requestDataSpy)[1].query?.q).toBeUndefined()
   })
 
+  /** 验证插件详情读取支持透传或省略取消信号。 */
   it('读取详情支持透传或省略 AbortSignal', async () => {
     requestDataSpy.mockResolvedValue({
       ...SAMPLE_PLUGIN_WIRE,
@@ -520,6 +533,7 @@ describe('effectPlugins API 客户端', () => {
     expect(lastArgs(requestDataSpy)[1].signal).toBe(controller.signal)
   })
 
+  /** 验证插件包导入的文件校验与上传请求。 */
   it('导入插件包校验空文件与 5 MiB 上限，并分块 Base64 编码上传', async () => {
     await expect(
       importEffectPlugin(new File([], 'empty.dtefx.zip')),
@@ -539,7 +553,6 @@ describe('effectPlugins API 客户端', () => {
       security_warnings: [],
     })
 
-    // 超过 32 KiB 触发 bytesToBase64 多分片循环，同时覆盖缺省文件名兜底
     const payloadBytes = new Uint8Array(40_000)
     payloadBytes.fill(65)
     const unnamedFile = new File([payloadBytes], '', {
@@ -569,6 +582,7 @@ describe('effectPlugins API 客户端', () => {
     })
   })
 
+  /** 验证版本发布、弃用、停用与删除的请求路径和编码。 */
   it('版本发布、弃用、停用与删除端点正确编码版本号并落在平台前缀', async () => {
     requestDataSpy.mockResolvedValue(SAMPLE_VERSION_WIRE)
 
@@ -604,12 +618,14 @@ describe('effectPlugins API 客户端', () => {
     ])
   })
 
+  /** 验证受保护文件基础地址生成与版本号编码。 */
   it('生成草稿试演的受保护文件前缀地址并编码版本号', () => {
     expect(effectPluginProtectedFileBaseUrl('pid-1', '1.0.0+rc.1')).toContain(
       '/effect-plugins/pid-1/versions/1.0.0%2Brc.1/files/',
     )
   })
 
+  /** 验证插件引用查询与封面上传的请求参数和响应校验。 */
   it('查询插件引用列表与上传封面图端点正确编码并校验响应形状', async () => {
     requestDataSpy.mockResolvedValue([
       {
@@ -658,6 +674,7 @@ describe('effectPlugins API 客户端', () => {
     ])
   })
 
+  /** 验证受保护插件图片读取与取消处理。 */
   it('通过 requestBytes 读取受保护插件图片并生成 object URL', async () => {
     const blob = new Blob([new Uint8Array([137, 80, 78, 71])], {
       type: 'image/png',

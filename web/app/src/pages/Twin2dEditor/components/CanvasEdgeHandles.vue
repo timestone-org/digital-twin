@@ -1,14 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 选中那条连线上的把手：每个拐点一枚、两端各一枚。拖拐点走网格吸附，
- * 拖端点落到节点上时吸最近的端口或周长。
- *
- * ⚠ 一手势一步撤销：拖动期间只往上抛 `preview`（纯变更，谁都不写文档），收场那一下
- * 才抛一次 `change`。逐帧 commit 不报错，只是撤销键从此按不回上一步。
- * ⚠ 拖到一半本组件被卸载（切了选中）也要补上那一次 `change`：不补的话改动既没进
- * 撤销栈也没落库，而界面上什么都不会说。
- * ⚠ 没挪过的那一手（`moved` 仍是 false）一律不落 commit：双击删拐点会先走两轮
- * 按下松手，逐轮都 commit 的话删一个拐点会在撤销栈里留下两格空动作。
+ * @fileoverview 选中连线的编辑把手层，支持拖拽拐点、调整端点及双击删除拐点。
  */
 import type {
   Pt,
@@ -38,15 +30,13 @@ import type {
 } from '../scripts/useCanvasPointer'
 import { canvasViewBox, screenToDesignPx } from '../scripts/viewportOps'
 
-/** 把手半径（屏幕像素） */
-const HANDLE_PX = 5
-/** 一条线画得出把手的最少点数 */
-const MIN_POINTS = 2
+const HANDLE_PX = 5 // 把手屏幕半径
+const MIN_POINTS = 2 // 渲染把手所需的最少折线点数
 
-/** 两端各自的键，与 `Twin2dEdge` 上的字段名同名。 */
+/** 连线两端对应的字段键名。 */
 type EndKey = 'from' | 'to'
 
-/** 一枚把手：`key` 同时是 `v-for` 的键。 */
+/** 单枚把手的标识与位置。 */
 interface Handle {
   key: string
   at: Pt
@@ -54,46 +44,44 @@ interface Handle {
 
 const props = defineProps<{
   canvas: Twin2dCanvas
-  /** 选中的那条连线。 */
+  /** 当前选中的连线。 */
   edge: Twin2dEdge
   nodes: readonly Twin2dNode[]
   nodeStyles: readonly Twin2dNodeStyle[]
   edgeStyles: readonly Twin2dEdgeStyle[]
   snap: Twin2dSnapOptions
-  /** 当前视口倍率：把手按屏幕像素恒定大小。 */
+  /** 当前视口缩放倍率。 */
   scale: number
-  /** 起一次手势；画布的指针总线出这两支，本组件不另装监听。 */
+  /** 启动一次画布手势。 */
   startGesture: (spec: Twin2dGestureSpec) => boolean
   cancelGesture: () => void
 }>()
 
 const emit = defineEmits<{
-  /** 这一帧的草稿边；null = 没有草稿了，照文档画。 */
+  /** 拖拽过程中的临时连线草稿，为空时恢复显示正式数据。 */
   preview: [edge: Twin2dEdge | null]
-  /** 一手势一次：把改完的整条边交给调用方落一次 commit。 */
+  /** 手势结束或删除拐点时提交更新后的连线。 */
   change: [edge: Twin2dEdge]
 }>()
 
 const draft = shallowRef<Twin2dEdge | null>(null)
 
-/** 正在飞的那一手是不是本组件起的；卸载时只收自己的场，别掐别人的拖动。 */
+/** 当前是否存在本组件发起的进行中手势。 */
 let live = false
 
-/** 拖动期间照草稿画，没在拖就照文档画。 */
+/** 当前用于渲染的连线数据。 */
 const shown = computed<Twin2dEdge>(() => draft.value ?? props.edge)
 
 const viewBox = computed(() => canvasViewBox(props.canvas))
 
 const radius = computed(() => screenToDesignPx(HANDLE_PX, props.scale))
 
-/** 吸端口的半径：屏幕上恒定十来个像素，缩放时跟着换算。 */
+/** 端点吸附距离阈值。 */
 const dropThreshold = computed(() =>
   snapThresholdOf(props.scale, TWIN_2D_DROP_SNAP_PX),
 )
 
-/**
- * 两端把手落在真实折线的头尾上——不自己再算一遍两端，就不会浮在离线几像素的地方。
- */
+/** 连线两端的把手坐标列表。 */
 const ends = computed<readonly { key: EndKey; at: Pt }[]>(() => {
   const points = edgePolyline(
     shown.value,
@@ -112,7 +100,7 @@ const ends = computed<readonly { key: EndKey; at: Pt }[]>(() => {
   ]
 })
 
-/** 拐点把手直接落在拐点上：它们本来就是设计坐标。 */
+/** 连线拐点的把手坐标列表。 */
 const bends = computed<readonly Handle[]>(() =>
   shown.value.waypoints.map((point, order) => ({
     key: `bend-${order}`,
@@ -120,19 +108,22 @@ const bends = computed<readonly Handle[]>(() =>
   })),
 )
 
-/** ⚠ 按住 Alt 的那一帧不吸附：留一手「至少吸网格」会让微调永远差一两个像素。 */
+/**
+ * 计算当前手势帧对应的吸附选项。
+ * @param frame 当前手势帧
+ */
 function snapOf(frame: Twin2dGestureFrame): Twin2dSnapOptions {
   return snapAtScale(props.snap, props.scale, frame.alt)
 }
 
-/** 丢掉草稿；已经没有草稿时是一次空动作。 */
+/** 清空当前草稿连线并通知上层。 */
 function clearDraft(): void {
   if (draft.value === null) return
   draft.value = null
   emit('preview', null)
 }
 
-/** 落一次 commit：这一手势改出来的整条边交上去，草稿随即清掉。 */
+/** 提交当前草稿连线并清空本地草稿。 */
 function settle(): void {
   const next = draft.value
   clearDraft()
@@ -140,8 +131,8 @@ function settle(): void {
 }
 
 /**
- * 收场：撤掉的那一档丢草稿，另两档（松手、被顶掉）各落一次 commit。
- * @param end 怎么收的场
+ * 结束当前把手拖拽手势。
+ * @param end 手势结束方式
  */
 function finish(end: Twin2dGestureEnd): void {
   live = false
@@ -150,8 +141,8 @@ function finish(end: Twin2dGestureEnd): void {
 }
 
 /**
- * 写一帧草稿；没挪过的那一帧不写，于是「点一下」不会留下一格撤销。
- * @param next 这一帧改出来的边；null = 这一帧不算改动
+ * 更新并通知当前的临时草稿连线。
+ * @param next 最新草稿连线，为空时表示清除草稿
  */
 function drawDraft(next: Twin2dEdge | null): void {
   draft.value = next
@@ -159,25 +150,24 @@ function drawDraft(next: Twin2dEdge | null): void {
 }
 
 /**
- * 起一次把手手势：每一帧按 `of` 算出草稿，收场那一帧也算进去再落一次 commit。
- * ⚠ 收场那一帧不能省：浏览器不保证松手前一定还有一次 `pointermove`，只认移动帧的话
- * 落库的是倒数第二个位置——差得不多，所以没人会怀疑是这里错了。
- * @param kind 这一手属于哪一类
- * @param event 起手的那一下
- * @param of 一帧 → 这一帧改出来的边；null = 这一帧不算改动
+ * 启动一次连线把手拖拽手势。
+ * @param kind 手势类型
+ * @param event 起手指针事件
+ * @param of 根据当前手势帧计算草稿连线的函数
  */
 function runGesture(
   kind: Twin2dGestureKind,
   event: PointerEvent,
   of: (frame: Twin2dGestureFrame) => Twin2dEdge | null,
 ): void {
-  // ⚠ 接下的这一按不许再冒到画布壳上：那边把落到自己身上的按下当成「点了空白」，
-  // 不拦的表现是抓把手的同时选中被清掉；非主键放过去，与节点同一口径
   if (!twin2dClaimPointer(event)) return
-  // ⚠ 手势中途文档换了一份（多半是按着时 ⌘Z）：按旧那份算的草稿交上去，等于把那一步
-  // 撤销悄悄撤回，所以收场时按撤掉处理
   let base: Twin2dEdge | null = null
+  /** 判断基准连线是否已在手势期间被外部替换。 */
   const stale = (): boolean => base !== null && base !== props.edge
+  /**
+   * 应用单帧位移并刷新草稿连线。
+   * @param frame 当前手势帧
+   */
   const step = (frame: Twin2dGestureFrame): void => {
     if (!frame.moved || stale()) return
     base = props.edge
@@ -195,11 +185,9 @@ function runGesture(
 }
 
 /**
- * 拖一个拐点。
- * ⚠ 跟的是这一手势的**位移**而不是指针落点：拿落点当新拐点的话，抓在把手边上那几个
- * 像素会在起手瞬间跳到指针底下，放大之后一眼就看得出来。
- * @param index 第几个拐点
- * @param event 起手的那一下
+ * 开始拖拽指定拐点把手。
+ * @param index 拐点索引
+ * @param event 起手指针事件
  */
 function grabBend(index: number, event: PointerEvent): void {
   const from = props.edge.waypoints[index]
@@ -216,10 +204,9 @@ function grabBend(index: number, event: PointerEvent): void {
 }
 
 /**
- * 拖一端。落在空白处时这一帧不算改动：文档契约里没有「不挂节点的端点」那一档，
- * 就地造一个的表现是这条线在下次读盘时整条静默消失。
- * @param key 拖的是哪一端
- * @param event 起手的那一下
+ * 开始拖拽指定端点把手。
+ * @param key 端点字段键名
+ * @param event 起手指针事件
  */
 function grabEnd(key: EndKey, event: PointerEvent): void {
   runGesture('endpoint', event, (frame) => {
@@ -236,8 +223,8 @@ function grabEnd(key: EndKey, event: PointerEvent): void {
 }
 
 /**
- * 双击一个拐点把手就删掉它：一次性动作，直接落一次 commit。
- * @param index 第几个拐点
+ * 删除指定索引处的拐点并提交连线变更。
+ * @param index 拐点索引
  */
 function dropBend(index: number): void {
   emit('change', {
@@ -246,8 +233,6 @@ function dropBend(index: number): void {
   })
 }
 
-// ⚠ 拖到一半被卸载：先把这一手落一次 commit，再让总线收场（那一次撤回时草稿已空，
-// 不会再落第二次）
 onBeforeUnmount(() => {
   if (!live) return
   settle()
@@ -295,7 +280,6 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   overflow: visible;
-  // 整层只在把手上吃指针，别的地方一律让给底下的连线与节点
   pointer-events: none;
 }
 
@@ -303,7 +287,6 @@ onBeforeUnmount(() => {
 .dt-edge-handles__bend {
   fill: var(--surface-panel);
   stroke: var(--accent-primary);
-  // ⚠ 线宽不跟着缩放走：缩小时一像素的描边会细到看不见，而把手本身还在
   vector-effect: non-scaling-stroke;
   stroke-width: 1.5;
   pointer-events: auto;

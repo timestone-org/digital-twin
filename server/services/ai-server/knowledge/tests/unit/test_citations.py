@@ -1,7 +1,4 @@
-"""引用角标：发号、解析、以及「用到了才算引用」。
-
-⚠ 这一层不打库。账本与角标是纯逻辑，而「被引块的图」那一步由集成用例验。
-"""
+"""验证引用角标发号、解析、历史文本隔离与引用账本契约。"""
 
 import uuid
 from dataclasses import replace
@@ -20,6 +17,10 @@ from knowledge_server.apps.knowledge.schemas import HitOut, LocatorOut
 
 
 def _hit(chunk: uuid.UUID, page: int = 2, title: str = "现场手册") -> HitOut:
+    """构造测试用检索命中记录。
+
+    Args: chunk, page, title。
+    """
     return HitOut(
         chunk_id=chunk,
         document_id=uuid.UUID(int=7),
@@ -39,37 +40,35 @@ def _hit(chunk: uuid.UUID, page: int = 2, title: str = "现场手册") -> HitOut
 def test_every_number_up_to_fifty_has_a_circled_character(
     number: int, want: str
 ) -> None:
-    """⚠ 三段码位是 Unicode 自己的排布，不是我们挑的：①–⑳ 之后并不接着 ㉑。
-    少一段的表现是第 21 条起角标变成方括号，而那与正文里的标准号撞脸。"""
+    """验证一至五十之间的编号均映射为对应圆圈角标字符。
+
+    Args: number, want。
+    """
     assert marker_of(number) == want
 
 
 def test_beyond_fifty_falls_back_to_parentheses() -> None:
-    """⚠ 超过 50 之后没有字符可用。一回合里引到 50 段以上不现实，
-    但兜底要有——不然那几条会拿到一个空角标。"""
+    """验证超出五十的编号转为括号数字角标。"""
     assert marker_of(MAX_CIRCLED + 1) == "(51)"
 
 
 def test_markers_are_read_back_in_the_order_they_appear() -> None:
-    """⚠ 去重但**保序**：引用面按「第一次被引到」的顺序摆，那与读的人扫过去
-    的顺序一致。"""
+    """验证角标解析结果去重并保持首次出现顺序。"""
     assert numbers_in("甲③，乙①。丙③又一次，丁⑤。") == [3, 1, 5]
 
 
 def test_the_parenthesised_form_is_also_read() -> None:
-    """⚠ 模型偶尔会把圆圈数字写成 (3)。只认一种的话那一次的引用整个丢掉，
-    而答案看着完全正常。"""
+    """验证括号数字形式也会被识别为角标编号。"""
     assert numbers_in("温度上限见 (3)。") == [3]
 
 
 def test_ordinary_brackets_in_the_body_are_not_mistaken_for_markers() -> None:
-    """⚠ 这正是不用 `[3]` 的理由：正文里本来就有标准号与数组下标。"""
+    """验证正文中的方括号下标不会被误判为角标。"""
     assert numbers_in("见 GB/T 4728 与数组 a[3]，共 12 项。") == []
 
 
 def test_the_same_chunk_hit_twice_keeps_one_marker() -> None:
-    """⚠ 同一块在两次检索里都被召回是常事（换个说法再查一轮）。不复用的话，
-    同一段话会拿到两个角标，而引用面上它出现两次。"""
+    """验证重复命中的同一片段复用同一角标。"""
     ledger = Ledger()
     one = uuid.UUID(int=1)
     assert ledger.mark(_hit(one), "手册库", "正文") == "①"
@@ -80,6 +79,7 @@ def test_the_same_chunk_hit_twice_keeps_one_marker() -> None:
 def test_old_reply_and_summary_markers_do_not_address_the_current_ledger() -> (
     None
 ):
+    """验证历史回复与摘要中的角标不会混淆当前账本编号。"""
     text = "阀门上限①；第二组(2)；函数 f(2) 与 f(3)；④普通分点"
     projected = historical_text(text, {1: "first-chunk", 2: "next-chunk"})
     assert projected == (
@@ -94,8 +94,7 @@ def test_old_reply_and_summary_markers_do_not_address_the_current_ledger() -> (
 
 
 def test_markers_run_on_across_several_searches() -> None:
-    """⚠ 编号要跨多次检索连续，而模型只看得见这一次的回执——所以号由服务端
-    发，不让模型自己编。"""
+    """验证多次检索的角标编号连续递增。"""
     ledger = Ledger()
     marks = [
         ledger.mark(_hit(uuid.UUID(int=at)), "手册库", "正文")
@@ -105,8 +104,7 @@ def test_markers_run_on_across_several_searches() -> None:
 
 
 def test_only_the_markers_the_answer_used_come_back() -> None:
-    """⚠ 这是这一轮的核心：检索回执里那十来条，模型多半只用了两三条。
-    把查到的全列出来等于让用户自己找哪几条支撑了那句话。"""
+    """验证仅解析回答正文实际引用的角标条目。"""
     ledger = Ledger()
     for at in range(1, 6):
         ledger.mark(_hit(uuid.UUID(int=at)), "手册库", "正文")
@@ -115,20 +113,21 @@ def test_only_the_markers_the_answer_used_come_back() -> None:
 
 
 def test_a_marker_that_was_never_issued_is_dropped() -> None:
-    """⚠ 模型偶尔会写一个没发过的角标。为它画一个点不动的空引用比不画更糟。"""
+    """验证未发放过的角标编号会被忽略。"""
     ledger = Ledger()
     ledger.mark(_hit(uuid.UUID(int=1)), "手册库", "正文")
     assert ledger.resolve(numbers_in("见⑨。")) == []
 
 
 def test_an_answer_without_markers_yields_no_citations() -> None:
-    """⚠ 扫不出角标 = **不出引用块**，而不是退回「把查到的都列出来」。"""
+    """验证无角标的回答返回空引用列表。"""
     ledger = Ledger()
     ledger.mark(_hit(uuid.UUID(int=1)), "手册库", "正文")
     assert ledger.resolve(numbers_in("我不知道。")) == []
 
 
 def test_a_citation_carries_what_the_panel_needs() -> None:
+    """验证生成的引用条目包含展示所需的全部字段。"""
     ledger = Ledger()
     ledger.mark(_hit(uuid.UUID(int=1), page=4), "手册库", "正文片段")
     one = ledger.issued[0]
@@ -141,14 +140,12 @@ def test_a_citation_carries_what_the_panel_needs() -> None:
 
 
 def test_a_character_from_no_run_is_not_a_marker() -> None:
-    """⚠ 认不出的字符给 0 而不是抛：模型偶尔会写一个别的圈字符（㊾ 之外的、
-    或者带圈的字母），而为它整轮失败比少画一条引用糟得多。"""
+    """验证非约定圈字符不会被误识别为角标。"""
     assert numbers_in("见Ⓐ与①。") == [1]
 
 
 def test_a_carried_ledger_with_a_gap_is_only_taken_up_to_the_gap() -> None:
-    """⚠ 序号断了的那一截接不上：接上的话，后面那几条的序号与自己的角标
-    对不上，解析出来就是另一段话。"""
+    """验证历史账本存在断号时仅保留连续前缀。"""
     made = citations.Ledger()
     first = citations.Cited(
         marker="①",
@@ -167,6 +164,7 @@ def test_a_carried_ledger_with_a_gap_is_only_taken_up_to_the_gap() -> None:
 
 
 def test_a_malformed_carried_ledger_is_dropped_whole() -> None:
+    """验证格式非法的历史账本会被整体丢弃。"""
     assert citations.carried_of({"ledger": [{"marker": "①"}]}) == []
     assert citations.carried_of({"ledger": "x"}) == []
     assert citations.carried_of(None) == []

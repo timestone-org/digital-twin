@@ -16,10 +16,10 @@ from ai_assistant.apps.workflow.schemas import WorkflowGraph, WorkflowProposalIn
 from ai_assistant.upstream.platform import PlatformClient, PlatformUnavailable
 from lib.errors import PermissionDenied, Unauthenticated
 
-_NODE_FIELDS = ("id", "operator", "alias", "config")
-_MODEL_MAX_METRICS_PER_STEP = 16
-_MODEL_METRICS_PER_RUN = 400
-_PRIORITY_METRICS = (
+_NODE_FIELDS = ("id", "operator", "alias", "config")  # 节点比对字段
+_MODEL_MAX_METRICS_PER_STEP = 16  # 单步指标上限
+_MODEL_METRICS_PER_RUN = 400  # 单次运行指标总上限
+_PRIORITY_METRICS = (  # 优先保留的指标键
     "metrics.test_rows",
     "metrics.mae",
     "metrics.rmse",
@@ -134,6 +134,7 @@ def reraise_evidence(error: PlatformUnavailable) -> NoReturn:
 
 
 def _computed_snapshot(graph: WorkflowGraph) -> tuple[object, object]:
+    """提取用于比对的节点与连线快照。Args: graph。"""
     configs = sorted(
         ((node.id, node.operator, node.config) for node in graph.nodes),
         key=lambda item: item[0],
@@ -146,6 +147,7 @@ def _computed_snapshot(graph: WorkflowGraph) -> tuple[object, object]:
 
 
 def _project_graph(graph: dict[str, JsonValue]) -> WorkflowGraph | None:
+    """将原始图数据投影为可校验的工作流图。Args: graph。"""
     nodes = graph.get("nodes")
     if not isinstance(nodes, list):
         return None
@@ -163,6 +165,7 @@ def _project_graph(graph: dict[str, JsonValue]) -> WorkflowGraph | None:
 
 
 def _matches(graph: dict[str, JsonValue], current: WorkflowGraph) -> bool:
+    """判断原始图与当前草稿的计算内容是否一致。Args: graph, current。"""
     payload = _project_graph(graph)
     return payload is not None and _computed_snapshot(
         payload
@@ -183,6 +186,7 @@ def saved_compute_key(raw: object, current: WorkflowGraph) -> str | None:
 async def _read_run(
     platform: PlatformClient, headers: dict[str, str], run_id: uuid.UUID
 ) -> RunSnapshot:
+    """读取并校验单次运行摘要。Args: platform, headers, run_id。"""
     try:
         raw = await platform.workflow_run(headers, run_id)
     except PlatformUnavailable as error:
@@ -196,6 +200,7 @@ async def _read_run(
 async def _read_steps(
     platform: PlatformClient, headers: dict[str, str], run_id: uuid.UUID
 ) -> OperatorResults:
+    """读取并校验运行的逐算子结果。Args: platform, headers, run_id。"""
     try:
         raw = await platform.workflow_operator_results(headers, run_id)
     except PlatformUnavailable as error:
@@ -209,6 +214,7 @@ async def _read_steps(
 def _step_evidence(
     step: StepEvidence, *, is_metrics_clipped: bool
 ) -> dict[str, object]:
+    """构造单步诊断摘要。Args: step, is_metrics_clipped。"""
     result: dict[str, object] = {
         "node_id": step.node_id,
         "operator": step.operator,
@@ -230,6 +236,7 @@ def _step_evidence(
 
 
 def _prompt_metrics(step: StepEvidence, limit: int) -> dict[str, int | float]:
+    """按优先级筛选单步指标。Args: step, limit。"""
     ordered = dict.fromkeys((*_PRIORITY_METRICS, *step.metrics))
     eligible = [key for key in ordered if key in step.metrics]
     return {key: step.metrics[key] for key in eligible[:limit]}
@@ -238,6 +245,7 @@ def _prompt_metrics(step: StepEvidence, limit: int) -> dict[str, int | float]:
 def _prompt_results(
     results: OperatorResults,
 ) -> tuple[list[dict[str, object]], dict[str, dict[str, int | float]]]:
+    """组装各算子摘要与受限指标集合。Args: results。"""
     limit = min(
         _MODEL_MAX_METRICS_PER_STEP,
         max(1, _MODEL_METRICS_PER_RUN // max(1, len(results.steps))),

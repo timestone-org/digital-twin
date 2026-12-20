@@ -1,4 +1,4 @@
-"""整库重嵌的预检、幂等启动与取消。"""
+"""整库重嵌任务的预检、幂等启动、查询与取消服务。"""
 
 import hashlib
 import uuid
@@ -30,6 +30,8 @@ from lib.utils.timeutils import utcnow
 
 @dataclass(frozen=True)
 class StartRequest:
+    """发起重嵌任务的请求参数集合。"""
+
     base_id: uuid.UUID
     actor: uuid.UUID
     key: str
@@ -38,6 +40,10 @@ class StartRequest:
 
 
 async def _base(session: AsyncSession, base_id: uuid.UUID) -> KnowledgeBase:
+    """锁定并获取指定知识库记录，不存在时抛出异常。
+
+    Args: session, base_id。
+    """
     row = await jobs.lock_base(session, base_id)
     if row is None:
         raise KnowledgeBaseNotFound("知识库不存在")
@@ -128,6 +134,10 @@ def _new_job(
     corpus: jobs.Corpus,
     digest: str,
 ) -> ReembeddingJob:
+    """构造待执行的重嵌任务记录。
+
+    Args: request, target, corpus, digest。
+    """
     trace = current_traceparent()
     return ReembeddingJob(
         id=uuid7(),
@@ -164,7 +174,10 @@ async def cancel(
     actor: uuid.UUID,
     source_ip: str | None = None,
 ) -> ReembeddingJobOut:
-    """取消尚未发布的代次。Args: session, base_id, job_id, actor。"""
+    """取消尚未结束的重嵌任务并记录审计。
+
+    Args: session, base_id, job_id, actor, source_ip。
+    """
     await _base(session, base_id)
     row = await jobs.get_job(session, base_id, job_id, should_lock=True)
     if row is None:

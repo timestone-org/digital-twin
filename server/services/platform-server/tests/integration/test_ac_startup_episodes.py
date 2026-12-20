@@ -1,8 +1,4 @@
-"""开机事件表与人工排除表的持久层用例，打真实 Postgres。
-
-守的是自然键 upsert 的幂等（队列是 at-least-once）、数组与 JSONB 的往返、
-批次清理连同事件一起走，以及事件表那几条 CHECK 的拒绝路径。
-"""
+"""验证开机事件与人工排除持久层的幂等写入、级联清理与约束契约。"""
 
 import uuid
 from collections.abc import Sequence
@@ -32,8 +28,10 @@ from platform_server.apps.hvac.startups import (
     OUTCOME_USABLE,
 )
 
-BASE = datetime(2026, 3, 1, 0, 0, tzinfo=UTC)
-READINGS = {"K11": {"workshop_temp_avg": 26.5, "workshop_humidity_avg": None}}
+BASE = datetime(2026, 3, 1, 0, 0, tzinfo=UTC)  # 测试基准时刻
+READINGS = {  # 默认起始帧读数
+    "K11": {"workshop_temp_avg": 26.5, "workshop_humidity_avg": None}
+}
 
 
 def at(minute: int) -> datetime:
@@ -59,11 +57,9 @@ async def make_room(session: AsyncSession, label: str) -> uuid.UUID:
 
 
 def make_batch(room_id: uuid.UUID, *, created: int = 0) -> AcStartupBatch:
-    """造一个批次实体。
+    """构造指定创建偏移的批次实体。
 
-    ⚠ `created_at` 显式给：`now()` 取的是事务开始时刻，同一个事务里建的几个
-    批次会拿到一模一样的时间，「最近三个」这条排序就成了掷骰子。
-    Args: room_id, created（建批次的分钟号）。
+    Args: room_id, created（相对基准时刻的分钟偏移）。
     """
     return AcStartupBatch(
         room_id=room_id,
@@ -84,7 +80,7 @@ def make_episode(
     running_set: Sequence[str] = ("K11",),
     complied_after: int | None = 20,
 ) -> AcStartupEpisode:
-    """造一条事件实体；达标时刻由 complied_after 推出来，与 CHECK 保持一致。
+    """构造一条开机事件实体并按偏移推算达标时刻。
 
     Args: batch, minute, outcome, running_set, complied_after。
     """
@@ -120,7 +116,10 @@ async def seeded_batch(
 async def test_deleting_a_batch_takes_its_episodes_with_it(
     db_session: AsyncSession,
 ) -> None:
-    """批次是派生数据，清理必须连同事件一起走，不留孤儿行。"""
+    """验证清理旧批次会一并删除其关联的开机事件。
+
+    Args: db_session。
+    """
     room_id = await make_room(db_session, "级联")
     doomed = make_batch(room_id, created=1)
     db_session.add(doomed)
@@ -141,7 +140,10 @@ async def test_deleting_a_batch_takes_its_episodes_with_it(
 async def test_episodes_are_keyed_by_batch_and_start(
     db_session: AsyncSession,
 ) -> None:
-    """重复投递同一条事件是覆盖不是新增——队列是 at-least-once。"""
+    """验证同一批次与起始时刻重复写入事件会覆盖而非重复插入。
+
+    Args: db_session。
+    """
     _, batch = await seeded_batch(db_session, "幂等")
     await ac_startup_episode_crud.upsert_many(db_session, [make_episode(batch)])
     await ac_startup_episode_crud.upsert_many(
@@ -158,7 +160,10 @@ async def test_episodes_are_keyed_by_batch_and_start(
 async def test_writing_no_episodes_touches_nothing(
     db_session: AsyncSession,
 ) -> None:
-    """空批次不该发出一条 INSERT。"""
+    """验证写入空事件列表不会产生任何事件记录。
+
+    Args: db_session。
+    """
     _, batch = await seeded_batch(db_session, "空批")
     await ac_startup_episode_crud.upsert_many(db_session, [])
     assert (
@@ -169,7 +174,10 @@ async def test_writing_no_episodes_touches_nothing(
 async def test_episodes_come_back_ordered_by_start(
     db_session: AsyncSession,
 ) -> None:
-    """事件列表按起始时刻升序。"""
+    """验证查询批次事件按起始时刻升序返回。
+
+    Args: db_session。
+    """
     _, batch = await seeded_batch(db_session, "排序")
     await ac_startup_episode_crud.upsert_many(
         db_session,
@@ -182,7 +190,10 @@ async def test_episodes_come_back_ordered_by_start(
 async def test_the_running_set_round_trips_as_a_text_array(
     db_session: AsyncSession,
 ) -> None:
-    """组合按 serial 升序存成文本数组，取回来逐字相同。"""
+    """验证运行组合序列在持久化往返后保持顺序与内容一致。
+
+    Args: db_session。
+    """
     _, batch = await seeded_batch(db_session, "数组")
     await ac_startup_episode_crud.upsert_many(
         db_session, [make_episode(batch, running_set=("K11", "K12", "K14"))]
@@ -194,7 +205,10 @@ async def test_the_running_set_round_trips_as_a_text_array(
 async def test_the_readings_round_trip_through_jsonb(
     db_session: AsyncSession,
 ) -> None:
-    """起始帧读数原样存回，含 None。"""
+    """验证起始帧读数字典在持久化往返后保持内容一致。
+
+    Args: db_session。
+    """
     _, batch = await seeded_batch(db_session, "读数")
     await ac_startup_episode_crud.upsert_many(db_session, [make_episode(batch)])
     found = await ac_startup_episode_crud.list_by_batch(db_session, batch.id)
@@ -202,7 +216,10 @@ async def test_the_readings_round_trip_through_jsonb(
 
 
 async def test_counting_episodes_by_outcome(db_session: AsyncSession) -> None:
-    """批次摘要要按结果分类计数。"""
+    """验证按结果类型统计批次事件数量。
+
+    Args: db_session。
+    """
     _, batch = await seeded_batch(db_session, "计数")
     await ac_startup_episode_crud.upsert_many(
         db_session,
@@ -225,7 +242,10 @@ async def test_counting_episodes_by_outcome(db_session: AsyncSession) -> None:
 async def test_a_usable_episode_must_carry_a_compliance_moment(
     db_session: AsyncSession,
 ) -> None:
-    """可用样本必须有达标时刻，否则「可用」这个标签没有依据。"""
+    """验证缺乏达标时刻的可用事件会被数据约束拒绝。
+
+    Args: db_session。
+    """
     _, batch = await seeded_batch(db_session, "可用")
     db_session.add(make_episode(batch, complied_after=None))
     with pytest.raises(IntegrityError):
@@ -236,7 +256,10 @@ async def test_a_usable_episode_must_carry_a_compliance_moment(
 async def test_a_discarded_episode_must_not_carry_a_compliance_moment(
     db_session: AsyncSession,
 ) -> None:
-    """丢弃的事件不许带达标时刻，否则结果与事实自相矛盾。"""
+    """验证携带达标时刻的非可用事件会被数据约束拒绝。
+
+    Args: db_session。
+    """
     _, batch = await seeded_batch(db_session, "丢弃")
     db_session.add(make_episode(batch, outcome=OUTCOME_TIMEOUT))
     with pytest.raises(IntegrityError):
@@ -247,7 +270,10 @@ async def test_a_discarded_episode_must_not_carry_a_compliance_moment(
 async def test_an_empty_running_set_is_rejected(
     db_session: AsyncSession,
 ) -> None:
-    """一次开机总得有台空调在跑。"""
+    """验证空运行组合的事件会被数据约束拒绝。
+
+    Args: db_session。
+    """
     _, batch = await seeded_batch(db_session, "空组合")
     db_session.add(make_episode(batch, running_set=()))
     with pytest.raises(IntegrityError):
@@ -258,7 +284,10 @@ async def test_an_empty_running_set_is_rejected(
 async def test_an_unknown_outcome_is_rejected(
     db_session: AsyncSession,
 ) -> None:
-    """结果取值由 CHECK 约束限定，不是原生 ENUM 也不能随便写。"""
+    """验证非法结果取值的事件会被数据约束拒绝。
+
+    Args: db_session。
+    """
     _, batch = await seeded_batch(db_session, "怪结果")
     db_session.add(make_episode(batch, outcome="maybe", complied_after=None))
     with pytest.raises(IntegrityError):
@@ -269,7 +298,10 @@ async def test_an_unknown_outcome_is_rejected(
 async def test_exclusions_are_keyed_by_room_and_start(
     db_session: AsyncSession,
 ) -> None:
-    """人工排除挂在自然键上，重算换掉事件行也不会把它冲掉。"""
+    """验证人工排除按房间与起始时刻幂等覆盖。
+
+    Args: db_session。
+    """
     room_id = await make_room(db_session, "排除")
     await ac_startup_exclusion_crud.upsert(
         db_session,
@@ -298,7 +330,10 @@ async def test_exclusions_are_keyed_by_room_and_start(
 async def test_deleting_an_exclusion_by_its_natural_key(
     db_session: AsyncSession,
 ) -> None:
-    """按自然键取消排除。"""
+    """验证可按房间与起始时刻删除人工排除记录。
+
+    Args: db_session。
+    """
     room_id = await make_room(db_session, "取消")
     await ac_startup_exclusion_crud.upsert(
         db_session,
@@ -323,7 +358,10 @@ async def test_deleting_an_exclusion_by_its_natural_key(
 async def test_deleting_an_absent_exclusion_removes_nothing(
     db_session: AsyncSession,
 ) -> None:
-    """没排除过也算成功——取消是幂等的。"""
+    """验证删除不存在的人工排除记录返回零且不报错。
+
+    Args: db_session。
+    """
     room_id = await make_room(db_session, "没排除")
     assert (
         await ac_startup_exclusion_crud.delete_by_key(
@@ -336,7 +374,10 @@ async def test_deleting_an_absent_exclusion_removes_nothing(
 async def test_an_empty_exclusion_reason_is_rejected(
     db_session: AsyncSession,
 ) -> None:
-    """排除必须写原因，空原因等于没排除理由。"""
+    """验证空原因的人工排除记录会被数据约束拒绝。
+
+    Args: db_session。
+    """
     room_id = await make_room(db_session, "空原因")
     db_session.add(
         AcStartupExclusion(

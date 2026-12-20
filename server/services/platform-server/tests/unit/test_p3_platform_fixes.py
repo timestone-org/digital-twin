@@ -1,4 +1,4 @@
-"""平台服务 P3 缺陷回归单测（#968：BUG-117..125, BUG-151）。"""
+"""验证平台服务筛选转义、并发锁、游标校验、公式空值与局部更新契约。"""
 
 from __future__ import annotations
 
@@ -101,14 +101,13 @@ from platform_server.apps.modeling.services import (
 
 
 def _compile_pg(statement: Select[Any]) -> tuple[str, dict[str, object]]:
+    """将查询语句编译为目标方言文本与参数。Args: statement。"""
     compiled = statement.compile(dialect=postgresql.asyncpg.dialect())
     return str(compiled), dict(compiled.params)
 
 
-# ── BUG-117 ───────────────────────────────────────────────────────────────
-
-
 def test_effect_plugin_keyword_filter_escapes_like_wildcards() -> None:
+    """验证效果插件关键字筛选对通配符和转义符进行转义。"""
     statement = _apply_filters(
         select(EffectPlugin), PluginQuery(keyword=r"fan_flow%50\x")
     )
@@ -117,12 +116,10 @@ def test_effect_plugin_keyword_filter_escapes_like_wildcards() -> None:
     assert r"%fan\_flow\%50\\x%" in params.values()
 
 
-# ── BUG-118 ───────────────────────────────────────────────────────────────
-
-
 async def test_import_points_rejects_concurrently_deleted_skipped_point(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证跳过已存在点位时遇到并发删除会拒绝导入。Args: monkeypatch。"""
     source_id = uuid.uuid4()
     source = CollectSource(
         id=source_id,
@@ -148,6 +145,7 @@ async def test_import_points_rejects_concurrently_deleted_skipped_point(
         *,
         should_lock: bool = False,
     ) -> CollectSource:
+        """返回测试数据源桩。Args: session, target_id, should_lock。"""
         del session, target_id, should_lock
         return source
 
@@ -158,13 +156,17 @@ async def test_import_points_rejects_concurrently_deleted_skipped_point(
         *,
         should_lock: bool = False,
     ) -> list[CollectPoint]:
+        """模拟首次查到点位、复查时点位已删除。
+
+        Args: session, target_id, codes, should_lock。
+        """
         nonlocal calls
         del session, target_id, codes, should_lock
         calls += 1
-        # Tx 1 看到已有点位并跳过校验；Tx 2 期间该点位被并发删除
         return [existing_point] if calls == 1 else []
 
     async def fake_release(session: AsyncSession) -> None:
+        """模拟释放读事务。Args: session。"""
         del session
 
     monkeypatch.setattr(source_service, "require_source", fake_require_source)
@@ -194,16 +196,15 @@ async def test_import_points_rejects_concurrently_deleted_skipped_point(
         )
 
 
-# ── BUG-119 ───────────────────────────────────────────────────────────────
-
-
 @pytest.mark.parametrize("failure", [None, RuntimeError("ai offline")])
 async def test_point_search_uses_keyword_path_with_zero_pending_without_model(
     monkeypatch: pytest.MonkeyPatch, failure: Exception | None
 ) -> None:
+    """验证缺少向量模型时点位检索回退关键字路径。Args: monkeypatch, failure。"""
     captured: list[point_semantic.PointSearchParameters] = []
 
     async def fake_load_profile(client: object) -> None:
+        """按参数返回空画像或抛出异常。Args: client。"""
         del client
         if failure is not None:
             raise failure
@@ -212,12 +213,14 @@ async def test_point_search_uses_keyword_path_with_zero_pending_without_model(
         session: AsyncSession,
         parameters: point_semantic.PointSearchParameters,
     ) -> tuple[list[dict[str, object]], int]:
+        """记录检索参数并返回空结果。Args: session, parameters。"""
         del session
         captured.append(parameters)
         return [], 0
 
     @asynccontextmanager
     async def open_session() -> AsyncIterator[AsyncSession]:
+        """提供假异步会话上下文。"""
         yield cast("AsyncSession", SimpleNamespace())
 
     monkeypatch.setattr(point_search, "load_profile", fake_load_profile)
@@ -234,16 +237,17 @@ async def test_point_search_uses_keyword_path_with_zero_pending_without_model(
     assert captured[0]["signature"] is None
 
 
-# ── BUG-120 ───────────────────────────────────────────────────────────────
-
-
 async def test_project_crud_get_locked_emits_update_and_key_share_locks() -> (
     None
 ):
+    """验证项目加锁查询按删除标识选择对应行锁子句。"""
     compiled_sql: list[str] = []
 
     class _CapturingSession:
+        """捕获编译后查询语句的假会话。"""
+
         async def scalar(self, statement: Select[Any]) -> None:
+            """记录语句文本并返回空。Args: statement。"""
             sql, _ = _compile_pg(statement)
             compiled_sql.append(sql)
 
@@ -264,6 +268,7 @@ async def test_project_crud_get_locked_emits_update_and_key_share_locks() -> (
 async def test_delete_project_locks_flushes_and_maps_integrity_error(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """验证删除项目加锁、刷盘并映射完整性冲突。Args: monkeypatch, caplog。"""
     project_id = uuid.uuid4()
     project = DashboardProject(id=project_id, name="Demo")
     lock_modes: list[bool] = []
@@ -271,17 +276,20 @@ async def test_delete_project_locks_flushes_and_maps_integrity_error(
     async def fake_get_locked(
         session: AsyncSession, target_id: uuid.UUID, *, is_deleting: bool
     ) -> DashboardProject | None:
+        """记录锁模式并返回测试项目。Args: session, target_id, is_deleting。"""
         del session, target_id
         lock_modes.append(is_deleting)
         return project
 
     async def fake_count(session: AsyncSession, target_id: uuid.UUID) -> int:
+        """模拟项目下暂无大屏。Args: session, target_id。"""
         del session, target_id
         return 0
 
     async def fake_delete(
         session: AsyncSession, entity: DashboardProject
     ) -> None:
+        """模拟删除项目实体。Args: session, entity。"""
         del session, entity
 
     monkeypatch.setattr(project_crud, "get_locked", fake_get_locked)
@@ -289,7 +297,10 @@ async def test_delete_project_locks_flushes_and_maps_integrity_error(
     monkeypatch.setattr(project_crud, "delete", fake_delete)
 
     class _FailingFlushSession:
+        """刷盘时抛出外键冲突的假会话。"""
+
         async def flush(self) -> None:
+            """模拟触发完整性错误。"""
             raise IntegrityError("DELETE", {}, Exception("fk_violation"))
 
     with (
@@ -304,8 +315,11 @@ async def test_delete_project_locks_flushes_and_maps_integrity_error(
     assert "project_deleted" not in caplog.text
 
     class _OkFlushSession:
+        """刷盘成功的假会话。"""
+
         async def flush(self) -> None:
-            return None
+            """空操作模拟刷盘成功。"""
+            return None  # noqa: RET501
 
     with caplog.at_level(logging.INFO):
         await project_service.delete_project(
@@ -317,6 +331,7 @@ async def test_delete_project_locks_flushes_and_maps_integrity_error(
 async def test_create_and_import_dashboard_acquire_key_share_project_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证创建和导入大屏均获取项目共享键锁。Args: monkeypatch。"""
     observed_locks: list[str | None] = []
 
     async def fake_require_project(
@@ -325,6 +340,7 @@ async def test_create_and_import_dashboard_acquire_key_share_project_lock(
         *,
         lock: str | None = None,
     ) -> DashboardProject:
+        """记录锁类型并抛出不存在异常。Args: session, project_id, lock。"""
         del session, project_id
         observed_locks.append(lock)
         raise ProjectNotFound("项目不存在")
@@ -359,18 +375,20 @@ async def test_create_and_import_dashboard_acquire_key_share_project_lock(
     assert observed_locks == ["key_share", "key_share"]
 
 
-# ── BUG-121 ───────────────────────────────────────────────────────────────
-
-
 async def test_read_outline_orders_parent_id_nulls_first() -> None:
+    """验证大屏大纲查询将空父级节点排在前面。"""
     captured_sql: list[str] = []
     dashboard_id = uuid.uuid4()
 
     class _Result:
+        """返回单行大屏元信息的假结果集。"""
+
         def mappings(self) -> Any:
+            """返回支持行映射的自身对象。"""
             return self
 
         def all(self) -> list[dict[str, object]]:
+            """返回固定的大纲行列表。"""
             return [
                 {
                     "row_version": 1,
@@ -381,7 +399,10 @@ async def test_read_outline_orders_parent_id_nulls_first() -> None:
             ]
 
     class _Session:
+        """捕获查询语句并返回假结果的会话。"""
+
         async def execute(self, statement: Select[Any]) -> _Result:
+            """记录语句文本并返回假结果集。Args: statement。"""
             sql, _ = _compile_pg(statement)
             captured_sql.append(sql)
             return _Result()
@@ -391,9 +412,6 @@ async def test_read_outline_orders_parent_id_nulls_first() -> None:
     )
     assert result.id == dashboard_id
     assert "parent_id ASC NULLS FIRST" in captured_sql[0]
-
-
-# ── BUG-122 ───────────────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(
@@ -408,6 +426,7 @@ async def test_read_outline_orders_parent_id_nulls_first() -> None:
 def test_cursor_anchors_reject_naive_and_overflow_timestamps(
     raw_ts: str,
 ) -> None:
+    """验证游标锚点拒绝无时区与越界时间戳。Args: raw_ts。"""
     dataset_cursor = encode_cursor({"ts": raw_ts, "row_id": str(uuid.uuid4())})
     with pytest.raises(ValidationFailed, match="游标不可解析"):
         record_read._anchor_of(dataset_cursor)
@@ -418,6 +437,7 @@ def test_cursor_anchors_reject_naive_and_overflow_timestamps(
 
 
 def test_cursor_anchors_normalize_offset_timestamps_to_utc() -> None:
+    """验证带偏移量的游标时间戳统一归一化为 UTC。"""
     row_id = uuid.uuid4()
     dataset_cursor = encode_cursor(
         {"ts": "2026-08-12T08:30:00+08:00", "row_id": str(row_id)}
@@ -435,10 +455,8 @@ def test_cursor_anchors_normalize_offset_timestamps_to_utc() -> None:
     )
 
 
-# ── BUG-123 ───────────────────────────────────────────────────────────────
-
-
 def test_report_formula_round_propagates_null_digits_as_none() -> None:
+    """验证报表公式舍入函数在位数为空时返回空值。"""
     context = Context()
     assert report_formula_math._round(context, [Decimal("12.345"), None]) is (
         None
@@ -451,26 +469,27 @@ def test_report_formula_round_propagates_null_digits_as_none() -> None:
     ) == Decimal("12.35")
 
 
-# ── BUG-124 ───────────────────────────────────────────────────────────────
-
-
 async def test_delete_workshop_flushes_and_maps_integrity_error(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """验证删除车间刷盘并映射外键冲突异常。Args: monkeypatch, caplog。"""
     workshop_id = uuid.uuid4()
     workshop = Workshop(id=workshop_id, name="W1")
 
     async def fake_get(
         session: AsyncSession, entity_id: uuid.UUID
     ) -> Workshop | None:
+        """返回测试车间实体。Args: session, entity_id。"""
         del session, entity_id
         return workshop
 
     async def fake_count(session: AsyncSession, target_id: uuid.UUID) -> int:
+        """模拟车间下暂无房间。Args: session, target_id。"""
         del session, target_id
         return 0
 
     async def fake_delete(session: AsyncSession, entity: Workshop) -> None:
+        """模拟删除车间实体。Args: session, entity。"""
         del session, entity
 
     monkeypatch.setattr(workshop_crud, "get", fake_get)
@@ -478,7 +497,10 @@ async def test_delete_workshop_flushes_and_maps_integrity_error(
     monkeypatch.setattr(workshop_crud, "delete", fake_delete)
 
     class _FailingFlushSession:
+        """刷盘时抛出外键冲突的假会话。"""
+
         async def flush(self) -> None:
+            """模拟触发完整性错误。"""
             raise IntegrityError("DELETE", {}, Exception("fk_room_workshop"))
 
     with (
@@ -492,8 +514,11 @@ async def test_delete_workshop_flushes_and_maps_integrity_error(
     assert "workshop_deleted" not in caplog.text
 
     class _OkFlushSession:
+        """刷盘成功的假会话。"""
+
         async def flush(self) -> None:
-            return None
+            """空操作模拟刷盘成功。"""
+            return None  # noqa: RET501
 
     with caplog.at_level(logging.INFO):
         await workshop_service.delete_workshop(
@@ -502,17 +527,14 @@ async def test_delete_workshop_flushes_and_maps_integrity_error(
     assert "workshop_deleted" in caplog.text
 
 
-# ── BUG-125 ───────────────────────────────────────────────────────────────
-
-
 async def test_scheduled_retrain_retained_branch_clears_stale_model_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证定时重训保留旧模型分支清空历史错误。Args: monkeypatch。"""
     model_id = uuid.uuid4()
     dispatch_id = uuid.uuid4()
     run_id = uuid.uuid4()
     version_id = uuid.uuid4()
-
     model = AcModel(
         id=model_id,
         room_id=uuid.uuid4(),
@@ -530,31 +552,38 @@ async def test_scheduled_retrain_retained_branch_clears_stale_model_error(
     )
 
     class _Session:
+        """提供预设调度查询结果的假会话。"""
+
         async def get(
             self, entity_type: object, primary_key: object
         ) -> AcTrainingSchedule | None:
+            """返回预设调度实体。Args: entity_type, primary_key。"""
             del entity_type, primary_key
             return schedule
 
     @asynccontextmanager
     async def open_session() -> AsyncIterator[AsyncSession]:
+        """提供假异步会话上下文。"""
         yield cast("AsyncSession", _Session())
 
     async def fake_prepare(
         self: WorkflowTrainer, message: TrainMessage
     ) -> uuid.UUID | None:
+        """模拟无需执行新训练准备步骤。Args: self, message。"""
         del self, message
         return None
 
     async def fake_lock(
         session: AsyncSession, target_id: uuid.UUID
     ) -> AcModel | None:
+        """返回测试模型实体。Args: session, target_id。"""
         del session, target_id
         return model
 
     async def fake_trained_version(
         session: AsyncSession, target_run: uuid.UUID
     ) -> uuid.UUID | None:
+        """返回预设版本标识。Args: session, target_run。"""
         del session, target_run
         return version_id
 
@@ -563,7 +592,6 @@ async def test_scheduled_retrain_retained_branch_clears_stale_model_error(
     monkeypatch.setattr(
         ac_workflow_training, "trained_version_id", fake_trained_version
     )
-
     trainer = WorkflowTrainer(
         database=cast("Any", SimpleNamespace(session=open_session)),
         stream=cast("Any", SimpleNamespace()),
@@ -582,12 +610,10 @@ async def test_scheduled_retrain_retained_branch_clears_stale_model_error(
     assert model.error is None
 
 
-# ── BUG-151 ───────────────────────────────────────────────────────────────
-
-
 async def test_modeling_deployment_and_pipeline_patch_clear_description(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证部署与流水线局部更新支持保留和清空描述。Args: monkeypatch。"""
     deployment = ModelingDeployment(
         id=uuid.uuid4(),
         model_version_id=uuid.uuid4(),
@@ -621,20 +647,25 @@ async def test_modeling_deployment_and_pipeline_patch_clear_description(
     async def fake_lock(
         session: AsyncSession, target_id: uuid.UUID
     ) -> ModelingPipeline | None:
+        """返回测试流水线实体。Args: session, target_id。"""
         del session, target_id
         return pipeline
 
     async def fake_instance_get(
         session: AsyncSession, target_id: uuid.UUID
     ) -> None:
+        """模拟无活跃实例返回空。Args: session, target_id。"""
         del session, target_id
 
     monkeypatch.setattr(pipeline_crud, "lock", fake_lock)
     monkeypatch.setattr(pipeline_service.instances, "get", fake_instance_get)
 
     class _FlushSession:
+        """刷盘成功的假会话。"""
+
         async def flush(self) -> None:
-            return None
+            """空操作模拟刷盘成功。"""
+            return None  # noqa: RET501
 
     session = cast("AsyncSession", _FlushSession())
     kept = await pipeline_service.update_pipeline(

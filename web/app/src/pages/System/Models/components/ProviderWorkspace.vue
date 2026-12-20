@@ -40,6 +40,7 @@ const accounts = computed(() =>
   props.canManage ? subscriptionAccounts(props.providers, props.kinds) : [],
 )
 
+// 主从工作区左右分栏配置
 const PANES = [
   { id: 'providers', label: '供应商列表', size: 1, minSize: 220 },
   { id: 'details', label: '供应商详情', size: 3, minSize: 320 },

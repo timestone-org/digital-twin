@@ -1,7 +1,5 @@
 /**
- * @fileoverview 状态徽标部件：读 `state` 槽，画成一个圆点加一段文案。
- * ⚠ 归一化与配色整件走 `shared/status.ts` + `StatusBadge.vue`，与列表族同一份——
- * 各认一套「1 是不是运行」的话，同一台设备在两个模块里会是两种颜色。
+ * @fileoverview 数据卡片状态徽标部件定义，根据 state 槽展示状态徽标。
  */
 import { defineCardPart } from '../../../../cardParts/define'
 

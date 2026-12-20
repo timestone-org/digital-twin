@@ -1,14 +1,7 @@
 <script setup lang="ts">
 /**
- * @fileoverview `axis` 块的画法：时间轴被怎么动了——实际覆盖与断档、请求区间与
- * 实际区间的并排、切分两段的先后、每折的训练段与测试段、以及窗口示意。
- * 服务取数、重采样、切分、滞后、滚动、交叉验证、时间特征这几个算子（规格 §5）。
- *
- * ⚠ 桶宽与时区必须一起印：按 UTC 与按东八区切出来的两条轴长得一模一样，而每
- * 一格里的数差了 8 小时，两边都不报错。
- * ⚠ 折布局与窗口示意量的是**行序**不是时刻：当成毫秒画出来会是 1970 年的一
- * 瞬间。窗口示意的 payload 自带 `scale: "index"`，折布局没带，靠它自己那两个
- * `test_since`/`test_until` 认出来。
+ * @fileoverview 展示时间轴类报告块，包括数据覆盖与断档、请求与实际时段对比、
+ * 切分先后顺序、交叉验证折分布及窗口示意，并附带时区与上限提示说明。
  */
 import { formatLocalMinute } from '@dt/ui'
 import { computed } from 'vue'
@@ -28,10 +21,10 @@ import TimelineBand from './TimelineBand.vue'
 
 const props = defineProps<{ block: ReportBlock }>()
 
-// 后端 `reporting.py` 的两个硬上限：触到了界面要说清还有没画出来的（§2-P5）
-const MAX_GAPS = 20
-const MAX_SEGMENTS = 20
+const MAX_GAPS = 20 // 断档显示上限
+const MAX_SEGMENTS = 20 // 区段显示上限
 
+// 时间段视觉语义白名单
 const TONES: readonly TimelineTone[] = [
   'primary',
   'secondary',
@@ -39,27 +32,41 @@ const TONES: readonly TimelineTone[] = [
   'shuffled',
 ]
 
-/** 认不出的档一律当主段：宁可多画一条实条，也不许把一段悄悄丢掉。 */
+/**
+ * 规范化区段语义档位，未知值回退为主段样式。
+ * @param text 待识别的档位文本
+ */
 function toneOf(text: string): TimelineTone {
   return TONES.find((one) => one === text) ?? 'primary'
 }
 
+/**
+ * 提取有限数值，非数值或无限值视为缺失。
+ * @param value 待校验的原始值
+ */
 function numberOf(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+/**
+ * 提取字符串值，非字符串视为空文本。
+ * @param value 待校验的原始值
+ */
 function textOf(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
-/** RFC3339 → 毫秒。⚠ 后端给的一律是 UTC，读不出来就是 null，不拿 0 顶。 */
+/**
+ * 将时间文本解析为毫秒时间戳，无法解析时视为缺失。
+ * @param text 待解析的时间文本
+ */
 function momentOf(text: string | null): number | null {
   if (text === null) return null
   const at = Date.parse(text)
   return Number.isFinite(at) ? at : null
 }
 
-/** 一段：时间轴上的段与折布局的段共用这一份读法。 */
+/** 规范化后的区段或折记录结构。 */
 interface SegmentRead {
   since: number | null
   until: number | null
@@ -70,6 +77,10 @@ interface SegmentRead {
   testUntil: number | null
 }
 
+/**
+ * 读取并规范化原始区段列表。
+ * @param items 原始区段记录列表
+ */
 function readSegments(
   items: readonly Record<string, unknown>[],
 ): SegmentRead[] {
@@ -90,7 +101,6 @@ const segments = computed(() => readSegments(axis.value.segments))
 
 const gaps = computed(() => readSegments(axis.value.gaps))
 
-/** 断档一共缺了多少行。⚠ 读不出来的那一段按 0 计，只影响这句话不影响画。 */
 const missing = computed(() =>
   axis.value.gaps.reduce(
     (sum, item) => sum + (numberOf(item['missing']) ?? 0),
@@ -98,7 +108,7 @@ const missing = computed(() =>
   ),
 )
 
-/** 一折：训练段与测试段都按行序给。 */
+/** 交叉验证折的训练与测试范围结构。 */
 interface FoldRow {
   name: string
   since: number
@@ -124,7 +134,6 @@ const folds = computed<FoldRow[]>(() => {
   return made
 })
 
-/** 折布局的横轴量的是行序：payload 没带 `scale`，靠折自己的形状认。 */
 const scale = computed<TimelineScale>(() =>
   textOf(props.block.payload['scale']) === 'index' || folds.value.length > 0
     ? 'index'
@@ -134,13 +143,10 @@ const scale = computed<TimelineScale>(() =>
 const sinceMs = computed(() => momentOf(axis.value.actualSince))
 const untilMs = computed(() => momentOf(axis.value.actualUntil))
 
-/** 实际覆盖的那几段：整段挖掉断档，空出来的由时间带自己画成交叉散列。 */
 const coverRow = computed<TimelineRow | null>(() => {
   const since = sinceMs.value
   const until = untilMs.value
   if (scale.value !== 'time' || since === null || until === null) return null
-  // ⚠ 没有占用率也没有断档时不画这条带：那一档（时区口径）只知道两个端点，
-  // 铺一条实心条会把「不知道中间有没有数据」画成「整段都有」
   if (axis.value.occupancy.length === 0 && gaps.value.length === 0) return null
   const holes = gaps.value
     .filter((one) => one.since !== null && one.until !== null)
@@ -180,7 +186,6 @@ const requested = computed(() =>
   ),
 )
 
-/** 轴至少要盖住请求区间：不盖住的话「实际比请求短了多少」根本看不出来。 */
 const span = computed<{ low: number; high: number } | null>(() => {
   const found = requested.value
   if (found.length === 0 || scale.value !== 'time') return null
@@ -199,6 +204,10 @@ const boundaryFacts = computed<string[]>(() => {
     : []
 })
 
+/**
+ * 将已读取的区段记录转换为可绘制的时间轴区段列表。
+ * @param found 待转换的区段记录列表
+ */
 function laid(found: readonly SegmentRead[]): TimelineSegment[] {
   const made: TimelineSegment[] = []
   for (const one of found) {
@@ -248,7 +257,7 @@ const rows = computed<TimelineRow[]>(() => {
   return made
 })
 
-/** 毫秒折成人话的档位，从大到小挑第一个装得下的。 */
+// 耗时换算显示单位列表
 const UNITS: readonly { ms: number; name: string }[] = [
   { ms: 86_400_000, name: '天' },
   { ms: 3_600_000, name: '小时' },
@@ -256,6 +265,10 @@ const UNITS: readonly { ms: number; name: string }[] = [
   { ms: 1000, name: '秒' },
 ]
 
+/**
+ * 将毫秒时长格式化为易读的时间跨度文本。
+ * @param ms 时长毫秒数
+ */
 function spanText(ms: number): string {
   const size = Math.abs(ms)
   const unit = UNITS.find((one) => size >= one.ms)
@@ -263,7 +276,10 @@ function spanText(ms: number): string {
   return `${niceNumber(Math.round((size / unit.ms) * 100) / 100)} ${unit.name}`
 }
 
-/** 时区偏移印成 `UTC+08:00`。⚠ 这是**业务**时区，不是看图这台机器的时区。 */
+/**
+ * 将业务时区偏移分钟数格式化为 UTC 偏移文本。
+ * @param minutes 时区偏移分钟数
+ */
 function tzText(minutes: number): string {
   const sign = minutes < 0 ? '-' : '+'
   const size = Math.abs(minutes)
@@ -271,7 +287,10 @@ function tzText(minutes: number): string {
   return `UTC${sign}${hours}:${String(size % 60).padStart(2, '0')}`
 }
 
-/** 折的先后：每一折是不是都拿测试段之前的行训的。 */
+/**
+ * 生成交叉验证折的时间顺序说明文本。
+ * @param found 交叉验证折列表
+ */
 function foldNote(found: readonly FoldRow[]): string {
   const forward = found.every((fold) => fold.testSince >= fold.until)
   return forward
@@ -279,7 +298,10 @@ function foldNote(found: readonly FoldRow[]): string {
     : `共 ${grouped(found.length)} 折，部分折的训练时段与测试时段重叠，评分可能偏高。`
 }
 
-/** 切分两段的先后：这是切分那一屏最要紧的一个问题（规格 §5 的 split_dataset）。 */
+/**
+ * 生成训练与测试切分顺序说明文本。
+ * @param found 区段记录列表
+ */
 function splitNote(found: readonly SegmentRead[]): string {
   if (found.some((one) => one.tone === 'shuffled')) {
     return '两段是随机打乱切出来的，时间上互相交错。'
@@ -292,17 +314,16 @@ function splitNote(found: readonly SegmentRead[]): string {
     : `测试段与训练段存在时间重叠，测试段起始时间 ${formatLocalMinute(tested)} 位于训练段内。`
 }
 
-/**
- * 两段的先后。
- * ⚠ 只在按时刻量的那条轴上问：窗口示意的段量的是行序，拿去印时刻会印出
- * 1970 年的一瞬间，而那两个数本身完全正常。
- */
 const orderNote = computed(() => {
   if (folds.value.length > 0) return foldNote(folds.value)
   return scale.value === 'time' ? splitNote(segments.value) : ''
 })
 
-/** 桶宽与时区：两者必须一起说，只说一个的那条轴读不出每一格里是什么。 */
+/**
+ * 生成时间区间宽度与业务时区说明文本。
+ * @param bucketMs 单个时间区间毫秒数
+ * @param minutes 业务时区偏移分钟数
+ */
 function bucketFact(bucketMs: number | null, minutes: number): string {
   if (bucketMs !== null) {
     return `按业务时区 ${tzText(minutes)} 划分时间区间，每个区间为 ${spanText(bucketMs)}（${grouped(bucketMs)} 毫秒）。`
@@ -310,14 +331,22 @@ function bucketFact(bucketMs: number | null, minutes: number): string {
   return `业务时区 ${tzText(minutes)}。`
 }
 
-/** 实际覆盖到哪一段。⚠ 后端给的是 UTC，图上按本机时区显示，这里必须写明。 */
+/**
+ * 生成实际数据覆盖时段说明文本。
+ * @param since 实际起始时间戳
+ * @param until 实际结束时间戳
+ */
 function coverFact(since: number | null, until: number | null): string {
   return since === null || until === null
     ? '当前步骤未提供实际数据覆盖时段。'
     : `实际覆盖时段为 ${formatLocalMinute(since)} 至 ${formatLocalMinute(until)}，已从 UTC 转换为本机时区。`
 }
 
-/** 请求的那一段，以及实际起点比它晚了多少——触顶时两者差得很远。 */
+/**
+ * 生成请求时段及与实际起点的差异说明文本。
+ * @param asked 请求时段起止时间戳
+ * @param since 实际起始时间戳
+ */
 function askedFact(
   asked: { low: number; high: number },
   since: number | null,
@@ -329,7 +358,12 @@ function askedFact(
   return `请求时段为 ${formatLocalMinute(asked.low)} 至 ${formatLocalMinute(asked.high)}${late}。`
 }
 
-/** 断档那一句：没有断档也要明说，「没画」与「没有」在图上分不出来。 */
+/**
+ * 生成数据断档数量与缺失行数说明文本。
+ * @param holes 断档段数
+ * @param lost 合计缺失行数
+ * @param hasOccupancy 是否提供占用率信息
+ */
 function gapFact(holes: number, lost: number, hasOccupancy: boolean): string {
   if (holes > 0) {
     return `${grouped(holes)} 段断档${lost > 0 ? `，合计缺 ${grouped(lost)} 行` : ''}。`
@@ -337,11 +371,6 @@ function gapFact(holes: number, lost: number, hasOccupancy: boolean): string {
   return hasOccupancy ? '整段没有断档。' : ''
 }
 
-/**
- * 这一块到底说没说时间轴上的事。
- * ⚠ 一项都没有时连时区都不许印：`tz_offset_minutes` 缺省是 0，照印会把「没说」
- * 讲成「按 UTC 切的」（规格 §2-P4）。
- */
 const hasTime = computed(() => {
   const { bucketMs, occupancy } = axis.value
   return (
@@ -354,7 +383,6 @@ const hasTime = computed(() => {
   )
 })
 
-/** 图下那几行照实说的事：桶宽、时区、覆盖、请求对实际、断档、占用率。 */
 const facts = computed<string[]>(() => {
   if (!hasTime.value) return ['当前步骤未提供时间轴信息。']
   const made: string[] = []
@@ -378,7 +406,6 @@ const facts = computed<string[]>(() => {
   return made
 })
 
-/** 触到上限的那两句：漏画了段而不说，读者会以为断档就这么几处。 */
 const limits = computed<string[]>(() => {
   const made: string[] = []
   if (gaps.value.length >= MAX_GAPS) {
@@ -430,7 +457,6 @@ const limits = computed<string[]>(() => {
     font-size: var(--ctl-hint-fs-sm);
   }
 
-  // 截断这一句要看得见：漏画的段与「本来就没有」在图上分不出来
   &__limit {
     color: var(--text-primary);
   }

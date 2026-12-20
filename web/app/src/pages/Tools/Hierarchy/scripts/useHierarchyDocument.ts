@@ -1,5 +1,7 @@
-/** @fileoverview 层级图 useHierarchyDocument 的生命周期装配。 */
+/** @fileoverview 层级图文档编辑状态的组合式装配。 */
 import { Controller, createState } from './hierarchyDocumentState'
+
+/** 装配层级图文档、选择态、草稿与撤销编辑能力。 */
 export function useHierarchyDocument() {
   const state = createState()
   const controller = new Controller(state)
@@ -30,4 +32,5 @@ export function useHierarchyDocument() {
   }
 }
 export type { NodeDraft } from './hierarchyDocumentState'
+/** 层级图文档编辑器实例类型。 */
 export type HierarchyEditor = ReturnType<typeof useHierarchyDocument>

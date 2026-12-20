@@ -1,9 +1,4 @@
-"""房间机组的当下读数：每台在回看窗内的最后一行。
-
-判定口径（运行位、整行清零、温度可信区间、非数按缺测）全部复用抽取层的那份，见
-`ac_startup_frames`。外库不可达时让 `SourceUnavailable` 冒出去，不返回陈旧
-数据兜底（docs/adr/0006）。
-"""
+"""提供房间内机组最新实时读数及连续停机时长的读取能力。"""
 
 import math
 import uuid
@@ -46,15 +41,14 @@ from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 from platform_server.apps.hvac.services.room_service import require_room
 from platform_server.apps.hvac.services.sessions import Sessions
 
-# 回看窗（分钟）：外库逐分钟写入，再早的行回答不了「现在是什么状况」
-LOOKBACK_MINUTES = 15
-# ⚠ 取数 SQL 是升序 TOP：行数超过它就会截在窗口前段，「最后一行」于是变旧。
-# 十几分钟的窗即使按秒写也只有千行量级
-_MAX_WINDOW_ROWS = 4000
+LOOKBACK_MINUTES = 15  # 实时读数回看窗口（分钟）
+_MAX_WINDOW_ROWS = 4000  # 单次回看查询最大行数
 
+# 原始测点列名
 _COLUMNS = tuple(metric.key for metric in RAW_MINUTE_METRICS)
+# 室外气象测点列名
 _OUTDOOR_KEYS = tuple(metric.key for metric in OUTDOOR_METRICS)
-_CELSIUS_METRICS = frozenset(
+_CELSIUS_METRICS = frozenset(  # 摄氏温度测点集合
     metric.key
     for metric in RAW_MINUTE_METRICS
     if metric.group == GROUP_TEMPERATURE and "steam" not in metric.key
@@ -64,7 +58,7 @@ _CELSIUS_METRICS = frozenset(
 async def read_live(
     sessions: Sessions, reader: AcSourceReader, *, room_id: uuid.UUID
 ) -> LiveReadingsOut:
-    """房间里每台绑定了原始数据的机组的当下读数，serial 升序。
+    """读取指定房间内各绑定机组的实时读数。
 
     Args: sessions, reader, room_id。
     """
@@ -76,7 +70,7 @@ async def read_live(
 async def load_live_units(
     session: AsyncSession, room_id: uuid.UUID
 ) -> list[BoundUnit]:
-    """要读实时读数的机组：房间不存在即 404。
+    """加载房间内需要读取实时读数的绑定机组。
 
     Args: session, room_id。
     """
@@ -90,14 +84,13 @@ async def fetch_live(
     *,
     at: datetime | None = None,
 ) -> LiveReadingsOut:
-    """逐台向外库取回看窗内的最后一行。⚠ 打的是外库，调用方不要开着事务。
+    """读取各机组在回看窗口内的最新实时读数。
 
-    Args: reader, units。
+    Args: reader, units, at。
     """
     as_of = at or utcnow()
     window = TimeWindow(
         start=as_of - timedelta(minutes=LOOKBACK_MINUTES),
-        # 历史关机的第一帧已全停，试算用转变之前的工况。
         end=as_of,
     )
     readings = [
@@ -106,7 +99,6 @@ async def fetch_live(
     stamps = [
         unit.sampled_at for unit in readings if unit.sampled_at is not None
     ]
-    # 预测下一采样分钟，查询时刻和实测时刻均保留；超过五分钟不前移。
     latest = max(stamps, default=as_of)
     prediction_at = (
         min(as_of, latest + timedelta(minutes=1))
@@ -133,7 +125,7 @@ async def _observed_idle(
     readings: Sequence[LiveUnitReadingOut],
     latest: datetime,
 ) -> int | None:
-    """统计连续全停分钟。Args: reader, units, readings, latest。"""
+    """统计机组连续全停分钟数。Args: reader, units, readings, latest。"""
     if not readings or any(
         r.sampled_at != latest or r.is_running is None for r in readings
     ):
@@ -162,6 +154,10 @@ async def _observed_idle(
 def _off_minutes(
     rows: Sequence[SourceRow], latest: datetime, limit: int
 ) -> int:
+    """计算单台机组截至最新时刻的连续有效全停分钟数。
+
+    Args: rows, latest, limit。
+    """
     count = 0
     for row in reversed(rows):
         values = numeric_values(row)
@@ -184,7 +180,7 @@ def _off_minutes(
 async def _unit_reading(
     reader: AcSourceReader, bound: BoundUnit, *, window: TimeWindow
 ) -> LiveUnitReadingOut:
-    """一台机组在窗内的最后一条可用读数；一条都没有则全是未知。
+    """读取单台机组在窗口内的最新有效读数。
 
     Args: reader, bound, window。
     """
@@ -229,11 +225,9 @@ async def _unit_reading(
 def _last_usable(
     rows: Sequence[SourceRow],
 ) -> tuple[SourceRow, dict[str, float | None]] | None:
-    """窗内最后一条非清零行连同它的数值读数；一条都没有给 None。
+    """返回窗口内最后一条有效观测行及其数值读数。
 
-    ⚠ 往回退而不是照原样报出末行：整行清零是采集缺陷，0.0℃ 会被当成一个真实
-    的冷读数喂进开机决策。
-    Args: rows（按时刻升序）。
+    Args: rows。
     """
     for row in reversed(rows):
         values = numeric_values(row)
@@ -243,7 +237,7 @@ def _last_usable(
 
 
 def _unknown(serial: str) -> LiveUnitReadingOut:
-    """窗内没有可用行的那一台：时刻、运行位与所有读数全是未知。
+    """构造各读数均未知的机组实时读数对象。
 
     Args: serial。
     """
@@ -258,13 +252,16 @@ def _unknown(serial: str) -> LiveUnitReadingOut:
 async def observation_columns(
     reader: AcSourceReader, source_object: str
 ) -> tuple[str, ...]:
-    """老视图可缺少气象列。Args: reader, source_object。"""
+    """获取目标数据源对象实际支持的观测列名列表。
+
+    Args: reader, source_object。
+    """
     present = {key.lower() for key in await reader.describe(source_object)}
     return (*_COLUMNS, *(key for key in _OUTDOOR_KEYS if key in present))
 
 
 def original_values(row: SourceRow) -> dict[str, float | None]:
-    """保留有限原值，逐机派生特征独立执行质量检查。Args: row。"""
+    """提取单行原始观测数据中的有限数值读数。Args: row。"""
     values = numeric_values(row)
     return {
         key: value if value is not None and math.isfinite(value) else None
@@ -274,7 +271,7 @@ def original_values(row: SourceRow) -> dict[str, float | None]:
 
 
 def raw_readings(row: SourceRow) -> dict[str, float | None]:
-    """规范化一行 EMS 原始测点。Args: row。"""
+    """规范化单行原始测点观测数据。Args: row。"""
     values = numeric_values(row)
     if is_zeroed_row(values):
         return {}
@@ -282,7 +279,7 @@ def raw_readings(row: SourceRow) -> dict[str, float | None]:
 
 
 def _values_out(values: Mapping[str, float | None]) -> LiveReadingValuesOut:
-    """原始测点的对外形态。
+    """将测点数值映射转换为对外读数模型。
 
     Args: values。
     """
@@ -292,7 +289,7 @@ def _values_out(values: Mapping[str, float | None]) -> LiveReadingValuesOut:
 
 
 def _reading(values: Mapping[str, float | None], metric: str) -> float | None:
-    """一个读数：缺测、或温度超出可信区间，都给 None。
+    """获取单个测点的有效读数。
 
     Args: values, metric。
     """

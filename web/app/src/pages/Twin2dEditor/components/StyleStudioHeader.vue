@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * @fileoverview 节点样式工作台顶部栏：返回主画布、样式身份与来源标签、一键恢复内置、
- * 画布视图开关（轮廓/网格/棋盘底）及快捷键速查入口。
+ * @fileoverview 节点样式工作台顶部栏，提供返回画布、样式身份展示、恢复内置、
+ * 视图开关及快捷键速查入口。
  */
 import type { Twin2dNodeStyle } from '@dt/twin2d'
 import { DtButton, DtTag } from '@dt/ui'

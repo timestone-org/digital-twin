@@ -1,4 +1,4 @@
-"""缩略图面：写入、回读、超限 413、缺图 404、随大屏一并消失。"""
+"""验证大屏缩略图的写入、覆盖、读取、大小限制与级联清理契约。"""
 
 import uuid
 
@@ -19,18 +19,18 @@ from platform_server.apps.dashboard.models.thumbnail import (
 
 pytestmark = pytest.mark.requires_postgres
 
-HTTP_OK = 200
-HTTP_PAYLOAD_TOO_LARGE = 413
-PREFIX = "data:image/png;base64,"
-SHOT = f"{PREFIX}AAAA"
-ANOTHER_SHOT = f"{PREFIX}BBBB"
-THUMBNAIL_NOT_FOUND = 41017
-THUMBNAIL_TOO_LARGE = 41018
-DASHBOARD_NOT_FOUND = 41002
+HTTP_OK = 200  # 请求成功状态码
+HTTP_PAYLOAD_TOO_LARGE = 413  # 载荷超限状态码
+PREFIX = "data:image/png;base64,"  # 缩略图数据协议前缀
+SHOT = f"{PREFIX}AAAA"  # 初始测试缩略图数据
+ANOTHER_SHOT = f"{PREFIX}BBBB"  # 覆盖测试缩略图数据
+THUMBNAIL_NOT_FOUND = 41017  # 缩略图不存在业务错误码
+THUMBNAIL_TOO_LARGE = 41018  # 缩略图超限业务错误码
+DASHBOARD_NOT_FOUND = 41002  # 大屏不存在业务错误码
 
 
 def thumbnail_url(dashboard_id: str) -> str:
-    """一张屏的缩略图地址。
+    """构造指定大屏的缩略图接口路径。
 
     Args: dashboard_id。
     """
@@ -38,7 +38,7 @@ def thumbnail_url(dashboard_id: str) -> str:
 
 
 async def make_screen(client: httpx.AsyncClient) -> str:
-    """建一个项目与一张屏，回大屏 id。
+    """创建测试项目与大屏并返回大屏标识。
 
     Args: client。
     """
@@ -50,6 +50,10 @@ async def make_screen(client: httpx.AsyncClient) -> str:
 async def test_a_stored_thumbnail_reads_back_unchanged(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证写入的缩略图可原样读取。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     await app_client.put(thumbnail_url(dashboard_id), json={"data": SHOT})
     response = await app_client.get(thumbnail_url(dashboard_id))
@@ -59,7 +63,10 @@ async def test_a_stored_thumbnail_reads_back_unchanged(
 async def test_writing_twice_replaces_the_picture(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 第二次写走的是 ON CONFLICT：先查再插会在这里撞主键回 500
+    """验证重复写入缩略图会覆盖旧内容并返回新数据。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     await app_client.put(thumbnail_url(dashboard_id), json={"data": SHOT})
     second = await app_client.put(
@@ -72,6 +79,10 @@ async def test_writing_twice_replaces_the_picture(
 async def test_a_screen_without_a_picture_answers_not_found(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证读取无缩略图的大屏返回未找到及缺图错误码。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     response = await app_client.get(thumbnail_url(dashboard_id))
     assert response.status_code == HTTP_NOT_FOUND
@@ -81,7 +92,10 @@ async def test_a_screen_without_a_picture_answers_not_found(
 async def test_a_missing_screen_is_told_apart_from_a_missing_picture(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 前端据这两个码分派：缺图显示占位，缺屏把整张卡片撤掉
+    """验证大屏不存在与缩略图不存在返回不同业务错误码。
+
+    Args: app_client。
+    """
     response = await app_client.get(thumbnail_url(str(uuid.uuid4())))
     assert response.status_code == HTTP_NOT_FOUND
     assert response.json()["code"] == DASHBOARD_NOT_FOUND
@@ -90,6 +104,10 @@ async def test_a_missing_screen_is_told_apart_from_a_missing_picture(
 async def test_an_oversized_picture_is_refused_with_payload_too_large(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证超过大小上限的缩略图返回载荷过大错误。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     oversized = PREFIX + "A" * (MAX_THUMBNAIL_CHARS - len(PREFIX) + 1)
     response = await app_client.put(
@@ -102,6 +120,10 @@ async def test_an_oversized_picture_is_refused_with_payload_too_large(
 async def test_a_picture_at_the_limit_still_goes_in(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证恰好达到大小上限的缩略图可成功保存。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     exact = PREFIX + "A" * (MAX_THUMBNAIL_CHARS - len(PREFIX))
     response = await app_client.put(
@@ -113,6 +135,10 @@ async def test_a_picture_at_the_limit_still_goes_in(
 async def test_writing_to_a_missing_screen_answers_not_found(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证向不存在的大屏写入缩略图返回未找到错误。
+
+    Args: app_client。
+    """
     response = await app_client.put(
         thumbnail_url(str(uuid.uuid4())), json={"data": SHOT}
     )
@@ -122,6 +148,10 @@ async def test_writing_to_a_missing_screen_answers_not_found(
 async def test_deleting_the_screen_takes_the_picture_with_it(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证删除大屏后其缩略图同步不可读取。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     await app_client.put(thumbnail_url(dashboard_id), json={"data": SHOT})
     removed = await app_client.delete(f"{DASHBOARDS_URL}/{dashboard_id}")
@@ -133,7 +163,10 @@ async def test_deleting_the_screen_takes_the_picture_with_it(
 async def test_the_list_says_which_screens_have_a_picture(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 列表不说的话，工作台只能逐张去取图，没有图的每一张都换来一条 404
+    """验证大屏列表准确标记各记录是否拥有缩略图。
+
+    Args: app_client。
+    """
     project_id = await make_project(app_client)
     pictured = await make_dashboard(
         app_client, project_id=project_id, name="有图"

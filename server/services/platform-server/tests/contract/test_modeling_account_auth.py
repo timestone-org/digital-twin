@@ -7,10 +7,11 @@ from fastapi.routing import APIRoute
 from platform_server.apps.modeling.api.open_models import open_models
 from platform_server.deps import REQUIRED_CODES_ATTR
 
-ROOT = Path(__file__).resolve().parents[5]
+ROOT = Path(__file__).resolve().parents[5]  # 仓库根目录
 
 
 def test_every_model_call_requires_modeling_view() -> None:
+    """验证全部开放模型调用路由均要求建模查看权限。"""
     routes = [
         route for route in open_models.routes if isinstance(route, APIRoute)
     ]
@@ -26,6 +27,7 @@ def test_every_model_call_requires_modeling_view() -> None:
 
 
 def test_all_edge_variants_authenticate_model_calls() -> None:
+    """验证各边缘网关配置均对模型调用启用鉴权、限流与请求体上限。"""
     for name in (
         "nginx.conf.template",
         "dt-edge.windows.conf",

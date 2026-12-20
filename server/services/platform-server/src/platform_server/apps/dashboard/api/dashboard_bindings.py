@@ -1,8 +1,4 @@
-"""绑定面。
-
-⚠ `node_id` 是**画布节点**的 id，`node_key` 是**采集点位**的身份，两者不是
-一回事（docs/DASHBOARD_DESIGN.md §1）。
-"""
+"""提供画布节点与采集点位绑定接口（docs/DASHBOARD_DESIGN.md §1）。"""
 
 import uuid
 from collections.abc import Awaitable, Callable
@@ -44,7 +40,7 @@ def _create_action(
     payload: BindingCreateIn,
     context: ValidationContext,
 ) -> Callable[[], Awaitable[BindingOut]]:
-    """把一次建绑定包成可重放的动作。
+    """构造创建画布节点绑定的延迟执行动作。
 
     Args: session, node_id, payload, context。
     """
@@ -66,7 +62,7 @@ async def create_binding(
     response: Response,
     write: EditDep,
 ) -> ApiResponse[BindingOut]:
-    """建绑定。支持 `Idempotency-Key`。
+    """创建节点绑定，支持 `Idempotency-Key` 幂等控制。
 
     Args: node_id, payload, session, response, write。
     """
@@ -89,7 +85,7 @@ async def create_binding(
 async def list_bindings(
     node_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[list[BindingOut]]:
-    """一个节点的全部绑定。集合有界（槽位由模块清单定死），故不分页。
+    """列出指定节点的全部绑定关系（不分页）。
 
     Args: node_id, session, _viewer。
     """
@@ -107,7 +103,7 @@ async def update_binding(
     session: SessionDep,
     write: EditDep,
 ) -> ApiResponse[BindingOut]:
-    """改绑定。换槽要删了重建。
+    """更新指定绑定关系的配置（不支持更换槽位）。
 
     Args: binding_id, payload, session, write。
     """
@@ -128,7 +124,7 @@ async def update_binding(
 async def delete_binding(
     binding_id: uuid.UUID, session: SessionDep, write: EditDep
 ) -> Response:
-    """删绑定。
+    """删除指定的节点绑定关系。
 
     Args: binding_id, session, write。
     """

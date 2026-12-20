@@ -1,4 +1,4 @@
-"""去重、稳定排序和可复现抽样。"""
+"""提供去重、稳定排序与可复现抽样算子。"""
 
 import math
 from collections import Counter
@@ -41,15 +41,18 @@ class DeduplicateConfig(OperatorConfig):
 
 @register_operator
 class Deduplicate(FrameOperator):
-    CODE = "deduplicate"
-    NAME = "重复行去重"
-    DESCRIPTION = "按选定列识别重复项，保留原有行序和对应时刻"
-    CATEGORY = "preprocess"
-    ICON = "list-checks"
-    CONFIG_MODEL = DeduplicateConfig
-    CHANGES_ROW_COUNT = True
+    """按选定列对数据行去重并保留原有顺序。"""
+
+    CODE = "deduplicate"  # 算子标识
+    NAME = "重复行去重"  # 算子名称
+    DESCRIPTION = "按选定列识别重复项，保留原有行序和对应时刻"  # 算子描述
+    CATEGORY = "preprocess"  # 算子分类
+    ICON = "list-checks"  # 算子图标
+    CONFIG_MODEL = DeduplicateConfig  # 配置模型
+    CHANGES_ROW_COUNT = True  # 标记是否改变行数
 
     def transform(self, inputs: dict[str, object]) -> Frame:
+        """按配置执行重复行去重。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         config = DeduplicateConfig.model_validate(self.config.model_dump())
         positions = [
@@ -105,16 +108,19 @@ class SortRowsConfig(OperatorConfig):
 
 @register_operator
 class SortRows(FrameOperator):
-    CODE = "sort_rows"
-    NAME = "多列排序"
+    """按指定列优先级对数据行进行稳定排序。"""
+
+    CODE = "sort_rows"  # 算子标识
+    NAME = "多列排序"  # 算子名称
+    # 算子描述
     DESCRIPTION = "按列优先级稳定排序，时间索引随行移动；排序后再配置拟合步骤"
-    CATEGORY = "preprocess"
-    ICON = "list-checks"
-    CONFIG_MODEL = SortRowsConfig
-    # ⚠ 重排行同样使上游拟合使用的切分位置失效。
-    CHANGES_ROW_COUNT = True
+    CATEGORY = "preprocess"  # 算子分类
+    ICON = "list-checks"  # 算子图标
+    CONFIG_MODEL = SortRowsConfig  # 配置模型
+    CHANGES_ROW_COUNT = True  # 标记是否改变行顺序或数量
 
     def transform(self, inputs: dict[str, object]) -> Frame:
+        """按配置对输入帧执行稳定排序。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         config = SortRowsConfig.model_validate(self.config.model_dump())
         keys = selected_keys(frame, config.columns)
@@ -140,6 +146,7 @@ class SortRows(FrameOperator):
 
 
 def _sort_value(value: CellValue) -> tuple[int, float | str]:
+    """生成用于稳定比较的排序键。Args: value。"""
     if isinstance(value, str):
         return (1, value)
     return (0, float(value) if value is not None else 0.0)
@@ -186,15 +193,18 @@ class SampleRowsConfig(OperatorConfig):
 
 @register_operator
 class SampleRows(FrameOperator):
-    CODE = "sample_rows"
-    NAME = "数据抽样"
-    DESCRIPTION = "按比例或行数抽样，不重复抽取并保持原始时间顺序"
-    CATEGORY = "preprocess"
-    ICON = "list-checks"
-    CONFIG_MODEL = SampleRowsConfig
-    CHANGES_ROW_COUNT = True
+    """按比例或行数执行保序数据抽样。"""
+
+    CODE = "sample_rows"  # 算子标识
+    NAME = "数据抽样"  # 算子名称
+    DESCRIPTION = "按比例或行数抽样，不重复抽取并保持原始时间顺序"  # 算子描述
+    CATEGORY = "preprocess"  # 算子分类
+    ICON = "list-checks"  # 算子图标
+    CONFIG_MODEL = SampleRowsConfig  # 配置模型
+    CHANGES_ROW_COUNT = True  # 标记是否改变行数
 
     def transform(self, inputs: dict[str, object]) -> Frame:
+        """按配置从输入帧抽取样本行。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         config = SampleRowsConfig.model_validate(self.config.model_dump())
         desired = (

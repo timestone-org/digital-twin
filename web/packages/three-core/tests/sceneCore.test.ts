@@ -1,7 +1,4 @@
-/**
- * @fileoverview 守场景内核的装配与销毁契约：两层画布挂进宿主、宿主高度为 0 时
- * 相机不出 NaN、取景跟着包围盒收紧剪裁面、`disposeScene` 把每一类资源都释放到。
- */
+/** @fileoverview 场景内核的画布挂载、渲染尺寸、取景剪裁面、像素比与资源销毁契约测试。 */
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -38,21 +35,22 @@ afterEach(() => {
   container.remove()
 })
 
+/** 创建并挂载带无头渲染器的测试场景内核。 */
 function mount(): { core: SceneCore; renderer: HeadlessRenderer } {
   const renderer = createHeadlessRenderer()
   return { core: createSceneCore({ container, renderer }), renderer }
 }
 
+/** 创建带贴图材质的立方体网格。 */
 function texturedMesh(): THREE.Mesh {
   const material = new THREE.MeshStandardMaterial()
   material.map = new THREE.Texture()
   return new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), material)
 }
 
+/** 验证各渲染层在宿主容器内的叠放顺序。 */
 describe('三层画布的挂载位置', () => {
-  // ⚠ 这一条守的是「视点切换 / 漫游 / 工具条看得见却点不动」：画布 append 在
-  // 覆盖层之后时，同为 auto 层叠的定位兄弟按树序绘制，吃指针的 canvas 就盖在
-  // 控件上面，而画面上一点异样都没有
+  /** 验证各画布层位于宿主已有覆盖控件之前。 */
   it('垫在宿主原有内容之前，控件仍在画布之上', () => {
     const hud = document.createElement('div')
     container.append(hud)
@@ -71,7 +69,7 @@ describe('三层画布的挂载位置', () => {
     expect(order.at(-1)).toBe(hud)
   })
 
-  // 三层之间的先后不能颠倒：canvas 在最下，3D 的 DOM 层在最上
+  /** 验证信息牌合成层、空间层、场景画布与标签层的相对顺序。 */
   it('信息牌夹在场景底层和前景之间，标签保持在顶层', () => {
     const { core } = mount()
 
@@ -84,11 +82,14 @@ describe('三层画布的挂载位置', () => {
   })
 })
 
+/** 验证渲染器创建与像素比夹取行为。 */
 describe('渲染器工厂', () => {
+  /** 验证无图形上下文环境时返回空值而不抛出异常。 */
   it('环境没有 WebGL 时返回 null 而不是抛错', () => {
     expect(createWebGLRenderer()).toBeNull()
   })
 
+  /** 验证设备像素比按默认或指定上限夹取。 */
   it('像素比按上限夹取', () => {
     vi.spyOn(window, 'devicePixelRatio', 'get').mockReturnValue(3)
 
@@ -96,6 +97,7 @@ describe('渲染器工厂', () => {
     expect(clampPixelRatio(1)).toBe(1)
   })
 
+  /** 验证设备像素比无效时回退为基线值 1。 */
   it('像素比拿不到时按 1 算', () => {
     vi.spyOn(window, 'devicePixelRatio', 'get').mockReturnValue(0)
 
@@ -103,7 +105,9 @@ describe('渲染器工厂', () => {
   })
 })
 
+/** 验证场景默认色彩、环境光、画布挂载与控制器绑定。 */
 describe('场景装配', () => {
+  /** 验证渲染器默认采用 AgX 色调映射与曝光值 1。 */
   it('模型使用 AgX 色彩变换和线性曝光 1', () => {
     const { core, renderer } = mount()
     expect(Reflect.get(renderer, 'toneMapping')).toBe(THREE.AgXToneMapping)
@@ -111,6 +115,7 @@ describe('场景装配', () => {
     disposeScene(core)
   })
 
+  /** 验证环境贴图加载成功后启用反射并隐藏额外补光组。 */
   it('环境光加载后提供金属反射并关闭额外补光', async () => {
     const texture = new THREE.Texture()
     const core = createSceneCore({
@@ -124,6 +129,7 @@ describe('场景装配', () => {
     disposeScene(core)
   })
 
+  /** 验证渲染画布与标签层均挂载到宿主且标签层透传指针事件。 */
   it('两层画布都挂进宿主，标签层不吃指针事件', () => {
     const { core } = mount()
 
@@ -133,6 +139,7 @@ describe('场景装配', () => {
     expect(core.labelRenderer.domElement.style.pointerEvents).toBe('none')
   })
 
+  /** 验证场景包含默认灯光组与模型挂载节点。 */
   it('灯光与模型挂载点都在场景里', () => {
     const { core } = mount()
 
@@ -142,6 +149,7 @@ describe('场景装配', () => {
     expect(core.scene.getObjectByName('twin-model-root')).toBe(core.modelRoot)
   })
 
+  /** 验证轨道控制器绑定渲染画布与场景相机。 */
   it('控制器绑在 canvas 上并跟着相机', () => {
     const { core } = mount()
 
@@ -150,7 +158,9 @@ describe('场景装配', () => {
   })
 })
 
+/** 验证视口尺寸更新与帧渲染调度行为。 */
 describe('尺寸与渲染', () => {
+  /** 验证尺寸变更时同步更新相机纵横比与各渲染器画布尺寸。 */
   it('按宿主尺寸重算相机纵横比与两层画布', () => {
     const { core, renderer } = mount()
 
@@ -161,6 +171,7 @@ describe('尺寸与渲染', () => {
     expect(core.labelRenderer.getSize()).toEqual({ width: 800, height: 400 })
   })
 
+  /** 验证宿主高度为零时纵横比与投影矩阵保持有限值。 */
   it('宿主高度为 0 时按 1 兜底，纵横比不出 Infinity', () => {
     const { core } = mount()
 
@@ -170,6 +181,7 @@ describe('尺寸与渲染', () => {
     expect(Number.isFinite(core.camera.projectionMatrix.elements[0])).toBe(true)
   })
 
+  /** 验证渲染单帧时主渲染器与标签渲染器均执行渲染。 */
   it('渲染一帧把同一份场景与相机交给两层渲染器', () => {
     const { core, renderer } = mount()
     const labelRender = vi.spyOn(core.labelRenderer, 'render')
@@ -182,9 +194,7 @@ describe('尺寸与渲染', () => {
     expect(labelRender).toHaveBeenCalledTimes(1)
   })
 
-  // ⚠ 两个 CSS 渲染器每帧都会把传进去的树整个递归一遍、还各自再
-  //   `updateMatrixWorld` 一次。传整个 scene 的话，一棵几千节点的模型每帧被白走
-  //   四遍，表现只是「模型一大就掉帧」
+  /** 验证指定覆盖层根时两个 DOM 渲染器仅渲染该覆盖层根。 */
   it('给了覆盖层根时，两个 CSS 渲染器只走它，不走整个 scene', () => {
     const { core, renderer } = mount()
     const overlay = new THREE.Scene()
@@ -196,10 +206,10 @@ describe('尺寸与渲染', () => {
 
     expect(labelRender.mock.calls[0]?.[0]).toBe(overlay)
     expect(spatialRender.mock.calls[0]?.[0]).toBe(overlay)
-    // WebGL 那一层照旧画整个场景，模型不在覆盖层里
     expect(renderer.renders[0]?.scene).toBe(core.scene)
   })
 
+  /** 验证未指定覆盖层根时 DOM 渲染器回退渲染完整场景。 */
   it('不给覆盖层根时退回整个 scene', () => {
     const { core } = mount()
     const labelRender = vi.spyOn(core.labelRenderer, 'render')
@@ -210,7 +220,9 @@ describe('尺寸与渲染', () => {
   })
 })
 
+/** 验证模型变换、包围盒量测与自动取景行为。 */
 describe('模型摆放与取景', () => {
+  /** 验证模型缩放、位移及角度制旋转角正确应用至根节点。 */
   it('旋转角从度换成弧度，缩放与位移原样落到模型根上', () => {
     const root = new THREE.Group()
 
@@ -227,14 +239,17 @@ describe('模型摆放与取景', () => {
     expect(root.rotation.z).toBeCloseTo(3.1416, 4)
   })
 
+  /** 验证空对象的包围盒对角线长度为零。 */
   it('空对象的包围盒对角线是 0', () => {
     expect(boundingDiagonal(new THREE.Group())).toBe(0)
   })
 
+  /** 验证单位尺寸立方体包围盒对角线计算正确。 */
   it('边长 2 的立方体对角线是 2√3', () => {
     expect(boundingDiagonal(texturedMesh())).toBeCloseTo(3.4641, 3)
   })
 
+  /** 验证水平跨度按世界变换计算且仅包含水平坐标轴。 */
   it('水平跨度只量两条水平轴，且跟着世界变换走', () => {
     const mesh = texturedMesh()
     mesh.position.set(10, 5, -6)
@@ -246,11 +261,12 @@ describe('模型摆放与取景', () => {
     })
   })
 
-  // ⚠ 给 null 而不是零跨度：调用方要能区分「量出来在原点」与「压根没量到」
+  /** 验证无几何对象时水平跨度返回空值。 */
   it('没有几何时水平跨度给 null，不给一个零跨度的盒', () => {
     expect(horizontalSpanOf(new THREE.Group())).toBeNull()
   })
 
+  /** 验证自动取景将相机置于包围球外并调整近远剪裁面。 */
   it('取景把相机拉到包围球之外并收紧剪裁面', () => {
     const { core } = mount()
 
@@ -262,6 +278,10 @@ describe('模型摆放与取景', () => {
     expect(core.camera.far).toBeCloseTo(core.camera.position.length() * 20)
   })
 
+  /**
+   * 验证不同视口宽高比下长条形模型完整入画且视口利用率合理。
+   * @param aspect 视口宽高比
+   */
   it.each([0.45, 1.78])(
     '宽高比 %s 时长厂房完整入画并有效利用视口',
     (aspect) => {
@@ -295,6 +315,7 @@ describe('模型摆放与取景', () => {
     },
   )
 
+  /** 验证空包围盒不会改变当前相机位置。 */
   it('空包围盒不动相机', () => {
     const { core } = mount()
     const before = core.camera.position.toArray()
@@ -304,6 +325,7 @@ describe('模型摆放与取景', () => {
     expect(core.camera.position.toArray()).toEqual(before)
   })
 
+  /** 验证自动取景跟随视口缩放并在用户接管交互后保持位姿。 */
   it('自动取景跟随异步变窄和变宽的视口，拖动接管后保持当前位置', () => {
     const { core } = mount()
     const model = new THREE.Mesh(new THREE.BoxGeometry(60, 5, 8))
@@ -321,6 +343,7 @@ describe('模型摆放与取景', () => {
     disposeScene(core)
   })
 
+  /** 验证视口尺寸变化不会覆盖已显式应用的相机位姿。 */
   it('异步尺寸变化保留已经应用的视点', () => {
     const { core } = mount()
     frameObject(core, texturedMesh())
@@ -332,6 +355,7 @@ describe('模型摆放与取景', () => {
     disposeScene(core)
   })
 
+  /** 验证启用自转时自动取景确保模型旋转一周各角点仍可见。 */
   it('自转取景在长厂房转过一整圈时仍能看到所有角点', () => {
     const { core } = mount()
     resizeScene(core, 640, 720)
@@ -357,7 +381,9 @@ describe('模型摆放与取景', () => {
   })
 })
 
+/** 验证场景子图递归释放与共享资源去重。 */
 describe('对象图释放', () => {
+  /** 验证释放对象图时销毁几何、材质与贴图并移除子节点。 */
   it('逐个调到几何、材质与贴图，并清空子节点', () => {
     const root = new THREE.Group()
     const mesh = texturedMesh()
@@ -375,6 +401,7 @@ describe('对象图释放', () => {
     expect(root.children).toHaveLength(0)
   })
 
+  /** 验证共享几何与材质仅释放一次。 */
   it('多个网格共用同一份几何与材质时各只释放一次', () => {
     const root = new THREE.Group()
     const geometry = new THREE.BoxGeometry(1, 1, 1)
@@ -390,6 +417,7 @@ describe('对象图释放', () => {
     expect(materialDispose).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证材质数组中的每个材质均被释放。 */
   it('材质数组的每一项都释放到', () => {
     const root = new THREE.Group()
     const first = new THREE.MeshBasicMaterial()
@@ -404,6 +432,7 @@ describe('对象图释放', () => {
     expect(secondDispose).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证辅助线等线段对象的几何同样被释放。 */
   it('线段类对象的几何也释放到', () => {
     const root = new THREE.Group()
     const grid = new THREE.GridHelper(4, 4)
@@ -416,7 +445,9 @@ describe('对象图释放', () => {
   })
 })
 
+/** 验证卸载场景时全部渲染资源与容器节点被清理。 */
 describe('卸载收口', () => {
+  /** 验证销毁场景时释放控制器、灯光、环境贴图、模型资源与渲染上下文。 */
   it('控制器、灯光、贴图、模型资源与渲染上下文一并释放', () => {
     const { core, renderer } = mount()
     const mesh = texturedMesh()
@@ -440,6 +471,7 @@ describe('卸载收口', () => {
     expect(renderer.forceContextLossCount).toBe(1)
   })
 
+  /** 验证销毁场景时移除挂载到宿主的各层画布元素。 */
   it('两层画布都从宿主摘走', () => {
     const { core } = mount()
 
@@ -448,6 +480,7 @@ describe('卸载收口', () => {
     expect(container.children).toHaveLength(0)
   })
 
+  /** 验证贴图型场景背景在销毁时被释放并清空。 */
   it('背景是贴图时一并释放', () => {
     const { core } = mount()
     const background = new THREE.Texture()
@@ -460,6 +493,7 @@ describe('卸载收口', () => {
     expect(core.scene.background).toBeNull()
   })
 
+  /** 验证纯色场景背景不会被误按贴图释放。 */
   it('背景是纯色时不当成贴图去释放', () => {
     const { core } = mount()
     core.scene.background = new THREE.Color('#112233')
@@ -470,7 +504,9 @@ describe('卸载收口', () => {
   })
 })
 
+/** 验证应用相机位姿与自动取景时的近远剪裁面重算行为。 */
 describe('位姿也要重算剪裁面', () => {
+  /** 创建独立挂载的测试场景内核。 */
   function coreOf() {
     const container = document.createElement('div')
     document.body.append(container)
@@ -483,18 +519,16 @@ describe('位姿也要重算剪裁面', () => {
     fov: 45,
   }
 
-  // ⚠ 这条守的是一次真实的回归：`frameBox` 会重算剪裁面而这条路不算，
-  // 相机于是停在初始的 0.01/5000 上——大模型上星空整片被远剪裁面裁掉，
-  // 画面突然变成纯色底，而没有任何一处报错
+  /** 验证指定模型体量时远剪裁面完整覆盖远景范围。 */
   it('远剪裁面罩得住星空那层壳', () => {
     const core = coreOf()
 
-    // 星空壳是模型对角线的 6 倍：对角线 1000 时它在 6000 外
     applyCameraPose(core, POSE, 1000)
 
     expect(core.camera.far).toBeGreaterThan(6000)
   })
 
+  /** 验证近剪裁面随取景距离与模型体量合理收紧。 */
   it('近剪裁面跟着取景距离收紧，不留死板的 0.01', () => {
     const core = coreOf()
 
@@ -503,15 +537,16 @@ describe('位姿也要重算剪裁面', () => {
     expect(core.camera.near).toBeGreaterThan(0.01)
   })
 
+  /** 验证未提供模型体量时按取景距离估算远剪裁面。 */
   it('不给体量时只按取景距离算，小模型上不浪费深度精度', () => {
     const core = coreOf()
 
     applyCameraPose(core, POSE)
 
-    // 机位到注视点约 52，far 取它的二十倍
     expect(core.camera.far).toBeCloseTo(52 * 20, -2)
   })
 
+  /** 验证相机与注视点重合时近远剪裁面仍保持有效正区间。 */
   it('机位与注视点重合时不产出 0 或 NaN 的剪裁面', () => {
     const core = coreOf()
 
@@ -521,6 +556,7 @@ describe('位姿也要重算剪裁面', () => {
     expect(core.camera.far).toBeGreaterThan(core.camera.near)
   })
 
+  /** 验证大尺寸模型自动取景时远剪裁面同样覆盖远景范围。 */
   it('自动取景那条路同样罩得住星空', () => {
     const core = coreOf()
     const big = new THREE.Mesh(
@@ -530,12 +566,13 @@ describe('位姿也要重算剪裁面', () => {
 
     frameObject(core, big)
 
-    // 对角线约 1039，星空壳在 6235 外
     expect(core.camera.far).toBeGreaterThan(6235)
   })
 })
 
+/** 验证高分屏放大视口时的有效像素比计算与更新。 */
 describe('effectivePixelRatio 与 4K 缩放清晰度', () => {
+  /** 验证视口放大时提升并钳制像素比，等比或缩小时保持基线。 */
   it('1080p 画布放大至 4K 视口时提升有效像素比并钳制上限，等比或缩小时保持基线', () => {
     const base = clampPixelRatio()
     expect(effectivePixelRatio(null)).toBe(base)

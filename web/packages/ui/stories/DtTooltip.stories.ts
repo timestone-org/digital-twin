@@ -1,6 +1,4 @@
-/**
- * @fileoverview DtTooltip 的展示：四个方向、键盘聚焦触发、禁用与空内容。
- */
+/** @fileoverview 提示气泡组件的展示：四个方向、多种触发器、禁用与空内容及长文案。 */
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { DT_OVERLAY_SIDES, DtButton, DtIcon, DtTooltip } from '../src'
 
@@ -29,6 +27,7 @@ const meta = {
 } satisfies Meta<typeof DtTooltip>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
@@ -45,7 +44,7 @@ export const 演练场: Story = {
   }),
 }
 
-/** 四个方向。空间不足时会在运行时翻到对侧，把窗口拉窄就能看到。 */
+/** 四个弹出方向展示。 */
 export const 方向: Story = {
   render: (args) => ({
     components: { DtButton, DtTooltip },
@@ -62,7 +61,7 @@ export const 方向: Story = {
   }),
 }
 
-/** 触发器可以是任何东西：按钮、图标、一段文字。 */
+/** 按钮、图标与文本等不同触发器展示。 */
 export const 触发器: Story = {
   render: (args) => ({
     components: { DtButton, DtIcon, DtTooltip },
@@ -85,7 +84,7 @@ export const 触发器: Story = {
   }),
 }
 
-/** 禁用与空内容：两者都不弹，也都不会挂上指向空节点的 describedby。 */
+/** 禁用与空内容时不弹出提示。 */
 export const 不弹的两种情况: Story = {
   render: (args) => ({
     components: { DtButton, DtTooltip },
@@ -105,7 +104,7 @@ export const 不弹的两种情况: Story = {
   }),
 }
 
-/** 长文案：能显示，但这是 DtHelpTip 的活——一句话以上就该换。 */
+/** 长文案提示展示。 */
 export const 长文案: Story = {
   render: (args) => ({
     components: { DtButton, DtTooltip },

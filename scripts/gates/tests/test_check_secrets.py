@@ -15,6 +15,7 @@ from _report import GateError
 
 
 def test_configured_version_matches_ci_workflow() -> None:
+    """验证门禁配置版本与主干 CI 工作流一致。"""
     version = check_secrets.configured_version()
     assert version
     workflow = check_secrets.WORKFLOW.read_text(encoding="utf-8")
@@ -24,6 +25,10 @@ def test_configured_version_matches_ci_workflow() -> None:
 def test_resolve_binary_honors_override_and_rejects_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证工具路径支持覆盖并在目标缺失时报错。
+
+    Args: tmp_path, monkeypatch。
+    """
     executable = tmp_path / "gitleaks"
     executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     executable.chmod(0o755)
@@ -38,6 +43,10 @@ def test_resolve_binary_honors_override_and_rejects_missing(
 def test_resolve_binary_downloads_verifies_sha256_and_caches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证下载工具时会校验摘要并缓存，校验失败时拒收。
+
+    Args: tmp_path, monkeypatch。
+    """
     payload = b"#!/bin/sh\nexit 0\n"
     archive_source = tmp_path / "archive.tar.gz"
     binary_file = tmp_path / "gitleaks"
@@ -48,16 +57,28 @@ def test_resolve_binary_downloads_verifies_sha256_and_caches(
     asset = "gitleaks_8.28.0_linux_x64.tar.gz"
 
     def fake_asset(_version: str) -> str:
+        """返回固定的模拟归档文件名。
+
+        Args: _version。
+        """
         return asset
 
     def fake_download(url: str, destination: Path) -> None:
+        """按请求路径写入校验文件或模拟归档包。
+
+        Args: url, destination。
+        """
         if url.endswith("checksums.txt"):
             destination.write_text(f"{digest}  {asset}\n", encoding="utf-8")
         else:
             destination.write_bytes(archive_source.read_bytes())
 
     def fake_which(_name: str) -> None:
-        return None
+        """模拟系统环境中未预装目标命令。
+
+        Args: _name。
+        """
+        return None  # noqa: RET501
 
     monkeypatch.delenv("GITLEAKS_BIN", raising=False)
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
@@ -72,6 +93,10 @@ def test_resolve_binary_downloads_verifies_sha256_and_caches(
     assert installed.read_bytes() == payload
 
     def bad_checksum(url: str, destination: Path) -> None:
+        """写入不匹配的摘要文件以模拟校验失败。
+
+        Args: url, destination。
+        """
         if url.endswith("checksums.txt"):
             destination.write_text(f"{'0' * 64}  {asset}\n", encoding="utf-8")
         else:
@@ -86,6 +111,10 @@ def test_resolve_binary_downloads_verifies_sha256_and_caches(
 def test_git_history_check_maps_exit_codes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证历史机密扫描按退出码区分通过、发现泄漏与异常。
+
+    Args: tmp_path, monkeypatch。
+    """
     binary = tmp_path / "gitleaks"
     monkeypatch.setattr(check_secrets, "resolve_binary", lambda: binary)
     with patch.object(
@@ -126,6 +155,10 @@ def test_git_history_check_maps_exit_codes(
 def test_working_tree_check_stages_relative_paths_and_uses_repo_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证工作树扫描暂存相对路径并使用仓库配置文件。
+
+    Args: tmp_path, monkeypatch。
+    """
     repo = tmp_path / "repo"
     (repo / "nested").mkdir(parents=True)
     (repo / "nested" / "sample.yml").write_text("key: ok\n", encoding="utf-8")
@@ -143,6 +176,10 @@ def test_working_tree_check_stages_relative_paths_and_uses_repo_config(
     seen_commands: list[list[str]] = []
 
     def fake_run(command: list[str], cwd: Path) -> tuple[int, str]:
+        """记录扫描命令与暂存状态并返回模拟发现结果。
+
+        Args: command, cwd。
+        """
         seen_commands.append(command)
         seen_files.append((cwd / "nested" / "sample.yml").is_file())
         return 1, "RuleID: generic-api-key\nFile: nested/sample.yml\nLine: 1"

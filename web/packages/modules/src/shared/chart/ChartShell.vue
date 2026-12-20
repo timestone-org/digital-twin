@@ -1,8 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 图表族的公共壳：两个 ref、标题与空态的 DOM，以及把渲染根派生的
- * 主题与取色器喂进各族 build 的接线。族组件因此只剩 props、build 闭包与空态口径。
- * DOM 形状或取色口径不同的族（罗盘、地图）直接用 useEChart，不套这层壳。
+ * @fileoverview 图表族公共外壳组件，统一提供标题栏、空态与加载失败提示、读屏摘要以及主题接线。
  */
 import type { InteractionEvent } from '@dt/contracts'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -13,15 +11,11 @@ import type { ChartBuild } from './chartKit'
 import { readChartTheme, readCssVar } from './theme'
 import { useEChart, type UseEChartOptions } from './useEChart'
 
-/**
- * 图元点击口径：取值器离了上抛回调没有任何用处，两件事一起给或一起不给。
- * ⚠ 取值器这一项不许叫 `valueOf`/`toString` 这类 `Object.prototype` 上已有的名字：
- * 声明成可选也永远读不到 `undefined`，缺省口径会被原型上那个方法悄悄顶掉。
- */
+/** 图元点击联动配置。 */
 interface ChartClickBinding {
-  /** 上抛的联动事件。 */
+  /** 上抛的联动事件回调。 */
   emit: (event: InteractionEvent) => void
-  /** 点击取值口径；缺省「类目名，退回系列名」。 */
+  /** 点击值提取函数；未提供时使用默认口径。 */
   readValue?: (params: unknown) => string
 }
 
@@ -48,6 +42,7 @@ const title = computed(() => readText(props.config.title))
 const reducedMotion = ref(false)
 let motionQuery: MediaQueryList | undefined
 
+/** 同步系统减少动态偏好状态。 */
 function updateMotion(): void {
   reducedMotion.value = motionQuery?.matches ?? false
 }
@@ -59,21 +54,21 @@ onMounted(() => {
 })
 onBeforeUnmount(() => motionQuery?.removeEventListener('change', updateMotion))
 
-/**
- * 图区的读屏口径：canvas 里的一切对读屏是纯空白，只能挂一段模块派生的文本摘要。
- * ⚠ 摘要缺席时连属性一起省掉——`aria-label=""` 会把图区读成一个没名字的图形，
- * 比什么都不写更糟；⚠ 没有 `role` 的 div 上 `aria-label` 读屏根本不取。
- */
+/** 图表画布的读屏无障碍属性；无摘要时为空对象。 */
 const ariaAttrs = computed<Record<string, string>>(() => {
   const summary = readTrimmedText(props.ariaSummary)
   return summary ? { role: 'img', 'aria-label': summary } : {}
 })
 
 /**
- * 给 canvas 图表补上 DOM 无法继承进去的全局字体。
- * @param full 本次是否全量重建
+ * 构建包含全局字体与动效设置的图表配置。
+ * @param full 是否执行全量重建
  */
 function buildOption(full: boolean) {
+  /**
+   * 解析图表容器作用域内的 CSS 变量值。
+   * @param name CSS 变量名
+   */
   const resolve = (name: string): string => readCssVar(rootRef.value, name)
   const theme = readChartTheme(rootRef.value)
   const option = props.build(theme, resolve, full)
@@ -85,12 +80,7 @@ function buildOption(full: boolean) {
   }
 }
 
-/**
- * 壳的 props → 挂载选项。
- * ⚠ 这几项只在挂载时读一次，是有意的：它们是族的静态口径（点击取值、要换哪些键），
- * 运行中换掉也没有「重新接线」的语义；`itemClick` 尤其不能改成恒有——
- * 只开「整块可点」的族一旦被注册上点击，那次点击的冒泡会被吞掉。
- */
+/** 组装图表挂载选项。 */
 function chartOptions(): UseEChartOptions {
   return {
     rootRef,

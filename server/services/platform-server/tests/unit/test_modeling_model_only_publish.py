@@ -20,6 +20,7 @@ from unit.modeling_fakes import (
 
 
 async def _run() -> tuple[PipelineGraph, dict[str, NodeRecord]]:
+    """执行仅含模型的推理链并返回图与节点记录。"""
     graph = linear_graph()
     graph.nodes = [item for item in graph.nodes if item.id not in {"f", "z"}]
     graph.nodes.insert(1, node("d", "drop_missing"))
@@ -45,6 +46,7 @@ async def _run() -> tuple[PipelineGraph, dict[str, NodeRecord]]:
 
 
 async def test_model_only_serving_uses_the_training_input_contract() -> None:
+    """验证仅含模型发布时复用训练输入契约并正确预测。"""
     graph, records = await _run()
     verdict = inspect_run(graph, records)
 
@@ -62,6 +64,7 @@ async def test_model_only_serving_uses_the_training_input_contract() -> None:
 
 
 async def test_missing_training_columns_keeps_model_identity() -> None:
+    """验证缺少训练列记录时仍保留模型身份元信息并拒绝发布。"""
     graph, records = await _run()
     records["m"] = replace(records["m"], io={})
     verdict = inspect_run(graph, records)

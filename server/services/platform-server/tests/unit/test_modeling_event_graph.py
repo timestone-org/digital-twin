@@ -7,6 +7,7 @@ from platform_server.apps.modeling.services.legacy_hvac_graph import (
 
 
 def test_old_source_becomes_full_source_and_one_idempotent_filter() -> None:
+    """验证旧启动源节点被幂等地拆分为全量事件源与筛选节点。"""
     source = {
         "id": "s",
         "operator": "hvac_startup_source",

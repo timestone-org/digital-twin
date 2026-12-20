@@ -81,23 +81,26 @@ let columnSequence = 0
 const connectionOptions = computed(() =>
   connections.value.map((item) => ({ value: item.code, label: item.name })),
 )
+// 请求方式选项
 const METHODS = [
   { value: 'GET', label: 'GET 查询' },
   { value: 'POST', label: 'POST 查询' },
 ]
+// 字段数据类型选项
 const TYPES = [
   { value: 'number', label: '数值' },
   { value: 'text', label: '文本' },
   { value: 'boolean', label: '是/否' },
 ]
+// 响应数据布局选项
 const SHAPES = [
   { value: 'auto', label: '对象或数组（每条记录一行）' },
   { value: 'single', label: '列表（每项映射为一列）' },
 ]
-// 用 JS 字符串渲染避免 Prettier 把 v-pre 内的花括号当插值格式化出非法空格
+// 报告期变量提示文本
 const DATE_VAR_HINT =
   '可用报告期变量（花括号内无空格）：{{period}}、{{start}}、{{end}}、{{start_date}}、{{end_date}}、{{timezone}}；日期运算支持 {{year}}、{{month-1}}、{{month-1:YYYY-MM}}。'
-
+/** 构造空的 API 数据源配置。 */
 function emptySource(): ApiSource {
   return {
     code: '',
@@ -116,7 +119,7 @@ function emptySource(): ApiSource {
     offset: 0,
   }
 }
-
+/** 加载当前可用的已授权 HTTP 连接列表。 */
 function loadConnections(): void {
   isLoading.value = true
   error.value = ''
@@ -132,7 +135,7 @@ function loadConnections(): void {
     },
   })
 }
-
+/** 打开数据源配置弹窗并初始化表单。 @param source 原数据源配置 @param copy 是否按副本模式新建 */
 function open(source?: ApiSource, copy = false): void {
   if (props.disabled) return
   if ((!source || copy) && props.modelValue.length >= MAX_API_SOURCES) {
@@ -165,7 +168,7 @@ function open(source?: ApiSource, copy = false): void {
   isOpen.value = true
   loadConnections()
 }
-
+/** 为复制的数据源生成唯一编码与名称。 @param next 待修改的数据源草稿 */
 function copyIdentity(next: ApiSource): void {
   let suffix = 1
   let code = `${next.code.slice(0, 52)}_copy`
@@ -176,24 +179,24 @@ function copyIdentity(next: ApiSource): void {
   next.code = code
   next.name = `${next.name} 副本`
 }
-
+/** 设置响应数据布局方式。 @param value 布局取值 */
 function setShape(value: string): void {
   if (value === 'auto' || value === 'single') form.value.row_shape = value
 }
-
+/** 设置时间窗口处理模式。 @param value 处理模式取值 */
 function setWindowMode(value: string): void {
   if (value === 'strict' || value === 'filter' || value === 'ignore') {
     form.value.time_window_mode = value
   }
 }
-
+/** 使用解析后的字段列表替换当前映射列。 @param parsed 解析得到的字段列表 */
 function applySample(parsed: ApiColumn[]): void {
   columns.value = parsed.map((column) => ({
     ...column,
     id: `column-${++columnSequence}`,
   }))
 }
-
+/** 将日期参数追加到查询参数或请求体中。 @param name 参数名 @param token 日期占位符 */
 function addDateParam(name: string, token: string): void {
   error.value = ''
   try {
@@ -209,7 +212,7 @@ function addDateParam(name: string, token: string): void {
       caught instanceof Error ? caught.message : describeError(caught)
   }
 }
-
+/** 发起接口探针请求并回填推荐字段配置。 */
 async function runProbe(): Promise<void> {
   error.value = ''
   probeResult.value = null
@@ -280,7 +283,7 @@ async function runProbe(): Promise<void> {
     },
   )
 }
-
+/** 根据数据源字段批量生成未重名的报告指标。 @param source 目标 API 数据源 */
 function createMetrics(source: ApiSource): void {
   const created = metricsForSource(source, props.metrics)
   panelError.value = created.length
@@ -288,7 +291,7 @@ function createMetrics(source: ApiSource): void {
     : `“${source.name}”的字段都已有指标，或与现有指标重名。`
   if (created.length) emit('create-metrics', created)
 }
-
+/** 追加一条空白映射字段。 */
 function addColumn(): void {
   columns.value = [
     ...columns.value,
@@ -301,16 +304,16 @@ function addColumn(): void {
     },
   ]
 }
-
+/** 设置接口请求方式。 @param value HTTP 方法 */
 function setMethod(value: string): void {
   if (value === 'GET' || value === 'POST') form.value.method = value
 }
-
+/** 设置指定映射字段的数据类型。 @param column 目标映射字段 @param value 数据类型取值 */
 function setType(column: ApiColumn, value: string): void {
   if (value === 'number' || value === 'text' || value === 'boolean')
     column.data_type = value
 }
-
+/** 校验并保存当前 API 数据源配置。 */
 function save(): void {
   error.value = ''
   try {
@@ -361,7 +364,7 @@ function save(): void {
       caught instanceof Error ? caught.message : describeError(caught)
   }
 }
-
+/** 删除未被指标或正文引用的 API 数据源。 @param source 待删除的数据源 */
 function remove(source: ApiSource): void {
   panelError.value = ''
   if (sourceIsUsed(props.document, props.metrics, source.code)) {

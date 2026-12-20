@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 新建 / 编辑单个点位。
- *
- * ⚠ 编码只在新建时定：它是点位的身份，历史按它归档。改编码等于换一个新点位，
- * 旧曲线归旧编码（docs/COLLECT_DESIGN.md §2）。所以编辑面上没有它。
- *
- * ⚠ 寻址串是**可改的配置**：同一个物理测点换协议只改这里，历史是连续的一条。
- * 改完后端会重新问一次现场，结论如实回给用户。
- */
+/** @fileoverview 新建与编辑单个采集点位的表单弹窗。 */
 import { computed, ref, watch } from 'vue'
 import type {
   CollectDataType,
@@ -44,7 +36,7 @@ const props = defineProps<{
   modelValue: boolean
   point: CollectPoint | null
   protocol?: CollectProtocol | undefined
-  /** 新建在途时为真：保存按钮转圈，弹窗不许关。 */
+  /** 保存请求是否进行中。 */
   busy?: boolean
 }>()
 const emit = defineEmits<{
@@ -53,6 +45,7 @@ const emit = defineEmits<{
   update: [input: CollectPointUpdateInput]
 }>()
 
+// 数据类型选项
 const DATA_TYPES: readonly DtSelectOption[] = [
   { value: 'float', label: '浮点数' },
   { value: 'int', label: '整数' },
@@ -60,17 +53,18 @@ const DATA_TYPES: readonly DtSelectOption[] = [
   { value: 'string', label: '字符串' },
 ]
 
+// 采样周期输入范围
 const SAMPLING_RANGE: DtNumberRange = {
   min: COLLECT_MIN_INTERVAL_MS,
   step: 100,
 }
-const DEADBAND_RANGE: DtNumberRange = { min: 0, step: 0.1, precision: 3 }
+const DEADBAND_RANGE: DtNumberRange = { min: 0, step: 0.1, precision: 3 } // 归档死区输入范围
+// 归档心跳输入范围
 const HEARTBEAT_RANGE: DtNumberRange = {
   min: COLLECT_MIN_ARCHIVE_HEARTBEAT_MS,
   step: 1000,
 }
-// 下限是 0 而不是 1：0 是「跟随全局策略」这一档的表达，后端收到的是 null
-const RETENTION_RANGE: DtNumberRange = { min: 0, step: 1 }
+const RETENTION_RANGE: DtNumberRange = { min: 0, step: 1 } // 保留天数输入范围（0 表示全局策略）
 
 const isEdit = computed(() => props.point !== null)
 
@@ -84,12 +78,10 @@ const samplingIntervalMs = ref<number | undefined>(1000)
 const deadband = ref<number | undefined>(0)
 const archiveEnabled = ref(true)
 const archiveMaxIntervalMs = ref<number | undefined>(60_000)
-/** 0 表示跟随全局保留策略。后端用 null 表达同一件事。 */
 const retentionDays = ref<number | undefined>(0)
 
 const error = ref<string | null>(null)
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty(
   [
     code,
@@ -107,6 +99,7 @@ const { isDirty } = useFormDirty(
   () => props.modelValue,
 )
 
+/** 点位表单字段值集合。 */
 interface FormValues {
   code: string
   name: string
@@ -121,6 +114,7 @@ interface FormValues {
   retentionDays: number
 }
 
+// 新建点位表单默认值
 const DEFAULTS: FormValues = {
   code: '',
   name: '',
@@ -135,7 +129,10 @@ const DEFAULTS: FormValues = {
   retentionDays: 0,
 }
 
-/** 表单的初始取值：编辑时来自点位，新建时用默认值。 */
+/**
+ * 根据点位对象生成表单初始值。
+ * @param target 待编辑点位，新建时为 null
+ */
 function valuesOf(target: CollectPoint | null): FormValues {
   if (target === null) return { ...DEFAULTS }
   return {
@@ -153,6 +150,7 @@ function valuesOf(target: CollectPoint | null): FormValues {
   }
 }
 
+/** 将表单字段重置为当前模式对应的初始值。 */
 function reset(): void {
   const values = valuesOf(props.point)
   error.value = null
@@ -188,10 +186,6 @@ const derivedType = computed(
 )
 const isTypeLocked = computed(() => modbus.value !== null || s7.value !== null)
 const effectiveType = computed(() => derivedType.value ?? dataType.value)
-/**
- * DtSelect 只认 `string`；越界取值落回 float 而不是断言过去——
- * 断言会让一个后端不认识的类型一路发出去，换回一个说不清字段的 422。
- */
 const dataTypeValue = computed<string>({
   get: () => (isTypeLocked.value ? (derivedType.value ?? '') : dataType.value),
   set: (next) => {
@@ -199,7 +193,6 @@ const dataTypeValue = computed<string>({
   },
 })
 
-/** 死区只对数值型有意义：布尔与字符串上它永远不触发。 */
 const isNumeric = computed(
   () => effectiveType.value === 'float' || effectiveType.value === 'int',
 )
@@ -210,6 +203,7 @@ const addressProblem = computed(() =>
     : (modbus.value?.error ?? s7.value?.error ?? null),
 )
 
+/** 校验当前表单字段并返回首个错误提示。 */
 function validate(): string | null {
   if (!isEdit.value) {
     const problem = pointCodeProblem(code.value.trim())
@@ -226,7 +220,12 @@ function validate(): string | null {
   return null
 }
 
-/** 显示着的框照实取；藏起来的框清空了也按默认值算，不拿看不见的框报错。 */
+/**
+ * 按字段是否可见返回输入值或默认值。
+ * @param isShown 字段当前是否显示
+ * @param value 当前输入值
+ * @param fallback 隐藏时的默认值
+ */
 function shownOr(
   isShown: boolean,
   value: number | undefined,
@@ -235,7 +234,7 @@ function shownOr(
   return isShown ? value : (value ?? fallback)
 }
 
-/** 数字框的取值；清空的框是 undefined，给出要补填的那一项。 */
+/** 校验并汇总数值型配置项，缺失或非法时返回提示文案。 */
 function numberFields() {
   const archived = archiveEnabled.value
   const sampling = samplingIntervalMs.value
@@ -264,11 +263,16 @@ function numberFields() {
   return { sampling, band, heartbeat, retention }
 }
 
+/**
+ * 更新弹窗打开状态，提交中禁止关闭。
+ * @param open 目标开关状态
+ */
 function close(open: boolean): void {
   if (!open && props.busy === true) return
   emit('update:modelValue', open)
 }
 
+/** 校验表单并向父组件提交创建或更新事件。 */
 function submit(): void {
   if (props.busy === true) return
   const problem = validate()
@@ -400,7 +404,6 @@ function submit(): void {
       </DtField>
 
       <div v-if="archiveEnabled" class="dt-form-grid dt-form-grid__wide">
-        <!-- 死区只在归档准入里用，不影响实时值的刷新 -->
         <DtField
           v-if="isNumeric"
           label="归档死区"

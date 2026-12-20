@@ -5,11 +5,14 @@ import { provideOverlayTheme } from '@dt/ui'
 import { applyScopedTheme, listThemes } from '@dt/tokens'
 import { inject, watchEffect, type InjectionKey, type Ref } from 'vue'
 
+/** 单屏主题配置读取函数类型。 */
 type DashboardThemeSource = () => Record<string, unknown> | undefined
 
+// 单屏主题依赖注入键
 export const DASHBOARD_THEME_KEY: InjectionKey<DashboardThemeSource> =
   Symbol('dashboard-theme')
 
+// 画布可选底纹选项列表
 export const BACKGROUND_OPTIONS = [
   { value: '', label: '跟随主题' },
   { value: 'atlas', label: '深海透视网格' },
@@ -18,16 +21,23 @@ export const BACKGROUND_OPTIONS = [
   { value: 'mesh-dots', label: '三色渐变与点阵' },
 ] as const
 
+/** 画布可选底纹取值类型。 */
 export type DashboardBackground = (typeof BACKGROUND_OPTIONS)[number]['value']
 
-/** 从存档读取画布底纹，未知取值回退到主题。 */
+/**
+ * 从配置值解析画布底纹，未知取值回退到跟随主题。
+ * @param value 配置中的底纹取值
+ */
 export function dashboardBackground(value: unknown): DashboardBackground {
   return (
     BACKGROUND_OPTIONS.find((option) => option.value === value)?.value ?? ''
   )
 }
 
-/** 读取已登记的单屏主题，缺失或失效的配置跟随系统。 */
+/**
+ * 读取已登记的单屏主题 ID，缺失或失效时返回 null 以跟随系统主题。
+ * @param themeJson 单屏主题配置对象
+ */
 export function dashboardThemeId(
   themeJson: Record<string, unknown> | undefined,
 ): string | null {

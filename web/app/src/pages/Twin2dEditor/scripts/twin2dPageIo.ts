@@ -1,7 +1,5 @@
 /**
- * @fileoverview 2D 孪生编辑器一页的两支动作：整份重取与整树替换落库。
- *
- * ⚠ 409 的口径只有 `docIo` 一份，保存借它的 `createSaver`，不在这里另写一套。
+ * @fileoverview 2D 孪生编辑器页面的大屏数据重新加载与保存动作工厂。
  */
 import type { DashboardPayload } from '@dt/contracts'
 import type { Ref, ShallowRef } from 'vue'
@@ -16,36 +14,25 @@ import { toLayoutInput } from '@/features/dashboard/editorDoc'
 import type { Twin2dDoc } from './twin2dDoc'
 import { nodesWithTwin2d, twin2dDocOf } from './twin2dNodeDoc'
 
-/** 一页的可变状态；取数与落库两支动作都写它。 */
+/** 编辑器页面的可变状态集合。 */
 export interface Twin2dPageState {
-  /**
-   * ⚠ 文档态与「哪个节点」绑死：切了节点必须整份重建，沿用旧的会把 A 的撤销栈
-   * 接到 B 头上，一次撤销就把 B 改成 A 的内容。
-   * ⚠ `shallowRef` 不是随手写的：`ref` 会把里面的 ComputedRef 逐个解包，
-   * `doc.value.config` 从 ref 变成裸值，类型对不上且失去响应。
-   */
+  /** 当前编辑的文档态引用。 */
   doc: ShallowRef<Twin2dDoc | null>
-  /** 这张屏读出来了，但里面没有这个节点。 */
+  /** 目标节点是否不存在。 */
   missing: Ref<boolean>
-  /**
-   * 取数失败的那句话。
-   * ⚠ 与 `file.error` 分开：后者也收保存失败，混成一份的话一次 5xx 就把整个编辑器
-   * 换成错误页，而那页唯一的「重试」是整份重取，未保存的改动一声不吭全丢。
-   */
+  /** 加载失败错误文案。 */
   loadError: Ref<string | null>
-  /** 上一次保存失败（版本冲突除外）的那句话；存成功或重取时清掉。 */
+  /** 保存失败错误文案。 */
   saveError: Ref<string | null>
   file: DocState
 }
 
 /**
- * 造「整份重取」的动作。
- * ⚠ `forNode` 在发起那一刻捕获：这一回合能落地就说明它仍是最后一次，用当下的
- * `nodeId()` 只会在两者相同时碰巧对。
- * @param page 一页的可变状态
- * @param raced 竞态闸
- * @param dashboardId 取当前大屏 id
- * @param nodeId 取当前要编辑的节点 id
+ * 创建重新加载大屏与目标节点文档态的异步动作。
+ * @param page 页面可变状态
+ * @param raced 请求竞态控制器
+ * @param dashboardId 获取当前大屏 ID 的函数
+ * @param nodeId 获取当前目标节点 ID 的函数
  */
 export function createTwin2dReload(
   page: Twin2dPageState,
@@ -54,6 +41,11 @@ export function createTwin2dReload(
   nodeId: () => string,
 ): () => Promise<void> {
   const file = page.file
+  /**
+   * 将加载完成的大屏数据应用到页面状态。
+   * @param loaded 服务端返回的大屏数据
+   * @param forNode 发起请求时捕获的目标节点 ID
+   */
   function apply(loaded: DashboardPayload, forNode: string): void {
     file.dashboard.value = loaded
     const next = twin2dDocOf(loaded.nodes, forNode)
@@ -86,9 +78,9 @@ export function createTwin2dReload(
 }
 
 /**
- * 造「整树替换落库」的动作；成功返回 true。
- * @param page 一页的可变状态
- * @param nodeId 取当前要编辑的节点 id
+ * 创建保存当前文档态到大屏的异步动作。
+ * @param page 页面可变状态
+ * @param nodeId 获取当前目标节点 ID 的函数
  */
 export function createTwin2dSave(
   page: Twin2dPageState,

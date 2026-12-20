@@ -1,4 +1,4 @@
-"""监督、聚类与异常模型族的全目录真实输入。"""
+"""监督、聚类与异常检测模型族的报告契约输入夹具。"""
 
 from typing import Any
 
@@ -11,7 +11,7 @@ type Case = tuple[dict[str, Any], dict[str, Any]]
 
 
 def family_cases(source: Frame, classified: Frame) -> dict[str, Case]:
-    """准备各模型族可执行的最小输入。Args: source, classified。"""
+    """构造各模型族可执行的最小输入与配置。Args: source, classified。"""
     roled = with_roles(source, target_key="能耗")
     return {
         "regression_model": ({"train": roled, "test": roled}, {}),
@@ -22,7 +22,7 @@ def family_cases(source: Frame, classified: Frame) -> dict[str, Case]:
 
 
 def family_loads(pool: dict[str, Frame]) -> dict[str, tuple[Case, ...]]:
-    """复用宽帧、长列名与真实正常工况序列。Args: pool。"""
+    """构造各模型族报告测试所需的负载输入与配置。Args: pool。"""
     return {
         "regression_model": (
             ({"train": pool["is_dense"], "test": pool["is_dense"]}, {}),

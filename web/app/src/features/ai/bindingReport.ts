@@ -1,9 +1,5 @@
 /**
- * @fileoverview 一处绑定的规格书：槽声明 + 每一行喂哪个实体 + 那一行接了什么
- * （docs/AI_ASSISTANT_DESIGN.md 工具结果的按需读取）。大屏靠模块清单摊，孪生靠现成行表摊。
- *
- * ⚠ 数组绑定的行号是**文档序**，实体本身不在 fieldKey 里露面。不把实体名摊出来，
- * 模型只能按行号猜——结果是每条绑定都有值、却全接错了对象，而界面上看不出来。
+ * @fileoverview 绑定规格书生成，汇总绑定槽位、可绑行与当前数据来源。
  */
 import type {
   BindingPayload,
@@ -21,52 +17,47 @@ import {
   type BindingReportQuery,
 } from './bindingReportQuery'
 
-// 为服务端回执排版预留字符空间。
-const MAX_REPORT_CHARS = 12_000
+const MAX_REPORT_CHARS = 12_000 // 单次返回报告的最大字符数
 
-/**
- * 一个可绑位置落在哪个实体上。
- * ⚠ 标量槽也占一条：`index` 恒 0、`fieldKey` 就是槽键。照抄绑定要连标量一起抄，
- * 分两张表的话调用方每次都得记得拼一次，而漏拼不报错。
- */
+/** 可绑定位置及其对应实体信息。 */
 export interface BindingRowInput {
   slotKey: string
   index: number
-  /** 落库的 fieldKey，如 `anchorValues[2].value`。 */
+  /** 绑定字段标识。 */
   fieldKey: string
-  /** 这一行喂谁的人话名字。 */
+  /** 绑定行对应的显示名称。 */
   label: string
-  /** 这一行喂的实体 id；没有稳定标识时给空串。 */
+  /** 绑定行对应的实体标识；无稳定标识时为空串。 */
   entityId: string
 }
 
-/** 一个绑定槽的声明。 */
+/** 绑定槽位声明。 */
 export interface BindingSlotInput {
   key: string
   label: string
-  /** 数据类型；由行表反推出来的槽不知道它，给 null。 */
+  /** 数据类型；未知时为 null。 */
   dataType: string | null
   isArray: boolean
   isEntityPinned: boolean
   isRequired: boolean
-  /** 数组槽应有几行；标量槽给 0。 */
+  /** 数组槽位的行数；标量槽位为 0。 */
   rowCount: number
 }
 
-/** 规格书里的一行。 */
+/** 绑定报告中的单行记录。 */
 export interface BindingReportRow {
   index: number
   field_key: string
   entity: string
   entity_id: string
-  /** 没接来源时为 null——⚠ 空行也要在，省掉的话模型会以为这些实体不存在。 */
+  /** 数据来源类型；未绑定时为 null。 */
   source_kind: string | null
   node_key: string | null
   static_value: unknown
   detail: BindingView['detailJson']
 }
 
-/** 规格书里的一个槽。 */
+/** 绑定报告中的数组槽位。 */
 export interface BindingReportSlot {
   key: string
   label: string
@@ -78,7 +69,7 @@ export interface BindingReportSlot {
   rows: BindingReportRow[]
 }
 
-/** 规格书里的一个标量槽。 */
+/** 绑定报告中的标量槽位。 */
 export interface BindingReportScalar {
   key: string
   label: string
@@ -88,11 +79,11 @@ export interface BindingReportScalar {
   detail: BindingView['detailJson']
 }
 
-/** 一处绑定的规格书。 */
+/** 节点绑定报告及分页信息。 */
 export interface BindingReport {
   node_id: string
   module_type: string
-  /** 画布上那个名字。 */
+  /** 节点显示名称。 */
   node_label: string
   slots: BindingReportSlot[]
   scalars: BindingReportScalar[]
@@ -105,7 +96,7 @@ export interface BindingReport {
   is_truncated: boolean
 }
 
-/** 规格书的公共部分：这份绑定挂在谁身上。 */
+/** 绑定报告的目标节点与筛选参数。 */
 export interface BindingReportSubject {
   nodeId: string
   moduleType: string
@@ -113,24 +104,29 @@ export interface BindingReportSubject {
   query?: BindingReportQuery
 }
 
-/** 靠模块清单摊的那一支：大屏编辑器的每个画布节点都走它。 */
+/** 基于模块清单生成绑定报告的输入。 */
 export interface ManifestReportInput extends BindingReportSubject {
   manifest: ModuleManifest | undefined
-  /** 该节点落库的配置，行名与行数都从它算。 */
+  /** 节点配置数据。 */
   config: Record<string, unknown>
   bindings: readonly BindingPayload[]
 }
 
-/** 靠现成行表摊的那一支：孪生两个子编辑器走它。 */
+/** 基于现有行列表生成绑定报告的输入。 */
 export interface RowsReportInput extends BindingReportSubject {
-  /** `twinBindingRows` / `twin2dBindingRows` 的产出直接喂得进来。 */
+  /** 可绑定行列表。 */
   rows: readonly BindingRowInput[]
   bindings: readonly BindingView[]
-  /** 槽名，键是槽键；缺的槽用槽键当名字。 */
+  /** 槽位键到显示名称的映射。 */
   slotLabels?: Readonly<Record<string, string>>
 }
 
-/** 一个数组槽当前有几行：清单声明了就按声明，否则按已有绑定推。 */
+/**
+ * 计算绑定槽位的当前行数。
+ * @param spec 绑定槽位定义
+ * @param declared 声明的槽位行数映射
+ * @param bindings 现有绑定列表
+ */
 function rowCountOf(
   spec: BindingSpec,
   declared: Readonly<Record<string, number>> | undefined,
@@ -138,12 +134,13 @@ function rowCountOf(
 ): number {
   if (spec.isArray !== true) return 0
   const given = declared?.[spec.key]
-  // ⚠ `??` 而不是 `||`：0 行是合法声明（一个实体都没有的槽），
-  // 按真假判会让它退回「按绑定推」，于是删光实体之后残留的绑定又长出行来
   return given ?? arrayRowCount(bindings, spec.key)
 }
 
-/** 清单摊出来的槽表。 */
+/**
+ * 从模块清单提取绑定槽位列表。
+ * @param input 模块清单、配置与绑定数据
+ */
 export function manifestBindingSlots(
   input: Pick<ManifestReportInput, 'manifest' | 'config' | 'bindings'>,
 ): BindingSlotInput[] {
@@ -162,7 +159,10 @@ export function manifestBindingSlots(
   }))
 }
 
-/** 标量槽占的那一条：`index` 恒 0、`fieldKey` 就是槽键。 */
+/**
+ * 为标量槽位生成单条绑定行描述。
+ * @param spec 绑定槽位定义
+ */
 function scalarRowOf(spec: BindingSpec): BindingRowInput {
   return {
     slotKey: spec.key,
@@ -174,9 +174,10 @@ function scalarRowOf(spec: BindingSpec): BindingRowInput {
 }
 
 /**
- * 一个数组槽摊出来的行。
- * ⚠ 行名按**该行第一个子槽**的 fieldKey 查（`bindingRowLabels` 的键就是它），
- * 同一行的其余子槽共用这个名字；查不到退回「第 N 行」。
+ * 为数组槽位展开全部绑定行描述。
+ * @param spec 绑定槽位定义
+ * @param total 数组槽位行数
+ * @param labels 行显示信息映射
  */
 function arrayRowsOf(
   spec: BindingSpec,
@@ -200,7 +201,10 @@ function arrayRowsOf(
   })
 }
 
-/** 清单摊出来的行表，含标量槽。 */
+/**
+ * 从模块清单展开全部可绑定行列表。
+ * @param input 模块清单、配置与绑定数据
+ */
 export function manifestBindingRows(
   input: Pick<ManifestReportInput, 'manifest' | 'config' | 'bindings'>,
 ): BindingRowInput[] {
@@ -219,9 +223,9 @@ export function manifestBindingRows(
 }
 
 /**
- * 行表反推出来的槽表，按行的出现次序。
- * ⚠ 一律标成「行钉在实体上」：行表这样东西之所以存在，就是因为第 i 行喂的是
- * 文档序第 i 个实体（`twinBindingRows` 的注释）。
+ * 根据绑定行列表汇总槽位信息。
+ * @param rows 可绑定行列表
+ * @param labels 槽位键到显示名称的映射
  */
 export function slotsFromRows(
   rows: readonly BindingRowInput[],
@@ -244,7 +248,11 @@ export function slotsFromRows(
   }))
 }
 
-/** 这一行此刻接的是什么。 */
+/**
+ * 提取指定绑定字段当前的来源摘要。
+ * @param bound 字段标识到绑定视图的映射
+ * @param fieldKey 绑定字段标识
+ */
 function sourceOf(
   bound: ReadonlyMap<string, BindingView>,
   fieldKey: string,
@@ -269,20 +277,27 @@ function sourceOf(
   }
 }
 
-/** 按 fieldKey 索引一次绑定，省掉逐行线性找。 */
+/**
+ * 将绑定列表按字段标识建立映射。
+ * @param bindings 绑定视图列表
+ */
 function boundBy(
   bindings: readonly BindingView[],
 ): ReadonlyMap<string, BindingView> {
   return new Map(bindings.map((one) => [one.fieldKey, one]))
 }
 
+/** 汇总绑定报告所需的内部参数。 */
 interface ReportParts extends BindingReportSubject {
   slots: readonly BindingSlotInput[]
   rows: readonly BindingRowInput[]
   bindings: readonly BindingView[]
 }
 
-/** 槽表 + 行表 + 已有绑定 → 规格书。 */
+/**
+ * 生成受字符预算约束的分页绑定报告。
+ * @param parts 节点信息、槽位、行与绑定数据
+ */
 function reportOf(parts: ReportParts): BindingReport {
   const query = parts.query ?? bindingReportQuery({})
   const wanted = parts.rows.filter((row) => matchesRow(row, query))
@@ -300,6 +315,11 @@ function reportOf(parts: ReportParts): BindingReport {
   return report
 }
 
+/**
+ * 判断绑定行是否符合查询筛选条件。
+ * @param row 待匹配的绑定行
+ * @param query 查询筛选条件
+ */
 export function matchesRow(
   row: BindingRowInput,
   query: BindingReportQuery,
@@ -316,6 +336,11 @@ export function matchesRow(
     .includes(query.keyword)
 }
 
+/**
+ * 将绑定行按槽位键分组并附带当前来源信息。
+ * @param rows 待分组的绑定行列表
+ * @param bound 字段标识到绑定视图的映射
+ */
 function rowsBySlot(
   rows: readonly BindingRowInput[],
   bound: ReadonlyMap<string, BindingView>,
@@ -335,6 +360,11 @@ function rowsBySlot(
   return bySlot
 }
 
+/**
+ * 组装报告中的数组槽位列表。
+ * @param slots 槽位声明列表
+ * @param bySlot 按槽位键分组的报告行映射
+ */
 function reportSlots(
   slots: readonly BindingSlotInput[],
   bySlot: ReadonlyMap<string, BindingReportRow[]>,
@@ -353,6 +383,13 @@ function reportSlots(
     }))
 }
 
+/**
+ * 构造单页绑定报告对象。
+ * @param parts 节点信息、槽位、行与绑定数据
+ * @param query 查询筛选条件
+ * @param wanted 匹配筛选条件的全部绑定行
+ * @param kept 当前页保留的绑定行
+ */
 function makeReport(
   parts: ReportParts,
   query: BindingReportQuery,
@@ -391,7 +428,10 @@ function makeReport(
   }
 }
 
-/** 靠模块清单合成一份规格书。 */
+/**
+ * 根据模块清单生成节点绑定报告。
+ * @param input 模块清单、节点配置与绑定数据
+ */
 export function manifestBindingReport(
   input: ManifestReportInput,
 ): BindingReport {
@@ -402,7 +442,10 @@ export function manifestBindingReport(
   })
 }
 
-/** 靠现成行表合成一份规格书。 */
+/**
+ * 根据已有绑定行列表生成节点绑定报告。
+ * @param input 绑定行列表、绑定视图与槽位名称映射
+ */
 export function rowsBindingReport(input: RowsReportInput): BindingReport {
   return reportOf({
     ...input,

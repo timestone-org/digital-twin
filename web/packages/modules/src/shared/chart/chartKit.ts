@@ -1,8 +1,6 @@
 /**
- * @fileoverview 图表族共用的 option 片段构建器：全是纯函数，入参只有主题与配置，
- * 不读 DOM、不留副作用。族的 option 因此只写「数据整形 + series 类型」。
- * 颜色只来自 `theme` 或经 `resolveColor` 解析的 `var(--x)`，取不到就省略该键、
- * 交回 echarts 默认——不伪造颜色。
+ * @fileoverview 图表族共用的纯函数配置片段构建器，提供数值格式化、坐标轴、图例、
+ * 提示框、渐变、参考线、缩放与色板解析能力。
  */
 import { readArray, readNumber, readRecord, readText } from '../config'
 import { NO_DATA, isPresent } from '../format'
@@ -16,16 +14,13 @@ import {
   type ChartTheme,
 } from './theme'
 
-/** CSS 变量名 → 实际色值；取不到给空串。 */
+/** CSS 变量名到实际色值的解析函数；取不到时返回空串。 */
 export type ColorResolver = (name: string) => string
 
 /** 可 spread 进 option 的属性袋。 */
 export type OptionFragment = Record<string, unknown>
 
-/**
- * 族出 option 的签名：主题与取色器由壳自渲染根派生后喂进来，
- * `full` 是「这次是不是全量重建」，多数族用不上它。
- */
+/** 图表配置生成函数签名。 */
 export type ChartBuild = (
   theme: ChartTheme,
   resolve: ColorResolver,
@@ -33,9 +28,8 @@ export type ChartBuild = (
 ) => ECOption
 
 /**
- * 小数位钳到面板契约的 [0,6]。
- * ⚠ 手编的 config 绕得过面板的 min/max，越界值会让 toLocaleString 抛 RangeError。
- * @param precision 配置里的小数位
+ * 将小数位限制在 [0, 6] 范围内。
+ * @param precision 配置的小数位
  */
 function clampPrecision(precision: number | null | undefined): number {
   if (precision == null || !Number.isFinite(precision)) return 2
@@ -43,9 +37,9 @@ function clampPrecision(precision: number | null | undefined): number {
 }
 
 /**
- * 数值 + 单位文本；缺值 → 「—」。默认最多 2 位、去尾随零、无千分位。
- * @param value 原值
- * @param precision 小数位，null 走默认
+ * 将数值格式化为带单位的文本；缺值时返回占位符。
+ * @param value 原始数值
+ * @param precision 小数位，为 null 时最多保留 2 位
  * @param unit 单位后缀
  */
 export function valueText(
@@ -62,15 +56,8 @@ export function valueText(
 }
 
 /**
- * HTML 转义，**只给 tooltip 的函数 formatter 用**。
- * ⚠ echarts 把函数 formatter 的返回值原样 `innerHTML` 进去，绕开一切清洗；
- * 而拼进去的类目名 / 系列名 / 单位全是编辑器里的自由输入，于是一个能编辑大屏的
- * 用户可以让只读访客悬停即中招。
- * ⚠ 别拿它转义 series label / axisLabel：canvas 不解析 HTML 实体，
- * 单位里的 `&` 会显示成字面量 `&amp;`。
- * ⚠ 只有字符串与数字算文本：别的类型拼出来是「[object Object]」这种没人看得懂的东西，
- * 与其显示它不如什么都不显示。
- * @param raw 待转义的文本
+ * 对提示框文本进行 HTML 转义；非字符串与数字类型返回空串。
+ * @param raw 待转义的值
  */
 export function escapeHtml(raw: unknown): string {
   if (typeof raw !== 'string' && typeof raw !== 'number') return ''
@@ -85,9 +72,9 @@ export function escapeHtml(raw: unknown): string {
 }
 
 /**
- * 提示框基础样式；消费方自行补 `trigger` 与 `formatter`。
+ * 构建提示框基础样式。
  * @param theme 当前主题色
- * @param opts 字号覆盖
+ * @param opts 字号配置
  */
 export function tooltipStyle(
   theme: ChartTheme,
@@ -122,10 +109,9 @@ export interface LegendOptions {
 }
 
 /**
- * 图例样式，缺省底部横向滚动。
- * ⚠ left 与 right 互不兜底：都给了 echarts 只认先解析到的那个。
+ * 构建图例样式，默认底部横向滚动。
  * @param theme 当前主题色
- * @param opts 位置、朝向与数据
+ * @param opts 位置、朝向与数据配置
  */
 export function legendStyle(
   theme: ChartTheme,
@@ -151,23 +137,15 @@ export function legendStyle(
   return fragment
 }
 
-/**
- * 「刻度文字与轴名都收在四边留白之内」，即绘图区按它们的实际尺寸往里缩。
- * ⚠ 这是 `grid.containLabel` 在 echarts 6 上的替代口径：那个键要另注册
- * `LegacyGridContainLabel` 才生效，没注册时每渲染一帧刷一句 warn，而它走的回退路
- * 不带收缩下限——实测 120×100 的画布上绘图区被刻度文字挤成 0 宽，柱子一根都不剩。
- * ⚠ `outerBoundsContain` 取 'all' 而不是 'axisLabel'：后者只管刻度文字、不管轴名，
- * 实测 grid.top 小于 12 时纵轴轴名会被画到画布外裁掉。
- */
+// 将刻度文字与轴名收敛在留白区域内的配置
 const LABELS_INSIDE = {
   outerBoundsMode: 'same',
   outerBoundsContain: 'all',
 } as const
 
 /**
- * grid 内边距；`legend:true` 时给底部图例让出位置。四边收百分比串。
- * 缺省把刻度文字与轴名收进这圈留白之内。
- * @param opts 四边留白、是否有图例、要不要收字
+ * 构建绘图区留白配置，默认将刻度文字与轴名包含在留白之内。
+ * @param opts 四边留白、图例占位与边界收束开关
  */
 export function cartesianGrid(
   opts: {
@@ -176,10 +154,7 @@ export function cartesianGrid(
     bottom?: number | string
     left?: number | string
     legend?: boolean
-    /**
-     * 关掉那一档收缩，交回 echarts 缺省的「按画布收」。
-     * 留白本身就是给轴文字留的位置时要关：再收一次等于把字宽算两遍。
-     */
+    /** 是否关闭自动内收留白，避免重复预留轴文字空间。 */
     labelsInside?: boolean
   } = {},
 ): OptionFragment {
@@ -202,11 +177,10 @@ export interface AxisTextOptions {
 }
 
 /**
- * 类目轴（横向柱/折线的 x 轴，横向条形时用作 y 轴）。
- * ⚠ `interval` 不给时不写这个键：写了 `undefined` 与写 0 一样会关掉自动抽稀。
+ * 构建类目轴配置。
  * @param theme 当前主题色
- * @param data 类目
- * @param opts 轴文本与抽稀间隔
+ * @param data 类目列表
+ * @param opts 轴文本与间隔配置
  */
 export function categoryAxis(
   theme: ChartTheme,
@@ -241,11 +215,9 @@ export function categoryAxis(
 }
 
 /**
- * 数值轴。`splitLine:false` 关分隔线，`scale:true` 不强制含 0
- * （高基线上的窄幅波动只有这样才看得出来）。
- * `dataMin`/`dataMax` 把数据之外的值（如参考线）并进量程，仍保留取整与 `scale`。
+ * 构建数值轴配置。
  * @param theme 当前主题色
- * @param opts 量程、分隔线与轴文本
+ * @param opts 量程、分隔线与轴文本配置
  */
 export function valueAxis(
   theme: ChartTheme,
@@ -286,8 +258,7 @@ export function valueAxis(
 }
 
 /**
- * 「值是否为 0」。只认数字 0 与能解析成 0 的非空数字串；
- * 缺值不算 0——那该由 formatter 显示「—」，不能被 hideZero 一起吞掉。
+ * 判断值是否为数字 0 或可解析为 0 的非空数字字符串。
  * @param value 数据项的值
  */
 function isZeroValue(value: unknown): boolean {
@@ -305,22 +276,26 @@ export interface DataLabelOptions {
   formatter?: (params: { value: unknown }) => string
   color?: string
   fontSize?: number
-  /** 已解析的字体栈——canvas 不认 `var(--x)`，别把变量名原样丢进来。 */
+  /** 已解析的字体栈名称。 */
   fontFamily?: string
-  /** 开了之后 0 值渲染成空串，包在自定义 formatter 外面。 */
+  /** 开启后将 0 值渲染为空字符串。 */
   hideZero?: boolean
 }
 
 /**
- * series 上的数值标签，缺值显「—」。
+ * 构建系列数值标签配置，缺值时显示占位符。
  * @param theme 当前主题色
- * @param opts 位置、字体与 0 值处理
+ * @param opts 位置、字体与零值隐藏配置
  */
 export function dataLabel(
   theme: ChartTheme,
   opts: DataLabelOptions = {},
 ): OptionFragment {
   const base = opts.formatter
+  /**
+   * 默认数值标签格式化函数。
+   * @param params 数据项参数
+   */
   const fallback = (params: { value: unknown }): string =>
     isPresent(params.value) ? String(params.value) : NO_DATA
   const formatter = opts.hideZero
@@ -338,13 +313,12 @@ export function dataLabel(
   return fragment
 }
 
-/** 全透明关键字。它没有色相与明度，换肤影响不到它，不算色值字面量。 */
-const TRANSPARENT = 'transparent'
+const TRANSPARENT = 'transparent' // 全透明色关键字
 
 /**
- * 线性渐变色值对象，供 `areaStyle.color` / `itemStyle.color` 用。
- * @param stops `[offset, color]` 停靠点，offset 0→1
- * @param dir 'v' 上→下（缺省），'h' 左→右
+ * 构建线性渐变色配置对象。
+ * @param stops 渐变停靠点列表，元素为 `[offset, color]`
+ * @param dir 渐变方向，'v' 为纵向，'h' 为横向
  */
 export function linearGradient(
   stops: [number, string][],
@@ -357,16 +331,12 @@ export function linearGradient(
     x2: dir === 'h' ? 1 : 0,
     y2: dir === 'h' ? 0 : 1,
     colorStops: stops.map(([offset, color]) => ({ offset, color })),
-    // 渐变坐标相对图形自身包围盒，不是整块画布
     global: false,
   }
 }
 
 /**
- * 由单一主色派生「顶端半透 → 底端全透」的竖向面积渐变。
- * 缺色 → undefined，调用方据此省掉整个 areaStyle。
- * ⚠ 主色若是 withAlpha 解析不了的写法（`hsl()` / 命名色），退回「主色 → 透明」，
- * 否则两端同色会画成一块实心。
+ * 由主色生成顶端半透至底端全透的竖向面积渐变；主色为空时返回 undefined。
  * @param color 已解析的主色
  * @param topAlpha 顶端不透明度
  */
@@ -406,10 +376,9 @@ export interface MarkLineRef {
 }
 
 /**
- * 整个 `series.markLine` 的值。逐项把 label 与线型写在 data 项上，
- * 顶层只放对所有参考线都成立的两条：不拦鼠标、两端不画箭头。
+ * 构建参考线配置对象。
  * @param theme 当前主题色
- * @param refs 一条或多条参考线
+ * @param refs 一条或多条参考线定义
  */
 export function markLineRef(
   theme: ChartTheme,
@@ -436,58 +405,38 @@ export function markLineRef(
   }
 }
 
-/** 缩放条本体的厚度（横向档是高、竖向档是宽），不含两端探出来的把手。 */
-const ZOOM_BAND = 14
+const ZOOM_BAND = 14 // 缩放滑块本体厚度
+const ZOOM_FLOOR = 4 // 滑块贴底时的底部间距
+const LEGEND_PAD = 8 // 图例字号之外的上下留白
+const ZOOM_CLEAR = 8 // 滑块与图例之间的最小净空
+const ZOOM_GRID_GAP = 16 // 绘图区与滑块之间的净空
+const LEGEND_FONT_SIZE = 11 // 图例默认字号
 
-/** 滑块贴着画布底摆时离底边的距离。 */
-const ZOOM_FLOOR = 4
-
-/** 图例那条带子在字号之外还要占掉的上下留白。 */
-const LEGEND_PAD = 8
-
-/**
- * 滑块与图例之间的净空。
- * ⚠ 不能取 0：滑块两端的把手比本体高出一截，真 SSR 量到的图元比 `height` 多出约 3 个像素。
- */
-const ZOOM_CLEAR = 8
-
-/** 绘图区与滑块之间的净空：刻度文字收在绘图区留白之内，靠这一段与滑块分开。 */
-const ZOOM_GRID_GAP = 16
-
-/** 图例字号的兜底，与 `chartFontFields()` 里 `legendFontSize` 的缺省同一个值。 */
-const LEGEND_FONT_SIZE = 11
-
-/** 底部那条带子里各自摆在哪。 */
+/** 底部图例与横向缩放条的垂直布局位置。 */
 export interface BottomBand {
-  /** 横向缩放条的 `bottom`。 */
+  /** 横向缩放条的底部偏移量。 */
   zoom: number
-  /** 绘图区的 `bottom`。 */
+  /** 绘图区的底部留白。 */
   grid: number
 }
 
 /**
- * 图例与横向缩放条同摆底部时各自的位置：图例贴底、滑块摞在图例之上、
- * 绘图区再给两者一起让开。
- * ⚠ 两者都锚在画布底，不错开的话滑块的选窗条会从图例的字上横穿过去——
- * 这是真 SSR 量出来的，option 形状本身完全合法。
- * ⚠ 图例那条带子跟着字号走：字号在面板上可调（6–40），写死一个常量会在大字号上被顶穿。
- * @param opts 图例开着没有、图例字号
+ * 计算底部图例与横向缩放条共存时的缩放条及绘图区底部位置。
+ * @param opts 图例开关与字号配置
  */
 export function bottomBand(opts: {
   legend: boolean
   legendFontSize?: number
 }): BottomBand {
-  // ⚠ 钳到非负：面板上字号最小 6，手编的 config 绕得过它，负字号会把滑块拉回图例里
   const font = Math.max(0, Math.round(opts.legendFontSize ?? LEGEND_FONT_SIZE))
   const zoom = opts.legend ? font + LEGEND_PAD + ZOOM_CLEAR : ZOOM_FLOOR
   return { zoom, grid: zoom + ZOOM_BAND + ZOOM_GRID_GAP }
 }
 
 /**
- * 滑块本体的几何。
- * ⚠ 横竖各写各的键，不写对方那一档——两档都写 echarts 会按后解析的那个摆。
- * @param vertical 竖着摆没有
- * @param bottom 横向档离画布底边的距离
+ * 生成缩放滑块本体的几何尺寸配置。
+ * @param vertical 是否为纵向滑块
+ * @param bottom 横向滑块底部偏移量
  */
 function zoomBox(
   vertical: boolean,
@@ -499,9 +448,9 @@ function zoomBox(
 }
 
 /**
- * 滑动条 + 内置缩放，成对返回后 spread 进 `dataZoom`。
+ * 构建滑动条与内置缩放组合配置。
  * @param theme 当前主题色
- * @param opts 朝向、初始区间、绑定的轴与横向档离底边的距离
+ * @param opts 朝向、初始区间、绑定轴与底部偏移量
  */
 export function dataZoomSlider(
   theme: ChartTheme,
@@ -537,10 +486,9 @@ export function dataZoomSlider(
 }
 
 /**
- * 连续型 visualMap（热力 / treemap）。色阶从主题派生，`diverging` 取发散色。
- * ⚠ 给了 top 就不再兜底 bottom：两个都写 echarts 只认一个。
+ * 构建连续型视觉映射配置，未指定色阶时从主题派生。
  * @param theme 当前主题色
- * @param opts 量程、位置与色阶覆盖
+ * @param opts 量程、位置与色阶配置
  */
 export function visualMapContinuous(
   theme: ChartTheme,
@@ -580,8 +528,8 @@ export function visualMapContinuous(
 }
 
 /**
- * 动画开关，spread 进 option 顶层。缺省即关：实时刷新不该带滑动与形变。
- * @param config 模块整份配置
+ * 构建图表动画开关与时长配置，默认关闭动画。
+ * @param config 模块配置对象
  */
 export function animationOpts(config: Record<string, unknown>): OptionFragment {
   const requested = readNumber(config.animationDuration, 600)
@@ -594,15 +542,13 @@ export function animationOpts(config: Record<string, unknown>): OptionFragment {
   }
 }
 
-/** 透明背景：卡片框背景由 host 提供，图表本体不再铺一层。 */
-export const TRANSPARENT_BG = { backgroundColor: 'transparent' } as const
+export const TRANSPARENT_BG = { backgroundColor: 'transparent' } as const // 透明画布背景配置
 
 /**
- * 自定义色板（`config.palette` 每行一色）→ 解析后的非空色数组；
- * 一行都没有就回退主题色板。
- * @param config 模块整份配置
+ * 解析自定义色板配置；未配置有效颜色时回退为主题色板。
+ * @param config 模块配置对象
  * @param theme 当前主题色
- * @param resolve 变量名 → 实际色值
+ * @param resolve CSS 变量名到色值的解析函数
  */
 export function resolvePalette(
   config: Record<string, unknown>,

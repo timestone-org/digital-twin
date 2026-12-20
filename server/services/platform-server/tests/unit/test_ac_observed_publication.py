@@ -37,6 +37,7 @@ from unit.opcua_fakes import FakeNodeWriter
 
 
 def spec() -> ObservedRoom:
+    """构造额外组合发布测试用的房间映射配置。"""
     return ObservedRoom(
         name="房间",
         model=uuid4(),
@@ -52,6 +53,10 @@ def spec() -> ObservedRoom:
 def test_mapping_rejects_duplicates_and_ambiguous_groups(
     tmp_path: Path,
 ) -> None:
+    """验证映射加载器拒绝空列表、重复房间及不规范组合名。
+
+    Args: tmp_path。
+    """
     s = spec()
     path = tmp_path / "mapping.json"
     path.write_text(json.dumps([s.model_dump(mode="json")]))
@@ -66,10 +71,15 @@ def test_mapping_rejects_duplicates_and_ambiguous_groups(
 
 
 def setup_publisher(monkeypatch: pytest.MonkeyPatch, s: ObservedRoom):
+    """装配使用测试替身的额外组合发布器及其依赖。
+
+    Args: monkeypatch, s。
+    """
     session = AsyncMock()
 
     @asynccontextmanager
     async def transaction():
+        """提供测试事务会话上下文。"""
         yield session
 
     db = MagicMock()
@@ -100,6 +110,10 @@ def setup_publisher(monkeypatch: pytest.MonkeyPatch, s: ObservedRoom):
 
 
 def live(temperature: float | None) -> LiveReadingsOut:
+    """构造包含指定温度读数的测试实时读数载荷。
+
+    Args: temperature。
+    """
     now = datetime.now(UTC)
     return LiveReadingsOut.model_validate(
         {
@@ -137,6 +151,10 @@ def live(temperature: float | None) -> LiveReadingsOut:
 async def test_tick_writes_only_extra_points(
     monkeypatch: pytest.MonkeyPatch, mode: str, value: float
 ) -> None:
+    """验证发布周期仅向达标额外组合点位写入预测或降级值。
+
+    Args: monkeypatch, mode, value。
+    """
     s = spec()
     pub, _, nodes, coverage = setup_publisher(monkeypatch, s)
     read = AsyncMock(return_value=live(None if mode == "missing" else 28))
@@ -166,6 +184,10 @@ async def test_tick_writes_only_extra_points(
 async def test_disabled_or_reserved_nodes_are_never_written(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证禁用、房间或实例不匹配以及占用正式点位时不会执行写入。
+
+    Args: monkeypatch。
+    """
     s = spec()
     pub, view, nodes, _ = setup_publisher(monkeypatch, s)
     view.publication.is_enabled = False
@@ -188,6 +210,10 @@ async def test_disabled_or_reserved_nodes_are_never_written(
 async def test_partial_write_is_not_a_successful_heartbeat(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证部分点位写入失败时会抛出异常而不视为成功心跳。
+
+    Args: monkeypatch。
+    """
     s = spec()
     pub, _, nodes, _ = setup_publisher(monkeypatch, s)
     monkeypatch.setattr(

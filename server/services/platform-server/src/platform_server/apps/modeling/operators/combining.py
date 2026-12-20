@@ -27,7 +27,7 @@ from platform_server.apps.modeling.operators.tabular import (
     merged_provenance,
 )
 
-TWO_INPUTS = (
+TWO_INPUTS = (  # 双输入帧端口定义
     PortSpec(name="left", contract=CONTRACT_FRAME, label="左表"),
     PortSpec(name="right", contract=CONTRACT_FRAME, label="右表"),
 )
@@ -59,18 +59,22 @@ class KeyJoinConfig(OperatorConfig):
 
 @register_operator
 class KeyJoin(FrameOperator):
-    CODE = "key_join"
-    NAME = "按业务键关联"
+    """按业务键执行多对一关联的算子。"""
+
+    CODE = "key_join"  # 算子唯一编码
+    NAME = "按业务键关联"  # 算子显示名称
+    # 算子功能描述
     DESCRIPTION = (
         "按相同类型的业务键关联，右键必须唯一，空键不匹配，保留左表时刻"
     )
-    CATEGORY = "preprocess"
-    ICON = "table"
-    CONFIG_MODEL = KeyJoinConfig
-    INPUTS = TWO_INPUTS
-    CHANGES_ROW_COUNT = True
+    CATEGORY = "preprocess"  # 算子所属分类
+    ICON = "table"  # 算子图标标识
+    CONFIG_MODEL = KeyJoinConfig  # 算子配置模型
+    INPUTS = TWO_INPUTS  # 双输入端口定义
+    CHANGES_ROW_COUNT = True  # 可能改变输出行数
 
     def transform(self, inputs: dict[str, object]) -> Frame:
+        """按业务键关联左右两表并输出合并帧。Args: inputs。"""
         left, right = frame_input(inputs, "left"), frame_input(inputs, "right")
         config = KeyJoinConfig.model_validate(self.config.model_dump())
         left_position = left.position_of(config.left_key)
@@ -118,6 +122,7 @@ class KeyJoin(FrameOperator):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
+        """推断按键关联后的输出列名。Args: config, inputs。"""
         parsed = KeyJoinConfig.model_validate(config.model_dump())
         left, right = inputs.get("left"), inputs.get("right")
         return {
@@ -132,6 +137,7 @@ class KeyJoin(FrameOperator):
 def _right_lookup(
     frame: Frame, position: int
 ) -> dict[CellValue, tuple[CellValue, ...]]:
+    """构建右表非空关联键到行的唯一映射。Args: frame, position。"""
     lookup: dict[CellValue, tuple[CellValue, ...]] = {}
     for row in frame.rows:
         key = row[position]
@@ -157,16 +163,20 @@ class ConcatRowsConfig(OperatorConfig):
 
 @register_operator
 class ConcatRows(FrameOperator):
-    CODE = "concat_rows"
-    NAME = "纵向合并"
+    """按列名纵向拼接两张数据帧的算子。"""
+
+    CODE = "concat_rows"  # 算子唯一编码
+    NAME = "纵向合并"  # 算子显示名称
+    # 算子功能描述
     DESCRIPTION = "左表行在前、右表行在后；按列名对齐，类型、角色和单位必须一致"
-    CATEGORY = "preprocess"
-    ICON = "table"
-    CONFIG_MODEL = ConcatRowsConfig
-    INPUTS = TWO_INPUTS
-    CHANGES_ROW_COUNT = True
+    CATEGORY = "preprocess"  # 算子所属分类
+    ICON = "table"  # 算子图标标识
+    CONFIG_MODEL = ConcatRowsConfig  # 算子配置模型
+    INPUTS = TWO_INPUTS  # 双输入端口定义
+    CHANGES_ROW_COUNT = True  # 会改变输出行数
 
     def transform(self, inputs: dict[str, object]) -> Frame:
+        """纵向合并左右两张数据帧并校验一致性。Args: inputs。"""
         left, right = frame_input(inputs, "left"), frame_input(inputs, "right")
         config = ConcatRowsConfig.model_validate(self.config.model_dump())
         if left.row_count + right.row_count > MAX_ROWS:
@@ -194,6 +204,7 @@ class ConcatRows(FrameOperator):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
+        """推断纵向合并后的输出列名。Args: config, inputs。"""
         parsed = ConcatRowsConfig.model_validate(config.model_dump())
         left, right = inputs.get("left"), inputs.get("right")
         if left is None or right is None:
@@ -210,6 +221,7 @@ class ConcatRows(FrameOperator):
 def _concat_columns(
     left: Frame, right: Frame, mode: str
 ) -> tuple[FrameColumn, ...]:
+    """校验并生成纵向合并后的列定义。Args: left, right, mode。"""
     if mode == "strict" and set(left.keys) != set(right.keys):
         raise OperatorError("严格合并要求两表列名集合一致")
     for column in right.columns:
@@ -232,6 +244,7 @@ def _concat_columns(
 def _project_rows(
     frame: Frame, columns: tuple[FrameColumn, ...]
 ) -> tuple[tuple[CellValue, ...], ...]:
+    """按目标列顺序投影数据帧行记录。Args: frame, columns。"""
     positions = {column.key: seat for seat, column in enumerate(frame.columns)}
     return tuple(
         tuple(

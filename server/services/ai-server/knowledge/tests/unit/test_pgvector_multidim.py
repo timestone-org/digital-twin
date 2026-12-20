@@ -1,4 +1,4 @@
-"""多维物理向量布局（1024/2048）读侧路由与能力面回归测试（BUG-152）。"""
+"""验证多维向量索引检索路由、模式探测与能力判定契约。"""
 
 from __future__ import annotations
 
@@ -23,17 +23,23 @@ from lib.db import Database
 
 
 async def test_pgvector_search_routes_1024_and_2048_tables() -> None:
-    """BUG-152: PgVectorIndex 按查询向量维数路由标准表或 2048 表。"""
+    """验证向量检索按维度选择对应索引并对不支持维度报错。"""
     executed_sql: list[str] = []
 
     class _FakeResult:
+        """返回空结果的查询替身。"""
+
         def all(self) -> list[tuple[object, float]]:
+            """返回空行列表。"""
             return []
 
     class _RecordingSession:
+        """记录执行语句的异步会话替身。"""
+
         async def execute(
             self, statement: object, _params: object
         ) -> _FakeResult:
+            """记录语句文本并返回空结果。Args: statement, _params。"""
             executed_sql.append(str(statement))
             return _FakeResult()
 
@@ -85,28 +91,38 @@ async def test_pgvector_search_routes_1024_and_2048_tables() -> None:
 async def test_read_schema_facts_probes_both_standard_and_2048_layouts() -> (
     None
 ):
-    """BUG-152: 启动探测同时记录标准表与 2048 宽表的维数。"""
+    """验证模式探测同时识别标准与宽向量维度。"""
     table_widths = {
         "kb_chunk_embeddings": 1024,
         "kb_chunk_embeddings_2048": 2048,
     }
 
     class _FakeRowResult:
+        """返回固定首行的查询结果替身。"""
+
         def __init__(self, width: int | None) -> None:
+            """初始化待返回的维度值。Args: width。"""
             self._width = width
 
         def first(self) -> tuple[int] | None:
+            """返回单列维度元组或空值。"""
             return (self._width,) if self._width is not None else None
 
     class _FakeSession:
+        """按表名返回预设维度的异步会话替身。"""
+
         async def execute(
             self, _statement: object, params: dict[str, str]
         ) -> _FakeRowResult:
+            """按参数返回对应表维度。Args: _statement, params。"""
             return _FakeRowResult(table_widths.get(params["table"]))
 
     class _FakeDb:
+        """提供模拟会话上下文的数据库替身。"""
+
         @asynccontextmanager
         async def session(self) -> AsyncIterator[object]:
+            """产出模拟异步会话。"""
             yield _FakeSession()
 
     facts = SchemaFacts()
@@ -116,7 +132,7 @@ async def test_read_schema_facts_probes_both_standard_and_2048_layouts() -> (
 
 
 def test_index_capability_accepts_any_supported_physical_dimension() -> None:
-    """BUG-152: 1024 与 2048 并存时，能力面不误报维数不匹配。"""
+    """验证能力判定接受全部受支持的向量维度。"""
     supported = frozenset({1024, 2048})
     assert (
         index_capability_of(1024, 2048, supported_dimensions=supported).reason

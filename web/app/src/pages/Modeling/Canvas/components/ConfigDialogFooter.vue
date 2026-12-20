@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 算子配置的独立状态区与完成操作，正文草稿不随状态重绘。 */
+/** @fileoverview 算子配置弹窗的状态提示区与关闭/完成操作栏。 */
 import { DtButton } from '@dt/ui'
 import type { Ref } from 'vue'
 import type { ConfigStatus } from '../scripts/configValues'

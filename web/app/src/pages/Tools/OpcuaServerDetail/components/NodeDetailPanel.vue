@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 选中节点的全部信息、当前值与写值。
- *
- * 排版顺序照着人来这里要做的事：**先看值**，再写值，最后才是不常看的元数据。
- * 把「当前值」压在一堆字段下面，等于让最常用的信息最难找。
- *
- * ⚠ 写值改的是**上位系统读到的现场数据**，不是本地草稿，所以要二次确认。
- * 取值来源封在 `useNodeValue`，组件不感知传输方式。
- */
+/** @fileoverview 展示选中节点详情、当前值并提供写值操作。 */
 import { computed, onBeforeUnmount, ref, toRef, watch } from 'vue'
 
 import type { OpcuaNode } from '@dt/contracts'
@@ -43,7 +35,7 @@ const props = defineProps<{
   isRunning?: boolean
   hasPendingRestart?: boolean
   node: OpcuaNode
-  /** 父节点的 BrowseName，根节点为 null。仅用于展示。 */
+  /** 父节点的浏览名称，根节点为 null。 */
   parentName: string | null
   configBusy?: boolean
 }>()
@@ -68,7 +60,6 @@ const live = useNodeValue(
   toRef(() => props.node.identifier),
 )
 
-// 换节点时清掉上一个节点的草稿，否则会把 A 的输入误写进 B
 watch(
   () => props.node.id,
   () => (draft.value = ''),
@@ -95,7 +86,7 @@ const runningType = computed(() =>
   live.value.value?.is_live === true ? live.value.value.data_type : null,
 )
 
-/** 按原样送出的数据类型：转成数字会改变上位机拿到的类型。 */
+// 按原样提交的文本类数据类型
 const TEXTUAL_TYPES = new Set<string>([
   'string',
   'guid',
@@ -103,12 +94,6 @@ const TEXTUAL_TYPES = new Set<string>([
   'byte_string',
 ])
 
-/**
- * 把输入框里的字符串还原成该节点数据类型对应的值，口径与建节点的初值同一份。
- * ⚠ 不做「看起来像数字就转成数字」的猜测：字符串节点写 `"12"` 与数值节点
- * 写 `12` 是两件事。布尔只认 true / false：把 `True`、`yes` 当 false 写下去，
- * 现场拿到的是与本意相反的值。
- */
 const parsedDraft = computed<ParsedInitialValue>(() => {
   const type =
     live.value.value === null
@@ -119,10 +104,6 @@ const parsedDraft = computed<ParsedInitialValue>(() => {
   return parseInitialValue(draft.value, type)
 })
 
-/**
- * ⚠ 空输入不许下发：数值类型下 `Number('')` 是 0，那会是一次真实的写值，
- * 上位机立刻读到 0。切换节点会清掉草稿，此时按钮必须是灰的。
- */
 const canSubmitDraft = computed(
   () =>
     canWrite.value &&
@@ -137,17 +118,23 @@ const draftError = computed(() =>
   draft.value === '' ? undefined : (parsedDraft.value.error ?? undefined),
 )
 
+/** 复制当前节点的 NodeId 并提示结果。 */
 async function copyNodeId(): Promise<void> {
   const ok = await copyText(props.node.node_id)
   if (ok) toast.success('NodeId 已复制')
   else toast.error('复制不了，请手动选中这段 NodeId')
 }
 
+/**
+ * 判断指定实例与节点是否仍为当前展示目标。
+ * @param instanceId 目标实例标识
+ * @param nodeId 目标节点标识
+ */
 function isCurrentTarget(instanceId: string, nodeId: string): boolean {
   return active && props.instanceId === instanceId && props.node.id === nodeId
 }
 
-/** ⚠ 确认期间节点或运行类型变动时作废原操作。 */
+/** 经用户确认后向当前节点写入新值并刷新显示。 */
 async function write(): Promise<void> {
   if (confirming || writing.value || !canSubmitDraft.value) return
   const instanceId = props.instanceId
@@ -228,7 +215,6 @@ async function write(): Promise<void> {
         <code class="font-mono text-2xs text-text-disabled">
           {{ node.node_id }}
         </code>
-        <!-- 上位机组态里要粘的就是这一段，让它一键可取 -->
         <DtButton
           size="sm"
           variant="ghost"

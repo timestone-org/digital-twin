@@ -1,9 +1,6 @@
-"""公式库管理面。事务边界在这一层：crud 不提交，api 不写业务。
+"""提供公式库条目的增删改查、引用查询与预设恢复服务。
 
-⚠ 这一面上有两道守卫，且**两道守的是同一件事**：停用与删除都会让引用它的
-台账列在解析期失败，而保存任一列都会试编译整张表，于是那张表的录入、导入、
-人工修正与重算一起 400。故两处都 409、都把受影响的台账名与后果说出来，且
-都没有 `force` 出口（docs/DATASET_DESIGN.md §5.11）。
+设计参考：docs/DATASET_DESIGN.md §5.11。
 """
 
 import uuid
@@ -57,17 +54,15 @@ from platform_server.apps.dataset.services.library_validation import (
 
 _logger = get_logger("platform.dataset.library")
 
-# 库公式标识的唯一约束名，命名规约生成
-FORMULA_CODE_CONSTRAINT = "uq_dataset_formulas_code"
+FORMULA_CODE_CONSTRAINT = "uq_dataset_formulas_code"  # 公式标识唯一约束名
 
-# 409 文案里最多点名几张台账，其余折成省略号
-MAX_NAMED_TABLES = 3
+MAX_NAMED_TABLES = 3  # 冲突提示中最多列出的台账数量
 
 
 async def list_formulas(
     session: AsyncSession, *, keyword: str | None, category: str | None
 ) -> list[FormulaDefOut]:
-    """公式库列表。集合只有几十条，故不分页。
+    """按关键字和分类查询公式库列表。
 
     Args: session, keyword, category。
     """
@@ -80,7 +75,7 @@ async def list_formulas(
 async def get_formula(
     session: AsyncSession, formula_id: uuid.UUID
 ) -> FormulaDefOut:
-    """一条公式的详情。
+    """查询单条库公式详情。
 
     Args: session, formula_id。
     """
@@ -90,7 +85,7 @@ async def get_formula(
 async def list_usages(
     session: AsyncSession, formula_id: uuid.UUID
 ) -> list[FormulaUsageOut]:
-    """哪些台账列在用这一条。
+    """查询引用指定库公式的台账列列表。
 
     Args: session, formula_id。
     """
@@ -101,7 +96,7 @@ async def list_usages(
 async def create_formula(
     session: AsyncSession, *, payload: FormulaCreateIn
 ) -> FormulaDefOut:
-    """新建一条库公式。标识撞了就 409，公式体校验不通过就 400。
+    """创建新的库公式条目。
 
     Args: session, payload。
     """
@@ -135,18 +130,14 @@ async def create_formula(
 async def update_formula(
     session: AsyncSession, *, formula_id: uuid.UUID, payload: FormulaUpdateIn
 ) -> FormulaDefWithUsagesOut:
-    """改一条库公式。缺省的字段不动，回执带引用面。
+    """更新指定库公式并返回最新定义及引用列表。
 
-    ⚠ 改动**即刻**对全部引用方生效，而历史行要等重算才跟上。停用一条还在被
-    引用的公式一律 409。
     Args: session, formula_id, payload。
     """
     await formula_crud.lock_definitions(session, is_editing_library=True)
     row = await require_formula(session, formula_id)
     changes = given_changes(payload)
     entry = _merged_entry(row, changes)
-    # ⚠ 校验与反查共用**同一份**快照：读两次的话，两道判断可能落在库的两个
-    # 版本上，而它们要一起决定这次改动放不放行
     library = await load_library(session)
     _validate(entry, library)
     usages = await find_usages(session, row.code, library)
@@ -180,10 +171,8 @@ async def update_formula(
 async def delete_formula(
     session: AsyncSession, *, formula_id: uuid.UUID
 ) -> None:
-    """删一条库公式。预设删不得，还有人引用就 409。
+    """删除指定非预设且未被使用的库公式。
 
-    ⚠ **两侧都要查**：台账列在用它，以及库里别的公式在调它。故意不给 `force`
-    ——绕过去的代价是那些引用方在运行期才崩，而配置这张表的人看不见。
     Args: session, formula_id。
     """
     await formula_crud.lock_definitions(session, is_editing_library=True)
@@ -206,10 +195,8 @@ async def delete_formula(
 async def restore_formula(
     session: AsyncSession, *, formula_id: uuid.UUID
 ) -> FormulaDefOut:
-    """把改过的预设公式还原成出厂口径。
+    """将已修改的预设公式恢复为出厂定义（docs/DATASET_DESIGN.md §5.11）。
 
-    ⚠ **不动 `is_enabled`**：恢复的是口径，不是开关。顺手把它翻回启用，等于
-    悄悄重新打开一个运维刻意关掉的东西（docs/DATASET_DESIGN.md §5.11）。
     Args: session, formula_id。
     """
     await formula_crud.lock_definitions(session, is_editing_library=True)
@@ -241,10 +228,8 @@ async def restore_formula(
 def updated_message(
     payload: FormulaUpdateIn, updated: FormulaDefWithUsagesOut
 ) -> str:
-    """改完一条公式的回执文案。
+    """生成库公式更新后的提示文案。
 
-    ⚠ 只有**口径**变了才提重算：改名与翻开关不会让任何历史行过期，那时提示
-    「要重算」是一句假话，跑一遍全表重算是白付的代价。
     Args: payload, updated。
     """
     is_semantic = bool(payload.model_fields_set & {"expression", "params"})
@@ -259,7 +244,7 @@ def updated_message(
 async def require_formula(
     session: AsyncSession, formula_id: uuid.UUID
 ) -> DatasetFormula:
-    """取一条，取不到就 404。
+    """获取指定库公式记录，不存在时报错。
 
     Args: session, formula_id。
     """
@@ -270,7 +255,7 @@ async def require_formula(
 
 
 def builtin_of(code: str) -> FxEntry | None:
-    """按标识找出厂预设；不是预设给 None。
+    """按公式标识查找出厂预设条目。
 
     Args: code。
     """
@@ -281,7 +266,7 @@ def builtin_of(code: str) -> FxEntry | None:
 
 
 def to_out(row: DatasetFormula) -> FormulaDefOut:
-    """一行 → 出参。
+    """将公式库记录转换为对外输出模型。
 
     Args: row。
     """
@@ -289,10 +274,8 @@ def to_out(row: DatasetFormula) -> FormulaDefOut:
 
 
 def _out_fields(row: DatasetFormula) -> dict[str, Any]:
-    """出参的字段表。带引用面的那份出参多一个键，其余逐字相同。
+    """构造公式库记录的对外输出字段映射。
 
-    ⚠ 不走 `model_dump()` 再拼：`Utc` 上挂着 `PlainSerializer`，dump 出来的是
-    字符串，拼回去等于让时间在同一个进程里来回转换两次。
     Args: row。
     """
     entry = entry_of(row)
@@ -316,7 +299,7 @@ def _out_fields(row: DatasetFormula) -> dict[str, Any]:
 
 
 def _validate(entry: FxEntry, library: FormulaLibrary) -> None:
-    """拿库快照校验一条草稿：形参、体、嵌套与成环。
+    """校验公式库条目合法性并转换错误。
 
     Args: entry, library。
     """
@@ -333,7 +316,7 @@ def _validate(entry: FxEntry, library: FormulaLibrary) -> None:
 
 
 def _entry_of_payload(payload: FormulaCreateIn) -> FxEntry:
-    """新建入参 → 纯条目。
+    """将创建入参转换为公式条目对象。
 
     Args: payload。
     """
@@ -349,7 +332,7 @@ def _entry_of_payload(payload: FormulaCreateIn) -> FxEntry:
 
 
 def _merged_entry(row: DatasetFormula, changes: dict[str, Any]) -> FxEntry:
-    """现有条目叠上本次变更，得到保存之后的样子。
+    """合并变更后的公式条目对象。
 
     Args: row, changes。
     """
@@ -371,7 +354,7 @@ def _merged_entry(row: DatasetFormula, changes: dict[str, Any]) -> FxEntry:
 
 
 def _param_of(item: FormulaParamIn | dict[str, Any]) -> FxParam:
-    """一项形参入参 → 纯形参。
+    """将形参入参转换为纯形参对象。
 
     Args: item。
     """
@@ -392,7 +375,7 @@ def _param_of(item: FormulaParamIn | dict[str, Any]) -> FxParam:
 def _apply(
     row: DatasetFormula, entry: FxEntry, changes: dict[str, Any]
 ) -> None:
-    """把校验过的条目落到行上。
+    """将校验后的公式条目字段写回记录。
 
     Args: row, entry, changes。
     """
@@ -408,7 +391,7 @@ def _apply(
 def _check_unreferenced(
     usages: list[FormulaUsageOut], dependents: list[str]
 ) -> None:
-    """删除前的两侧检查。
+    """校验库公式是否仍被台账列或其他库公式引用。
 
     Args: usages, dependents。
     """
@@ -425,7 +408,7 @@ def _check_unreferenced(
 
 
 def _named(usages: list[FormulaUsageOut]) -> str:
-    """受影响的台账名，去重排序后最多点名三张。
+    """格式化冲突提示中的受影响台账名称列表。
 
     Args: usages。
     """

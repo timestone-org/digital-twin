@@ -17,6 +17,11 @@ const source: ApiSource = {
   offset: 0,
 }
 afterEach(() => vi.restoreAllMocks())
+/**
+ * 挂载 API 数据源配置面板。
+ * @param sources 初始 API 数据源列表。
+ * @param teleport 是否启用弹窗 teleport 存根。
+ */
 function setup(sources: ApiSource[] = [source], teleport = true) {
   vi.spyOn(api, 'reportApiConnections').mockResolvedValue([
     { code: 'ems', name: '能管接口' },
@@ -31,6 +36,7 @@ function setup(sources: ApiSource[] = [source], teleport = true) {
     global: { stubs: { teleport } },
   })
 }
+/** 验证配置来源后保留报告期参数并支持复制独立来源。 */
 it('配置后保留报告期参数并可复制独立来源', async () => {
   const wrapper = setup()
   expect(api.reportApiConnections).not.toHaveBeenCalled()
@@ -70,6 +76,7 @@ it('配置后保留报告期参数并可复制独立来源', async () => {
   ])
   wrapper.unmount()
 })
+/** 验证被引用的数据源禁止删除而未引用来源可删除。 */
 it('被指标引用的数据源不能删除，未引用来源可删除', async () => {
   const wrapper = setup()
   await wrapper.setProps({
@@ -83,9 +90,17 @@ it('被指标引用的数据源不能删除，未引用来源可删除', async (
   expect(wrapper.emitted('update:modelValue')?.[0]?.[0]).toEqual([])
   wrapper.unmount()
 })
+/**
+ * 获取面板中的所有输入控件。
+ * @param wrapper 组件测试包装器。
+ */
 function sourceInputs(wrapper: ReturnType<typeof setup>) {
   return wrapper.findAllComponents(DtInput)
 }
+/**
+ * 填写新建来源的基础输入字段。
+ * @param inputs 输入控件列表。
+ */
 function fillSourceInputs(inputs: ReturnType<typeof sourceInputs>): void {
   const values: Record<string, string> = {
     来源名称: '接口',
@@ -94,6 +109,11 @@ function fillSourceInputs(inputs: ReturnType<typeof sourceInputs>): void {
   }
   fillInputs(inputs, values)
 }
+/**
+ * 按标签名批量更新输入控件的值。
+ * @param inputs 输入控件列表。
+ * @param values 标签名到输入值的映射。
+ */
 function fillInputs(
   inputs: ReturnType<typeof sourceInputs>,
   values: Record<string, string>,
@@ -104,6 +124,7 @@ function fillInputs(
     if (value !== undefined) input.vm.$emit('update:modelValue', value)
   }
 }
+/** 验证新建来源的编码与 JSON 校验及 POST 请求体保存。 */
 it('新建来源校验编码和 JSON，POST 请求体进入模板', async () => {
   const wrapper = setup([])
   await wrapper
@@ -143,6 +164,7 @@ it('新建来源校验编码和 JSON，POST 请求体进入模板', async () => 
   ])
   wrapper.unmount()
 })
+/** 验证只读状态下隐藏所有配置写入入口。 */
 it('只读状态没有任何配置写入入口', async () => {
   const wrapper = setup()
   await wrapper.setProps({ disabled: true })
@@ -151,6 +173,7 @@ it('只读状态没有任何配置写入入口', async () => {
   wrapper.unmount()
 })
 
+/** 验证映射字段、报告期参数修改与连接目录失败重试。 */
 it('映射字段和报告期参数可修改，连接错误能原位重试', async () => {
   const wrapper = setup()
   vi.mocked(api.reportApiConnections).mockRejectedValueOnce(new Error('离线'))
@@ -213,16 +236,27 @@ it('映射字段和报告期参数可修改，连接错误能原位重试', asyn
   wrapper.unmount()
 })
 
+/**
+ * 按文本查找按钮组件。
+ * @param wrapper 组件测试包装器。
+ * @param text 按钮文本。
+ */
 function button(wrapper: ReturnType<typeof setup>, text: string) {
   return wrapper
     .findAllComponents(DtButton)
     .find((item) => item.text() === text)
 }
+/**
+ * 按标签查找多行文本输入组件。
+ * @param wrapper 组件测试包装器。
+ * @param label 输入框标签。
+ */
 function textarea(wrapper: ReturnType<typeof setup>, label: string) {
   return wrapper
     .findAllComponents(DtTextarea)
     .find((item) => item.props('label') === label)
 }
+/** 验证日期参数按请求方式写入查询参数或请求体。 */
 it('日期参数写入查询参数，POST 时写入请求体', async () => {
   const wrapper = setup([source], false)
   await button(wrapper, '配置')?.trigger('click')
@@ -256,6 +290,7 @@ it('日期参数写入查询参数，POST 时写入请求体', async () => {
     textarea(wrapper, '请求体（JSON 对象）')?.props('modelValue'),
   ).toContain('"year": "{{month-1}}"')
 })
+/** 验证列表响应按样例生成字段并保存响应形状。 */
 it('列表响应按样例生成字段并保存响应形状', async () => {
   const wrapper = setup()
   await button(wrapper, '配置')?.trigger('click')
@@ -280,6 +315,7 @@ it('列表响应按样例生成字段并保存响应形状', async () => {
     { key: 'item_2', name: '第2项', pointer: '/1', data_type: 'text' },
   ])
 })
+/** 验证列表来源一键生成指标及重复生成提示。 */
 it('列表来源一键生成指标，没有新指标时给出提示', async () => {
   const list: ApiSource = { ...source, row_shape: 'single' }
   const wrapper = setup([list])
@@ -304,9 +340,11 @@ it('列表来源一键生成指标，没有新指标时给出提示', async () =
   expect(wrapper.text()).toContain('字段都已有指标')
   expect(wrapper.emitted('create-metrics')).toHaveLength(1)
 })
+/** 验证行对象与列表来源均支持一键生成指标。 */
 it('行对象与列表来源均支持一键生成指标', () => {
   expect(button(setup(), '生成指标')).toBeDefined()
 })
+/** 验证报告期偏移支持逐字输入负数并保存为整数。 */
 it('⚠ 报告期偏移能逐字敲出负数，应用后存成整数', async () => {
   const wrapper = setup()
   await wrapper
@@ -314,6 +352,7 @@ it('⚠ 报告期偏移能逐字敲出负数，应用后存成整数', async () 
     .find((button) => button.text() === '配置')
     ?.trigger('click')
   await flushPromises()
+  /** 查找报告期偏移输入控件。 */
   const offset = () =>
     wrapper
       .findAllComponents(DtInput)
@@ -332,6 +371,7 @@ it('⚠ 报告期偏移能逐字敲出负数，应用后存成整数', async () 
   ])
   wrapper.unmount()
 })
+/** 验证非法报告期偏移被拦截并提示允许范围。 */
 it('报告期偏移不是整数时拦下并说清范围', async () => {
   const wrapper = setup()
   await wrapper
@@ -352,6 +392,7 @@ it('报告期偏移不是整数时拦下并说清范围', async () => {
   wrapper.unmount()
 })
 
+/** 验证测试接口自动识别字段、错误提示与打开连接管理。 */
 it('一键测试接口可自动填充路径、时间与推荐字段，并支持错误提示与打开连接管理', async () => {
   const probe = vi.spyOn(api, 'probeReportApiSource').mockResolvedValueOnce({
     http_status: 200,
@@ -410,6 +451,7 @@ it('一键测试接口可自动填充路径、时间与推荐字段，并支持�
   wrapper.unmount()
 })
 
+/** 验证报告期变量示例格式与十个来源上限守卫。 */
 it('报告期变量示例不含非法花括号空格且 10 个来源上限同时限制复制与保存（BUG-320/322）', async () => {
   const tenSources: ApiSource[] = Array.from({ length: 10 }, (_, index) => ({
     ...source,
@@ -426,12 +468,10 @@ it('报告期变量示例不含非法花括号空格且 10 个来源上限同时
     expect(btn.props('disabled')).toBe(true)
   }
   expect(button(wrapper, '添加 API 数据源')?.props('disabled')).toBe(true)
-  // 直接触发 open() 路径亦会被上限守卫拦截并展示提示
   copyButtons[0]?.vm.$emit('click', new MouseEvent('click'))
   await flushPromises()
   expect(wrapper.text()).toContain('最多只能配置 10 个 API 数据源')
 
-  // 即使已达上限时点击“配置”仍可编辑现有来源，但打开后的提示文不含非法 {{ month - 1 }}
   await button(wrapper, '配置')?.trigger('click')
   await flushPromises()
   expect(wrapper.text()).toContain('{{period}}')
@@ -439,7 +479,6 @@ it('报告期变量示例不含非法花括号空格且 10 个来源上限同时
   expect(wrapper.text()).not.toContain('{{ month - 1 }}')
   wrapper.unmount()
 
-  // 竞态/外部增补导致打开新建弹窗后数量到达 10 时，save() 仍兜底拒绝超限新增
   const nineWrapper = setup(tenSources.slice(0, 9), true)
   await button(nineWrapper, '添加 API 数据源')?.trigger('click')
   await flushPromises()

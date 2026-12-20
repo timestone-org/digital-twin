@@ -1,12 +1,4 @@
-"""回合编排：模型 ↔ 工具，直到给出答复或停下来等浏览器。
-
-**这个文件守的是 ADR-0023 的第一条决策**：改画布的工具不在服务端执行。
-走到客户端工具时回合必须就地停住并把待办交出去，而不是自己想办法跑掉它。
-
-同时守两条容易写漏的：混合批次里服务端那几个要先跑完（否则浏览器回来时模型
-缺半批结果），以及服务端工具失败也必须回一条工具消息（不回的话模型那次调用
-永远没有答复，下一轮请求会被端点判成不合法）。
-"""
+"""验证回合编排在阻塞与流式模式下的工具执行、交接与失败处理契约。"""
 
 from typing import Any
 
@@ -30,13 +22,13 @@ from llmcore.turn.types import (
     TurnStep,
 )
 
-SERVER_TOOL = ToolSpec(
+SERVER_TOOL = ToolSpec(  # 测试用服务端工具规格
     name="points.search",
     description="找点位",
     parameters={"type": "object", "properties": {}},
     runs_on="server",
 )
-CLIENT_TOOL = ToolSpec(
+CLIENT_TOOL = ToolSpec(  # 测试用客户端工具规格
     name="dashboard.write_binding",
     description="写绑定",
     parameters={"type": "object", "properties": {}},
@@ -45,14 +37,22 @@ CLIENT_TOOL = ToolSpec(
 
 
 class RecordingRunner:
-    """记下被调过哪些服务端工具，可选地抛错。"""
+    """记录服务端工具调用并支持按需抛出异常的测试执行器。"""
 
     def __init__(self, result: Any = "ok", error: Exception | None = None):
+        """初始化记录型工具执行器。
+
+        Args: result, error。
+        """
         self.result = result
         self.error = error
         self.seen: list[tuple[str, dict[str, Any]]] = []
 
     async def __call__(self, name: str, arguments: dict[str, Any]) -> Any:
+        """记录调用并返回预设结果或抛出预设异常。
+
+        Args: name, arguments。
+        """
         self.seen.append((name, arguments))
         if self.error is not None:
             raise self.error
@@ -64,7 +64,16 @@ def _deps(
     runner: RecordingRunner,
     specs: tuple[ToolSpec, ...] = (SERVER_TOOL, CLIENT_TOOL),
 ) -> TurnDeps:
+    """构造测试用回合依赖。
+
+    Args: model, runner, specs。
+    """
+
     async def source(_choice: ModelChoice) -> BaseChatModel:
+        """返回预设的测试模型实例。
+
+        Args: _choice。
+        """
         return model
 
     return TurnDeps(
@@ -75,16 +84,22 @@ def _deps(
 
 
 def _ask() -> list[BaseMessage]:
+    """构造初始用户提问消息列表。"""
     return [HumanMessage(content="帮我绑一下 1 号机组的温度")]
 
 
 def _asks(tool: str, call_id: str, /, **arguments: Any) -> AIMessage:
+    """构造包含单次工具调用的模型消息。
+
+    Args: tool, call_id, arguments。
+    """
     return AIMessage(
         content="", tool_calls=[tool_call(tool, call_id, **arguments)]
     )
 
 
 async def test_a_plain_answer_ends_the_turn() -> None:
+    """验证模型直接作答时回合立即结束且不执行工具。"""
     runner = RecordingRunner()
     model = ScriptedChat(reply=AIMessage(content="这是答复"))
     outcome = await run_turn(_deps(model, runner), _ask())
@@ -95,6 +110,7 @@ async def test_a_plain_answer_ends_the_turn() -> None:
 
 
 async def test_a_server_tool_runs_here_and_the_turn_continues() -> None:
+    """验证服务端工具执行后会继续完成当前回合。"""
     runner = RecordingRunner(result={"points": []})
     model = ScriptedChat(
         script=[
@@ -110,13 +126,13 @@ async def test_a_server_tool_runs_here_and_the_turn_continues() -> None:
 
 
 async def test_a_client_tool_stops_the_turn_and_hands_it_over() -> None:
+    """验证遇到客户端工具时回合暂停并交出待办调用。"""
     runner = RecordingRunner()
     model = ScriptedChat(
         script=[_asks("dashboard.write_binding", "c9", node_id="n1")]
     )
     outcome = await run_turn(_deps(model, runner), _ask())
 
-    # 改画布的工具不在服务端执行，回合必须就地停住（ADR-0023）
     assert outcome.is_waiting is True
     assert [call.name for call in outcome.pending] == [
         "dashboard.write_binding"
@@ -127,6 +143,7 @@ async def test_a_client_tool_stops_the_turn_and_hands_it_over() -> None:
 
 
 async def test_a_mixed_batch_runs_the_server_side_before_handing_over() -> None:
+    """验证混合批次会先执行服务端工具再交出客户端待办。"""
     runner = RecordingRunner(result={"points": ["a"]})
     both = AIMessage(
         content="",
@@ -138,7 +155,6 @@ async def test_a_mixed_batch_runs_the_server_side_before_handing_over() -> None:
     model = ScriptedChat(script=[both])
     outcome = await run_turn(_deps(model, runner), _ask())
 
-    # 服务端那几个先跑完，否则浏览器回来时模型手上缺半批结果
     assert runner.seen == [("points.search", {"keyword": "温度"})]
     assert [call.name for call in outcome.pending] == [
         "dashboard.write_binding"
@@ -146,6 +162,7 @@ async def test_a_mixed_batch_runs_the_server_side_before_handing_over() -> None:
 
 
 async def test_a_failing_server_tool_still_answers_the_model() -> None:
+    """验证服务端工具失败时仍会向模型返回工具消息。"""
     runner = RecordingRunner(error=RuntimeError("库连不上"))
     model = ScriptedChat(
         script=[
@@ -155,7 +172,6 @@ async def test_a_failing_server_tool_still_answers_the_model() -> None:
     )
     outcome = await run_turn(_deps(model, runner), _ask())
 
-    # 不回工具消息的话，那次调用永远没有答复，下一轮会被端点判成不合法
     tool_messages = [
         message
         for message in outcome.messages
@@ -167,6 +183,7 @@ async def test_a_failing_server_tool_still_answers_the_model() -> None:
 
 
 async def test_a_failing_server_tool_is_recorded_as_a_failed_step() -> None:
+    """验证失败的服务端工具会被记录为失败步骤。"""
     runner = RecordingRunner(error=RuntimeError("库连不上"))
     model = ScriptedChat(
         script=[
@@ -184,6 +201,7 @@ async def test_a_failing_server_tool_is_recorded_as_a_failed_step() -> None:
 
 
 async def test_every_step_is_recorded_in_order() -> None:
+    """验证回合执行步骤按实际发生顺序记录。"""
     runner = RecordingRunner()
     model = ScriptedChat(
         script=[
@@ -193,7 +211,6 @@ async def test_every_step_is_recorded_in_order() -> None:
     )
     outcome = await run_turn(_deps(model, runner), _ask())
 
-    # 界面上「AI 做了哪一步」逐条渲染的就是这个序列
     assert [step.kind for step in outcome.steps] == [
         "model",
         "server_tool",
@@ -202,31 +219,35 @@ async def test_every_step_is_recorded_in_order() -> None:
 
 
 async def test_the_outcome_only_carries_messages_added_this_turn() -> None:
+    """验证回合结果仅包含本回合新增消息。"""
     runner = RecordingRunner()
     model = ScriptedChat(reply=AIMessage(content="答复"))
     seeded = _ask()
     outcome = await run_turn(_deps(model, runner), seeded)
 
-    # 喂进去的那条用户消息不该再被当成本回合的新增落一遍库
     assert all(
         not isinstance(message, HumanMessage) for message in outcome.messages
     )
 
 
 async def test_a_tool_the_model_invents_is_reported_back_not_executed() -> None:
+    """验证未知工具调用会被如实回报而不会中断回合。"""
     runner = RecordingRunner()
     model = ScriptedChat(
         script=[_asks("nothing.like_this", "c1"), AIMessage(content="换一个")]
     )
     outcome = await run_turn(_deps(model, runner), _ask())
 
-    # 认不出的名字既不能就地跑，也不能静默丢——丢了那次调用就没有答复
     assert runner.seen == [("nothing.like_this", {})]
     assert outcome.reply == "换一个"
 
 
 @pytest.mark.parametrize("kind", ["chat", "vision"])
 async def test_both_model_kinds_run_the_same_loop(kind: str) -> None:
+    """验证对话与视觉两类模型共用同一回合循环。
+
+    Args: kind。
+    """
     runner = RecordingRunner()
     model = ScriptedChat(reply=AIMessage(content="好"))
     deps = _deps(model, runner)
@@ -243,6 +264,7 @@ async def test_both_model_kinds_run_the_same_loop(kind: str) -> None:
 
 
 async def test_the_streaming_variant_yields_each_step_as_it_happens() -> None:
+    """验证流式回合会按步骤发生顺序即时产出事件。"""
     runner = RecordingRunner()
     model = ScriptedChat(
         script=[
@@ -258,13 +280,13 @@ async def test_the_streaming_variant_yields_each_step_as_it_happens() -> None:
         elif isinstance(item, TurnStep):
             seen.append(item.kind)
 
-    # 等回合整个跑完再一次性推的话，一次绑点要转十几秒的圈
     assert seen == ["model", "server_tool", "model"]
     assert outcome is not None
     assert outcome.reply == "好了"
 
 
 async def test_the_streaming_variant_agrees_with_the_blocking_one() -> None:
+    """验证流式与阻塞模式产出的待办与等待状态一致。"""
     runner = RecordingRunner()
     model = ScriptedChat(
         script=[_asks("dashboard.write_binding", "c9", node_id="n1")]
@@ -279,7 +301,6 @@ async def test_the_streaming_variant_agrees_with_the_blocking_one() -> None:
     )
     blocking = await run_turn(_deps(other, RecordingRunner()), _ask())
 
-    # 两条路给出的待办必须一样，否则「界面看到的」与「落库的」会分叉
     assert streamed is not None
     assert [call.name for call in streamed.pending] == [
         call.name for call in blocking.pending
@@ -288,11 +309,7 @@ async def test_the_streaming_variant_agrees_with_the_blocking_one() -> None:
 
 
 async def test_the_model_text_arrives_as_deltas_before_the_turn_ends() -> None:
-    """模型说的话必须在回合结束**之前**就一块块出来。
-
-    ⚠ 只在 `turn.done` 里给的话，用户在模型作答的十几秒里看到的是一片空白，
-    而助手其实一直在说。
-    """
+    """验证模型回复文本在回合结束前以增量形式产出。"""
     model = ScriptedChat(reply=AIMessage(content="已经绑好了"))
     said: list[str] = []
     ended = False
@@ -307,11 +324,7 @@ async def test_the_model_text_arrives_as_deltas_before_the_turn_ends() -> None:
 
 
 async def test_a_tool_only_reply_produces_no_text_delta() -> None:
-    """只要工具、不说话的那一轮不许吐增量。
-
-    ⚠ 吐一条空的出去，界面上就是一个空气泡——而它出现在「正在查点位」
-    这一步之前，读起来像助手答非所问。
-    """
+    """验证仅发起工具调用而不输出文本的轮次不会产出文本增量。"""
     model = ScriptedChat(
         script=[
             _asks("points.search", "c1", keyword="温度"),

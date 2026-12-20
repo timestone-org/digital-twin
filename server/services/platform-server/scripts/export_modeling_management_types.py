@@ -8,9 +8,10 @@ from pathlib import Path
 
 from scripts.export_report_types import OpenApi, type_of
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = Path(__file__).resolve().parents[4]  # 仓库根目录
+# 输出契约文件路径
 OUTPUT = ROOT / "web/packages/contracts/src/modelingManagement.ts"
-ALIASES = (
+ALIASES = (  # 导出的契约类型别名映射
     ("CommandFailureOut", "ModelingCommandFailure"),
     ("DeploymentSwitchOut", "ModelDeploymentSwitch"),
     ("ModelingCommandOut", "ModelingCommand"),
@@ -18,18 +19,19 @@ ALIASES = (
     ("ModelingDeletionImpactOut", "ModelingDeletionImpact"),
     ("ModelingDeletionIn", "ModelingDeletionInput"),
 )
-REFERENCES = (
+REFERENCES = (  # 需替换为本地别名的引用映射
     *ALIASES,
     ("FieldErrorOut", "FieldError"),
     ("JsonValue", "ModelingJsonValue"),
 )
-ENUMS = (
+ENUMS = (  # 待导出的枚举字段映射
     ("operation", "MODELING_COMMAND_OPERATIONS", "ModelingCommandOperation"),
     ("state", "MODELING_COMMAND_STATES", "ModelingCommandState"),
 )
 
 
 def render() -> str:
+    """读取 OpenAPI 并生成建模管理 TypeScript 契约内容。"""
     schema = OpenApi.model_validate_json(
         (ROOT / "server/services/platform-server/openapi.json").read_text()
     )
@@ -52,7 +54,6 @@ def render() -> str:
     pnpm = shutil.which("pnpm")
     if pnpm is None:
         raise RuntimeError("生成契约需要 pnpm")
-    # 固定本地 pnpm 与 formatter 参数，无外部命令输入。
     return subprocess.run(  # noqa: S603
         [pnpm, "--silent", "exec", "prettier", "--stdin-filepath", str(OUTPUT)],
         input="\n".join(rows),
@@ -65,6 +66,7 @@ def render() -> str:
 
 
 def main() -> None:
+    """校验或写出建模管理 TypeScript 契约文件。"""
     made = render()
     if "--check" in sys.argv:
         if OUTPUT.read_text() != made:

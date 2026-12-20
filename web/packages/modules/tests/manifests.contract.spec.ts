@@ -1,8 +1,5 @@
 /**
- * @fileoverview 扫全注册表的不变量：一个模块 = 一个目录、配置键唯一、清单声明的键
- * 与组件真正读的键逐一对上、preview 只提清单里有的键、图标名在 DtIcon 注册表里、
- * 渲染 props 就是固定三件套、three 只能异步进。
- * ⚠ 这几类错法 typecheck 与 lint 双双放行，表现只是「这一项永远没反应」。
+ * @fileoverview 验证内置模块目录结构、清单唯一性、字段消费一致性、组件形态及条件显示与栅格契约。
  */
 import type { BindingSpec, ConfigField } from '@dt/contracts'
 import { INTERACTION_EVENTS, isChromeKey } from '@dt/contracts'
@@ -69,11 +66,10 @@ import {
   SHOW_TITLE_CONFIG_KEY,
 } from '../src/shared/container'
 
-// ⚠ 用 cwd 而不是 import.meta.url：happy-dom 环境下后者不是 file: URL
-const SRC_DIR = join(process.cwd(), 'packages', 'modules', 'src')
-const MODULES_DIR = join(SRC_DIR, 'modules')
+const SRC_DIR = join(process.cwd(), 'packages', 'modules', 'src') // 模块包源码根目录
+const MODULES_DIR = join(SRC_DIR, 'modules') // 内置模块目录根路径
 
-// 组件按常量取键时，扫源码看到的是常量名——这张表把它翻回真正的键
+// 键常量名到实际键字符串映射表
 const KEY_CONSTANTS: Record<string, string> = {
   AXIS_ITEMS_KEY,
   AXIS_SLOT_KEY,
@@ -117,25 +113,31 @@ const KEY_CONSTANTS: Record<string, string> = {
   TWIN_PART_BINDING_KEY,
 }
 
-// 一跳前缀（`props.config.x` / `opts.config.x`）也算读：模块的 option 里配置常常
-// 是包在上下文对象里往下传的
+// 匹配 config 或 values 键读取表达式的正则
 const ACCESS =
   /(?:[A-Za-z_$][\w$]*\s*\.\s*)?\b(?<bag>config|values)(?:\.(?<dot>[A-Za-z_$][\w$]*)|\[\s*(?:'(?<quoted>[^']+)'|(?<ident>[A-Za-z_$][\w$]*))\s*\])/g
 
-const STATIC_THREE = /from\s*['"]@dt\/three-core/
+const STATIC_THREE = /from\s*['"]@dt\/three-core/ // 静态依赖 three-core 的匹配正则
 
-/** 相对 import 的路径，用来沿着模块目录走到它调用的公共文件。 */
+// 匹配相对 import 路径的正则
 const RELATIVE_IMPORT =
   /from\s+['"](\.[^'"]+)['"]|import\(\s*['"](\.[^'"]+)['"]\s*\)/g
 
-/** 抹掉注释：文件头里提到 `config.data` 是说明，不是消费。 */
+/**
+ * 移除源码中的单行与块注释。
+ * @param source 待清理的源代码文本
+ */
 function code(source: string): string {
   return source
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .replace(/(^|[^:])\/\/[^\n]*/g, '$1 ')
 }
 
-/** 源码里真正读到的 `config` / `values` 键。 */
+/**
+ * 提取源码中实际读取的指定容器键名集合。
+ * @param source 源代码文本
+ * @param bag 目标属性容器名
+ */
 function readKeys(source: string, bag: 'config' | 'values'): string[] {
   const found = new Set<string>()
   for (const match of code(source).matchAll(ACCESS)) {
@@ -153,7 +155,10 @@ function readKeys(source: string, bag: 'config' | 'values'): string[] {
   return [...found].sort()
 }
 
-/** 一个模块目录里的渲染侧源文件。清单是声明的那一半，不算消费方。 */
+/**
+ * 列出指定模块目录下除清单外的渲染侧源文件。
+ * @param type 模块类型目录名
+ */
 function moduleFiles(type: string): string[] {
   const dir = join(MODULES_DIR, type)
   return readdirSync(dir)
@@ -162,7 +167,11 @@ function moduleFiles(type: string): string[] {
     .map((name) => join(dir, name))
 }
 
-/** 把一条相对 import 解析成真实文件；解析不到给 null。 */
+/**
+ * 将相对导入路径解析为包内存在的源文件绝对路径。
+ * @param spec 相对导入路径说明符
+ * @param from 发起导入的文件路径
+ */
 function resolveImport(spec: string, from: string): string | null {
   const base = resolve(dirname(from), spec)
   for (const candidate of [base, `${base}.ts`, `${base}.vue`]) {
@@ -172,9 +181,8 @@ function resolveImport(spec: string, from: string): string | null {
 }
 
 /**
- * 从模块目录出发沿相对 import 收集包内可达的源文件。
- * ⚠ 「有没有人读这个配置键」必须问到可达集：图表族的 `title` 由公共壳读、
- * `unit` / `palette` 由 chartKit 读，只问模块目录会把它们全判成死字段。
+ * 从种子文件出发收集包内沿相对导入可达的全部源文件。
+ * @param seeds 起始源文件路径列表
  */
 function reachableFiles(seeds: readonly string[]): string[] {
   const seen = new Set<string>()
@@ -193,7 +201,11 @@ function reachableFiles(seeds: readonly string[]): string[] {
   return [...seen]
 }
 
-/** 一组文件里读到的键的并集。 */
+/**
+ * 汇总一组源文件中读取到的指定容器键名并集。
+ * @param files 源文件路径列表
+ * @param bag 目标属性容器名
+ */
 function keysOf(
   files: readonly string[],
   bag: 'config' | 'values',
@@ -205,11 +217,18 @@ function keysOf(
   return found
 }
 
+/**
+ * 找出列表中重复出现的键名。
+ * @param keys 待查重的键名列表
+ */
 function duplicated(keys: readonly string[]): string[] {
   return keys.filter((key, index) => keys.indexOf(key) !== index)
 }
 
-/** 配置字段的键，连子表单一起摊平成「父.子」。 */
+/**
+ * 递归摊平配置字段及其子字段的完整键路径。
+ * @param fields 配置字段定义列表
+ */
 function schemaKeys(fields: readonly ConfigField[]): string[] {
   return fields.flatMap((field) => [
     field.key,
@@ -220,7 +239,10 @@ function schemaKeys(fields: readonly ConfigField[]): string[] {
   ])
 }
 
-/** 绑定槽的键，数组子槽一起摊平。 */
+/**
+ * 递归摊平绑定槽及其数组子槽的完整键路径。
+ * @param specs 绑定槽定义列表
+ */
 function bindingKeys(specs: readonly BindingSpec[]): string[] {
   return specs.flatMap((spec) => [
     spec.key,
@@ -230,6 +252,10 @@ function bindingKeys(specs: readonly BindingSpec[]): string[] {
   ])
 }
 
+/**
+ * 提取 Vue 组件声明的有序 props 名称列表。
+ * @param component 待检查的 Vue 组件
+ */
 function propNames(component: Component): string[] {
   const props: unknown = Reflect.get(component, 'props')
   if (Array.isArray(props)) return props.map(String).sort()
@@ -249,7 +275,9 @@ beforeAll(() => {
   registerBuiltinModules()
 })
 
+/** 模块目录与注册表类型一一对应契约。 */
 describe('一个模块 = 一个目录', () => {
+  /** 验证扫描到的内置模块目录集合完整且非空。 */
   it('扫到的目录不是空的，扫描本身没有空转', () => {
     expect(directories).toEqual([
       'action-button',
@@ -280,6 +308,7 @@ describe('一个模块 = 一个目录', () => {
     ])
   })
 
+  /** 验证每个模块目录均同时包含清单文件与渲染组件。 */
   it('每个目录都有清单与渲染组件两个文件', () => {
     const missing = directories.filter(
       (name) =>
@@ -290,6 +319,7 @@ describe('一个模块 = 一个目录', () => {
     expect(missing).toEqual([])
   })
 
+  /** 验证已注册模块类型集合与目录名完全一致。 */
   it('注册表里的类型与目录名一一对应', () => {
     expect(
       listModules()
@@ -299,12 +329,15 @@ describe('一个模块 = 一个目录', () => {
   })
 })
 
+/** 模块清单结构与字段约束契约。 */
 describe('清单自身的不变量', () => {
+  /** 验证查重辅助函数能够识别重复键。 */
   it('查重本身认得出重复的键', () => {
     expect(duplicated(['a', 'b', 'a'])).toEqual(['a'])
     expect(duplicated(['a', 'b'])).toEqual([])
   })
 
+  /** 验证单个模块内的配置字段键路径唯一。 */
   it('配置字段的键在一个模块里唯一', () => {
     const offenders = listModules().flatMap((manifest) =>
       duplicated(schemaKeys(manifest.configSchema)).map(
@@ -315,6 +348,7 @@ describe('清单自身的不变量', () => {
     expect(offenders).toEqual([])
   })
 
+  /** 验证内容键均为顶层已声明键且不重复。 */
   it('内容键存在于顶层配置且不重复', () => {
     const offenders = listModules().flatMap((manifest) => {
       const declared = new Set(manifest.configSchema.map((field) => field.key))
@@ -328,6 +362,7 @@ describe('清单自身的不变量', () => {
     expect(offenders).toEqual([])
   })
 
+  /** 验证单个模块内的绑定槽键路径唯一。 */
   it('绑定槽的键在一个模块里唯一', () => {
     const offenders = listModules().flatMap((manifest) =>
       duplicated(bindingKeys(manifest.bindings)).map(
@@ -338,6 +373,7 @@ describe('清单自身的不变量', () => {
     expect(offenders).toEqual([])
   })
 
+  /** 验证数组绑定槽均声明了行内子槽定义。 */
   it('数组槽都声明了行内子槽', () => {
     const offenders = listModules().flatMap((manifest) =>
       manifest.bindings
@@ -350,6 +386,7 @@ describe('清单自身的不变量', () => {
     expect(offenders).toEqual([])
   })
 
+  /** 验证模块图标名均为已注册图标。 */
   it('图标名都在 DtIcon 注册表里', () => {
     const offenders = listModules()
       .filter(
@@ -360,6 +397,7 @@ describe('清单自身的不变量', () => {
     expect(offenders).toEqual([])
   })
 
+  /** 验证预览配置与预览值仅包含清单已声明的键。 */
   it('预览只提清单里有的键', () => {
     const offenders = listModules().flatMap((manifest) => {
       const configKeys = new Set(schemaKeys(manifest.configSchema))
@@ -377,11 +415,7 @@ describe('清单自身的不变量', () => {
     expect(offenders).toEqual([])
   })
 
-  /**
-   * 演示配置只走渲染那条路，算子节点原点的排版走的是**不含**它的原始 config。
-   * 于是拿它去改标题条或内边距，画布上子节点被顶下去、保存后运行态又是另一个样子——
-   * 两边都不报错，只能靠这道闸。
-   */
+  /** 验证预览配置不修改容器几何相关键。 */
   it('预览不许改容器几何', () => {
     const geometryKeys = new Set([SHOW_TITLE_CONFIG_KEY, CONTAINER_CONFIG_KEY])
     const offenders = listModules().flatMap((manifest) =>
@@ -393,7 +427,7 @@ describe('清单自身的不变量', () => {
     expect(offenders).toEqual([])
   })
 
-  /** 画布只铺内容键的演示值，演示配置里写了观感键就是一份永远不生效的死配置。 */
+  /** 验证声明了内容键的模块其预览配置仅引用内容键。 */
   it('声明了内容键的模块，预览只提内容键', () => {
     const offenders = listModules().flatMap((manifest) => {
       const content = manifest.contentKeys
@@ -406,6 +440,7 @@ describe('清单自身的不变量', () => {
     expect(offenders).toEqual([])
   })
 
+  /** 验证子编辑器接管的配置键均声明在内容键列表中。 */
   it('子编辑器接管的配置一定声明为内容', () => {
     const offenders = listModules()
       .filter((manifest) => manifest.subEditor !== undefined)
@@ -420,6 +455,7 @@ describe('清单自身的不变量', () => {
     expect(offenders).toEqual([])
   })
 
+  /** 验证容器模块的内容区几何配置键声明为内容键。 */
   it('容器的内容区几何一定声明为内容', () => {
     const offenders = listModules()
       .filter((manifest) => manifest.isContainer === true)
@@ -436,7 +472,9 @@ describe('清单自身的不变量', () => {
   })
 })
 
+/** 清单声明键与源码实际读取键的一致性契约。 */
 describe('声明的键与渲染侧真正读的键', () => {
+  /** 验证每个模块均扫描到源文件及至少一个配置键读取。 */
   it('扫描本身没有空转——每个模块都扫到了源文件，也扫出了键', () => {
     const scans = listModules().map((manifest) => ({
       type: manifest.type,
@@ -448,6 +486,7 @@ describe('声明的键与渲染侧真正读的键', () => {
     expect(scans.filter((item) => item.keys === 0)).toEqual([])
   })
 
+  /** 验证不存在清单已声明但可达源码未读取的配置字段。 */
   it('没有声明了却没人读的死字段', () => {
     const dead = listModules().flatMap((manifest) => {
       const read = keysOf(reachableFiles(moduleFiles(manifest.type)), 'config')
@@ -459,6 +498,7 @@ describe('声明的键与渲染侧真正读的键', () => {
     expect(dead).toEqual([])
   })
 
+  /** 验证不存在源码读取但清单未声明的配置键。 */
   it('没有读了却没声明的暗键', () => {
     const dark = listModules().flatMap((manifest) => {
       const declared = new Set(manifest.configSchema.map((field) => field.key))
@@ -470,6 +510,7 @@ describe('声明的键与渲染侧真正读的键', () => {
     expect(dark).toEqual([])
   })
 
+  /** 验证清单声明的绑定槽键与源码读取键完全一致。 */
   it('绑定槽键两侧逐一对上', () => {
     const drift = listModules().map((manifest) => ({
       type: manifest.type,
@@ -482,6 +523,7 @@ describe('声明的键与渲染侧真正读的键', () => {
     )
   })
 
+  /** 验证扫描器支持点号、字符串下标与常量键三种读取形式。 */
   it('扫描器认得点号、字符串与常量三种取法', () => {
     const source = [
       'readText(props.config.title)',
@@ -497,6 +539,7 @@ describe('声明的键与渲染侧真正读的键', () => {
     ])
   })
 
+  /** 验证扫描器支持裸变量与上下文属性形式的键读取。 */
   it('扫描器也认得裸的与包在上下文里的取法', () => {
     const source = [
       'readText(config.unit)',
@@ -506,6 +549,7 @@ describe('声明的键与渲染侧真正读的键', () => {
     expect(readKeys(source, 'config')).toEqual(['smooth', 'unit'])
   })
 
+  /** 验证扫描器忽略注释中出现的键名文本。 */
   it('扫描器不把注释里提到的键算成消费', () => {
     const source = [
       '// 说明：config.ghost 只是一句散文',
@@ -515,6 +559,7 @@ describe('声明的键与渲染侧真正读的键', () => {
     expect(readKeys(source, 'config')).toEqual(['unit'])
   })
 
+  /** 验证扫描器遇到未登记键常量时显式报告。 */
   it('扫描器遇到没登记的键常量会报出来而不是当没看见', () => {
     expect(readKeys('props.config[SOME_UNKNOWN_KEY]', 'config')).toEqual([
       '未登记的键常量 SOME_UNKNOWN_KEY',
@@ -522,7 +567,9 @@ describe('声明的键与渲染侧真正读的键', () => {
   })
 })
 
+/** 渲染组件属性签名与异步依赖契约。 */
 describe('渲染组件的形状', () => {
+  /** 验证所有模块渲染组件的 props 仅包含固定三项。 */
   it('props 就是固定三件套，没有第四个', async () => {
     const shapes = await Promise.all(
       listModules().map(async (manifest) => {
@@ -536,6 +583,7 @@ describe('渲染组件的形状', () => {
     )
   })
 
+  /** 验证所有模块组件均未静态导入 three-core。 */
   it('没有一个组件静态依赖 three', () => {
     const offenders = directories.filter(
       (name) =>
@@ -548,9 +596,9 @@ describe('渲染组件的形状', () => {
   })
 })
 
+/** 外壳适配与交互事件声明契约。 */
 describe('壳适配声明的不变量', () => {
-  // ⚠ 键名写错 typecheck 报不了（联合类型也挡不住漂移后的清单重排），
-  //   面板拿它去隐藏字段，错键 = 该藏的没藏、面板照常渲染
+  /** 验证不支持的外壳键均属合法词汇且不重复。 */
   it('unsupportedChromeKeys 只登记 CHROME_KEYS 里的键，且不重复', () => {
     const offenders = listModules().flatMap((manifest) => {
       const keys = manifest.unsupportedChromeKeys ?? []
@@ -564,6 +612,7 @@ describe('壳适配声明的不变量', () => {
     expect(offenders).toEqual([])
   })
 
+  /** 验证交互事件列表仅包含契约事件名且不重复。 */
   it('interactionEvents 只登记契约里的事件名，且不重复', () => {
     const known = new Set<string>(INTERACTION_EVENTS)
     const offenders = listModules().flatMap((manifest) => {
@@ -579,11 +628,7 @@ describe('壳适配声明的不变量', () => {
   })
 })
 
-/**
- * 面板上默认占整行的那几档：形状本来就宽（多行文本、图、子表单、行列表），
- * 缺 `span` 是对的。其余是紧凑控件，缺 `span` 就等于**默认铺满一整行**，
- * 而作者八成只是忘了写——页头曾因此有 11 个控件各占一整行。
- */
+// 默认占据整行的宽控件字段类型集合
 const WIDE_FIELD_TYPES = new Set<ConfigField['type']>([
   'array',
   'object',
@@ -596,9 +641,9 @@ const WIDE_FIELD_TYPES = new Set<ConfigField['type']>([
   'report-template',
 ])
 
+/** 配置字段条件显示与栅格宽度声明契约。 */
 describe('条件显示与栅格的不变量', () => {
-  // ⚠ 指错键的 `when` 恒不满足（配置里取不到那个键），表现是那个字段
-  //   **永远不出现**在面板上，而 typecheck 与 lint 双双放行
+  /** 验证条件显示引用的目标键均存在于对应作用域中。 */
   it('when 指向的键在声明的作用域中存在', () => {
     const offenders = listModules().flatMap((manifest) =>
       danglingConditions(manifest.configSchema).map(
@@ -609,7 +654,7 @@ describe('条件显示与栅格的不变量', () => {
     expect(offenders).toEqual([])
   })
 
-  // ⚠ 名单外的取值恒不命中，同上：那个字段永远不出现，且没有任何一处报错
+  /** 验证条件显示的允许值均存在于控制字段的选项列表中。 */
   it('when 判的取值都在控制字段的 options 名单里', () => {
     const offenders = listModules().flatMap((manifest) =>
       strayConditionValues(manifest.configSchema).map(
@@ -620,6 +665,7 @@ describe('条件显示与栅格的不变量', () => {
     expect(offenders).toEqual([])
   })
 
+  /** 验证所有紧凑控件字段均显式声明 span。 */
   it('紧凑控件都显式声明了 span', () => {
     const offenders = listModules().flatMap((manifest) =>
       manifest.configSchema
@@ -634,7 +680,11 @@ describe('条件显示与栅格的不变量', () => {
   })
 })
 
-/** 递归检查条件引用的字段。 */
+/**
+ * 递归检查配置字段条件引用的目标键是否存在。
+ * @param fields 当前作用域的配置字段列表
+ * @param root 根作用域配置字段列表
+ */
 function danglingConditions(
   fields: readonly ConfigField[],
   root = fields,
@@ -654,6 +704,11 @@ function danglingConditions(
   return out
 }
 
+/**
+ * 检查单个字段的条件取值是否均落在控制字段的可选项内。
+ * @param field 待检查的配置字段
+ * @param scope 控制字段所在的作用域列表
+ */
 function conditionOffenders(
   field: ConfigField,
   scope: readonly ConfigField[],
@@ -669,7 +724,11 @@ function conditionOffenders(
     : []
 }
 
-/** 递归检查允许值是否属于相应作用域的控制字段。 */
+/**
+ * 递归检查配置字段条件取值是否属于对应作用域控制字段的选项集。
+ * @param fields 当前作用域的配置字段列表
+ * @param root 根作用域配置字段列表
+ */
 function strayConditionValues(
   fields: readonly ConfigField[],
   root = fields,

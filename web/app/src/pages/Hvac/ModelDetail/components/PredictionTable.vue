@@ -1,18 +1,15 @@
 <script setup lang="ts">
-/**
- * @fileoverview 折外逐条对比表。页码分页（折外是有界快照，总数可知），
- * 分页器带页码直选与每页条数。
- */
+/** @fileoverview 折外预测逐条对比明细表。 */
 import type { DtDataColumn, ModelPrediction } from '@dt/contracts'
 import { DtDataView, type DtPaginationState } from '@dt/ui'
 
 import { formatDateTime } from '@/utils/datetime'
 import { formatSet, isCovered, signedError } from '@/features/hvac/modelView'
 
+// 明细表列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'started', label: '起始时刻', width: '12rem', card: 'title' },
   { key: 'set', label: '组合', width: '12rem', card: 'meta' },
-  // 折号是这条预测的出处：「这一折训练时模型没见过它」正是它可信的原因
   { key: 'fold', label: '折', width: '4rem', align: 'right' },
   { key: 'actual', label: '实际', width: '7rem', align: 'right' },
   { key: 'p50', label: '预测 p50', width: '8rem', align: 'right' },
@@ -20,6 +17,7 @@ const COLUMNS: readonly DtDataColumn[] = [
   { key: 'error', label: '误差', width: '7rem', align: 'right' },
 ]
 
+/** 明细表展示行数据。 */
 interface Row {
   id: string
   started: string
@@ -29,7 +27,7 @@ interface Row {
   p50: string
   interval: string
   error: string
-  /** 区间没盖住实际值：覆盖率失手的那部分，要标出来。 */
+  /** 预测区间是否未覆盖实际值。 */
   isMissed: boolean
 }
 
@@ -46,6 +44,10 @@ const emit = defineEmits<{
   retry: []
 }>()
 
+/**
+ * 将折外预测记录转换为表格展示行。
+ * @param items 折外预测记录列表
+ */
 function toRows(items: readonly ModelPrediction[]): Row[] {
   return items.map((item) => ({
     id: item.started_at,

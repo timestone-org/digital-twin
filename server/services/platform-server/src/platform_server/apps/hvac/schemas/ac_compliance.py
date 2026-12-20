@@ -19,7 +19,7 @@ from platform_server.apps.hvac.schemas.common import (
 )
 from platform_server.apps.hvac.seasons import Season, month_day
 
-_MAX_LIMIT_MAGNITUDE = Decimal("1000000")
+_MAX_LIMIT_MAGNITUDE = Decimal("1000000")  # 达标范围绝对值上限
 
 
 class WinterPeriodIn(InputModel):
@@ -31,6 +31,7 @@ class WinterPeriodIn(InputModel):
     @field_validator("start", "end")
     @classmethod
     def valid_day(cls, value: str) -> str:
+        """校验月日区间端点格式。Args: value。"""
         month_day(value)
         return value
 
@@ -70,6 +71,7 @@ class CompliancePolicyIn(InputModel):
 
     @model_validator(mode="after")
     def complete_seasons(self) -> "CompliancePolicyIn":
+        """校验两季达标范围的完整性。"""
         is_enabled = self.winter_period is not None
         validate_bands(self.non_winter, is_complete=is_enabled)
         validate_bands(self.winter, is_complete=is_enabled)

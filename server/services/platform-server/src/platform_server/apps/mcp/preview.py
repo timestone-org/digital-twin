@@ -1,4 +1,4 @@
-"""限时运行大屏截图子进程，浏览器只接收当前文档和静态资源地址。"""
+"""限时渲染大屏预览并输出截图与诊断结果。"""
 
 import asyncio
 import base64
@@ -16,10 +16,11 @@ from platform_server.apps.dashboard.services.node_edits import EditBatch
 from platform_server.apps.mcp.gateway import Arguments
 
 View = Literal["720p", "1080p", "4k", "design"]
+# 预设预览视口尺寸
 _VIEWPORTS = {"720p": (1280, 720), "1080p": (1920, 1080), "4k": (3840, 2160)}
-RENDER_BUDGET = 17
-MAX_SAMPLE_VALUES = 500
-_BROWSER_ENV = (
+RENDER_BUDGET = 17  # 单次预览渲染超时秒数
+MAX_SAMPLE_VALUES = 500  # 模拟点位读数数量上限
+_BROWSER_ENV = (  # 传递给渲染环境的环境变量名
     "PATH",
     "HOME",
     "TMPDIR",
@@ -35,11 +36,15 @@ _BROWSER_ENV = (
 
 
 class Overlap(Arguments):
+    """表示已知合理的节点叠放关系对。"""
+
     covered: UUID = Field(strict=False, description="被遮挡节点的 UUID。")
     covering: UUID = Field(strict=False, description="覆盖在上方的节点 UUID。")
 
 
 class Preview(Arguments):
+    """表示大屏预览渲染与诊断的请求参数。"""
+
     changes: EditBatch | None = Field(
         None,
         description=(
@@ -97,6 +102,7 @@ class Preview(Arguments):
     def check_sample_values(
         cls, value: dict[str, JsonValue] | None
     ) -> dict[str, JsonValue] | None:
+        """校验模拟点位读数的数量与键名合法性。Args: value。"""
         if value is None:
             return None
         if len(value) > MAX_SAMPLE_VALUES:
@@ -107,6 +113,7 @@ class Preview(Arguments):
 
 
 def _script() -> Path:
+    """解析大屏预览渲染脚本的路径。"""
     installed = Path("/app/nodetools/render-dashboard.mjs")
     source = (
         Path(__file__).resolve().parents[4] / "nodetools/render-dashboard.mjs"
@@ -120,7 +127,10 @@ async def render(
     edge: str,
     options: Preview | None = None,
 ) -> list[dict[str, object]]:
-    """将当前版本转为 MCP 图像内容。Args: document, view, edge。"""
+    """将当前版本转为 MCP 图像内容。
+
+    Args: document, view, edge, options。
+    """
     width, height = _dimensions(document, view)
     payload = json.dumps(
         {
@@ -161,6 +171,7 @@ async def render(
 def _image_result(
     output: bytes, options: Preview | None, label: str
 ) -> list[dict[str, object]]:
+    """校验渲染输出并组装 MCP 图像响应内容。Args: output, options, label。"""
     diagnostics: dict[str, object] = {}
     if options:
         packet = json.loads(output)
@@ -198,10 +209,11 @@ def _image_result(
     return content
 
 
-_KILL_GRACE_S = 5.0
+_KILL_GRACE_S = 5.0  # 终止渲染进程后的等待秒数
 
 
 async def _browser(payload: bytes) -> bytes:
+    """在限时隔离环境中执行预览渲染并返回原始输出。Args: payload。"""
     process = await asyncio.create_subprocess_exec(
         "node",
         str(await asyncio.to_thread(_script)),

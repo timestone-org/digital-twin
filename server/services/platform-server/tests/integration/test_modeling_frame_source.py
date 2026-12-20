@@ -18,12 +18,13 @@ from platform_server.apps.modeling.services.frame_source import (
 from platform_server.apps.modeling.services.preview import summarize
 
 pytestmark = pytest.mark.requires_postgres
-START = datetime(2026, 10, 17, 16, tzinfo=UTC)
-READ_AT = datetime(2026, 10, 19, 4, tzinfo=UTC)
-UNTIL = START + timedelta(days=3)
+START = datetime(2026, 10, 17, 16, tzinfo=UTC)  # 测试起始时间
+READ_AT = datetime(2026, 10, 19, 4, tzinfo=UTC)  # 测试观测截止时间
+UNTIL = START + timedelta(days=3)  # 测试取数结束时间
 
 
 async def seed_days(client: httpx.AsyncClient, session: AsyncSession) -> str:
+    """创建包含连续三日数据的测试台账表。Args: client, session。"""
     table = await create_table(client, code="daily_cutoff", name="每日输入")
     await create_column(client, str(table["id"]), key="value", name="数值")
     for day, value in enumerate((30, 12, 100)):
@@ -51,6 +52,10 @@ async def test_complete_days_stop_at_read_time_without_dropping_future_inputs(
     read_at: datetime,
     expected: tuple[tuple[float, ...], ...],
 ) -> None:
+    """验证完整历史桶受观测截止约束且保留未来计划输入。
+
+    Args: app_client, db_session, read_at, expected。
+    """
     code = await seed_days(app_client, db_session)
     frame = await load_frame(
         db_session,
@@ -82,6 +87,10 @@ async def test_complete_days_stop_at_read_time_without_dropping_future_inputs(
 async def test_ledger_preserves_legacy_false_and_counts_invalid_boolean_cells(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证布尔列取数兼容历史假值并统计非法单元格数量。
+
+    Args: app_client, db_session。
+    """
     saved = await create_table(
         app_client, code="boolean_source", name="启停数据"
     )

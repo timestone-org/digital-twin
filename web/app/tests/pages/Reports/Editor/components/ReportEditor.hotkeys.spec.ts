@@ -1,13 +1,11 @@
-/**
- * @fileoverview 真实 Umo 运行时的快捷键作用域与 KeepAlive 隔离契约：
- * 不得劫持外部输入框、其它 KeepAlive 页签的 Ctrl+Z/Ctrl+Y/Esc，且多报告页签关闭其一时不清空其余实例。
- */
+/** @fileoverview 报告编辑器快捷键作用域与多页签隔离测试。 */
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, KeepAlive, ref } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ReportDocument } from '@dt/contracts'
 import * as dataset from '@/api/dataset'
 
+// 示例报告文档。
 const SAMPLE_DOC: ReportDocument = {
   type: 'doc',
   content: [
@@ -18,6 +16,7 @@ const SAMPLE_DOC: ReportDocument = {
   ],
 }
 
+/** 配置编辑器运行所需的测试环境与资源加载模拟。 */
 function stubUmoEnvironment(): void {
   if (document.doctype === null) {
     document.insertBefore(
@@ -50,6 +49,14 @@ function stubUmoEnvironment(): void {
   )
 }
 
+/**
+ * 向目标元素派发可冒泡且可取消的键盘按下事件。
+ * @param target 接收键盘事件的目标对象。
+ * @param key 按键字符标识。
+ * @param code 物理按键编码。
+ * @param keyCode 数字键码。
+ * @param ctrlKey 是否同时按下 Ctrl 键。
+ */
 function dispatchKey(
   target: EventTarget,
   key: string,
@@ -85,6 +92,7 @@ afterEach(async () => {
   }
 })
 
+/** 验证快捷键不劫持外部或容器内原生输入框，且切换页签后全局快捷键仍可用。 */
 it('不劫持外部输入框与切换 KeepAlive 页签后的全局 Ctrl+Z/Ctrl+Y/Esc', async () => {
   stubUmoEnvironment()
   const ReportEditor = (
@@ -93,6 +101,7 @@ it('不劫持外部输入框与切换 KeepAlive 页签后的全局 Ctrl+Z/Ctrl+Y
 
   const OtherTab = defineComponent({
     name: 'OtherTab',
+    /** 渲染用于页签切换验证的占位组件。 */
     setup() {
       return () => h('div', { class: 'other-tab' }, '大屏编辑器')
     },
@@ -100,6 +109,7 @@ it('不劫持外部输入框与切换 KeepAlive 页签后的全局 Ctrl+Z/Ctrl+Y
 
   const active = ref<'report' | 'other'>('report')
   const Host = defineComponent({
+    /** 渲染外部输入框与可切换的页签宿主容器。 */
     setup() {
       return () =>
         h('div', [
@@ -115,6 +125,10 @@ it('不劫持外部输入框与切换 KeepAlive 页签后的全局 Ctrl+Z/Ctrl+Y
   })
 
   const windowKeys: string[] = []
+  /**
+   * 记录窗口级键盘按下事件的组合键名称。
+   * @param ev 键盘事件对象。
+   */
   const onWindowKeydown = (ev: KeyboardEvent): void => {
     windowKeys.push(`${ev.ctrlKey ? 'ctrl+' : ''}${ev.key.toLowerCase()}`)
   }
@@ -127,14 +141,12 @@ it('不劫持外部输入框与切换 KeepAlive 页签后的全局 Ctrl+Z/Ctrl+Y
       expect(wrapper.find('.ProseMirror').exists()).toBe(true)
     })
 
-    // 1. 报告页外部输入框按 Ctrl+Z 不得被 Umo 阻止默认或截断冒泡
     const externalInput = wrapper.get('.external-input').element
     if (externalInput instanceof HTMLInputElement) externalInput.focus()
     const inputUndo = dispatchKey(externalInput, 'z', 'KeyZ', 90, true)
     expect(inputUndo.defaultPrevented).toBe(false)
     expect(windowKeys).toContain('ctrl+z')
 
-    // 1b. 容器内部原生输入框按 Ctrl+Z 同样不得被 Umo 劫持
     const innerInput = document.createElement('input')
     innerInput.type = 'text'
     wrapper.get('.umo-editor-container').element.appendChild(innerInput)
@@ -142,7 +154,6 @@ it('不劫持外部输入框与切换 KeepAlive 页签后的全局 Ctrl+Z/Ctrl+Y
     const innerUndo = dispatchKey(innerInput, 'z', 'KeyZ', 90, true)
     expect(innerUndo.defaultPrevented).toBe(false)
 
-    // 2. 切走 KeepAlive 页签后，window 侧仍能正常收到 Ctrl+Z / Ctrl+Y / Escape
     windowKeys.length = 0
     active.value = 'other'
     await flushPromises()
@@ -161,6 +172,7 @@ it('不劫持外部输入框与切换 KeepAlive 页签后的全局 Ctrl+Z/Ctrl+Y
   }
 })
 
+/** 验证关闭其中一个报告页签后，另一个实例的工具栏快捷键仍可正常响应。 */
 it('关闭两个报告页签中的其一时不破坏另一实例的容器内快捷键', async () => {
   stubUmoEnvironment()
   const ReportEditor = (
@@ -169,6 +181,7 @@ it('关闭两个报告页签中的其一时不破坏另一实例的容器内快�
 
   const showFirst = ref(true)
   const Host = defineComponent({
+    /** 渲染两个并列的报告编辑器实例容器。 */
     setup() {
       return () =>
         h('div', [
@@ -190,12 +203,10 @@ it('关闭两个报告页签中的其一时不破坏另一实例的容器内快�
       expect(wrapper.findAll('.ProseMirror')).toHaveLength(2)
     })
 
-    // 关闭第一个报告实例
     showFirst.value = false
     await flushPromises()
     expect(wrapper.findAll('.ProseMirror')).toHaveLength(1)
 
-    // 第二个实例的容器工具栏区（非 ProseMirror，仅由 Umo hotkeys 处理）仍响应 Ctrl+Z
     const secondToolbar = wrapper.get('.slot-2 .umo-toolbar').element
     const undoInSecond = dispatchKey(secondToolbar, 'z', 'KeyZ', 90, true)
     expect(undoInSecond.defaultPrevented).toBe(true)

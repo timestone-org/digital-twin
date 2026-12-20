@@ -44,13 +44,14 @@ from platform_server.apps.modeling.catalog import (
 from platform_server.apps.modeling.schemas.graph import PipelineGraph
 
 pytestmark = pytest.mark.requires_postgres
-_FIXTURE = (
+_FIXTURE = (  # 空调时长工作流图样例文件路径
     Path(__file__).resolve().parents[5]
     / "web/app/tests/pages/Modeling/fixtures/hvacDurationGraphs.json"
 )
 
 
 def _configured_graph(key: str, room: uuid.UUID) -> dict[str, object]:
+    """按房间配置工作流图样例并返回字典。Args: key, room。"""
     graph = PipelineGraph.model_validate(json.loads(_FIXTURE.read_text())[key])
     source = graph.nodes[0]
     source.config["room_id"] = str(room)
@@ -94,6 +95,7 @@ def _running_minutes(stop: datetime) -> list[dict[str, object]]:
 
 
 def _trend_history() -> list[dict[str, object]]:
+    """生成带部分缺失分钟段的停机趋势历史样本。"""
     rows: list[dict[str, object]] = []
     first = datetime.fromisoformat("2026-08-01T01:00:00")
     for cycle in range(20):
@@ -117,7 +119,7 @@ def _trend_history() -> list[dict[str, object]]:
 
 
 def _assert_historical_sql(ac_source: FakeAcSource) -> None:
-    """核对两个机组的 SQL 均使用所选历史区间。"""
+    """核对两个机组的 SQL 均使用所选历史区间。Args: ac_source。"""
     windows = [params for _, params in ac_source.queries if "anchor" in params]
     assert len(windows) == 2
     for params in windows:
@@ -130,6 +132,10 @@ def _assert_historical_sql(ac_source: FakeAcSource) -> None:
 async def test_loss_template_freezes_only_confirmed_first_crossings(
     app_context: AppContext, ac_source: FakeAcSource, sign: SignHeaders
 ) -> None:
+    """验证失标模板仅冻结确认的首次失标事件并完成绑定预测。
+
+    Args: app_context, ac_source, sign。
+    """
     seeded = await seed_room(app_context.session)
     ac_source.samples = _shutdown_rows()
     version = await train_graph(
@@ -179,6 +185,7 @@ async def test_loss_template_freezes_only_confirmed_first_crossings(
 async def test_startup_template_trains_on_partial_readings_and_serves_room(
     app_context: AppContext, sign: SignHeaders
 ) -> None:
+    """验证开机模板可用局部读数训练并服务房间预测。Args: app_context, sign。"""
     client = app_context.client
     seeded = await seed_room(app_context.session)
     await seed_training_episodes(app_context.session, seeded)
@@ -219,7 +226,10 @@ async def _bind_trend(
     sign: SignHeaders,
     seeded: Seeded,
 ) -> tuple[str, str]:
-    """创建、训练并绑定使用趋势的工作流。"""
+    """创建、训练并绑定使用趋势的工作流。
+
+    Args: app_context, ac_source, sign, seeded。
+    """
     graph = PipelineGraph.model_validate(
         _configured_graph("hvac_shutdown_loss", seeded.room_id)
     )
@@ -248,6 +258,10 @@ async def _bind_trend(
 async def test_loss_trend_training_and_scoring_require_the_same_five_minutes(
     app_context: AppContext, ac_source: FakeAcSource, sign: SignHeaders
 ) -> None:
+    """验证失标趋势模型在训练与预测阶段均要求完整五分钟窗口。
+
+    Args: app_context, ac_source, sign。
+    """
     seeded = await seed_room(app_context.session)
     route, version = await _bind_trend(app_context, ac_source, sign, seeded)
     client = app_context.client
@@ -285,6 +299,7 @@ async def _predict_loss(
     payload: dict[str, object],
     headers: dict[str, str],
 ) -> ShutdownLossPredictOut:
+    """调用失标预测接口并校验响应结构。Args: client, path, payload, headers。"""
     response = await client.post(path, headers=headers, json=payload)
     assert response.status_code == 200, response.text
     return ShutdownLossPredictOut.model_validate(data_of(response))
@@ -295,6 +310,10 @@ async def test_shutdown_only_version_serves_exact_group_without_startup_batch(
     ac_source: FakeAcSource,
     node_writer: FakeNodeWriter,
 ) -> None:
+    """验证无开机批次时仅停机版本也可服务精确机组组合并发布。
+
+    Args: app_context, ac_source, node_writer。
+    """
     room = await seed_room(app_context.session, has_startup_batch=False)
     client = app_context.client
     assert (
@@ -342,7 +361,10 @@ async def test_shutdown_only_version_serves_exact_group_without_startup_batch(
 async def _bind_exact_loss(
     app_context: AppContext, room: Seeded, path: str, ac_source: FakeAcSource
 ) -> str:
-    """用该房间的全部停机行训练精确组合版本，再从候选中绑定它。"""
+    """训练并绑定精确机组组合的停机失标版本。
+
+    Args: app_context, room, path, ac_source。
+    """
     graph = PipelineGraph.model_validate(
         _configured_graph("hvac_shutdown_loss", room.room_id)
     )
@@ -380,6 +402,10 @@ async def _bind_exact_loss(
 async def test_binding_reports_changed_limits_and_rebound_version_is_used(
     app_context: AppContext, ac_source: FakeAcSource, sign: SignHeaders
 ) -> None:
+    """验证阈值变更会标记绑定失效且重绑后使用新版本。
+
+    Args: app_context, ac_source, sign。
+    """
     room = await seed_room(app_context.session, has_startup_batch=False)
     client = app_context.client
     made = await client.post(
@@ -432,7 +458,7 @@ async def test_binding_reports_changed_limits_and_rebound_version_is_used(
 async def _verify_loss_publication(
     client: httpx.AsyncClient, path: str, writer: FakeNodeWriter
 ) -> None:
-    """按真实平台发布流程核对单个失标浮点点位。"""
+    """按平台发布流程核对单个失标点位的写入结果。Args: client, path, writer。"""
     instance, node = uuid.uuid4(), uuid.uuid4()
     writer.add(instance, node, data_type="double")
     bound = await client.put(
@@ -459,7 +485,7 @@ async def _verify_loss_publication(
 
 
 async def _change_temperature_limit(session: AsyncSession, serial: str) -> None:
-    """修改指定机组的温度上限，触发冻结配置失配。"""
+    """修改指定机组的温度上限以触发配置变更。Args: session, serial。"""
     limit = await session.scalar(
         select(AcMetricLimit).join(AcUnit).where(AcUnit.serial == serial)
     )

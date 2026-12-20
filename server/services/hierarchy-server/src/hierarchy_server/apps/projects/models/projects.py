@@ -1,4 +1,4 @@
-"""层级图项目及不可变版本，写属主为 hierarchy。"""
+"""定义层级图项目与历史版本持久化模型。"""
 
 from uuid import UUID
 
@@ -21,6 +21,8 @@ Base = make_declarative_base(DB_SCHEMA)
 
 
 class Project(UuidPrimaryKeyMixin, TimestampMixin, Base):
+    """表示层级图项目记录。"""
+
     __tablename__ = "hierarchy_projects"
     __table_args__ = (
         CheckConstraint("revision > 0", name="revision_positive"),
@@ -34,6 +36,8 @@ class Project(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class Version(UuidPrimaryKeyMixin, TimestampMixin, Base):
+    """表示层级图项目不可变历史版本快照。"""
+
     __tablename__ = "hierarchy_versions"
     __table_args__ = (UniqueConstraint("project_id", "revision"),)
     project_id: Mapped[UUID] = mapped_column(

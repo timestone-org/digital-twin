@@ -38,22 +38,26 @@ from lib.db import Database
 
 
 def _loopback_port() -> int:
+    """分配一个可用的本机回环端口号。"""
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return int(probe.getsockname()[1])
 
 
 def _start_mock_s7_plc(port: int) -> Server:
+    """在指定端口启动模拟 S7 PLC 服务。
+
+    Args: port。
+    """
     srv = Server()
     db10 = bytearray(64)
     struct.pack_into(">f", db10, 0, 182.5)
-    db10[4] = 0b0000_1000  # bit 3 = True
+    db10[4] = 0b0000_1000
     struct.pack_into(">h", db10, 6, -42)
     db10[8] = 20
     db10[9] = 6
     db10[10:16] = b"BATCH1"
 
-    # DB1 同时服务于 S7-200 Smart V 存储区映射
     db1 = bytearray(32)
     struct.pack_into(">H", db1, 10, 502)
 
@@ -68,6 +72,7 @@ def _start_mock_s7_plc(port: int) -> Server:
 
 
 async def test_s7_loopback_reads_db_v_mk_and_refuses_write() -> None:
+    """验证 S7 回环读取各存储区、隔离缺失点位并拒绝写入。"""
     port = _loopback_port()
     srv = _start_mock_s7_plc(port)
     endpoint = f"s7://127.0.0.1:{port}"
@@ -122,7 +127,6 @@ async def test_s7_loopback_reads_db_v_mk_and_refuses_write() -> None:
         assert samples[4][0] == 502
         assert samples[5] is not None
         assert samples[5][0] is True
-        # DB99 不存在时，仅该点返回 bad（或顺延后第二轮返回 bad），不破坏主会话
         if samples[6] is None:
             again = await driver.read_many(["missing_db"])
             assert again[0] is not None
@@ -139,6 +143,7 @@ async def test_s7_loopback_reads_db_v_mk_and_refuses_write() -> None:
 
 
 async def test_s7_loopback_tsap_mode_connects_and_reads_v_area() -> None:
+    """验证 TSAP 连接模式可正常建连并读取 V 存储区点位。"""
     port = _loopback_port()
     srv = _start_mock_s7_plc(port)
     endpoint = f"s7://127.0.0.1:{port}"
@@ -170,6 +175,10 @@ async def test_s7_loopback_tsap_mode_connects_and_reads_v_area() -> None:
 
 
 def _plan(source_id: UUID, endpoint: str) -> CollectPlan:
+    """构造 S7 回环测试采集计划。
+
+    Args: source_id, endpoint。
+    """
     return CollectPlan(
         version="s7-loopback",
         sources=(
@@ -201,6 +210,8 @@ def _plan(source_id: UUID, endpoint: str) -> CollectPlan:
 
 @dataclass
 class _Pipeline:
+    """聚合快照、归档缓冲、落库器及底层存储客户端的测试管线。"""
+
     snapshots: SnapshotSink
     archives: ArchiveBuffer
     writer: ArchiveWriter
@@ -215,6 +226,10 @@ def _pipeline(
     view: Any,
     snapshot_lease: RedisLease,
 ) -> _Pipeline:
+    """组装连接 Redis 与 TimescaleDB 的 S7 采集测试管线。
+
+    Args: redis_url, database, view, snapshot_lease。
+    """
     snapshot_store = RedisSnapshotStore(url=redis_url, lease=snapshot_lease)
     archive_stream = RedisArchiveStream(url=redis_url)
     raw_redis = Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
@@ -253,6 +268,10 @@ async def test_s7_loopback_value_reaches_redis_and_timescale(
     build_plan_view: Any,
     snapshot_lease: RedisLease,
 ) -> None:
+    """验证 S7 采集值可进入快照与历史表。
+
+    Args: redis_url, database, build_plan_view, snapshot_lease。
+    """
     port = _loopback_port()
     source_id = uuid4()
     endpoint = f"s7://127.0.0.1:{port}"

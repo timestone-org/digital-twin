@@ -1,4 +1,7 @@
-/** @fileoverview 离线模板必须读完整点位目录，并只带用于配对的字段。 */
+/**
+ * @fileoverview 验证离线绑定点位与台账目录加载的完整分页拉取、
+ * 字段裁剪、并发总数变更检测以及按指定台账过滤查询行为。
+ */
 import type {
   CollectPoint,
   CollectSource,
@@ -21,7 +24,9 @@ vi.mock('@/api/dataset', () => ({
   listDatasetColumns: vi.fn(),
 }))
 
+// 测试用采集数据源标识
 const SOURCE_ID = '01a2371d-0000-7000-8000-000000000001'
+// 测试用采集数据源对象
 const SOURCE: CollectSource = {
   id: SOURCE_ID,
   name: '现场 OPC UA',
@@ -49,6 +54,10 @@ const SOURCE: CollectSource = {
   updated_at: '',
 }
 
+/**
+ * 构造测试用采集点位。
+ * @param index 点位序号
+ */
 function makePoint(index: number): CollectPoint {
   const code = String(index).padStart(5, '0')
   return {
@@ -70,13 +79,22 @@ function makePoint(index: number): CollectPoint {
   }
 }
 
+/**
+ * 构造分页响应测试数据。
+ * @param items 当前页数据项
+ * @param total 总条目数
+ * @param index 页码
+ */
 function page<T>(items: T[], total: number, index = 1): Page<T> {
   return { items, total, page: index, size: 100 }
 }
 
+// 首页百条测试点位列表
 const FIRST_PAGE = Array.from({ length: 100 }, (_, i) => makePoint(i))
+// 第二页末条测试点位
 const LAST_POINT = makePoint(100)
 
+// 测试用台账表摘要对象
 const TABLE: DatasetTableSummary = {
   id: 'energy-table',
   code: 'energy',
@@ -92,6 +110,11 @@ const TABLE: DatasetTableSummary = {
   updated_at: '',
 }
 
+/**
+ * 构造测试用台账列定义。
+ * @param key 列标识
+ * @param source 列数据来源类型
+ */
 function column(key: string, source: DatasetColumn['source']): DatasetColumn {
   return {
     id: key,
@@ -119,7 +142,9 @@ beforeEach(() => {
   vi.mocked(listSources).mockResolvedValue(page([SOURCE], 1))
 })
 
+/** 验证离线点位目录分页读取与目录变化检测。 */
 describe('离线点位目录', () => {
+  /** 验证翻页读取保留点位原始编码并剔除连接配置字段。 */
   it('翻页保留 OPC UA 原始编码并去掉连接配置', async () => {
     vi.mocked(listPoints)
       .mockResolvedValueOnce(page(FIRST_PAGE, 101))
@@ -147,6 +172,7 @@ describe('离线点位目录', () => {
     )
   })
 
+  /** 验证翻页期间总数变化时报错并提示重试。 */
   it('列表在翻页时增删造成总数变化，提示重试', async () => {
     vi.mocked(listPoints)
       .mockResolvedValueOnce(page(FIRST_PAGE, 101))
@@ -157,7 +183,9 @@ describe('离线点位目录', () => {
   })
 })
 
+/** 验证离线台账列目录字段覆盖与按目标表过滤查询。 */
 describe('离线台账目录', () => {
+  /** 验证目录同时包含人工、点位汇总与公式列信息。 */
   it('包含人工、点位汇总、公式列的标识和类型', async () => {
     vi.mocked(listDatasetTables).mockResolvedValue(page([TABLE], 1))
     vi.mocked(listDatasetColumns).mockResolvedValue([
@@ -187,6 +215,7 @@ describe('离线台账目录', () => {
     })
   })
 
+  /** 验证跨页定位指定台账后仅拉取所选台账的列。 */
   it('从第二页定位目标台账，只查所选台账的列', async () => {
     const others = Array.from({ length: 100 }, (_, index) => ({
       ...TABLE,

@@ -9,12 +9,20 @@ import {
 } from '../../scripts/modelingBatch'
 import type { ModelingBatchContext } from '../../scripts/modelingBatch'
 
+/** 批量开启定时训练时的配置草稿。 */
 export interface PipelineBatchScheduleDraft {
   strategy: 'preserve' | 'replace'
   intervalMinutes: number
   autoPublish: boolean
 }
 
+/**
+ * 为指定工作流开启定时训练。
+ * @param pipelineId 工作流标识
+ * @param draft 批量定时训练配置草稿
+ * @param context 批量执行上下文
+ * @param canPublish 是否具备自动发布模型权限
+ */
 export async function enablePipelineSchedule(
   pipelineId: string,
   draft: PipelineBatchScheduleDraft,
@@ -47,6 +55,11 @@ export async function enablePipelineSchedule(
   })
 }
 
+/**
+ * 关闭指定工作流的定时训练并保留原有周期与发布配置。
+ * @param pipelineId 工作流标识
+ * @param context 批量执行上下文
+ */
 export async function disablePipelineSchedule(
   pipelineId: string,
   context: ModelingBatchContext,

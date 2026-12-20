@@ -1,4 +1,4 @@
-"""聚类估计器边界，原生对象不跨越算子执行边界。"""
+"""提供聚类估计器的创建、标签计算与带宽估计能力。"""
 
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -27,6 +27,7 @@ from platform_server.apps.modeling.operators.unsupervised_native import (
     configured,
 )
 
+# 各聚类算法样本行数上限
 CLUSTER_ROW_LIMITS: Mapping[str, int] = MappingProxyType(
     {
         "kmeans": 50000,
@@ -42,11 +43,15 @@ CLUSTER_ROW_LIMITS: Mapping[str, int] = MappingProxyType(
 
 
 class _ClusterEstimator(Protocol):
-    def fit_predict(self, rows: Matrix) -> NDArray[np.int64]: ...
+    """定义聚类估计器的最小拟合预测协议。"""
+
+    def fit_predict(self, rows: Matrix) -> NDArray[np.int64]:
+        """拟合样本并返回每行的簇标签。Args: rows。"""
+        ...
 
 
 def create_cluster(config: ClusteringConfig, rows: Matrix) -> object:
-    """按白名单构造有界估计器；Args: config, rows。"""
+    """按配置创建受限的聚类估计器。Args: config, rows。"""
     count = config.n_clusters
     if config.algorithm == "kmeans":
         return configured(
@@ -80,6 +85,7 @@ def create_cluster(config: ClusteringConfig, rows: Matrix) -> object:
 
 
 def _geometric_cluster(config: ClusteringConfig, rows: Matrix) -> object:
+    """创建基于距离或密度的聚类估计器。Args: config, rows。"""
     count = config.n_clusters
     if config.algorithm == "dbscan":
         return DBSCAN(eps=config.eps, min_samples=config.min_samples, n_jobs=1)
@@ -114,7 +120,7 @@ def _geometric_cluster(config: ClusteringConfig, rows: Matrix) -> object:
 
 
 def cluster_labels(estimator: object, rows: Matrix) -> list[int]:
-    """将无类型第三方结果立即收敛为整数标签；Args: estimator, rows。"""
+    """执行聚类并将结果转换为逐行整数标签。Args: estimator, rows。"""
     labels = cast(_ClusterEstimator, estimator).fit_predict(rows)
     result = [int(value) for value in labels]
     if len(result) != len(rows):
@@ -123,6 +129,7 @@ def cluster_labels(estimator: object, rows: Matrix) -> list[int]:
 
 
 def _bandwidth(config: ClusteringConfig, rows: Matrix) -> float:
+    """获取固定带宽或自动估计的有效带宽值。Args: config, rows。"""
     if config.bandwidth_mode == "fixed":
         return config.bandwidth
     result = float(

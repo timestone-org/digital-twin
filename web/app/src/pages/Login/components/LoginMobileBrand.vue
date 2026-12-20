@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 窄屏顶部的品牌条。宽屏由左侧的 LoginBrandPanel 承担，
- * 这里只在它被藏起来时顶上。
- */
+/** @fileoverview 登录页窄屏场景下的顶部品牌条组件。 */
 
 import { AppLogo } from '@/components/brand'
 import { appConfig } from '@/config/app'

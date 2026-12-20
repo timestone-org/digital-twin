@@ -1,4 +1,4 @@
-"""两季真实抽取与训练用例的受控分钟数据。"""
+"""提供两季空调抽取与训练集成用例共用的受控数据与流程辅助函数。"""
 
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -33,6 +33,7 @@ from platform_server.apps.hvac.services.ac_startup_service import (
 
 
 def policy_body() -> dict[str, object]:
+    """构造包含冬夏两季限值的合规策略请求体。"""
     return {
         "winter_period": {"start": "11-15", "end": "03-15"},
         "non_winter": [
@@ -63,6 +64,7 @@ def policy_body() -> dict[str, object]:
 
 
 def historical_rows() -> list[SourceRow]:
+    """生成覆盖冬夏两季的合成历史分钟读数。"""
     return [
         SourceRow(
             ts=datetime(2026, month, day, 1, tzinfo=UTC)
@@ -81,6 +83,8 @@ def historical_rows() -> list[SourceRow]:
 
 @dataclass(frozen=True)
 class SeasonalModel:
+    """记录已完成两季训练的模型及其关联房间与机组信息。"""
+
     room_id: uuid.UUID
     unit_id: uuid.UUID
     serial: str
@@ -90,6 +94,10 @@ class SeasonalModel:
 async def extract_seasons(
     session: AsyncSession, room_id: uuid.UUID, worker_sessions: MakerSessions
 ) -> None:
+    """执行两季历史数据的重建与汇总校验。
+
+    Args: session, room_id, worker_sessions。
+    """
     rules = ExtractionRules()
     plan = await request_rebuild(
         session,
@@ -114,6 +122,10 @@ async def train_seasons(
     session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> SeasonalModel:
+    """完成合规策略配置、两季抽取与模型训练流程。
+
+    Args: client, session, worker_sessions。
+    """
     room_id = await bound_room(session, "两季整链")
     unit = await session.scalar(select(AcUnit).where(AcUnit.room_id == room_id))
     assert unit is not None

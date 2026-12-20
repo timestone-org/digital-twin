@@ -29,7 +29,7 @@ def discover_module_weights(
 def select_shard_patterns(
     weights: Mapping[str, int], index: int, count: int
 ) -> list[str]:
-    """按文件字节贪心均衡分配，并校验分片覆盖全集。
+    """将变异目标均衡分配到指定分片并校验覆盖全集。
 
     Args: weights, index, count。
     """

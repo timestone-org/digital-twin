@@ -1,10 +1,4 @@
-/**
- * @fileoverview 点位历史那一面「一次查询前后要动的那几格」以及动它们的三件事：
- * 取数、拼触顶那一句、勾选之后留下哪几项。
- *
- * ⚠ 取数失败一律写 `failure` 并把 `fetched` 清空，绝不留一份空读数了事：一张
- * 空图与「这段时间确实没采到数」在界面上长得一模一样。
- */
+/** @fileoverview 点位历史趋势查询状态结构以及查询执行、截断提示、曲线生成与勾选项维护函数。 */
 import { ref, type Ref } from 'vue'
 
 import type { HistoryPoint } from '@dt/contracts'
@@ -29,12 +23,12 @@ import {
 } from '@/features/trend/trendRange'
 import { readPointReadings } from './pointTrendData'
 
-/** 一次查询前后要动的那几格。 */
+/** 点位历史趋势查询的响应式状态集合。 */
 export interface PointState {
   chosen: Ref<TrendItem[]>
   fetched: Ref<Record<string, HistoryPoint[]>>
   hasQueried: Ref<boolean>
-  /** 上一次成功查询的条件指纹；没查过是 null。 */
+  /** 上一次成功查询的条件标识；未查询时为 null。 */
   queriedChoice: Ref<string | null>
   bucket: Ref<TrendBucket | null>
   isTruncated: Ref<boolean>
@@ -42,6 +36,7 @@ export interface PointState {
   failure: Ref<string | null>
 }
 
+/** 创建初始化的点位趋势查询状态集合。 */
 export function createPointState(): PointState {
   return {
     chosen: ref<TrendItem[]>([]),
@@ -55,19 +50,19 @@ export function createPointState(): PointState {
   }
 }
 
-/** 界面上那几个「怎么取」的选择。 */
+/** 点位趋势查询条件选项。 */
 export interface PointQueryChoice {
   range: TrendRangeValue
   aggregate: string
-  /** 取点间隔，`auto` 即跟着窗口走。 */
+  /** 聚合间隔标识。 */
   interval: string
 }
 
 /**
- * 取一次读数。
- * @param state 要写的那几格
- * @param raced 竞态守卫
- * @param choice 界面上的时间范围、折算档位与取点间隔
+ * 执行一次点位趋势查询并更新状态。
+ * @param state 查询状态集合
+ * @param raced 竞态请求控制器
+ * @param choice 当前查询条件
  */
 export async function runPointQuery(
   state: PointState,
@@ -115,8 +110,8 @@ export async function runPointQuery(
 }
 
 /**
- * 触顶的那一句；没触顶给 null。
- * @param state 一次查询留下的那几格
+ * 生成结果截断提示文案；未截断时返回 null。
+ * @param state 查询状态集合
  */
 export function pointTruncation(state: PointState): string | null {
   const bucket = state.bucket.value
@@ -125,12 +120,10 @@ export function pointTruncation(state: PointState): string | null {
 }
 
 /**
- * 这一次要画的那几条曲线。
- * ⚠ 只摊上一次查询真取回来的那几个 key：勾了但还没查的不进图，否则会得到一条
- * 有图例、没有线的空曲线，看的人会判成「这一列没数据」。
- * @param state 一次查询留下的那几格
- * @param items 清单
- * @param selected 当前勾选
+ * 根据已查询数据生成待绘制的趋势曲线系列。
+ * @param state 查询状态集合
+ * @param items 点位清单
+ * @param selected 当前勾选的点位键列表
  */
 export function pointSeries(
   state: PointState,
@@ -141,10 +134,10 @@ export function pointSeries(
 }
 
 /**
- * 勾选或查询条件是否已经与上一次查询对不上。
- * @param state 一次查询留下的那几格
- * @param selected 当前勾选
- * @param choice 界面上眼下的时间范围、折算档位与取点间隔
+ * 判断当前勾选或查询条件是否与上次查询结果不一致。
+ * @param state 查询状态集合
+ * @param selected 当前勾选的点位键列表
+ * @param choice 当前查询条件
  */
 export function pointDirty(
   state: PointState,
@@ -158,12 +151,10 @@ export function pointDirty(
 }
 
 /**
- * 清单上列哪几项：已勾的排在前面，再接上这一次搜出来、还没勾的那些。
- * ⚠ 已勾的必须一直留着，不随搜索结果与筛选消失：它掉出清单时图上那条线还在，
- * 用户会以为自己已经取消了勾选。
- * @param chosen 已勾的那几项
- * @param found 这一次搜出来的点位摊成的项
- * @param drawableOnly 只留画得出线的
+ * 合并已勾选项与筛选后的搜索结果，确保已勾选项始终保留在清单前部。
+ * @param chosen 已勾选的点位项列表
+ * @param found 搜索结果点位项列表
+ * @param drawableOnly 是否仅保留已启用归档的点位
  */
 export function listedItems(
   chosen: readonly TrendItem[],
@@ -180,12 +171,10 @@ export function listedItems(
 }
 
 /**
- * 勾一下之后该留下哪几项。
- * ⚠ 存的是**整项**而不是 key：勾上的点位随时会掉出搜索结果，那时只剩 key 就
- * 拼不出名字与量纲，图例会变成一串 `{uuid}:{code}`。
- * @param items 当前清单
- * @param selected 当前勾选
- * @param key 被点的那一项
+ * 切换指定点位键的勾选状态并返回更新后的已选项列表。
+ * @param items 当前点位清单
+ * @param selected 当前已选点位键列表
+ * @param key 切换勾选的点位键
  */
 export function nextChosen(
   items: readonly TrendItem[],

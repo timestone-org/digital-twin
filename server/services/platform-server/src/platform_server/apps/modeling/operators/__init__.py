@@ -1,8 +1,4 @@
-"""算子的显式登记清单。
-
-⚠ **不自动扫包**：自动扫包会让「装了一个包就多出几个算子」，而算子清单是要被
-契约测试逐条断言的（docs/MODELING_DESIGN.md §5.6）。加算子在这里加一行 import。
-"""
+"""集中导出建模算子及其契约、注册表与报告辅助接口。"""
 
 from platform_server.apps.modeling.operators.anomaly import (
     AnomalyDistance,

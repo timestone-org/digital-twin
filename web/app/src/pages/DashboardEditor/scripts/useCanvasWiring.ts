@@ -1,7 +1,5 @@
 /**
- * @fileoverview 画布组件的装配壳：把视口、智能点选与悬停透视、分离操控框、
- * 拖动缩放、框选与模块库拖放接成一个出口，`EditorCanvas.vue` 只剩 props/emits 与模板。
- * 共享类型与纯工厂在 `canvasWiring.ts`，指针手势在 `canvasWiringHandlers.ts`。
+ * @fileoverview 聚合画布视口、图层布局、智能点选、悬停透视、拖动缩放、框选与模块拖放等交互能力，供编辑器画布组件统一消费。
  */
 import {
   computed,
@@ -58,9 +56,10 @@ export type {
   SelectedOverlayItem,
 } from './canvasWiring'
 
-const OCCLUSION_THRESHOLD = 0.2 // 被遮挡面积超过此比例时，顶层框增强可见轮廓
-const SCREEN_EDGE_MARGIN_PX = 14
+const OCCLUSION_THRESHOLD = 0.2 // 被遮挡面积超过此比例时增强顶层轮廓提示
+const SCREEN_EDGE_MARGIN_PX = 14 // 命中检测的屏幕边缘容差像素
 
+/** 创建画布拖动与缩放会话。 @param ctx 画布装配上下文 */
 function dragOf(ctx: WiringCtx): CanvasDrag {
   const { emit } = ctx
   return useCanvasDrag({
@@ -77,6 +76,7 @@ function dragOf(ctx: WiringCtx): CanvasDrag {
   })
 }
 
+/** 创建画布框选控制器。 @param ctx 画布装配上下文 */
 function marqueeOf(ctx: WiringCtx): CanvasMarquee {
   const { props, emit } = ctx
   return useMarquee({
@@ -91,6 +91,7 @@ function marqueeOf(ctx: WiringCtx): CanvasMarquee {
   })
 }
 
+/** 创建模块库拖放控制器。 @param ctx 画布装配上下文 */
 function paletteOf(ctx: WiringCtx): PaletteDrop {
   const { props, emit } = ctx
   return usePaletteDrop({
@@ -102,7 +103,7 @@ function paletteOf(ctx: WiringCtx): PaletteDrop {
   })
 }
 
-/** 拖动或拖放经过的容器：画一圈高亮提示这一松手会落进去。 */
+/** 计算拖动或拖放时的高亮目标容器区域。 @param ctx 画布装配上下文 @param drag 拖动控制器 @param palette 拖放控制器 */
 function highlightOf(
   ctx: WiringCtx,
   drag: CanvasDrag,
@@ -116,12 +117,12 @@ function highlightOf(
   )
 }
 
-/** 栅格导引背景；线宽按舞台此刻的倍率折回屏幕像素。 */
+/** 计算画布网格导引背景样式。 @param props 画布属性 @param scale 当前视口缩放倍率 */
 function gridStyleOf(props: CanvasWiringProps, scale: number): CSSProperties {
   return gridBackgroundStyle(props.design, props.grid, props.snap, scale)
 }
 
-/** 跟踪 Alt 键按下态供 X-Ray 透视使用；卸载时通过 AbortController 完整清理。 */
+/** 跟踪修饰键透视状态。 */
 function useAltKeyState(): Ref<boolean> {
   const isAltPressed = ref(false)
   const controller = new AbortController()
@@ -151,7 +152,7 @@ function useAltKeyState(): Ref<boolean> {
   return isAltPressed
 }
 
-/** 组装选中节点的顶层分离操控框数据。 */
+/** 组装选中节点的顶层分离操控框数据。 @param ctx 画布装配上下文 */
 function selectedOverlaysOf(
   ctx: WiringCtx,
 ): ComputedRef<SelectedOverlayItem[]> {
@@ -188,7 +189,7 @@ function selectedOverlaysOf(
   })
 }
 
-/** 计算悬停预测与 Alt X-Ray 透视预览框；右键重叠菜单悬停时优先高亮对应图层。 */
+/** 计算悬停预测与透视预览框状态。 @param ctx 画布装配上下文 @param cursorPoint 当前指针坐标 @param isAltPressed 透视键是否按下 @param drag 拖动控制器 @param marquee 框选控制器 */
 function hoverPreviewOf(
   ctx: WiringCtx,
   cursorPoint: Ref<DesignPoint | null>,
@@ -231,6 +232,7 @@ function hoverPreviewOf(
   })
 }
 
+/** 装配画布所需的全部响应式状态与交互处理器。 @param props 画布输入属性 @param emit 画布事件发射器 */
 export function useCanvasWiring(
   props: CanvasWiringProps,
   emit: CanvasEmit,
@@ -296,7 +298,6 @@ export function useCanvasWiring(
     ...surfaceHandlersOf(ctx, marquee),
     onMenu: menuHandlerOf(ctx),
     centerOn: (nodeId) => {
-      // 图层树与右键菜单的「定位」：把节点滚进视口中央
       const frame = props.frames.find((item) => item.id === nodeId)
       if (frame !== undefined) viewport.centerOn(frame)
     },

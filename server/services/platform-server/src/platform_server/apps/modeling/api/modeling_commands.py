@@ -39,6 +39,7 @@ _logger = get_logger("platform.modeling.commands")
 async def handle_command_pending(
     _request: Request, error: Exception
 ) -> JSONResponse:
+    """将进行中的建模命令异常转换为响应。Args: _request, error。"""
     if not isinstance(error, CommandPending):
         raise error
     _logger.warning("modeling_command_pending", error.message, code=error.code)
@@ -60,6 +61,10 @@ async def find_command(
     caller: ViewDep,
     resource_id: uuid.UUID | None = None,
 ) -> ApiResponse[ModelingCommandOut]:
+    """按操作与幂等键查询命令回执。
+
+    Args: operation, key, session, caller, resource_id。
+    """
     return ok(
         await command_service.find_command(
             session,
@@ -78,6 +83,7 @@ async def get_command(
     caller: ViewDep,
     now: NowDep,
 ) -> ApiResponse[ModelingCommandOut]:
+    """按命令标识查询命令回执。Args: command_id, session, caller, now。"""
     return ok(
         await command_service.get_command(session, caller, command_id, now)
     )

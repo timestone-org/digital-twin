@@ -1,4 +1,4 @@
-/** @fileoverview 将台账校验返回的记号树按原有节点关系排成 LaTeX。 */
+/** @fileoverview 将台账公式校验返回的记号树渲染为 LaTeX 表达式及变量提示映射。 */
 import {
   aggregateLatex,
   columnText,
@@ -19,10 +19,17 @@ import {
   type NotationNode,
 } from './notationTree'
 
-const MAX_DEPTH = 256
-const MAX_NODES = 4096
+const MAX_DEPTH = 256 // 最大渲染深度
+const MAX_NODES = 4096 // 最大节点处理数
+/** 节点渲染函数类型。 */
 type Render = (value: unknown) => string
 
+/**
+ * 渲染列引用节点并记录其提示信息。
+ * @param node 列引用节点
+ * @param hints 变量提示映射
+ * @param variable 变量渲染函数
+ */
 function reference(
   node: NotationNode,
   hints: Map<string, string>,
@@ -40,6 +47,12 @@ function reference(
   return variable(label, title)
 }
 
+/**
+ * 记录或合并变量标签对应的提示文本。
+ * @param hints 变量提示映射
+ * @param label 变量展示标签
+ * @param title 变量提示文本
+ */
 function addHint(hints: Map<string, string>, label: string, title: string) {
   const previous = hints.get(label)
   hints.set(
@@ -48,6 +61,11 @@ function addHint(hints: Map<string, string>, label: string, title: string) {
   )
 }
 
+/**
+ * 渲染包含子列表的公式记号节点。
+ * @param node 列表型记号节点
+ * @param render 子节点渲染函数
+ */
 function listLatex(node: NotationNode, render: Render): string {
   const kind = nodeKind(node)
   const field = kind === 'cases' ? 'arms' : 'args'
@@ -60,6 +78,11 @@ function listLatex(node: NotationNode, render: Render): string {
   return name ? functionLatex(name, args) : '?'
 }
 
+/**
+ * 渲染单目或包装型公式记号节点。
+ * @param node 单目记号节点
+ * @param render 子节点渲染函数
+ */
 function unaryLatex(node: NotationNode, render: Render): string {
   const body = render(node['x'])
   switch (nodeKind(node)) {
@@ -86,6 +109,11 @@ function unaryLatex(node: NotationNode, render: Render): string {
   }
 }
 
+/**
+ * 渲染运算与分支型公式记号节点。
+ * @param node 运算记号节点
+ * @param render 子节点渲染函数
+ */
 function operation(node: NotationNode, render: Render): string {
   switch (nodeKind(node)) {
     case 'bin':
@@ -107,8 +135,12 @@ function operation(node: NotationNode, render: Render): string {
   }
 }
 
+/**
+ * 渲染二元运算链节点。
+ * @param node 二元运算节点
+ * @param render 子节点渲染函数
+ */
 function binary(node: NotationNode, render: Render): string {
-  // 连续加减在后端是左深树，按原顺序展开，不为每一项消耗一层调用栈。
   const tail: NotationNode[] = []
   let cursor: NotationNode | null = node
   while (cursor && nodeKind(cursor) === 'bin') {
@@ -126,20 +158,39 @@ function binary(node: NotationNode, render: Render): string {
   ].join(' ')
 }
 
+/**
+ * 判断渲染深度或剩余节点预算是否越界。
+ * @param depth 当前递归深度
+ * @param remaining 剩余节点预算
+ */
 function outsideBudget(depth: number, remaining: number): boolean {
   return depth > MAX_DEPTH || remaining < 0
 }
 
+/**
+ * 将记号树转换为 LaTeX 字符串及变量提示映射；无法渲染时 latex 为 null。
+ * @param value 记号树根值
+ * @param variable 变量渲染函数
+ */
 export function notationLatex(
   value: unknown,
   variable: VariablePrinter = columnText,
 ) {
   const hints = new Map<string, string>()
   let remaining = MAX_NODES
+  /**
+   * 渲染单个记号节点并检查预算。
+   * @param raw 原始节点值
+   * @param depth 当前深度
+   */
   function visit(raw: unknown, depth: number): string {
     const node = asNode(raw)
     if (!node) return '?'
     if (outsideBudget(depth, --remaining)) throw new RangeError()
+    /**
+     * 渲染下一层子节点。
+     * @param child 子节点值
+     */
     const render: Render = (child) => visit(child, depth + 1)
     switch (nodeKind(node)) {
       case 'col':

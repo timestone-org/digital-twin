@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 空间配置：车间 → 房间 → 空调，把「谁跟谁在同一个空间」画出来。
- *
- * ⚠ 这一页的主张就一句：**框在同一个房间里的空调会互相影响**。所以房间画成
- * 容器而不是一列文字，空房间也照样画框——空房间同样是现场的一个事实。
- * 单台空调的建档与改名在「空调台账」页，这里只管它落在哪个房间。
- */
+/** @fileoverview 空间配置页面，用于管理车间、房间与空调归属关系。 */
 import { useRoute, useRouter } from 'vue-router'
 import { computed, onMounted, ref } from 'vue'
 import type { AcUnit, DtSelectOption, Room, Workshop } from '@dt/contracts'
@@ -41,12 +35,17 @@ const onboarding = computed(
 )
 const initialized = ref(false)
 const recentRoom = ref('')
+/**
+ * 跳转至空调台账页为指定房间登记空调。
+ * @param room 目标房间标识
+ */
 function registerUnit(room: string) {
   void router.push({
     path: '/hvac/units',
     query: { workshop: board.workshopId.value, room },
   })
 }
+/** 根据当前是否已选中车间打开新建房间或新建车间弹窗。 */
 function nextStep() {
   const workshopId = board.workshopId.value
   openTask(
@@ -62,7 +61,6 @@ const isDialogBusy = ref(false)
 const dialogError = ref<string | null>(null)
 const isRelocating = ref(false)
 
-/** 闸 3：能不能改由后端说了算，这里只决定给不给点。 */
 const canManage = computed(() => auth.can([PERMISSION_CODES.acManage]))
 
 const roomOptions = computed<DtSelectOption[]>(() =>
@@ -75,23 +73,38 @@ const dialogCopy = computed(() =>
     : copyOf(task.value),
 )
 
+/**
+ * 切换指定空调的选中状态。
+ * @param unit 目标空调
+ */
 function toggleUnit(unit: AcUnit): void {
   selectedIds.value = selectedIds.value.includes(unit.id)
     ? selectedIds.value.filter((id) => id !== unit.id)
     : [...selectedIds.value, unit.id]
 }
 
+/**
+ * 切换当前车间并清空已选空调。
+ * @param workshopId 目标车间标识
+ */
 async function selectWorkshop(workshopId: string): Promise<void> {
-  // 换车间即作废选择：留着的话「已选 3 台」指的是另一个车间的机器
   selectedIds.value = []
   await board.select(workshopId)
 }
 
+/**
+ * 打开指定空间维护任务的弹窗并清除历史错误。
+ * @param next 待执行的维护任务
+ */
 function openTask(next: SpaceTask): void {
   dialogError.value = null
   task.value = next
 }
 
+/**
+ * 提交车间或房间的名称变更并刷新看板。
+ * @param name 表单提交的名称
+ */
 async function submitName(name: string): Promise<void> {
   const current = task.value
   if (current === null) return
@@ -112,6 +125,11 @@ async function submitName(name: string): Promise<void> {
   }
 }
 
+/**
+ * 在新建车间或房间后衔接引导流程的下一步操作。
+ * @param current 刚完成的维护任务
+ * @param created 新建记录的标识
+ */
 function continueSetup(current: SpaceTask, created: string) {
   if (
     current.kind === 'workshop-create' &&
@@ -127,9 +145,11 @@ function continueSetup(current: SpaceTask, created: string) {
     if (onboarding.value) registerUnit(created)
   }
 }
+/**
+ * 校验并确认删除指定车间。
+ * @param workshop 待删除的车间
+ */
 async function removeWorkshop(workshop: Workshop): Promise<void> {
-  // ⚠ 删不成就别问：摆一个红色「删除」去发一个注定被拒的请求，等于教人做一件
-  // 做不成的事。这时候该说的是「为什么不行、先做什么」
   if (workshop.room_count > 0) {
     toast.warning(
       `车间「${workshop.name}」仍有 ${workshop.room_count} 个房间。` +
@@ -147,6 +167,10 @@ async function removeWorkshop(workshop: Workshop): Promise<void> {
   await runWrite(() => hvac.deleteWorkshop(workshop.id), '车间已删除')
 }
 
+/**
+ * 校验并确认删除指定房间。
+ * @param room 待删除的房间
+ */
 async function removeRoom(room: Room): Promise<void> {
   const count = board.unitsByRoom.value.get(room.id)?.length ?? 0
   if (count > 0) {
@@ -166,6 +190,10 @@ async function removeRoom(room: Room): Promise<void> {
   await runWrite(() => hvac.deleteRoom(room.id), '房间已删除')
 }
 
+/**
+ * 将当前选中的空调批量改派到目标房间并刷新看板。
+ * @param roomId 目标房间标识
+ */
 async function relocate(roomId: string): Promise<void> {
   isRelocating.value = true
   try {
@@ -180,6 +208,11 @@ async function relocate(roomId: string): Promise<void> {
   }
 }
 
+/**
+ * 执行空间写操作并在成功后提示及刷新数据。
+ * @param action 待执行的异步写操作
+ * @param message 成功提示文案
+ */
 async function runWrite(
   action: () => Promise<void>,
   message: string,
@@ -193,7 +226,7 @@ async function runWrite(
   }
 }
 
-/** 车间栏上的两个计数来自后端，任何写操作之后两边都要重取。 */
+/** 重新加载车间列表与当前车间看板数据。 */
 async function refresh(): Promise<void> {
   await board.loadWorkshops()
   await board.loadBoard()
@@ -275,7 +308,6 @@ onMounted(async () => {
             @clear="selectedIds = []"
           />
 
-          <!-- 一个车间都没有时只留下面那句「请选择车间」，不再叠一句「还没有房间」 -->
           <RoomBoard
             v-if="board.workshopId.value !== '' || board.loading.value"
             :rooms="board.rooms.value"

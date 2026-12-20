@@ -1,18 +1,22 @@
 /**
- * @fileoverview 正类反查：摘要里没有「正类是哪一个」这一项，只能由报上来的
- * 精确率与召回率对回混淆矩阵（设计规格 §5-21、R-20）。
+ * @fileoverview 验证基于混淆矩阵与精确率、召回率反查正类标签的行为。
  */
 import { describe, expect, it } from 'vitest'
 
 import { buildMatrixStats } from '@/pages/Modeling/Canvas/scripts/matrixStats'
 import { positiveClassOf } from '@/pages/Modeling/Canvas/scripts/positiveClass'
 
-/** 真实 0 有 8 行（判对 5），真实 1 有 10 行（判对 9）。故意不对称。 */
+// 非对称二分类示例混淆矩阵
 const ASYMMETRIC = [
   [5, 3],
   [1, 9],
 ]
 
+/**
+ * 由标签与混淆矩阵计算各类别统计项。
+ * @param labels 类别标签列表
+ * @param matrix 混淆矩阵二维数组
+ */
 function classesOf(
   labels: string[],
   matrix: (number | null)[][],
@@ -20,9 +24,11 @@ function classesOf(
   return buildMatrixStats(labels, matrix).classes
 }
 
-const TWO = classesOf(['0', '1'], ASYMMETRIC)
+const TWO = classesOf(['0', '1'], ASYMMETRIC) // 二分类示例类别统计结果
 
+/** 正类反查测试组。 */
 describe('正类反查', () => {
+  /** 验证精确率与召回率匹配第二类时识别该类为正类。 */
   it('报上来的精确率与召回率对上哪一类，正类就是哪一类', () => {
     const found = positiveClassOf(TWO, [
       ['precision', 9 / 12],
@@ -32,6 +38,7 @@ describe('正类反查', () => {
     expect(found).toEqual({ kind: 'found', label: '1' })
   })
 
+  /** 验证精确率与召回率匹配第一类时同样正确识别。 */
   it('换一组数就对到另一类去，不是永远认第二类', () => {
     const found = positiveClassOf(TWO, [
       ['precision', 5 / 6],
@@ -41,7 +48,7 @@ describe('正类反查', () => {
     expect(found).toEqual({ kind: 'found', label: '0' })
   })
 
-  // ⚠ P 与 R 双双无定义 ⟺ 正类既没出现也没被判到 ⟺ 它不在 labels 里
+  /** 验证精确率与召回率均无定义时判为正类缺席。 */
   it('精确率与召回率双双无定义时判成「正类不在这份测试集里」', () => {
     const only = classesOf(['0'], [[6]])
 
@@ -53,6 +60,7 @@ describe('正类反查', () => {
     ).toEqual({ kind: 'absent', label: '' })
   })
 
+  /** 验证仅含单一类别时直接返回该类别。 */
   it('只有一类时那一类就是正类', () => {
     const only = classesOf(['1'], [[7]])
 
@@ -64,6 +72,7 @@ describe('正类反查', () => {
     ).toEqual({ kind: 'found', label: '1' })
   })
 
+  /** 验证两类指标完全相同时返回歧义结果。 */
   it('两类的精确率与召回率一模一样时说不知道，不硬挑一个', () => {
     const tie = classesOf(
       ['0', '1'],
@@ -81,6 +90,7 @@ describe('正类反查', () => {
     ).toEqual({ kind: 'ambiguous', label: '' })
   })
 
+  /** 验证所有类别均不匹配指标时返回歧义结果。 */
   it('一个类都对不上时说不知道', () => {
     expect(
       positiveClassOf(TWO, [
@@ -90,6 +100,7 @@ describe('正类反查', () => {
     ).toEqual({ kind: 'ambiguous', label: '' })
   })
 
+  /** 验证缺少精确率指标时返回未知结果。 */
   it('摘要里没有精确率这一项时不下任何结论', () => {
     expect(positiveClassOf(TWO, [['accuracy', 0.9]])).toEqual({
       kind: 'unknown',
@@ -97,6 +108,7 @@ describe('正类反查', () => {
     })
   })
 
+  /** 验证缺少召回率指标时返回未知结果。 */
   it('只有精确率没有召回率时也不下结论', () => {
     expect(positiveClassOf(TWO, [['precision', 0.75]])).toEqual({
       kind: 'unknown',
@@ -104,7 +116,7 @@ describe('正类反查', () => {
     })
   })
 
-  // ⚠ 空测试集下 P/R 也是双 null，但那不是「正类不在里面」，是一行都没有
+  /** 验证类别为空时不判定为正类缺席而返回未知。 */
   it('测试集空成一个类目都没有时不说正类缺席', () => {
     expect(
       positiveClassOf(
@@ -117,6 +129,7 @@ describe('正类反查', () => {
     ).toEqual({ kind: 'unknown', label: '' })
   })
 
+  /** 验证非方阵混淆矩阵返回未知结果。 */
   it('矩阵读不成方阵时不下结论', () => {
     const broken = classesOf(['0', '1'], [[1, 2]])
 
@@ -128,6 +141,7 @@ describe('正类反查', () => {
     ).toEqual({ kind: 'unknown', label: '' })
   })
 
+  /** 验证精确率无定义时仍可依据召回率匹配正类。 */
   it('某一类没被判到过时精确率无定义，仍能靠召回率对上', () => {
     const skewed = classesOf(
       ['0', '1'],

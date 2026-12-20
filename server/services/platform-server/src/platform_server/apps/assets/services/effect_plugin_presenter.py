@@ -1,4 +1,4 @@
-"""特效插件与版本 ORM 行到对外 Pydantic 出参模型的转换器。"""
+"""提供特效插件与版本记录到对外响应模型的转换能力。"""
 
 import uuid
 from typing import cast
@@ -16,7 +16,7 @@ from platform_server.apps.assets.schemas.effect_plugin import (
 
 
 def aggregate_plugin_status(versions: list[EffectPluginVersion]) -> str:
-    """按确定优先级聚合插件主表状态：published > deprecated > draft > disabled。
+    """根据版本集合聚合插件主状态。
 
     Args: versions。
     """
@@ -32,6 +32,10 @@ def _pick_primary_version(
     status: str,
     preferred_version: str | None = None,
 ) -> EffectPluginVersion:
+    """选择插件的展示主版本。
+
+    Args: versions, status, preferred_version。
+    """
     candidates = [item for item in versions if item.status == status]
     if not candidates:
         candidates = versions
@@ -43,6 +47,10 @@ def _pick_primary_version(
 
 
 def _has_custom_cover(plugin: EffectPlugin) -> bool:
+    """判断插件是否已配置自定义封面。
+
+    Args: plugin。
+    """
     cover_prefix = f"{keys.effect_plugin_prefix(plugin.id)}cover."
     return plugin.thumbnail_path.startswith(cover_prefix)
 
@@ -53,7 +61,7 @@ def sync_plugin_summary(
     *,
     preferred_version: str | None = None,
 ) -> None:
-    """依据现存版本重算插件主表状态、主版本、运行时、展示元信息与有效封面路径。
+    """依据现存版本同步插件主表摘要信息。
 
     Args: plugin, versions, preferred_version。
     """
@@ -88,7 +96,10 @@ def with_slash(base: str) -> str:
 
 
 def public_base_url(public_base: str, version: EffectPluginVersion) -> str:
-    """拼出已发布插件版本的公开对象存储前缀；草稿或内置返回空串。"""
+    """生成已发布外部插件版本的公开前缀，不可公开时返回空串。
+
+    Args: public_base, version。
+    """
     if version.status not in ("published", "deprecated"):
         return ""
     if version.entry_file.startswith("builtin:"):
@@ -105,7 +116,10 @@ def present_version(
     public_base: str,
     ref_count: int,
 ) -> EffectPluginVersionOut:
-    """将单个插件版本 ORM 行转为对外出参。"""
+    """将插件版本记录转换为对外响应模型。
+
+    Args: version, public_base, ref_count。
+    """
     files = [
         EffectPluginFileOut.model_validate(item)
         for item in (version.files_json or [])
@@ -137,6 +151,10 @@ def _thumbnail_url(
     latest: EffectPluginVersion | None,
     public_base: str,
 ) -> str:
+    """计算插件封面访问地址。
+
+    Args: plugin, latest, public_base。
+    """
     clean = plugin.thumbnail_path.lstrip("/")
     if not clean:
         return ""
@@ -156,6 +174,10 @@ def _thumbnail_url(
 def _pick_latest(
     plugin: EffectPlugin, versions: list[EffectPluginVersion]
 ) -> EffectPluginVersion | None:
+    """选择插件对应的最新版本记录。
+
+    Args: plugin, versions。
+    """
     for item in versions:
         if item.version == plugin.latest_version:
             return item
@@ -169,7 +191,10 @@ def present_plugin(
     *,
     public_base: str,
 ) -> EffectPluginOut:
-    """将插件主表行与版本列表汇总为对外列表项。"""
+    """将插件及其版本信息汇总为对外列表项模型。
+
+    Args: plugin, versions, ref_counts, public_base。
+    """
     latest = _pick_latest(plugin, versions)
     total_refs = sum(ref_counts.get(ver.id, 0) for ver in versions)
     return EffectPluginOut(

@@ -1,7 +1,4 @@
-"""闸 2 在真实请求链路上的表现：无身份头 401、只读身份写操作 403。
-
-⚠ 闸 1 在边缘，绕过边缘直连 8005 时它完全不生效。这几条锁的是「直连也拦得住」。
-"""
+"""验证直连平台服务时的身份认证与读写权限拦截契约。"""
 
 from collections.abc import Callable
 
@@ -9,16 +6,18 @@ import httpx
 
 from platform_server.apps.hvac.catalog import AC_VIEW
 
-PREFIX = "/api/v1/platform"
+PREFIX = "/api/v1/platform"  # 平台接口前缀
 
-# conftest 的 `sign` fixture 形状。⚠ 不从 tests.conftest 导入：`tests` 这个包名
-# 在 workspace 里被每个服务各占一份，跨服务解析到谁全看 sys.path 顺序。
 SignHeaders = Callable[..., dict[str, str]]
 
 
 async def test_a_request_without_identity_headers_is_401(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证缺少身份请求头时返回 401。
+
+    Args: app_client。
+    """
     response = await app_client.get(
         f"{PREFIX}/workshops", headers={"X-Auth-Sig": ""}
     )
@@ -29,7 +28,10 @@ async def test_a_request_without_identity_headers_is_401(
 async def test_forged_identity_headers_are_401(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 直接编一组头：没有签名就没有身份，权限码写成什么都不作数
+    """验证伪造签名的身份请求头被拒绝并返回 401。
+
+    Args: app_client。
+    """
     forged = {
         "X-Auth-User-Id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
         "X-Auth-Role": "admin",
@@ -47,6 +49,10 @@ async def test_forged_identity_headers_are_401(
 async def test_a_read_only_caller_can_list_but_not_write(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证仅具读取权限的调用方可以查询但禁止写入。
+
+    Args: app_client, sign。
+    """
     viewer = sign([AC_VIEW])
     listing = await app_client.get(f"{PREFIX}/workshops", headers=viewer)
     assert listing.status_code == 200
@@ -60,7 +66,10 @@ async def test_a_read_only_caller_can_list_but_not_write(
 async def test_a_caller_without_any_code_cannot_even_read(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
-    # 空权限码集合不是「放行」——受管前缀上查不到权限就是拒绝
+    """验证无任何权限码的调用方被拒绝读取受管接口。
+
+    Args: app_client, sign。
+    """
     response = await app_client.get(f"{PREFIX}/workshops", headers=sign([]))
     assert response.status_code == 403
     assert response.json()["code"] == 40106
@@ -69,6 +78,10 @@ async def test_a_caller_without_any_code_cannot_even_read(
 async def test_expired_identity_headers_are_401(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证过期的身份请求头返回 401。
+
+    Args: app_client, sign。
+    """
     response = await app_client.get(
         f"{PREFIX}/workshops", headers=sign(lifetime_s=-1)
     )
@@ -78,7 +91,10 @@ async def test_expired_identity_headers_are_401(
 async def test_liveness_needs_no_identity(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 探针不吃身份头：边缘的免认证 location 打的就是它
+    """验证存活探针接口无需身份认证即可访问。
+
+    Args: app_client。
+    """
     response = await app_client.get(
         f"{PREFIX}/health", headers={"X-Auth-Sig": ""}
     )

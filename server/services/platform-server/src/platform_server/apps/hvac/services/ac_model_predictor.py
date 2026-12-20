@@ -1,7 +1,4 @@
-"""模型面的推理侧：试算与开机策略推荐。纯计算，不训练也不碰外库。
-
-写侧（建/改/删/入队）在 `ac_model_service`，读侧组装在 `ac_model_query`。
-"""
+"""模型推理服务：提供开机时长试算与开机策略推荐能力。"""
 
 import asyncio
 import math
@@ -60,12 +57,12 @@ _CELSIUS_METRICS = frozenset(
     for metric in RAW_MINUTE_METRICS
     if metric.group == GROUP_TEMPERATURE and "steam" not in metric.key
 )
-_WORKFLOW_RECOMMEND_TIMEOUT_S = 10.0
+_WORKFLOW_RECOMMEND_TIMEOUT_S = 10.0  # 工作流推荐超时时间（秒）
 
 
 @dataclass(frozen=True)
 class PredictResult:
-    """一次试算的结果。"""
+    """单次试算的预测结果。"""
 
     p10: float | None
     p50: float
@@ -85,7 +82,7 @@ class PredictResult:
 
 @dataclass(frozen=True)
 class RecommendEntry:
-    """推荐结果里一个组合的成绩。"""
+    """单个开机组合的推荐结果。"""
 
     running_set: tuple[str, ...]
     set_key: str
@@ -101,7 +98,7 @@ class RecommendEntry:
 
 @dataclass(frozen=True)
 class RecommendResult:
-    """全部服务组合按「更快达标」排好序的推荐。"""
+    """全部服务组合排序后的推荐结果。"""
 
     entries: list[RecommendEntry]
     trained_at: datetime
@@ -114,6 +111,10 @@ class RecommendResult:
 async def _serving_context(
     sessions: Sessions, model_id: uuid.UUID, timezone: str
 ) -> tuple[WorkflowTargets, list[list[str]]]:
+    """读取模型可用的工作流目标与服务组合。
+
+    Args: sessions, model_id, timezone。
+    """
     async with sessions.session() as session:
         model = await ac_model_service.get_model(session, model_id)
         require_startup(model.prediction_mode)
@@ -129,6 +130,10 @@ async def _windows(
     at: datetime,
     groups: list[list[str]],
 ) -> dict[str, float] | None:
+    """按需读取指定时刻的开机特征窗口数据。
+
+    Args: targets, inference, at, groups。
+    """
     needs_windows = any(
         target is not None
         and not set(WINDOW_COLUMNS).isdisjoint(target.columns)
@@ -150,6 +155,10 @@ async def _estimate(
     group: list[str],
     windows: dict[str, float] | None = None,
 ) -> tuple[float, FrozenRegression] | None:
+    """为指定开机组合计算预测时长。
+
+    Args: targets, inference, payload, group, windows。
+    """
     unknown = sorted(set(group) - set(targets.configuration.members))
     if unknown:
         raise ModelConfigInvalid(f"开机组合含未知机组：{unknown}")
@@ -175,7 +184,7 @@ async def _estimate(
 
 
 def _training_coverage(version: FrozenRegression, key: str) -> int | None:
-    """工作流实际读入的该组合行数；缺少冻结计数时返回空值。"""
+    """读取指定组合在工作流训练中的覆盖行数。Args: version, key。"""
     source = as_dict(version.serving.get("hvac_source"))
     if "training_group_counts" not in source:
         return None
@@ -191,7 +200,10 @@ async def predict_with_workflow(
     timezone: str,
     inference: WorkflowInference | None,
 ) -> PredictResult:
-    """使用对应房间与组合的冻结工作流版本进行试算。"""
+    """使用匹配房间与组合的工作流版本进行试算。
+
+    Args: sessions, model_id, payload, timezone, inference。
+    """
     targets, groups = await _serving_context(sessions, model_id, timezone)
     at = payload.at or utcnow()
     group = sorted(set(payload.running_set))
@@ -233,7 +245,10 @@ async def recommend_with_workflow(
     timezone: str,
     inference: WorkflowInference | None,
 ) -> RecommendResult:
-    """按可用工作流的预测分钟数排序；正式组合优先。"""
+    """按工作流预测时长对候选开机组合排序推荐。
+
+    Args: sessions, model_id, payload, timezone, inference。
+    """
     targets, serving = await _serving_context(sessions, model_id, timezone)
     at = payload.at or utcnow()
     payload = payload.model_copy(update={"at": at})
@@ -273,6 +288,10 @@ async def _score_groups(
     groups: list[tuple[str, ...]],
     at: datetime,
 ) -> list[tuple[float, FrozenRegression] | None]:
+    """在超时限制内计算各候选组合的预测值。
+
+    Args: targets, inference, payload, groups, at。
+    """
     try:
         async with asyncio.timeout(_WORKFLOW_RECOMMEND_TIMEOUT_S):
             windows = await _windows(
@@ -294,6 +313,10 @@ def _rank_workflow_results(
     targets: WorkflowTargets,
     configured: set[tuple[str, ...]],
 ) -> tuple[list[RecommendEntry], datetime]:
+    """汇总并排序各组合预测结果，标记首选推荐。
+
+    Args: groups, scores, targets, configured。
+    """
     entries: list[RecommendEntry] = []
     dates: list[datetime] = []
     for group, score in zip(groups, scores, strict=True):
@@ -336,9 +359,9 @@ def _conditions_of(
     running: list[str],
     should_use_preceding_minute: bool,
 ) -> StartConditions:
-    """试算/推荐入参 → 起始条件。
+    """将试算或推荐入参转换为起始条件。
 
-    Args: payload, running（已排序去重）。
+    Args: payload, running, should_use_preceding_minute。
     """
     at = payload.at or utcnow()
     return StartConditions(
@@ -369,6 +392,10 @@ def _conditions_of(
 def _in_window(
     sample: datetime | None, at: datetime, should_check: bool
 ) -> bool:
+    """判断读数采样时刻是否落在目标前一分钟窗口内。
+
+    Args: sample, at, should_check。
+    """
     return (
         not should_check
         or sample is None
@@ -377,6 +404,7 @@ def _in_window(
 
 
 def _numeric_input(reading: PredictReadingsIn) -> dict[str, float]:
+    """提取读数输入中的有效数值指标。Args: reading。"""
     return reading.model_dump(
         exclude={"sampled_at", "raw_sampled_at", "raw_values"},
         exclude_none=True,
@@ -384,12 +412,7 @@ def _numeric_input(reading: PredictReadingsIn) -> dict[str, float]:
 
 
 def _plausible(reading: PredictReadingsIn) -> dict[str, float]:
-    """一台机组的假想读数，越出可信区间的温度按缺测去掉。
-
-    ⚠ 不去掉的话训练里从没见过的值会被照常打分；靠近 -265.5 还会让焓值公式
-    除零或溢出成 500。
-    Args: reading。
-    """
+    """提取机组读数并剔除超出可信区间的温度值。Args: reading。"""
     return {
         metric: value
         for metric, value in _numeric_input(reading).items()

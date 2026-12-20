@@ -1,7 +1,4 @@
-/**
- * @fileoverview 模型装载的一整条链：解析地址、带进度拉取、挂进场景、报缺失节点，
- * 以及快速切模型时的竞态处理。宿主只负责在装好之后摆放与建层。
- */
+/** @fileoverview 三维模型装载流程管理，涵盖地址解析、进度上报、场景挂载与请求取消。 */
 import type { Object3D } from 'three'
 import { ref, shallowRef, type Ref, type ShallowRef } from 'vue'
 
@@ -29,9 +26,9 @@ export type {
   TwinModelLoadOptions,
 } from './modelLoadTypes'
 
-const FULL_PERCENT = 100
+const FULL_PERCENT = 100 // 完成加载时的百分比
 
-/** 装载过程里的可变状态；提出来是为了让下面几支不必挤在一个函数里。 */
+/** 模型装载过程内部状态集合。 */
 interface LoadState {
   status: Ref<TwinModelStatus>
   progressPercent: Ref<number>
@@ -43,7 +40,11 @@ interface LoadState {
   abort: AbortController | null
 }
 
-/** 把模型与索引清干净，状态回到空态。 */
+/**
+ * 清理当前模型及索引并恢复为空态。
+ * @param state 装载内部状态
+ * @param options 装载回调依赖
+ */
 function clearModel(state: LoadState, options: TwinModelLoadOptions): void {
   if (state.root !== null) options.onBeforeClear()
   const core = options.core()
@@ -58,7 +59,12 @@ function clearModel(state: LoadState, options: TwinModelLoadOptions): void {
   state.status.value = 'empty'
 }
 
-/** 把模型挂进场景，建索引并报出配了却找不到的节点名。 */
+/**
+ * 将已加载模型挂载到场景并构建节点索引与缺失报告。
+ * @param state 装载内部状态
+ * @param options 装载回调依赖
+ * @param asset 已加载模型资产
+ */
 function mountModel(
   state: LoadState,
   options: TwinModelLoadOptions,
@@ -79,14 +85,21 @@ function mountModel(
 }
 
 /**
- * 素材引用 → 地址；空引用给 null（还没挑模型），解析不出来给空串。
- * ⚠ 两者要分开：前者是空态，后者是配错了要报出来的错。
+ * 将素材引用解析为模型访问地址，未配置时返回空。
+ * @param asset 模型素材引用
+ * @param variant 模型规格变体
  */
 function urlOf(asset: string, variant: ModelVariant): string | null {
   return asset === '' ? null : resolveTwinModelUrl(asset, variant)
 }
 
-/** 进度只认当前这一次装载的序号，晚到的那次不许改百分比。 */
+/**
+ * 按当前装载序号更新下载进度百分比。
+ * @param state 装载内部状态
+ * @param seq 当前请求序号
+ * @param loaded 已加载字节数
+ * @param total 总字节数
+ */
 function reportProgress(
   state: LoadState,
   seq: number,
@@ -100,7 +113,10 @@ function reportProgress(
       : Math.min(99, Math.round((loaded / total) * FULL_PERCENT))
 }
 
-/** 让在途的那次作废；⚠ 先递序号再中止，晚一步回来的那次靠序号才认得出自己已废。 */
+/**
+ * 取消在途装载请求并清空模型引用。
+ * @param state 装载内部状态
+ */
 function abortLoad(state: LoadState): void {
   state.seq += 1
   state.abort?.abort()
@@ -109,7 +125,12 @@ function abortLoad(state: LoadState): void {
   state.index.value = EMPTY_NODE_INDEX
 }
 
-/** 打成错误态并清掉模型。 */
+/**
+ * 清空模型并将装载状态置为错误。
+ * @param state 装载内部状态
+ * @param options 装载回调依赖
+ * @param message 错误说明文案
+ */
 function failWith(
   state: LoadState,
   options: TwinModelLoadOptions,
@@ -120,6 +141,12 @@ function failWith(
   state.errorMessage.value = message
 }
 
+/**
+ * 发起一次模型加载任务并处理超时、取消与挂载。
+ * @param state 装载内部状态
+ * @param options 装载回调依赖
+ * @param fail 错误状态更新函数
+ */
 async function load(
   state: LoadState,
   options: TwinModelLoadOptions,
@@ -146,7 +173,6 @@ async function load(
       signal: controller.signal,
       onProgress: (loaded, total) => reportProgress(state, mine, loaded, total),
     })
-    // ⚠ 慢的那次后返回时要连同它的 GPU 资源一起丢掉：只 return 是一次纯泄漏
     if (mine !== state.seq) return disposeSceneGraph(asset.root)
     mountModel(state, options, asset)
   } catch (error) {
@@ -158,8 +184,8 @@ async function load(
 }
 
 /**
- * 装上模型装载链。
- * @param options 场景核心、素材引用、部件清单与装好后的回调
+ * 创建模型装载状态机与控制接口。
+ * @param options 场景核心、素材引用、部件列表与回调配置
  */
 export function useTwinModelLoad(options: TwinModelLoadOptions): TwinModelLoad {
   const state: LoadState = {
@@ -172,8 +198,13 @@ export function useTwinModelLoad(options: TwinModelLoadOptions): TwinModelLoad {
     seq: 0,
     abort: null,
   }
+  /**
+   * 标记当前装载失败并记录错误信息。
+   * @param message 错误说明文案
+   */
   const fail = (message: string): void => failWith(state, options, message)
 
+  /** 跳过并取消当前模型加载，清理已有模型。 */
   function skip(): void {
     clearModel(state, options)
     abortLoad(state)

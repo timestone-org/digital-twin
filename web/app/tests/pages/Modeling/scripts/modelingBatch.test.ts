@@ -1,4 +1,4 @@
-/** @fileoverview 批量写入逐项汇总，未知结果及停止不会提交后续项。 */
+/** @fileoverview 验证建模批量写入的逐项汇总、错误分类与停止控制行为。 */
 import { describe, expect, it, vi } from 'vitest'
 import { BizError, TransportError } from '@/api/client'
 import {
@@ -9,11 +9,13 @@ import {
 } from '@/pages/Modeling/scripts/modelingBatch'
 import type { ModelingBatchContext } from '@/pages/Modeling/scripts/modelingBatch'
 
+// 批量操作测试行夹具
 const rows = [
   { id: 'a', name: '甲' },
   { id: 'b', name: '乙' },
   { id: 'c', name: '丙' },
 ]
+// 批量操作默认上下文夹具
 const context: ModelingBatchContext = {
   confirm: () => Promise.resolve(true),
   isActive: () => true,
@@ -21,7 +23,9 @@ const context: ModelingBatchContext = {
   read: (load) => load(new AbortController().signal),
 }
 
+/** 验证建模批量写入的执行、分类统计与中止语义。 */
 describe('建模批量写入', () => {
+  /** 验证确定的业务拒绝仅记录当前项失败而不中断其余项。 */
   it('已确认的业务拒绝不会丢失成功项，也不会阻止其余项', async () => {
     const action = vi.fn((row: { id: string }) => {
       if (row.id === 'b') throw new BizError(41414, '仍被引用', 409, 'trace')
@@ -55,6 +59,7 @@ describe('建模批量写入', () => {
     expect(onOutcome).toHaveBeenCalledTimes(3)
   })
 
+  /** 验证写入结果无法确认时保留已成功项并停止后续提交。 */
   it.each([
     new TransportError(0, '响应未收到'),
     new BizError(50000, '服务异常', 500, 'trace'),
@@ -94,6 +99,7 @@ describe('建模批量写入', () => {
     expect(report.outcomes[2]?.message).toContain('未提交')
   })
 
+  /** 验证被跳过条件命中的项不发起动作并计入跳过。 */
   it('不适用的项明确跳过且不发请求', async () => {
     const action = vi.fn(async () => {})
     const report = await executeModelingBatch({
@@ -116,6 +122,7 @@ describe('建模批量写入', () => {
     expect(action).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证运行中止后仅终止后续项，已成功项维持成功结果。 */
   it('停止只终止后续提交，已收到成功响应的项仍报告成功', async () => {
     let isActive = true
     const action = vi.fn(() => {
@@ -133,6 +140,7 @@ describe('建模批量写入', () => {
     expect(action).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证取消信号触发的停止计为未提交跳过项。 */
   it('读取被取消属于未提交，不伪报成功或未知写入', async () => {
     const report = await executeModelingBatch({
       rows: rows.slice(0, 1),
@@ -148,6 +156,7 @@ describe('建模批量写入', () => {
     expect(report).toMatchObject({ succeeded: 0, skipped: 1, unknown: 0 })
   })
 
+  /** 验证确定性 HTTP 拒绝状态仅影响当前项且不中断批次。 */
   it.each([400, 401, 403, 404, 409, 422, 429])(
     '已确定的HTTP %s拒绝仅影响当前项',
     async (status) => {
@@ -173,6 +182,7 @@ describe('建模批量写入', () => {
     },
   )
 
+  /** 验证本地预检抛出的拒绝或跳过保留原因并继续执行后续项。 */
   it.each([
     {
       error: new ModelingBatchRejected('所选周期不合法'),
@@ -216,6 +226,7 @@ describe('建模批量写入', () => {
     },
   )
 
+  /** 验证空批次不发起任何动作或回调。 */
   it('空批次没有请求或伪进度', async () => {
     const action = vi.fn(async () => {})
     const onOutcome = vi.fn()
@@ -237,6 +248,7 @@ describe('建模批量写入', () => {
     expect(onOutcome).not.toHaveBeenCalled()
   })
 
+  /** 验证执行前已中止时全部项标为跳过且不调用预检与动作。 */
   it('执行前已停止时逐项标为未提交，不运行预检或动作', async () => {
     const action = vi.fn(async () => {})
     const skip = vi.fn(() => null)
@@ -257,6 +269,7 @@ describe('建模批量写入', () => {
     expect(skip).not.toHaveBeenCalled()
   })
 
+  /** 验证提交前活跃检查失败时不调用写入动作。 */
   it('最终提交检查停止时不调用动作', async () => {
     const action = vi.fn(async () => {})
     const report = await executeModelingBatch({

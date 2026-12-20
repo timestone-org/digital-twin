@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview `type: 'report-template'` 的控件：从报告模板目录中按编码选择模板，
- * 目录拉取失败或无查看权限时降级为手动输入模板编码，保证已存配置可读可改。
- */
+/** @fileoverview 报告模板配置控件，支持从目录选择模板编码，目录不可用时支持手动输入。 */
 import type { DtSelectOption } from '@dt/contracts'
 import { readText } from '@dt/modules'
 import { DtInput, DtNotice, DtSelect } from '@dt/ui'
@@ -15,6 +12,7 @@ import type { ConfigControlEmits, ConfigControlProps } from './controlProps'
 const props = defineProps<ConfigControlProps>()
 const emit = defineEmits<ConfigControlEmits>()
 
+// 全部模板占位选项
 const ALL_OPTION: DtSelectOption = {
   value: '',
   label: '全部模板（跨模板取最新成功报告）',
@@ -41,10 +39,15 @@ const options = computed<DtSelectOption[]>(() => {
   return listed
 })
 
+/**
+ * 提交选定或输入的报告模板编码。
+ * @param raw 模板编码文本
+ */
 function write(raw: string): void {
   emit('update', raw.trim(), false)
 }
 
+/** 加载可选报告模板目录。 */
 function load(): void {
   loading.value = true
   failed.value = false

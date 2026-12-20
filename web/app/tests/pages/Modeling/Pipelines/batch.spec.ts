@@ -23,10 +23,15 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   RouterLink: { template: '<a><slot /></a>' },
 }))
-const STAMP = '2026-11-04T00:00:00Z'
+const STAMP = '2026-11-04T00:00:00Z' // 测试用例固定时间戳
 const permissions = ref<string[]>([])
 const wrappers: VueWrapper[] = []
 const ask = vi.fn().mockResolvedValue(true)
+/**
+ * 构造测试用工作流摘要对象。
+ * @param id 工作流标识
+ * @param code 工作流编码
+ */
 function pipeline(id: string, code = id): ModelingPipelineSummary {
   return {
     id,
@@ -40,6 +45,11 @@ function pipeline(id: string, code = id): ModelingPipelineSummary {
     updated_at: STAMP,
   }
 }
+/**
+ * 构造测试用定时训练配置对象。
+ * @param id 工作流标识
+ * @param changes 需要覆盖的定时配置字段
+ */
 function schedule(
   id: string,
   changes: Partial<ModelingSchedule> = {},
@@ -58,6 +68,7 @@ function schedule(
     ...changes,
   }
 }
+/** 挂载工作流列表页面并登记待清理实例。 */
 function open() {
   const wrapper = mount(PipelinesPage, {
     global: { stubs: { Teleport: true } },
@@ -65,14 +76,27 @@ function open() {
   wrappers.push(wrapper)
   return wrapper
 }
+/**
+ * 按显示文案查找页面中的按钮。
+ * @param wrapper 组件测试包装器
+ * @param text 按钮显示文案
+ */
 function button(wrapper: VueWrapper, text: string) {
   const target = wrapper.findAll('button').find((item) => item.text() === text)
   if (!target) throw new Error(`缺少按钮：${text}`)
   return target
 }
+/**
+ * 勾选当前页全选复选框。
+ * @param wrapper 组件测试包装器
+ */
 async function chooseAll(wrapper: VueWrapper): Promise<void> {
   await wrapper.get('input[aria-label="选择本页"]').setValue(true)
 }
+/**
+ * 选中本页全部工作流并打开批量开启定时训练弹窗。
+ * @param wrapper 组件测试包装器
+ */
 async function openSchedule(wrapper: VueWrapper): Promise<void> {
   await chooseAll(wrapper)
   await button(wrapper, '批量开启定时训练').trigger('click')
@@ -152,6 +176,7 @@ afterEach(() => {
   ui.useToast().clear()
   vi.restoreAllMocks()
 })
+/** 验证单项删除等待回执时锁定本页选择与批量写入操作。 */
 it('单项删除等待回执时锁住本页选择与批量写入', async () => {
   let finish: (() => void) | undefined
   vi.mocked(modeling.deleteModelingPipeline).mockImplementationOnce(
@@ -182,6 +207,7 @@ it('单项删除等待回执时锁住本页选择与批量写入', async () => {
     await flushPromises()
   }
 })
+/** 验证只读账号隐藏选择入口，且仅训练权限不包含批量删除。 */
 it('只读账号没有选择；训练权限不授予工作流删除', async () => {
   permissions.value = [PERMISSION_CODES.modelingView]
   const wrapper = open()
@@ -200,6 +226,7 @@ it('只读账号没有选择；训练权限不授予工作流删除', async () =
     wrapper.findAll('button').some((item) => item.text() === '批量删除工作流'),
   ).toBe(false)
 })
+/** 验证选择范围限于当前页，提交查询或翻页清选而草稿与视图切换保留。 */
 it('选择限当前后端页，提交关键词清选而草稿与表卡切换保留', async () => {
   const wrapper = open()
   await flushPromises()
@@ -236,6 +263,7 @@ it('选择限当前后端页，提交关键词清选而草稿与表卡切换保�
   expect(modeling.startModelingRun).toHaveBeenCalledOnce()
   expect(modeling.startModelingRun).toHaveBeenCalledWith('p1')
 })
+/** 验证批量提交训练仅确认一次且提示仅表示请求已提交。 */
 it('批量提交训练只确认一次，成功表示提交且不启用自动发布', async () => {
   const wrapper = open()
   await flushPromises()
@@ -253,6 +281,7 @@ it('批量提交训练只确认一次，成功表示提交且不启用自动发�
   expect(modeling.startModelingRun).toHaveBeenNthCalledWith(2, 'p2')
   expect(modeling.listModelingPipelines).toHaveBeenCalledTimes(2)
 })
+/** 验证批量删除仅确认一次，取消确认时不发起删除请求。 */
 it('批量删除只确认一次，取消确认不提交', async () => {
   ask.mockResolvedValueOnce(false)
   const wrapper = open()
@@ -269,6 +298,7 @@ it('批量删除只确认一次，取消确认不提交', async () => {
     expect.objectContaining({ danger: true }),
   )
 })
+/** 验证开启定时弹窗作为唯一确认，默认保留已有规则并补齐未配置项。 */
 it('显式开启弹窗是唯一确认，默认保留已有规则并填补未配置项', async () => {
   const wrapper = open()
   await flushPromises()
@@ -293,6 +323,7 @@ it('显式开启弹窗是唯一确认，默认保留已有规则并填补未配�
     false,
   )
 })
+/** 验证选择统一策略后按新周期保存各项并保留各自修订号。 */
 it('明确统一策略后才按新周期保存每项，仍携带各自修订号', async () => {
   const wrapper = open()
   await flushPromises()
@@ -316,6 +347,7 @@ it('明确统一策略后才按新周期保存每项，仍携带各自修订号'
     expected_revision: 0,
   })
 })
+/** 验证无发布权限时拒绝恢复已有自动发布项并继续处理其余项。 */
 it('无发布权时拒绝恢复已有自动发布项，不强清且继续非自动发布项', async () => {
   permissions.value = [
     PERMISSION_CODES.modelingView,
@@ -335,6 +367,7 @@ it('无发布权时拒绝恢复已有自动发布项，不强清且继续非自�
   })
   expect(wrapper.text()).toContain('需要模型发布权限')
 })
+/** 验证关闭定时保留原周期与自动发布，并在被拒绝时不改配置重试。 */
 it('关闭定时保留原周期及自动发布，服务端拒绝后不自动更改配置重试', async () => {
   permissions.value = [
     PERMISSION_CODES.modelingView,
@@ -372,6 +405,7 @@ it('关闭定时保留原周期及自动发布，服务端拒绝后不自动更�
   })
   expect(wrapper.text()).toContain('自动发布需要发布权限')
 })
+/** 验证读取定时配置未完成时卸载页面会取消读取且不发起写入。 */
 it('GET未返回时卸载会取消读取且不提交定时写入', async () => {
   let complete: ((value: ModelingSchedule) => void) | undefined
   let signal: AbortSignal | undefined
@@ -401,6 +435,10 @@ it('GET未返回时卸载会取消读取且不提交定时写入', async () => {
   expect(workflow.getModelingSchedule).toHaveBeenCalledOnce()
 })
 
+/**
+ * 触发一次返回回执丢失错误的批量训练操作。
+ * @param wrapper 组件测试包装器
+ */
 async function unknownTraining(wrapper: VueWrapper): Promise<void> {
   vi.mocked(modeling.startModelingRun).mockRejectedValueOnce(
     new TransportError(0, '提交回执丢失'),
@@ -411,6 +449,7 @@ async function unknownTraining(wrapper: VueWrapper): Promise<void> {
   await flushPromises()
 }
 
+/** 验证批量结果未知后禁用单项写操作与新建导入并保持读取导航可用。 */
 it('批量结果未知后禁用单项写菜单与新建导入，读取导航仍可用', async () => {
   const wrapper = open()
   await unknownTraining(wrapper)
@@ -438,6 +477,7 @@ it('批量结果未知后禁用单项写菜单与新建导入，读取导航仍�
   expect(button(wrapper, '打开工作流').attributes('disabled')).toBeUndefined()
 })
 
+/** 验证批量结果未知后忽略迟到的单项写事件且不发起写请求。 */
 it('结果未知后即使接收到迟到的单项事件也不打开写面或发请求', async () => {
   const wrapper = open()
   await unknownTraining(wrapper)
@@ -470,6 +510,7 @@ it('结果未知后即使接收到迟到的单项事件也不打开写面或发�
   expect(update).not.toHaveBeenCalled()
 })
 
+/** 验证取消批量确认后仍可正常打开单项写入口。 */
 it('取消批量确认不会阻断单项写入口', async () => {
   ask.mockResolvedValueOnce(false)
   const wrapper = open()

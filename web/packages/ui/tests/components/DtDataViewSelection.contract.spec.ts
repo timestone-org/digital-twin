@@ -10,6 +10,11 @@ const rows = [{ id: 'a', name: '<img src=x onerror=alert(1)>' }]
 const columns: DtDataColumn[] = [{ key: 'name', label: '名称', card: 'title' }]
 const wrappers: { unmount: () => void }[] = []
 
+/**
+ * 挂载带选择配置的数据视图组件。
+ * @param selection 选择状态与行为配置
+ * @param custom 是否启用自定义卡片插槽
+ */
 function render(
   selection: DtDataViewSelection<(typeof rows)[number]>,
   custom = false,
@@ -32,6 +37,7 @@ afterEach(() => {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount()
 })
 
+/** 验证自定义卡片勾选不会触发卡片链接或事件冒泡。 */
 it('自定义卡片也能选择，勾选不会触发卡片链接', async () => {
   const wrapper = render({ selectedIds: [], rowLabel: (row) => row.name }, true)
   const link = wrapper.get('.custom-card')
@@ -56,6 +62,7 @@ it('自定义卡片也能选择，勾选不会触发卡片链接', async () => {
   ).toBe(`选择 ${rows[0]?.name}`)
 })
 
+/** 验证全选文案与原生复选框可读名称保持一致。 */
 it('全选文案与原生复选框的可访问名称一致', async () => {
   const table = render({
     selectedIds: [],
@@ -72,6 +79,7 @@ it('全选文案与原生复选框的可访问名称一致', async () => {
   expect(table.text()).toContain('选择当前筛选结果')
 })
 
+/** 验证禁用或加载状态下行与全选复选框不发出选择更新。 */
 it.each([{ disabled: true }, { loading: true }])(
   '禁用状态%o下行和全选都不产生更新',
   async (state) => {
@@ -88,6 +96,7 @@ it.each([{ disabled: true }, { loading: true }])(
   },
 )
 
+/** 验证复选框保留键盘焦点、空格默认行为与变更更新。 */
 it('保留键盘焦点与空格默认行为，原生change更新受控选择', async () => {
   const wrapper = render({ selectedIds: [] })
   const input = wrapper.get<HTMLInputElement>('input[aria-label="选择 a"]')

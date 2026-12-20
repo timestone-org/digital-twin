@@ -1,4 +1,4 @@
-"""HTTP 采集配置与点位寻址的静态校验，现场连接仍归 collector。"""
+"""校验 HTTP 采集数据源配置与点位寻址语法。"""
 
 from collectwire import READ_MODE_POLL
 from collectwire.http import (
@@ -11,16 +11,16 @@ from platform_server.apps.collect.errors import PointInvalid, SourceInvalid
 from platform_server.apps.collect.models import CollectSource
 from platform_server.apps.collect.services.credentials import CredentialCipher
 
-MIN_HTTP_POLL_INTERVAL_MS = 1000
-MIN_HEADER_CHARACTER = 32
-MAX_HEADER_CHARACTER = 126
+MIN_HTTP_POLL_INTERVAL_MS = 1000  # 最小轮询间隔（毫秒）
+MIN_HEADER_CHARACTER = 32  # 请求头凭据允许的最小字符码位
+MAX_HEADER_CHARACTER = 126  # 请求头凭据允许的最大字符码位
 
 
 def validate_http_source(
     source: CollectSource,
     cipher: CredentialCipher,
 ) -> None:
-    """验证 HTTP 数据源保存后的完整配置。Args: source, cipher。"""
+    """校验 HTTP 数据源的完整配置。Args: source, cipher。"""
     if source.protocol != "http":
         return
     if (
@@ -43,6 +43,10 @@ def _validate_credentials(
     cipher: CredentialCipher,
     options: HttpOptions,
 ) -> None:
+    """校验 HTTP 认证方式对应的账号与凭据要求。
+
+    Args: source, cipher, options。
+    """
     if options.auth_type == "none":
         if source.username is not None or source.credential_enc is not None:
             raise SourceInvalid("HTTP 匿名认证不能配置账号或凭据")
@@ -72,7 +76,10 @@ def validate_http_address(
     *,
     field: str,
 ) -> None:
-    """验证 HTTP 点位的 JSON Pointer 语法。Args: protocol, address, field。"""
+    """校验 HTTP 点位的 JSON Pointer 地址语法。
+
+    Args: protocol, address, field。
+    """
     if protocol != "http":
         return
     try:

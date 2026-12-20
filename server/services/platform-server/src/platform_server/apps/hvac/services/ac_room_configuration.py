@@ -66,6 +66,7 @@ class RoomConfiguration:
     )
 
     def snapshot(self) -> dict[str, object]:
+        """将当前房间配置序列化为快照字典。"""
         return RoomConfigurationSnapshot(
             units=[_unit_snapshot(bound) for bound in self.units],
             members=list(self.members),
@@ -75,6 +76,7 @@ class RoomConfiguration:
         ).model_dump(mode="json")
 
     def fingerprint(self) -> str:
+        """计算当前房间配置快照的稳定指纹。"""
         encoded = json.dumps(
             self.snapshot(), sort_keys=True, separators=(",", ":")
         )
@@ -82,6 +84,7 @@ class RoomConfiguration:
 
 
 def _limits(bands: Mapping[str, MetricBand]) -> list[MetricLimitIn]:
+    """将指标上下限映射转换为排序后的输入列表。Args: bands。"""
     return [
         MetricLimitIn(
             metric=metric,
@@ -93,10 +96,12 @@ def _limits(bands: Mapping[str, MetricBand]) -> list[MetricLimitIn]:
 
 
 def _decimal(value: Decimal | None) -> Decimal | None:
+    """将数值量化为两位小数，空值保持不变。Args: value。"""
     return value.quantize(Decimal("0.01")) if value is not None else None
 
 
 def _unit_snapshot(bound: BoundUnit) -> BoundUnitSnapshot:
+    """将已绑定机组配置转换为可持久化快照模型。Args: bound。"""
     unit = bound.unit
     period = unit.winter_period
     winter = (
@@ -194,7 +199,7 @@ def model_matches_configuration(
         return False
 
 
-_LEGACY_UNASSESSED_VERSION = 3
+_LEGACY_UNASSESSED_VERSION = 3  # 支持旧事件投影的最低逻辑版本
 
 
 def legacy_startup_assessment(
@@ -267,6 +272,7 @@ def _group_units(
 ) -> tuple[
     dict[uuid.UUID, dict[str, uuid.UUID]], dict[uuid.UUID, list[BoundUnit]]
 ]:
+    """按房间归并机组标识映射与已绑定计算配置。Args: units, limits。"""
     members: dict[uuid.UUID, dict[str, uuid.UUID]] = {}
     bound: dict[uuid.UUID, list[BoundUnit]] = {}
     for unit, source in units.values():
@@ -302,9 +308,10 @@ async def load_configurations(
     rules: ExtractionRules,
     should_lock_units: bool = False,
 ) -> dict[uuid.UUID, RoomConfiguration]:
-    """批量建立房间配置，查询次数与房间数无关。
+    """批量构建指定房间集合的配置对象。
 
-    Args: session, room_ids, timezone, rules。"""
+    Args: session, room_ids, timezone, rules, should_lock_units。
+    """
     members, bound = await _room_data(
         session, room_ids, should_lock_units=should_lock_units
     )
@@ -329,9 +336,10 @@ async def load_configuration(
     rules: ExtractionRules,
     should_lock_units: bool = False,
 ) -> RoomConfiguration:
-    """读取一个房间的完整计算配置。
+    """读取单个房间的完整计算配置。
 
-    Args: session, room_id, timezone, rules。"""
+    Args: session, room_id, timezone, rules, should_lock_units。
+    """
     found = await load_configurations(
         session,
         [room_id],

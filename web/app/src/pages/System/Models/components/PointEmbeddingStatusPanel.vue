@@ -26,6 +26,7 @@ const emit = defineEmits<{
   refresh: []
 }>()
 
+// 索引状态显示文案
 const STATUS_LABELS: Record<PointEmbeddingIndexState, string> = {
   ready: '向量已就绪',
   rebuilding: '向量生成中',
@@ -34,6 +35,7 @@ const STATUS_LABELS: Record<PointEmbeddingIndexState, string> = {
   unavailable: '暂不可用',
 }
 
+// 索引状态标签语义
 const STATUS_INTENTS: Record<
   PointEmbeddingIndexState,
   'success' | 'info' | 'warning' | 'neutral'
@@ -70,6 +72,10 @@ const canRetryFailed = computed(
     props.status.failed_points > 0,
 )
 
+/**
+ * 格式化向量模型名称与维数显示文本。
+ * @param model 模型信息
+ */
 function formatModel(model: PointEmbeddingModel | null): string {
   if (model === null) return '未记录'
   const head = [model.provider_name, model.model_name]

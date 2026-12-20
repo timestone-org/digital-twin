@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 漫游的逐段覆盖：某一段单独配飞行时长与到站停留，留空就用全局值。
- *
- * ⚠ 停留算在**刚飞完那一段**的尾巴上：想让镜头「到 B 之后多停 5 秒」，配的是
- * A → B 这一行，不是 B → C 那一行。行上直接把两站写出来就是为了不让人配错行。
+ * @fileoverview 漫游路径逐段时长配置组件，支持为单个航段覆盖飞行时长与到站停留时长。
  */
 import {
   buildRoamSegments,
@@ -24,8 +21,9 @@ import {
 const props = defineProps<{
   tour: TwinRoamTour
   cameras: readonly TwinCamera[]
-  /** 秒的上限，与全局时长同一套区间。 */
+  /** 飞行时长上限（秒）。 */
   maxFlySeconds: number
+  /** 到站停留时长上限（秒）。 */
   maxHoldSeconds: number
 }>()
 
@@ -42,13 +40,17 @@ const holdRange = computed(() => ({
   step: ROAM_SECONDS_STEP,
 }))
 
+/**
+ * 获取视点标识对应的显示名称。
+ * @param id 视点标识
+ */
 function nameOf(id: string): string {
   const camera = props.cameras.find((item) => item.id === id)
   if (camera === undefined) return id
   return camera.name === '' ? '未命名视点' : camera.name
 }
 
-/** 一行一段，循环时最后一行是「末站飞回首站」。 */
+/** 按漫游航段顺序生成的配置行列表。 */
 const rows = computed(() =>
   buildRoamSegments(props.cameras, props.tour).map((segment, index) => {
     const override = props.tour.segmentSettings[segment.fromId] ?? null
@@ -65,7 +67,11 @@ const rows = computed(() =>
 const flyHint = computed(() => `${roamSeconds(props.tour.segmentMs)} 秒`)
 const holdHint = computed(() => `${roamSeconds(props.tour.pauseMs)} 秒`)
 
-/** 写一段的覆盖；两项都空了就把这条覆盖整个删掉，免得留一堆空壳。 */
+/**
+ * 更新指定航段的覆盖配置，两项均为空时移除覆盖项。
+ * @param id 航段起点视点标识
+ * @param patch 需要合并的时长覆盖字段
+ */
 function writeOverride(id: string, patch: Partial<TwinRoamTourSegment>): void {
   const current = props.tour.segmentSettings[id] ?? {
     segmentMs: null,
@@ -79,10 +85,20 @@ function writeOverride(id: string, patch: Partial<TwinRoamTourSegment>): void {
   emit('update:tour', { ...props.tour, segmentSettings })
 }
 
+/**
+ * 更新指定航段的飞行时长覆盖值。
+ * @param id 航段起点视点标识
+ * @param seconds 飞行时长（秒），空值表示沿用全局设置
+ */
 function writeFly(id: string, seconds: number | undefined): void {
   writeOverride(id, { segmentMs: roamMsOrNull(seconds) })
 }
 
+/**
+ * 更新指定航段的到站停留时长覆盖值。
+ * @param id 航段起点视点标识
+ * @param seconds 停留时长（秒），空值表示沿用全局设置
+ */
 function writeHold(id: string, seconds: number | undefined): void {
   writeOverride(id, { pauseMs: roamMsOrNull(seconds) })
 }

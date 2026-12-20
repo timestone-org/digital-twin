@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 大纲置顶的「场景」区：模型与场景 / 视点切换 / 自动漫游三个单例
- * 入口，不可折叠；行尾 chevron-right 表示点开是右栏的配置页。
+ * @fileoverview 大纲置顶的场景配置入口列表，用于选中场景级单例配置项。
  */
 import { DtIcon } from '@dt/ui'
 
@@ -18,6 +17,10 @@ const emit = defineEmits<{
   select: [TwinSelection]
 }>()
 
+/**
+ * 判断指定配置项是否为当前选中项。
+ * @param selection 待比较的选中对象
+ */
 function isSelected(selection: TwinSelection): boolean {
   return isSameSelection(props.selection, selection)
 }

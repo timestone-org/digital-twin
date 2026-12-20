@@ -1,47 +1,29 @@
 /**
- * @fileoverview 锁住「孪生契约里的字段，渲染层真的读过」。
- *
- * ⚠ 契约加一个字段、编辑器加一个控件，两边都不会报错；只要渲染层没人读它，
- * 用户就得到一个配了永远不生效的开关——typecheck 与 lint 双双放行，界面上
- * 也没有任何迹象。这个文件是它们唯一的防线。
- *
- * 几处历史欠账正是这么来的：`isDefault` 的选择函数写好了却只有测试在用、
- * `showGroundGrid` 全仓只有一句「不看这个开关」的注释、`viewpoints` 整块零实现、
- * `billboard` 因为牌是 CSS2D 而画不出来（后来把牌换成 CSS3D 才补上）。
+ * @fileoverview 校验孪生配置契约中的所有字段均被渲染层消费或登记在明确豁免清单中。
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-// ⚠ 用 cwd 而不是 import.meta.url：happy-dom 环境下后者不是 file: URL
-const WEB_ROOT = process.cwd()
-const TYPES_FILE = join(WEB_ROOT, 'packages', 'twin-config', 'src', 'types.ts')
+const WEB_ROOT = process.cwd() // 前端工作区根目录
+const TYPES_FILE = join(WEB_ROOT, 'packages', 'twin-config', 'src', 'types.ts') // 孪生契约类型定义文件
 
-/** 渲染侧：运行态真正画东西、以及为它算数的纯逻辑。 */
+// 渲染侧源码目录列表
 const CONSUMER_DIRS = [
   join(WEB_ROOT, 'packages', 'three-core', 'src'),
   join(WEB_ROOT, 'packages', 'modules', 'src'),
   join(WEB_ROOT, 'packages', 'twin-config', 'src'),
 ]
 
-/** 契约与归一化本身不算消费：那只是把字段搬来搬去。 */
-const NOT_CONSUMERS = ['types.ts', 'normalize', 'constants.ts', 'index.ts']
+const NOT_CONSUMERS = ['types.ts', 'normalize', 'constants.ts', 'index.ts'] // 排除的非消费侧文件名特征
 
-/**
- * 只由编辑器消费、渲染层本来就不该读的字段。
- * ⚠ 往这里加之前先问一句「用户配了它，画面上会变吗」——会变就不是豁免，是缺陷。
- */
+// 仅由编辑器消费且无需渲染层读取的字段
 const EDITOR_ONLY = new Set([
-  // 大纲文件夹：编辑器左栏的纯展示分组，渲染层本就不该读
-  'folders',
-  // 文件夹的成员表，同上
-  'itemIds',
+  'folders', // 编辑器分组字段
+  'itemIds', // 编辑器分组成员字段
 ])
 
-/**
- * 渲染方式决定了实现不了、已经拍板留着的字段。
- * ⚠ 不是「以后再说」的清单：留在这里的每一条都要说清为什么画不出来。
- */
+// 已确认当前渲染方式不消费且留存原因的字段
 const KNOWN_DEAD = new Map<string, string>([
   [
     'originalMaterials',
@@ -54,6 +36,10 @@ const KNOWN_DEAD = new Map<string, string>([
   ],
 ])
 
+/**
+ * 递归收集指定目录下的消费侧源码文件路径。
+ * @param dir 待扫描的目录路径
+ */
 function sourcesIn(dir: string): string[] {
   const found: string[] = []
   for (const entry of readdirSync(dir)) {
@@ -70,18 +56,22 @@ function sourcesIn(dir: string): string[] {
   return found
 }
 
-/** 去掉注释：注释里提到一个字段名不等于读了它。 */
+/**
+ * 移除源码文本中的块注释与行注释。
+ * @param source 原始源码文本
+ */
 function stripComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '')
 }
 
+/** 汇总所有消费侧源码并移除注释后的文本。 */
 function consumerText(): string {
   return CONSUMER_DIRS.flatMap((dir) => sourcesIn(dir))
     .map((file) => stripComments(readFileSync(file, 'utf8')))
     .join('\n')
 }
 
-/** 从 types.ts 抽出每个 interface 的字段名。 */
+/** 提取契约类型文件中全部导出的接口字段名。 */
 function contractFields(): { iface: string; field: string }[] {
   const text = readFileSync(TYPES_FILE, 'utf8')
   const found: { iface: string; field: string }[] = []
@@ -96,20 +86,26 @@ function contractFields(): { iface: string; field: string }[] {
   return found
 }
 
-const HAYSTACK = consumerText()
-const FIELDS = contractFields()
+const HAYSTACK = consumerText() // 去注释后的消费侧源码汇总
+const FIELDS = contractFields() // 契约接口字段清单
 
+/**
+ * 判断字段名是否在消费侧源码中被实际读取。
+ * @param field 待检查的字段名
+ */
 function isRead(field: string): boolean {
-  // 认 `.field`、`field:`、解构与字符串键；比 grep 严一点，够挡住「只在注释里出现」
   return new RegExp(`[.'"\\[]${field}\\b|\\b${field}\\s*[,:}]`).test(HAYSTACK)
 }
 
+/** 校验孪生契约字段的消费覆盖率与豁免有效性。 */
 describe('孪生契约的字段都有人读', () => {
+  /** 确认字段提取逻辑有效且包含基准字段。 */
   it('抽得出字段来，别让正则悄悄失效', () => {
     expect(FIELDS.length).toBeGreaterThan(50)
     expect(FIELDS.map((item) => item.field)).toContain('showGroundGrid')
   })
 
+  /** 校验每个契约字段都被消费或登记在豁免清单中。 */
   it('每个字段要么被渲染层读过，要么在两张豁免清单里', () => {
     const dead = FIELDS.filter(
       (item) =>
@@ -121,7 +117,7 @@ describe('孪生契约的字段都有人读', () => {
     expect(dead).toEqual([])
   })
 
-  // 豁免清单本身也要守：字段删了却留着豁免，下一个同名字段就被静默放行
+  /** 校验豁免清单中不存在已从契约移除的陈旧字段。 */
   it('豁免清单里的字段都还在契约里', () => {
     const names = new Set(FIELDS.map((item) => item.field))
     const stale = [...EDITOR_ONLY, ...KNOWN_DEAD.keys()].filter(
@@ -131,6 +127,7 @@ describe('孪生契约的字段都有人读', () => {
     expect(stale).toEqual([])
   })
 
+  /** 校验未消费豁免字段均提供了原因说明。 */
   it('每条「画不出来」的豁免都写了原因', () => {
     for (const [field, reason] of KNOWN_DEAD) {
       expect(reason.length, `${field} 的豁免没写原因`).toBeGreaterThan(10)

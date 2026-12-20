@@ -20,6 +20,7 @@ from ai_assistant.apps.chat.skills.routing import compile_path, page_path
 
 
 def test_bundled_skills_use_standard_entrypoints() -> None:
+    """验证内置技能均使用标准目录名与入口文件格式。"""
     assert all(skill.directory.name == skill.name for skill in list_skills())
     assert all(
         (skill.directory / "SKILL.md")
@@ -30,6 +31,7 @@ def test_bundled_skills_use_standard_entrypoints() -> None:
 
 
 def test_page_label_is_volatile_context_not_system_instruction() -> None:
+    """验证页面标签作为动态上下文注入而非系统指令。"""
     messages = assemble(
         payload=AdvanceInput(
             surface_kind="twin-editor",
@@ -48,6 +50,10 @@ def _external(
     root: Path,
     frontmatter: str = "name: pump-guide\ndescription: 帮助理解水泵操作规程",
 ) -> Path:
+    """在指定目录下构造外部测试技能及其引用资源。
+
+    Args: root, frontmatter。
+    """
     directory = root / "pump-guide"
     directory.mkdir(parents=True)
     (directory / "SKILL.md").write_text(
@@ -64,6 +70,10 @@ def _external(
 def test_copying_a_standard_skill_only_requires_url_mapping(
     tmp_path: Path,
 ) -> None:
+    """验证接入标准外部技能仅需配置路由映射即可匹配。
+
+    Args: tmp_path。
+    """
     root = tmp_path / "skills"
     _external(
         root,
@@ -97,6 +107,7 @@ def test_copying_a_standard_skill_only_requires_url_mapping(
 
 
 def test_route_selection_uses_the_same_permission_scope_as_the_roster() -> None:
+    """验证路由技能筛选与技能清单采用一致的权限范围。"""
     skills = default_catalog().select(
         "twin-editor",
         "/dashboards/d/edit/twin/n",
@@ -127,6 +138,10 @@ def test_route_selection_uses_the_same_permission_scope_as_the_roster() -> None:
     ],
 )
 def test_invalid_page_paths_cannot_select_skills(path: str) -> None:
+    """验证非法页面路径无法解析且不会命中任何技能。
+
+    Args: path。
+    """
     assert page_path(path) is None
     assert default_catalog().select("twin-editor", path) == ()
 
@@ -136,11 +151,16 @@ def test_invalid_page_paths_cannot_select_skills(path: str) -> None:
     ["/pumps/**/bad", "/pumps/x*", "/pumps/:bad-name", "/pumps?token=a"],
 )
 def test_ambiguous_route_patterns_fail_configuration(pattern: str) -> None:
+    """验证含歧义或非法语法的路由模式在配置阶段报错。
+
+    Args: pattern。
+    """
     with pytest.raises(ValueError, match="路径"):
         compile_path(pattern)
 
 
 def test_page_snapshot_drops_query_fragment_and_extra_page_fields() -> None:
+    """验证页面快照会剥离查询参数、片段及多余字段。"""
     result = snapshot_of(
         {"page": {"path": "/ai/pumps/1?token=secret#private", "url": "secret"}},
         "水泵",
@@ -160,12 +180,20 @@ def test_page_snapshot_drops_query_fragment_and_extra_page_fields() -> None:
 def test_bad_skill_metadata_fails_at_catalog_load(
     tmp_path: Path, meta: str
 ) -> None:
+    """验证元数据不合规的技能在加载目录时即报错。
+
+    Args: tmp_path, meta。
+    """
     _external(tmp_path, meta)
     with pytest.raises(ValueError, match=r"元数据|技能名|描述|正文"):
         load_catalog(tmp_path)
 
 
 def test_unknown_mapped_skill_fails_at_catalog_load(tmp_path: Path) -> None:
+    """验证路由引用不存在的技能名时目录加载失败。
+
+    Args: tmp_path。
+    """
     routes = tmp_path / "routes.json"
     routes.write_text('{"routes":[{"paths":["/pumps"],"skills":["missing"]}]}')
     with pytest.raises(ValueError, match="不存在"):
@@ -175,6 +203,10 @@ def test_unknown_mapped_skill_fails_at_catalog_load(tmp_path: Path) -> None:
 async def test_resource_reads_have_a_continuation_and_stay_inside_the_skill(
     tmp_path: Path,
 ) -> None:
+    """验证技能资源支持续读且拒绝越界路径访问。
+
+    Args: tmp_path。
+    """
     _external(tmp_path)
     catalog = load_catalog(tmp_path)
     first = await resource_answer(
@@ -204,6 +236,10 @@ async def test_resource_reads_have_a_continuation_and_stay_inside_the_skill(
 async def test_a_resource_changed_to_an_external_symlink_is_refused(
     tmp_path: Path,
 ) -> None:
+    """验证指向技能目录外部符号链接的资源会被拒绝读取。
+
+    Args: tmp_path。
+    """
     directory = _external(tmp_path / "skills")
     catalog = load_catalog(tmp_path / "skills")
     resource = directory / "references" / "pump.md"
@@ -220,6 +256,10 @@ async def test_a_resource_changed_to_an_external_symlink_is_refused(
 def test_private_files_and_caches_are_not_skill_resources(
     tmp_path: Path,
 ) -> None:
+    """验证私有文件与缓存目录不会被收录为技能资源。
+
+    Args: tmp_path。
+    """
     directory = _external(tmp_path)
     (directory / ".env").write_text("FAKE=fixture")
     (directory / "__pycache__").mkdir()
@@ -240,6 +280,10 @@ def test_private_files_and_caches_are_not_skill_resources(
 def test_missing_or_oversized_entrypoints_fail_startup(
     tmp_path: Path, content: str
 ) -> None:
+    """验证入口文件缺失元数据、正文或超长时加载失败。
+
+    Args: tmp_path, content。
+    """
     directory = _external(tmp_path)
     (directory / "SKILL.md").write_text(content)
     with pytest.raises(ValueError, match=r"frontmatter|正文|超过"):
@@ -259,6 +303,10 @@ def test_missing_or_oversized_entrypoints_fail_startup(
 async def test_resource_boundary_errors_offer_a_correction(
     tmp_path: Path, arguments: dict[str, object]
 ) -> None:
+    """验证资源读取参数越界或类型错误时返回明确提示。
+
+    Args: tmp_path, arguments。
+    """
     _external(tmp_path)
     catalog = load_catalog(tmp_path)
     with pytest.raises(ValueError, match=r"必须|超出|path"):
@@ -271,6 +319,10 @@ async def test_resource_boundary_errors_offer_a_correction(
 async def test_large_resource_chunks_preserve_complete_lines_and_resume(
     tmp_path: Path,
 ) -> None:
+    """验证大资源分块读取时保持整行完整并给出续读行号。
+
+    Args: tmp_path。
+    """
     directory = _external(tmp_path)
     (directory / "references" / "pump.md").write_text(
         "一" * 7000 + "\n" + "二" * 7000
@@ -286,11 +338,19 @@ async def test_large_resource_chunks_preserve_complete_lines_and_resume(
 def test_missing_catalog_root_cannot_silently_drop_requested_skills(
     tmp_path: Path,
 ) -> None:
+    """验证技能根目录缺失时报错而非静默忽略。
+
+    Args: tmp_path。
+    """
     with pytest.raises(ValueError, match="目录不存在"):
         load_catalog(tmp_path / "missing")
 
 
 def test_skill_entrypoint_case_is_portable_to_linux(tmp_path: Path) -> None:
+    """验证入口文件名大小写不符合规范时加载失败。
+
+    Args: tmp_path。
+    """
     directory = _external(tmp_path)
     (directory / "SKILL.md").rename(directory / "skill.md")
     with pytest.raises(ValueError, match=r"SKILL\.md"):

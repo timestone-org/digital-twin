@@ -1,10 +1,4 @@
-/**
- * @fileoverview 另外二十个算子的公式：实参从讲解块与 config 代进去，代不进就说清。
- *
- * ⚠ 夹具照抄后端真跑出来的 payload（`tests/contract/
- * test_modeling_report_coverage.py` 那份最小输入），不是手编的形状：这几条式子
- * 的整个价值就是「能拿去核对」，与真块漂一位数就全白搭。
- */
+/** @fileoverview 验证数据预处理、特征工程与评估类算子公式的参数代入、提示说明与缺省回退行为。 */
 import { describe, expect, it } from 'vitest'
 
 import { formulaText } from '@/pages/Modeling/Canvas/scripts/formula'
@@ -13,10 +7,19 @@ import { formulasOf } from '@/pages/Modeling/Canvas/scripts/formulaCatalog'
 import type { ReportBlock } from '@/pages/Modeling/Canvas/scripts/reportBlocks'
 import { reportOf } from '@/pages/Modeling/Canvas/scripts/reportBlocks'
 
+/**
+ * 解析原始报告块列表。
+ * @param raw 原始报告块对象数组
+ */
 function blocksOf(raw: Record<string, unknown>[]): ReportBlock[] {
   return reportOf({ blocks: raw }).blocks
 }
 
+/**
+ * 构造包含报告块与配置的公式上下文。
+ * @param raw 原始报告块对象数组
+ * @param config 算子配置对象
+ */
 function contextOf(
   raw: Record<string, unknown>[],
   config: Record<string, unknown> = {},
@@ -24,20 +27,31 @@ function contextOf(
   return { blocks: blocksOf(raw), ports: [], config }
 }
 
-/** 一个算子的某一条公式。找不到就当场炸，不静默给一条别的。 */
+/**
+ * 查找指定算子的目标公式并在缺失时抛出错误。
+ * @param code 算子编码
+ * @param id 目标公式标识
+ * @param context 公式渲染上下文
+ */
 function pick(code: string, id: string, context: FormulaContext) {
   const found = formulasOf(code, context).find((spec) => spec.id === id)
   if (found === undefined) throw new Error(`${code} 少了 ${id} 这一条`)
   return found
 }
 
+/**
+ * 获取目标公式代入态的纯文本表示。
+ * @param code 算子编码
+ * @param id 目标公式标识
+ * @param context 公式渲染上下文
+ */
 function filledOf(code: string, id: string, context: FormulaContext): string {
   return formulaText(pick(code, id, context).filled ?? [])
 }
 
-const EMPTY: FormulaContext = { blocks: [], ports: [], config: {} }
+const EMPTY: FormulaContext = { blocks: [], ports: [], config: {} } // 空公式上下文
 
-// `standardize` 真实产出
+// 标准化算子示例统计块
 const SCALE_FITS = {
   kind: 'fits',
   zone: 'table',
@@ -58,7 +72,7 @@ const SCALE_FITS = {
   },
 }
 
-// `clip_outlier` 真实产出
+// 异常截断算子示例统计块
 const CLIP_FITS = {
   kind: 'fits',
   zone: 'table',
@@ -87,7 +101,7 @@ const CLIP_FITS = {
   },
 }
 
-// `fill_missing` 真实产出
+// 缺失值填充算子示例统计块
 const FILL_FITS = {
   kind: 'fits',
   zone: 'table',
@@ -108,7 +122,7 @@ const FILL_FITS = {
   },
 }
 
-// `pca` 真实产出
+// 主成分分析算子示例统计块
 const PCA_FITS = {
   kind: 'fits',
   zone: 'formula',
@@ -137,7 +151,7 @@ const PCA_FITS = {
   },
 }
 
-// `resample` 真实产出
+// 重采样算子示例时间轴块
 const RESAMPLE_AXIS = {
   kind: 'axis',
   zone: 'charts',
@@ -155,7 +169,7 @@ const RESAMPLE_AXIS = {
   },
 }
 
-// `ledger_source` 真实产出
+// 台账取数算子示例行数漏斗块
 const SOURCE_ROWS = {
   kind: 'rows',
   zone: 'step',
@@ -173,7 +187,7 @@ const SOURCE_ROWS = {
   },
 }
 
-// `one_hot` 真实产出
+// 独热编码算子示例命中分布块
 const ONE_HOT_HITS = {
   kind: 'breakdown',
   zone: 'charts',
@@ -191,7 +205,7 @@ const ONE_HOT_HITS = {
   },
 }
 
-// `select_feature` 真实产出
+// 特征筛选算子示例评分排行块
 const SELECT_RANK = {
   kind: 'breakdown',
   zone: 'charts',
@@ -211,7 +225,7 @@ const SELECT_RANK = {
   },
 }
 
-// `regression_metrics` 真实产出：MAPE 在真值有 0 的那种数据上是 null
+// 回归评估指标示例统计块
 const REGRESSION_METRICS = {
   kind: 'breakdown',
   zone: 'stats',
@@ -234,7 +248,7 @@ const REGRESSION_METRICS = {
   },
 }
 
-// `classification_metrics` 真实产出
+// 分类评估指标示例统计块
 const CLASSIFY_METRICS = {
   kind: 'breakdown',
   zone: 'stats',
@@ -252,7 +266,7 @@ const CLASSIFY_METRICS = {
   },
 }
 
-// `residual_analysis` 真实产出
+// 残差分析示例统计块
 const RESIDUAL_STATS = {
   kind: 'breakdown',
   zone: 'stats',
@@ -268,7 +282,7 @@ const RESIDUAL_STATS = {
   },
 }
 
-// `feature_importance` 真实产出
+// 置换特征重要性示例基线块
 const IMPORTANCE_BASE = {
   kind: 'breakdown',
   zone: 'stats',
@@ -283,7 +297,7 @@ const IMPORTANCE_BASE = {
   },
 }
 
-// `cross_validate` 真实产出：配置 4 折、前向链只实得 3 折
+// 交叉验证示例折数统计块
 const FOLD_ROWS = {
   kind: 'rows',
   zone: 'step',
@@ -302,7 +316,9 @@ const FOLD_ROWS = {
   },
 }
 
+/** 验证取数与时间对齐算子公式的参数代入与说明。 */
 describe('取数与对齐', () => {
+  /** 验证取数窗口公式代入行数上限、表编码与实取行数。 */
   it('取数上限从 config 代进去，实取行数从漏斗那一块来', () => {
     const context = contextOf([SOURCE_ROWS], {
       row_limit: 50000,
@@ -314,7 +330,7 @@ describe('取数与对齐', () => {
     expect(filledOf('ledger_source', 'window', context)).toContain('48')
   })
 
-  // ⚠ 触顶时丢的是更早那一批：方向指反了，用户会往错的一头缩时间范围
+  /** 验证取数说明指出超限时截断较早记录并在缺参时回退。 */
   it('取数那一条点破丢的是更早那一批', () => {
     const spec = pick('ledger_source', 'window', EMPTY)
 
@@ -322,6 +338,7 @@ describe('取数与对齐', () => {
     expect(spec.fallback).toContain('未记录该参数')
   })
 
+  /** 验证时间连接容差同时以毫秒和秒展示。 */
   it('容差同时印毫秒与秒，用户配的是毫秒、读的是秒', () => {
     const context = contextOf([], { tolerance_ms: 60000, how: 'left' })
 
@@ -329,6 +346,7 @@ describe('取数与对齐', () => {
     expect(filledOf('ledger_join', 'match', context)).toContain('60 秒')
   })
 
+  /** 验证左连接说明指出未匹配右表列保持为空。 */
   it('left 档说清配不上的右侧是空不是 0', () => {
     const spec = pick('ledger_join', 'match', contextOf([], { how: 'left' }))
 
@@ -336,7 +354,9 @@ describe('取数与对齐', () => {
   })
 })
 
+/** 验证预处理算子公式的参数代入与模式说明。 */
 describe('预处理那六个', () => {
+  /** 验证类型转换公式按错误处理策略展示对应提示。 */
   it('转坏的那一支按 on_error 说清是变空还是报错', () => {
     const coerce = pick(
       'cast_type',
@@ -353,6 +373,7 @@ describe('预处理那六个', () => {
     expect(error.notes.join('')).toContain('整个步骤将报错并停止')
   })
 
+  /** 验证按列删除缺失值时展示列条件与比例上限。 */
   it.each(['col', 'column'])(
     '按列处理缺失值时显示列删除条件与空值率上限（%s）',
     (axis) => {
@@ -366,7 +387,7 @@ describe('预处理那六个', () => {
     },
   )
 
-  // ⚠ 丢行档没有可代的实参：拿丢列档那个阈值顶上去，读的人会以为行也按它丢
+  /** 验证按行删除缺失值时不展示列空值率阈值。 */
   it('丢行档不摆阈值，两档的式子不是同一条', () => {
     const rows = pick('drop_missing', 'drop', contextOf([], { axis: 'row' }))
 
@@ -374,19 +395,21 @@ describe('预处理那六个', () => {
     expect(rows.title).toBe('缺失值处理 · 行删除条件')
   })
 
+  /** 验证过滤条件公式代入列名、比较符与阈值。 */
   it('过滤条件把列名、比较号与值三样都代进去', () => {
     const context = contextOf([], { column: '温度', op: 'gte', value: 24 })
 
     expect(filledOf('filter_rows', 'keep', context)).toContain('温度 >= 24')
   })
 
-  // ⚠ 比较档把空值当 0 去比是这一步最容易记反的一条
+  /** 验证比较过滤模式说明空值不按零参与比较。 */
   it('比较档点破空值一律丢弃，不当 0 参与比较', () => {
     const spec = pick('filter_rows', 'keep', contextOf([], { op: 'gte' }))
 
     expect(spec.notes.join('')).toContain('空值不按零参与比较')
   })
 
+  /** 验证判空过滤模式不生成比较式也不附带非空比较提示。 */
   it('is_blank 档不摆比较式，也不说空值被丢', () => {
     const spec = pick('filter_rows', 'keep', contextOf([], { op: 'is_blank' }))
 
@@ -394,8 +417,7 @@ describe('预处理那六个', () => {
     expect(spec.notes.join('')).not.toContain('空值不按零参与比较')
   })
 
-  // ⚠ 时区偏移界面拿不到，只能从 axis 块里取：按 UTC 切一天在东八区会整体偏
-  // 8 小时，而每个数看着都完全正常
+  /** 验证重采样公式从时间轴统计块代入桶宽与时区偏移。 */
   it('桶宽与时区偏移都从时间轴那一块代进去', () => {
     const context = contextOf([RESAMPLE_AXIS], { agg: 'avg' })
 
@@ -403,12 +425,14 @@ describe('预处理那六个', () => {
     expect(filledOf('resample', 'bucket', context)).toContain('UTC+8')
   })
 
+  /** 验证缺少时间轴统计块时回退提示摘要缺失。 */
   it('没有时间轴块时说清是块里没有，不是参数没配', () => {
     const spec = pick('resample', 'bucket', EMPTY)
 
     expect(spec.fallback).toContain('摘要缺少相应统计信息')
   })
 
+  /** 验证缺失值填充公式代入列名与统计值并说明拟合范围。 */
   it('填充值按列代进去，且点破它只在训练行上学', () => {
     const context = contextOf([FILL_FITS], { strategy: 'mean' })
 
@@ -419,7 +443,7 @@ describe('预处理那六个', () => {
     )
   })
 
-  // ⚠ 这是全模块第一处能把公式代上真参数的地方：μ、σ、k 与算出来的两端都要在
+  /** 验证标准差定界公式代入均值、标准差、系数与上下界。 */
   it('定界那一条把 μ、σ、k 与 [lo, hi] 四样都代进去', () => {
     const context = contextOf([CLIP_FITS], { method: 'zscore', threshold: 3 })
     const text = filledOf('clip_outlier', 'bound', context)
@@ -430,12 +454,14 @@ describe('预处理那六个', () => {
     expect(text).toContain('[16.2979, 31.5771]')
   })
 
+  /** 验证异常定界公式默认处于展开状态。 */
   it('定界那一条默认张开：它就是这一步的结论', () => {
     const context = contextOf([CLIP_FITS], { method: 'zscore' })
 
     expect(pick('clip_outlier', 'bound', context).isOpen).toBe(true)
   })
 
+  /** 验证四分位距定界模式使用 IQR 符号公式。 */
   it('iqr 档换成四分位那一套，不是 μ 与 σ', () => {
     const spec = pick('clip_outlier', 'bound', contextOf([], { method: 'iqr' }))
 
@@ -444,7 +470,9 @@ describe('预处理那六个', () => {
   })
 })
 
+/** 验证特征工程算子公式的参数代入与告警说明。 */
 describe('造特征那七个', () => {
+  /** 验证标准化公式代入均值与标准差形成分式。 */
   it('标准化把中心与跨度代成一条分式', () => {
     const context = contextOf([SCALE_FITS], { method: 'zscore' })
     const text = filledOf('standardize', 'scale', context)
@@ -453,7 +481,7 @@ describe('造特征那七个', () => {
     expect(text).toContain('2.5465')
   })
 
-  // ⚠ 除数是 0 的式子印出来比不印更糟
+  /** 验证尺度为零的常数列不生成除零代入式。 */
   it('跨度为 0 的那一列不画那条分式', () => {
     const flat = {
       ...SCALE_FITS,
@@ -466,12 +494,14 @@ describe('造特征那七个', () => {
     expect(pick('standardize', 'scale', contextOf([flat])).filled).toBeNull()
   })
 
+  /** 验证标准化说明包含全列均值可能不为零提示。 */
   it('标准化必带那条「均值不会正好是 0」的口径', () => {
     const spec = pick('standardize', 'scale', contextOf([SCALE_FITS]))
 
     expect(spec.notes.join('')).toContain('全列均值可能不为 0')
   })
 
+  /** 验证独热编码公式展示实际生成的类目列名。 */
   it('独热把真造出来的那几个列名摆出来', () => {
     const context = contextOf([ONE_HOT_HITS], { max_categories: 20 })
 
@@ -479,7 +509,7 @@ describe('造特征那七个', () => {
     expect(pick('one_hot', 'encode', context).notes.join('')).toContain('全零')
   })
 
-  // ⚠ 分数断层在哪比排名本身更能指导调参
+  /** 验证特征筛选公式并列展示入选末位与下一名得分。 */
   it('筛选把第 k 名与下一名的分并排代出来', () => {
     const context = contextOf([SELECT_RANK], { method: 'variance', top_k: 2 })
     const text = filledOf('select_feature', 'score', context)
@@ -488,6 +518,7 @@ describe('造特征那七个', () => {
     expect(text).toContain('下一名 = 6.4848')
   })
 
+  /** 验证方差筛选说明提醒关注列计量单位差异。 */
   it('方差档点破排名读的其实是「谁的单位大」', () => {
     const context = contextOf([SELECT_RANK], { method: 'variance' })
 
@@ -496,6 +527,7 @@ describe('造特征那七个', () => {
     )
   })
 
+  /** 验证相关性筛选切换为对应说明口径。 */
   it('相关档换成另一条式子，也不说量纲那句话', () => {
     const context = contextOf([SELECT_RANK], { method: 'correlation' })
 
@@ -504,7 +536,7 @@ describe('造特征那七个', () => {
     )
   })
 
-  // ⚠ 负权重拆成减号：连着写会印成「+ −0.32」
+  /** 验证主成分公式代入权重与中心点并将负权重转为减号。 */
   it('主成分把权重与中心点代进去，负权重走减号', () => {
     const text = filledOf('pca', 'component', contextOf([PCA_FITS]))
 
@@ -513,12 +545,14 @@ describe('造特征那七个', () => {
     expect(text).not.toContain('+ -')
   })
 
+  /** 验证主成分载荷项被截断时提示剩余项数。 */
   it('载荷项被截断时挂一句还剩几项，不是悄悄少一项', () => {
     expect(filledOf('pca', 'component', contextOf([PCA_FITS]))).toContain(
       '还有 1 项',
     )
   })
 
+  /** 验证时间特征公式代入时区偏移并附带时区风险提示。 */
   it('时间特征把时区偏移代成 UTC+8，并说破口径差一个时区的后果', () => {
     const axis = {
       kind: 'axis',
@@ -536,6 +570,7 @@ describe('造特征那七个', () => {
     )
   })
 
+  /** 验证滞后特征公式对阶数去重排序并说明实际列数。 */
   it('滞后档去重排序，并说清配了几档实际只造得出几列', () => {
     const context = contextOf([], { lags: [1, 1, 3] })
     const text = filledOf('lag_feature', 'shift', context)
@@ -544,7 +579,7 @@ describe('造特征那七个', () => {
     expect(text).toContain('配了 3 档')
   })
 
-  // ⚠ 这三条各说一件会让人读错的事：行序不是时刻、空不是 0、这一步上不了线
+  /** 验证滞后特征说明完整保留行序、不补零与不可部署提示。 */
   it('滞后档三条告警一条不少', () => {
     const spec = pick('lag_feature', 'shift', contextOf([], { lags: [1] }))
 
@@ -553,6 +588,7 @@ describe('造特征那七个', () => {
     expect(spec.notes.join('')).toContain('模型无法部署')
   })
 
+  /** 验证滚动特征公式将窗口长度换算为当前行与前序行数。 */
   it('滚动档把窗口代成「当前行 + 前几行」', () => {
     const context = contextOf([], { window: 3, stats: ['mean'] })
 
@@ -561,7 +597,7 @@ describe('造特征那七个', () => {
     )
   })
 
-  // ⚠ 分母逐行不同：缺失多的那一段上「近 3 期均值」可能只是一个点的值
+  /** 验证滚动特征说明提示有效样本数可能随行变化。 */
   it('滚动档点破分母是逐行不同的 m_i', () => {
     const context = contextOf([], { window: 3 })
 
@@ -571,7 +607,9 @@ describe('造特征那七个', () => {
   })
 })
 
+/** 验证评估与交叉验证算子公式的展示与展开策略。 */
 describe('评估那五个', () => {
+  /** 验证决定系数有值时正确代入且默认折叠。 */
   it('R² 有数时代进去，且不默认张开', () => {
     const context = contextOf([REGRESSION_METRICS])
 
@@ -579,7 +617,7 @@ describe('评估那五个', () => {
     expect(pick('regression_metrics', 'r2', context).isOpen).toBe(false)
   })
 
-  // ⚠ 算不出来的时候才是最需要读这条公式的时候：它回答「为什么是无定义」
+  /** 验证决定系数不可定义时自动展开并解释原因。 */
   it('R² 算不出来时那一条自动张开并说清分母为什么是 0', () => {
     const spec = pick('regression_metrics', 'r2', EMPTY)
 
@@ -587,6 +625,7 @@ describe('评估那五个', () => {
     expect(spec.fallback).toContain('分母为 0')
   })
 
+  /** 验证 MAPE 缺失时自动展开并说明零值样本剔除规则。 */
   it('MAPE 缺席时那一条张开，并说清哪些行进不了分母', () => {
     const noMape = {
       ...REGRESSION_METRICS,
@@ -604,6 +643,7 @@ describe('评估那五个', () => {
     expect(formulaText(spec.filled ?? [])).toContain('RMSE = 0.5')
   })
 
+  /** 验证误差指标同时代入三项值并说明单位口径。 */
   it('三个误差指标都在，且点破它们带着量纲', () => {
     const spec = pick(
       'regression_metrics',
@@ -615,6 +655,7 @@ describe('评估那五个', () => {
     expect(spec.notes.join('')).toContain('与目标列的单位相同')
   })
 
+  /** 验证分类精确率与召回率有值时正确代入且默认折叠。 */
   it('精确率与召回率有数时代进去', () => {
     const context = contextOf([CLASSIFY_METRICS], { positive_label: 1 })
     const text = filledOf('classification_metrics', 'confusion', context)
@@ -626,7 +667,7 @@ describe('评估那五个', () => {
     )
   })
 
-  // ⚠ 两种分母为 0 要分得开：一次都没判成正类 vs 正类一次都没出现过
+  /** 验证分类指标缺失时展开并区分两种零分母情形。 */
   it('精确率算不出来时张开，并把两种分母为 0 分开讲', () => {
     const spec = pick('classification_metrics', 'confusion', EMPTY)
 
@@ -635,6 +676,7 @@ describe('评估那五个', () => {
     expect(spec.fallback).toContain('没有实际正类样本')
   })
 
+  /** 验证残差统计公式代入离散度并说明无偏估计口径。 */
   it('残差统计把偏均值与离散度代进去，并点破总体口径', () => {
     const context = contextOf([RESIDUAL_STATS])
 
@@ -644,6 +686,7 @@ describe('评估那五个', () => {
     ).toContain('n−1')
   })
 
+  /** 验证置换重要性公式代入基线评分与重复次数。 */
   it('置换重要性把基线分与重复次数代进去', () => {
     const context = contextOf([IMPORTANCE_BASE], { repeats: 5 })
     const text = filledOf('feature_importance', 'permutation', context)
@@ -652,7 +695,7 @@ describe('评估那五个', () => {
     expect(text).toContain('R = 5')
   })
 
-  // ⚠ 结合基准评分解读：同一个 0.12 在 R²=0.9 与 R²=0.2 上差了五倍
+  /** 验证置换重要性说明提醒结合基准评分与噪声解读。 */
   it('置换重要性必带那条「结合基准评分解读」', () => {
     const spec = pick('feature_importance', 'permutation', EMPTY)
 
@@ -660,6 +703,7 @@ describe('评估那五个', () => {
     expect(spec.notes.join('')).toContain('噪声')
   })
 
+  /** 验证前向链交叉验证并列展示配置折数与实得折数。 */
   it('前向链把配置折数与实得折数并排代出来', () => {
     const context = contextOf([FOLD_ROWS], {
       folds: 4,
@@ -672,7 +716,7 @@ describe('评估那五个', () => {
     expect(text).toContain('整折丢弃')
   })
 
-  // ⚠ K 折在时序数据上会拿未来训过去，那句告警只在这一档出现
+  /** 验证 K 折交叉验证展示时序泄漏风险提示。 */
   it('K 折那一档换成另一句告警', () => {
     const context = contextOf([FOLD_ROWS], { folds: 4, method: 'kfold' })
 
@@ -684,6 +728,7 @@ describe('评估那五个', () => {
     ).not.toContain('实际评估轮数比配置折数少')
   })
 
+  /** 验证缺少实得折数记录时回退并提示摘要缺失。 */
   it('漏斗里没有实得折数那一级时代不进，也不编一个出来', () => {
     const bare = { ...FOLD_ROWS, payload: { funnel: [], by_column: [] } }
     const spec = pick(
@@ -697,7 +742,9 @@ describe('评估那五个', () => {
   })
 })
 
+/** 验证各算子公式在参数缺失或异常时的退化行为。 */
 describe('退化分支：读不出来就不编', () => {
+  /** 验证最小最大缩放模式输出对应符号公式与代入式。 */
   it('minmax 档换成另一条分式，符号里没有 σ', () => {
     const minmax = {
       ...SCALE_FITS,
@@ -717,6 +764,7 @@ describe('退化分支：读不出来就不编', () => {
     expect(formulaText(spec.filled ?? [])).toContain('(温度 - 20) / (8.4)')
   })
 
+  /** 验证四分位距定界模式代入四分位数与上下界。 */
   it('iqr 档代的是 Q1 与 Q3，不是 μ 与 σ', () => {
     const iqr = {
       ...CLIP_FITS,
@@ -750,7 +798,7 @@ describe('退化分支：读不出来就不编', () => {
     expect(text).toContain('[14.45, 33.25]')
   })
 
-  // ⚠ 两端算不出来时整条不画：印一半的界比不印更容易被当成真界
+  /** 验证定界参数不完整时不生成代入式。 */
   it('定界参数缺一样就整条不代，不印半条界', () => {
     const half = {
       ...CLIP_FITS,
@@ -763,6 +811,7 @@ describe('退化分支：读不出来就不编', () => {
     expect(pick('clip_outlier', 'bound', contextOf([half])).filled).toBeNull()
   })
 
+  /** 验证无列统计数据时填充公式回退并提示摘要缺失。 */
   it('一列都没有的 fits 块当成没有这一块', () => {
     const bare = { ...FILL_FITS, payload: { method: 'mean', by_column: [] } }
     const spec = pick('fill_missing', 'fill', contextOf([bare]))
@@ -771,12 +820,14 @@ describe('退化分支：读不出来就不编', () => {
     expect(spec.fallback).toContain('摘要缺少相应统计信息')
   })
 
+  /** 验证无类目命中记录时独热编码不生成代入式。 */
   it('类目一个都没数出来时不摆列名', () => {
     const bare = { ...ONE_HOT_HITS, payload: { label: '命中行数', items: [] } }
 
     expect(pick('one_hot', 'encode', contextOf([bare])).filled).toBeNull()
   })
 
+  /** 验证无入选特征时特征筛选不生成分界代入式。 */
   it('排行里一列都没留下时代不进那条切割线', () => {
     const none = {
       ...SELECT_RANK,
@@ -789,6 +840,7 @@ describe('退化分支：读不出来就不编', () => {
     expect(pick('select_feature', 'score', contextOf([none])).filled).toBeNull()
   })
 
+  /** 验证全部特征入选时说明后方无剔除列。 */
   it('全都留下来时那条线明说后面没有别的列了', () => {
     const all = {
       ...SELECT_RANK,
@@ -803,6 +855,7 @@ describe('退化分支：读不出来就不编', () => {
     )
   })
 
+  /** 验证主成分载荷缺少权重时不生成代入式。 */
   it('主成分那一项缺权重时整项跳过，不补 0', () => {
     const broken = {
       ...PCA_FITS,
@@ -820,6 +873,7 @@ describe('退化分支：读不出来就不编', () => {
     expect(pick('pca', 'component', contextOf([broken])).filled).toBeNull()
   })
 
+  /** 验证主成分载荷结构非法时不生成代入式。 */
   it('主成分的 terms 不是数组时当代不进', () => {
     const broken = {
       ...PCA_FITS,
@@ -832,6 +886,7 @@ describe('退化分支：读不出来就不编', () => {
     expect(pick('pca', 'component', contextOf([broken])).filled).toBeNull()
   })
 
+  /** 验证未配置时间分量时仍正确展示时区偏移。 */
   it('时间特征没配 parts 时不编一串档位出来', () => {
     const axis = {
       kind: 'axis',
@@ -847,18 +902,21 @@ describe('退化分支：读不出来就不编', () => {
     expect(formulaText(spec.filled ?? [])).toContain('UTC-5')
   })
 
+  /** 验证缺少滞后阶数配置时回退并提示参数未记录。 */
   it('没配滞后档时代不进，说的是参数没记下', () => {
     const spec = pick('lag_feature', 'shift', EMPTY)
 
     expect(spec.fallback).toContain('未记录该参数')
   })
 
+  /** 验证滞后阶数无重复时不输出去重提示。 */
   it('滞后档没有重复时不多说一句「配了几档」', () => {
     expect(
       filledOf('lag_feature', 'shift', contextOf([], { lags: [1, 3] })),
     ).not.toContain('配了')
   })
 
+  /** 验证缺少窗口大小时说明文本使用符号表示。 */
   it('没配窗口时那句「前几行」写成符号，不写成 NaN', () => {
     const spec = pick('rolling_feature', 'window', EMPTY)
 
@@ -866,6 +924,7 @@ describe('退化分支：读不出来就不编', () => {
     expect(spec.notes.join('')).not.toContain('NaN')
   })
 
+  /** 验证未配置正类标签时分类公式仍提供符号态与图例。 */
   it('分类那条在没配正类时也画得出符号态', () => {
     const spec = pick(
       'classification_metrics',
@@ -876,6 +935,7 @@ describe('退化分支：读不出来就不编', () => {
     expect(spec.legend.some((one) => one.symbol === 'TP')).toBe(true)
   })
 
+  /** 验证残差统计项不全时不生成代入式。 */
   it('残差统计缺一个数就整条不代', () => {
     const half = {
       ...RESIDUAL_STATS,
@@ -890,6 +950,7 @@ describe('退化分支：读不出来就不编', () => {
     ).toBeNull()
   })
 
+  /** 验证缺少重复次数时置换重要性仅代入基线分。 */
   it('置换重要性没配重复次数时只代基线分', () => {
     const text = filledOf(
       'feature_importance',

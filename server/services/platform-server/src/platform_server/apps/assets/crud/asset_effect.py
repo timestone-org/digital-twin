@@ -1,4 +1,4 @@
-"""模型特效表的数据访问函数。事务边界由 service 层持有。"""
+"""提供模型特效记录的数据访问（不提交事务）。"""
 
 import uuid
 from collections.abc import Sequence
@@ -13,7 +13,7 @@ from platform_server.apps.assets.models.asset_effect import AssetModelEffect
 
 @dataclass(frozen=True)
 class ModelEffectWrite:
-    """新建模型特效行所需的已校验数据。"""
+    """新建模型特效记录所需的字段集合。"""
 
     effect_id: uuid.UUID
     asset_id: uuid.UUID
@@ -28,7 +28,7 @@ class ModelEffectWrite:
 
 @dataclass(frozen=True)
 class ModelEffectPatch:
-    """局部更新模型特效行所需的字段，None 表示保持原值。"""
+    """局部更新模型特效记录所需的字段集合，None 表示保持原值。"""
 
     name: str | None = None
     description: str | None = None
@@ -63,7 +63,7 @@ async def get_for_asset(
     *,
     should_lock: bool = False,
 ) -> AssetModelEffect | None:
-    """按模型 id 与特效 id 读取单行；跨素材访问返回 None。
+    """按模型 ID 与特效 ID 读取单条记录，可选加行锁。
 
     Args: session, asset_id, effect_id, should_lock。
     """
@@ -79,7 +79,7 @@ async def get_for_asset(
 async def insert(
     session: AsyncSession, data: ModelEffectWrite
 ) -> AssetModelEffect:
-    """写入一行模型特效并 flush 取回数据库默认时间戳。
+    """新增模型特效记录并返回刷新后的对象。
 
     Args: session, data。
     """
@@ -104,7 +104,7 @@ async def insert(
 async def apply_patch(
     session: AsyncSession, row: AssetModelEffect, patch: ModelEffectPatch
 ) -> AssetModelEffect:
-    """就地更新模型特效行并 flush。
+    """局部更新模型特效记录并返回刷新后的对象。
 
     Args: session, row, patch。
     """
@@ -154,7 +154,7 @@ async def count_for_asset(session: AsyncSession, asset_id: uuid.UUID) -> int:
 async def count_for_assets(
     session: AsyncSession, asset_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, int]:
-    """按模型素材 id 批量统计关联的特效数量，避免列表接口 N+1 查询。
+    """按模型素材 ID 批量统计关联的特效数量。
 
     Args: session, asset_ids。
     """

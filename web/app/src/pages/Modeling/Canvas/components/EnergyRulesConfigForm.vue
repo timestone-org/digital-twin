@@ -55,15 +55,30 @@ watch(status, (value) => emit('status', value), { immediate: true })
 watch(kind, () => {
   statuses.value = {}
 })
+/**
+ * 更新指定配置分组的校验与草稿状态。
+ * @param key 配置分组键名
+ * @param value 最新的校验与草稿状态
+ */
 function setStatus(key: string, value: ConfigStatus): void {
   if (JSON.stringify(statuses.value[key]) === JSON.stringify(value)) return
   statuses.value = { ...statuses.value, [key]: value }
 }
+/**
+ * 切换能源规则类型。
+ * @param _key 变更字段键名
+ * @param value 目标规则类型
+ */
 function changeKind(_key: string, value: unknown): void {
-  // 换类型时清列映射由上层合在同一次写入里做，撤销一步就整个回去
   if (props.isReadonly || status.value.hasDraft) return
   emit('change', 'kind', value)
 }
+/**
+ * 更新指定分组下的单个配置项。
+ * @param group 配置分组键名
+ * @param key 分组内字段键名
+ * @param value 新的字段取值
+ */
 function changeNested(group: string, key: string, value: unknown): void {
   if (!props.isReadonly)
     emit('change', group, { ...recordOf(props.config[group]), [key]: value })

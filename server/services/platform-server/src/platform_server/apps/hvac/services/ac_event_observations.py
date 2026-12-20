@@ -1,4 +1,4 @@
-"""开机批次原始事件与审计事实；此层不筛行。"""
+"""提供开机批次原始事件观测数据与审计事实的读取能力。"""
 
 import json
 import uuid
@@ -31,6 +31,8 @@ from platform_server.apps.hvac.startup_assessment import cold_start_assessment
 
 @dataclass(frozen=True)
 class EventFacts:
+    """单条开机事件的审计事实记录。"""
+
     event_id: str
     batch_id: str
     room_id: str
@@ -49,6 +51,8 @@ class EventFacts:
 
 @dataclass(frozen=True)
 class EventBatch:
+    """开机批次的完整观测数据与审计事实集合。"""
+
     batch: AcStartupBatch
     configuration: RoomConfiguration
     observations: list[tuple[StartConditions, float | None]]
@@ -56,6 +60,7 @@ class EventBatch:
 
 
 def _start(row: AcStartupEpisode) -> StartConditions:
+    """从开机事件记录构造开机工况对象。Args: row。"""
     return StartConditions(
         row.started_at, tuple(row.running_set), row.idle_minutes, row.readings
     )
@@ -67,7 +72,10 @@ async def read_event_batch(
     batch_id: uuid.UUID | None,
     timezone: str,
 ) -> EventBatch:
-    """读取全批事件。Args: session, room, batch_id, timezone。"""
+    """读取指定批次的全量事件观测与审计事实。
+
+    Args: session, room, batch_id, timezone。
+    """
     batch = await resolve_training_batch(session, room, batch_id)
     config = await load_configuration(
         session, room, timezone=timezone, rules=ExtractionRules()
@@ -116,6 +124,10 @@ def _facts(
     is_assessed: bool,
     is_consistent: bool,
 ) -> EventFacts:
+    """将开机事件记录及判定结果封装为审计事实。
+
+    Args: row, reason, is_assessed, is_consistent。
+    """
     return EventFacts(
         str(row.id),
         str(row.batch_id),

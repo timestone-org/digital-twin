@@ -1,10 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview 导入的第一步：选一份导出的 JSON。
- *
- * ⚠ 单独一步而不是直接弹导入确认框：确认框要摆出包里的名字、尺寸与节点数，
- * 没有包的时候它只能渲染一个空壳，而空壳看起来就像「导入功能坏了」。
- */
+/** @fileoverview 大屏导入流程中的导出文件选择弹窗。 */
+
 import { DtButton, DtFilePicker, DtModal, DtNotice } from '@dt/ui'
 
 defineProps<{ open: boolean }>()
@@ -14,6 +10,10 @@ const emit = defineEmits<{
   pick: [file: File]
 }>()
 
+/**
+ * 处理用户选中的导出文件。
+ * @param files 选中的文件列表
+ */
 function onSelect(files: File[]): void {
   const file = files[0]
   if (file !== undefined) emit('pick', file)

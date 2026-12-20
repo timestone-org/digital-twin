@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 对话中的只读实时卡片。 */
+/** @fileoverview 对话中的只读实时数值卡片。 */
 import { computed, ref, toRef } from 'vue'
 import { DtButton, DtCard, DtNotice } from '@dt/ui'
 import type { LivePoint } from '@/features/knowledgeChat/liveTools'
@@ -197,7 +197,6 @@ const status = computed(() => {
   padding-block: 0.375rem;
 }
 
-/* 读数文字使用 --accent-on-surface，深浅全部主题下均过 WCAG AA */
 .chat-live-point__value {
   flex: 1;
   min-width: 0;

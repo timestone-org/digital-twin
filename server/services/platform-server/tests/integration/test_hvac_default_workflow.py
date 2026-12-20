@@ -15,6 +15,7 @@ pytestmark = pytest.mark.requires_postgres
 async def test_legacy_graph_must_be_replaced_before_training(
     app_context: AppContext,
 ) -> None:
+    """验证旧内置工作流图在训练前必须被替换并拒绝启动。Args: app_context。"""
     room = await seed_room(app_context.session)
     graph = _configured_graph("hvac_startup_default", room.room_id)
     pipeline = await create_pipeline(

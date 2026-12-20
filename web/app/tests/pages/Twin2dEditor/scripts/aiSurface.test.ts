@@ -1,15 +1,4 @@
-/**
- * @fileoverview 契约：助手在 2D 孪生编辑器上能做的那七件事。
- *
- * ⚠ 数组绑定的行号是**文档序**，实体本身不在 fieldKey 里露面。所以读绑定要把每一行
- * 喂的那个实体一起给出去、照抄要按**槽位**对而不是按行号——按行号硬抄的结果是每一条
- * 绑定都有值、却全接错了对象，而界面上看不出来。
- * ⚠ 画布选中是**多选**：只给一个的话，用户说「把我选的这几个接上」时模型只动得了
- * 其中一个。并行的样式编辑焦点不是画布选中，不许混进来。
- * ⚠ 这一页**不给截图**：2D 舞台是 SVG/DOM，那条链路只在大屏与 3D 替身上验过。
- * 摆一个没验过的工具出来就是每次调都失败，而模型看得见它、每轮都要先撞一次墙。
- * ⚠ 保存失败（含 409）必须抛：静默吞掉会让模型接着往下绑，而每一条都存不进去。
- */
+/** @fileoverview 2D 孪生编辑器助手工作面工具契约测试。 */
 import type {
   AssistantToolCall,
   BindingPayload,
@@ -29,7 +18,7 @@ import type { Twin2dSurfaceDeps } from '@/pages/Twin2dEditor/scripts/aiSurface'
 import { createTwin2dSelection } from '@/pages/Twin2dEditor/scripts/editorSelection'
 import type { Twin2dEditorSelection } from '@/pages/Twin2dEditor/scripts/editorSelection'
 
-/** 两个同款水箱加一条连线：同款才对得上槽位，连线用来验「对不上就跳过」。 */
+// 含两个同款水箱与一条连线的基准画布配置
 const CONFIG: Twin2dConfig = normalizeTwin2dConfig({
   canvas: { width: 800, height: 600, grid: 20 },
   nodes: [
@@ -40,9 +29,9 @@ const CONFIG: Twin2dConfig = normalizeTwin2dConfig({
 })
 
 /**
- * 某个实体在某个槽上的第一行。
- * ⚠ 从行表里查而不是把 fieldKey 写死：行号由文档序算出来，写死的话样式换一个槽
- * 这一份用例就只是在验一个不存在的行。
+ * 查找指定实体在指定槽位下的第一条绑定行。
+ * @param entityId 实体 ID
+ * @param slotKey 槽位键
  */
 function rowOf(entityId: string, slotKey: string): Twin2dBindingRow {
   const found = twin2dRowsOfEntity(CONFIG, entityId).find(
@@ -54,31 +43,46 @@ function rowOf(entityId: string, slotKey: string): Twin2dBindingRow {
   return found
 }
 
-/** 1 号水箱的第一条读数行，与 2 号水箱上喂同一个槽位的那一行。 */
-const SOURCE = rowOf('n1', 'nodeValues')
+const SOURCE = rowOf('n1', 'nodeValues') // 源节点的首条读数绑定行
+// 目标节点上与源行槽位匹配的绑定行
 const TARGET = twin2dRowsOfEntity(CONFIG, 'n2').find(
   (row) => row.entitySlot === SOURCE.entitySlot,
 )
 
+/**
+ * 构造助手工具调用请求对象。
+ * @param name 工具名称
+ * @param args 调用参数
+ */
 function call(name: string, args: Record<string, unknown>): AssistantToolCall {
   return { call_id: 'c1', name, arguments: args }
 }
 
+/**
+ * 构造 OPC UA 点位绑定载荷。
+ * @param fieldKey 绑定字段键
+ * @param nodeKey 数据源点位键
+ */
 function point(fieldKey: string, nodeKey: string): BindingPayload {
   return { ...createBinding('n1', fieldKey), sourceKind: 'opcua', nodeKey }
 }
 
+/** 测试夹具可选初始化参数。 */
 interface SetupOptions {
   bindings?: BindingPayload[]
-  /** 画布上选中的那一批；不给就是一个都没选。 */
+  /** 画布上选中的实体 ID 列表。 */
   picked?: readonly string[]
   isSaved?: boolean
   message?: string | null
   samples?: Readonly<Record<string, PointSample>>
-  /** 还没读出来的那一档：给 null。 */
+  /** 初始画布配置；传 null 表示未加载完成。 */
   config?: Twin2dConfig | null
 }
 
+/**
+ * 创建助手工作面测试夹具与操作桩。
+ * @param options 夹具初始化选项
+ */
 function setup(options: SetupOptions = {}) {
   const bindings = [...(options.bindings ?? [])]
   const write = vi.fn<(binding: BindingPayload) => void>()
@@ -119,6 +123,12 @@ function setup(options: SetupOptions = {}) {
   }
 }
 
+/**
+ * 执行指定工具并返回结果记录。
+ * @param surface 工作面实例
+ * @param name 工具名称
+ * @param args 工具参数
+ */
 async function run(
   surface: ReturnType<typeof setup>['surface'],
   name: string,
@@ -127,20 +137,23 @@ async function run(
   return (await surface.run(call(name, args))) as Record<string, unknown>
 }
 
+/** 验证编辑器工作面暴露的工具清单与身份。 */
 describe('这一页摆出来的工具', () => {
-  // ⚠ 摆一个没验过的工具出来就是每次调都失败，而模型每轮都要先撞一次墙
+  /** 验证工具清单不包含截图工具。 */
   it('不给截图', () => {
     const { surface } = setup()
 
     expect(surface.tools).not.toContain('dashboard.capture')
   })
 
+  /** 验证工作面类型为 twin2d-editor。 */
   it('工作面认的是 twin2d-editor 这一档', () => {
     const { surface } = setup()
 
     expect(surface.kind).toBe('twin2d-editor')
   })
 
+  /** 验证调用截图工具会明确抛出未实现错误。 */
   it('调截图一律抛，不静默成功', async () => {
     const { surface } = setup()
 
@@ -150,7 +163,9 @@ describe('这一页摆出来的工具', () => {
   })
 })
 
+/** 验证读取画布摘要与选中状态的行为。 */
 describe('读画布', () => {
+  /** 验证返回画布尺寸及节点、连线数量。 */
   it('给出画布尺寸与各类实体的条数', async () => {
     const { surface } = setup()
 
@@ -166,6 +181,7 @@ describe('读画布', () => {
     })
   })
 
+  /** 验证配置未就绪时如实返回 is_ready 为 false。 */
   it('配置还没读出来时如实说', async () => {
     const { surface } = setup({ config: null })
 
@@ -174,7 +190,7 @@ describe('读画布', () => {
     expect(shot.is_ready).toBe(false)
   })
 
-  // ⚠ 只给一个的话，用户说「把我选的这几个接上」时模型只动得了其中一个
+  /** 验证多选时返回全部选中实体及对应名称。 */
   it('选了几个就给几个，名字是大纲上那一行的主名', async () => {
     const { surface } = setup({ picked: ['n1', 'n2'] })
 
@@ -185,10 +201,10 @@ describe('读画布', () => {
       { kind: 'node', id: 'n1', name: '1号水箱' },
       { kind: 'node', id: 'n2', name: '2号水箱' },
     ])
-    // 单选那一格留着：会话是跨版本的，删掉它老前端的快照连选中都读不出来
     expect(shot.selected_id).toBe('n2')
   })
 
+  /** 验证无选中时返回空列表与空单选值。 */
   it('一个都没选时是空表，不是编一个出来', async () => {
     const { surface } = setup()
 
@@ -199,8 +215,7 @@ describe('读画布', () => {
     expect(shot.selected_id).toBeNull()
   })
 
-  // ⚠ 样式编辑焦点与画布选中是两条并行的轴，混进来的话用户说「就动我选的这几个」
-  //   时会连一份样式一起改
+  /** 验证样式编辑焦点不会被视为画布选中。 */
   it('正在编样式不算画布选中', async () => {
     const { surface, selection } = setup()
     selection.focusStyle('styles', 'water-tank')
@@ -211,7 +226,9 @@ describe('读画布', () => {
   })
 })
 
+/** 验证读取绑定清单与筛选语义的行为。 */
 describe('读绑定', () => {
+  /** 验证按实体与槽位筛选仅返回目标读数槽。 */
   it('按2D实体及槽位筛选，只返回目标的真实读数槽', async () => {
     const { surface, write, save } = setup()
     const shot = await run(surface, 'dashboard.read_bindings', {
@@ -239,6 +256,7 @@ describe('读绑定', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
+  /** 验证每条绑定行包含所属实体名称与 ID。 */
   it('每一行都带着它喂的那个实体的名字', async () => {
     const { surface } = setup()
 
@@ -258,6 +276,7 @@ describe('读绑定', () => {
     expect(String(SOURCE.label)).toContain('1号水箱')
   })
 
+  /** 验证返回的槽位标题使用清单展示名。 */
   it('槽名是清单上那一个，不是槽键', async () => {
     const { surface } = setup()
 
@@ -270,7 +289,9 @@ describe('读绑定', () => {
   })
 })
 
+/** 验证写入绑定与入参校验行为。 */
 describe('写绑定', () => {
+  /** 验证合法写入会落到页面回调并回报实体名称。 */
   it('落到页面那一支上，并回报绑的是哪一行', async () => {
     const { surface, write } = setup()
 
@@ -287,8 +308,7 @@ describe('写绑定', () => {
     })
   })
 
-  // ⚠ 契约里 node_id 是必填的；收下一个别的节点却照样按本页动手，模型会拿这一次
-  //   的结果当另一块屏的证据
+  /** 验证指定非本页节点 ID 时拒绝写入。 */
   it('给的是别的节点时一律拒，不静默动本页', async () => {
     const { surface, write } = setup()
 
@@ -304,7 +324,7 @@ describe('写绑定', () => {
     expect(write).not.toHaveBeenCalled()
   })
 
-  // 写进去会多出一条谁都不喂的绑定，而它在界面上不显示
+  /** 验证未知槽位键会拒绝写入。 */
   it('认不出的槽键一律拒', async () => {
     const { surface, write } = setup()
 
@@ -320,7 +340,9 @@ describe('写绑定', () => {
   })
 })
 
+/** 验证移除绑定的行为。 */
 describe('解绑定', () => {
+  /** 验证可以移除已存在的绑定。 */
   it('解掉一条已经有的', async () => {
     const { surface, drop } = setup({
       bindings: [point(SOURCE.fieldKey, 'src-1:PT101')],
@@ -334,6 +356,7 @@ describe('解绑定', () => {
     expect(drop).toHaveBeenCalledWith(SOURCE.fieldKey)
   })
 
+  /** 验证移除不存在的绑定时会抛出错误。 */
   it('本来就没绑的那一条不许静默成功', async () => {
     const { surface, drop } = setup()
 
@@ -346,7 +369,9 @@ describe('解绑定', () => {
   })
 })
 
+/** 验证跨实体复制绑定的槽位匹配与写入行为。 */
 describe('照抄绑定', () => {
+  /** 验证同款节点间按槽位匹配并单批写入。 */
   it('两个同款节点之间按槽位对，行号差多少都不影响', async () => {
     const { surface, write, writeMany } = setup({
       bindings: [point(SOURCE.fieldKey, 'src-1:PT101')],
@@ -367,7 +392,6 @@ describe('照抄绑定', () => {
         is_overwrite: false,
       },
     ])
-    // ⚠ 整批一次写进去：助手的一步 = 用户的一次撤销
     expect(writeMany).toHaveBeenCalledTimes(1)
     expect(writeMany.mock.calls[0]?.[0]).toEqual([
       expect.objectContaining({
@@ -378,7 +402,7 @@ describe('照抄绑定', () => {
     expect(write).not.toHaveBeenCalled()
   })
 
-  // ⚠ 这是这套数组绑定最容易「每条都有值、全接错对象」的地方
+  /** 验证无法匹配的行计入 skipped 且不触发写入。 */
   it('对不上的行进 skipped，绝不退回按行号硬抄', async () => {
     const { surface, write, writeMany } = setup({
       bindings: [point(SOURCE.fieldKey, 'src-1:PT101')],
@@ -397,6 +421,7 @@ describe('照抄绑定', () => {
     expect(writeMany).not.toHaveBeenCalled()
   })
 
+  /** 验证 dry_run 模式返回复制计划但不执行写入。 */
   it('只看不动手时一条都不写', async () => {
     const { surface, write, writeMany } = setup({
       bindings: [point(SOURCE.fieldKey, 'src-1:PT101')],
@@ -414,6 +439,7 @@ describe('照抄绑定', () => {
     expect(writeMany).not.toHaveBeenCalled()
   })
 
+  /** 验证目标实体不存在时抛出错误。 */
   it('认不出的实体一律抛，不交一份空计划', async () => {
     const { surface } = setup()
 
@@ -427,6 +453,7 @@ describe('照抄绑定', () => {
     ).rejects.toThrow(/没有可绑的行/)
   })
 
+  /** 验证未知对齐方式会明确报错。 */
   it('对齐方式认不出时直说，不默默当成按名字', async () => {
     const { surface } = setup()
 
@@ -442,7 +469,9 @@ describe('照抄绑定', () => {
   })
 })
 
+/** 验证读取实时点位读数与状态归类的行为。 */
 describe('读实时读数', () => {
+  /** 验证空节点参数回退读取当前孪生。 */
   it.each([null, '', '   '])('空节点 %s 读取当前孪生', async (nodeId) => {
     const { surface } = setup()
     const result = await run(surface, 'dashboard.read_values', {
@@ -451,6 +480,7 @@ describe('读实时读数', () => {
     })
     expect(result.returned).toBe(2)
   })
+  /** 验证有快照样本时回报数值与 has_value 状态。 */
   it('走的是画中画那一份快照缓存，取到什么报什么', async () => {
     const { surface } = setup({
       bindings: [point(SOURCE.fieldKey, 'src-1:PT101')],
@@ -475,8 +505,7 @@ describe('读实时读数', () => {
     })
   })
 
-  // ⚠ 与 `Twin2dLiveState` 同一套说法：订上了没来第一帧几乎总是绑定还没保存，
-  //   合成「取不到」那一档的话，模型会去把一条好好的绑定改掉
+  /** 验证已绑定但尚无首帧时状态为 waiting。 */
   it('订上了还没来第一帧是 waiting，不是取不到', async () => {
     const { surface } = setup({
       bindings: [point(SOURCE.fieldKey, 'src-1:PT101')],
@@ -488,6 +517,7 @@ describe('读实时读数', () => {
     expect(items[0]?.status).toBe('waiting')
   })
 
+  /** 验证未配置来源时准确统计 unbound_count。 */
   it('一条来源都没配时数得出来', async () => {
     const { surface } = setup()
 
@@ -496,6 +526,7 @@ describe('读实时读数', () => {
     expect(report.unbound_count).toBe((report.items as unknown[]).length)
   })
 
+  /** 验证请求非本页节点 ID 时拒绝读取。 */
   it('别的节点一律拒，不拿本段的读数冒充', async () => {
     const { surface } = setup()
 
@@ -505,7 +536,9 @@ describe('读实时读数', () => {
   })
 })
 
+/** 验证保存配置工具的成功与失败契约。 */
 describe('落库', () => {
+  /** 验证保存成功时返回保存后的版本号。 */
   it('保存成功回落库后的行版本', async () => {
     const { surface, save } = setup()
 
@@ -515,6 +548,7 @@ describe('落库', () => {
     expect(got).toMatchObject({ ok: true, saved_version: 12 })
   })
 
+  /** 验证保存失败时抛出错误并透传冲突消息。 */
   it('保存失败一律抛，冲突那句话原样带出去', async () => {
     const { surface } = setup({
       isSaved: false,
@@ -527,6 +561,7 @@ describe('落库', () => {
   })
 })
 
+/** 验证连线多子槽在读写与复制工具中的完整支持。 */
 describe('连线多子槽绑定', () => {
   const TWO_EDGES: Twin2dConfig = normalizeTwin2dConfig({
     canvas: { width: 800, height: 600, grid: 20 },
@@ -550,6 +585,7 @@ describe('连线多子槽绑定', () => {
     ],
   })
 
+  /** 验证连线三个子槽均支持读绑定、写绑定、读实时值与照抄绑定。 */
   it('读绑定、写绑定、读实时值与照抄绑定均完整支持连线三个子槽', async () => {
     const { surface, write, writeMany } = setup({
       config: TWO_EDGES,

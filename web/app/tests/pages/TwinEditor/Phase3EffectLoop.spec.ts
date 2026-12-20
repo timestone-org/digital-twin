@@ -47,9 +47,10 @@ vi.mock('@/features/assets/useAssetName', () => ({
   useAssetName: () => computed(() => '冷机.glb'),
 }))
 
-const ASSET_ID = '0192f0aa-0000-7000-8000-000000000001'
-const EFFECT_ID = '0192f0aa-0000-7000-8000-000000000002'
+const ASSET_ID = '0192f0aa-0000-7000-8000-000000000001' // 测试模型资产标识
+const EFFECT_ID = '0192f0aa-0000-7000-8000-000000000002' // 测试特效方案标识
 
+// 测试模型资产夹具
 const MODEL_ASSET: Asset = {
   id: ASSET_ID,
   ref: `asset:${ASSET_ID}`,
@@ -64,6 +65,7 @@ const MODEL_ASSET: Asset = {
   effectCount: 2,
 }
 
+// 测试模型特效方案夹具
 const SAMPLE_EFFECT: ModelEffect = {
   id: EFFECT_ID,
   assetId: ASSET_ID,
@@ -105,6 +107,7 @@ const SAMPLE_EFFECT: ModelEffect = {
   },
 }
 
+// 测试模型特效变量绑定夹具
 const SAMPLE_BINDING: BindingPayload = {
   id: 'b-fx-0',
   nodeId: 'node-1',
@@ -123,12 +126,15 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+/** TwinEditor 模型特效装配闭环、绑定收窄、筛选与批量替换测试。 */
 describe('Phase 3: TwinEditor 装配闭环、绑定收窄、筛选与批量替换', () => {
+  /** 验证 ModelInspector 检测到模型已配特效时提供一键启用入口。 */
   it('ModelInspector 检测到模型已配特效时提供一键启用引导', async () => {
     apiMocks.listModelEffects.mockResolvedValue([SAMPLE_EFFECT])
     const cfg = normalizeTwinConfig({ model: { asset: MODEL_ASSET.ref } })
     const updates: (typeof cfg.model)[] = []
     const Host = defineComponent({
+      /** 挂载模型检查器并收集配置更新。 */
       setup() {
         provideTwinEffectSimulation(computed(() => ({})))
         return () =>
@@ -156,6 +162,7 @@ describe('Phase 3: TwinEditor 装配闭环、绑定收窄、筛选与批量替�
     wrapper.unmount()
   })
 
+  /** 验证选中模型时绑定面板收窄至模型特效变量，大纲筛选保留未绑定与问题模型。 */
   it('TwinBindingPane 选中模型时精准收窄到模型特效变量，大纲筛选保留未绑定与问题模型', () => {
     const cfg = normalizeTwinConfig({
       model: {
@@ -205,6 +212,7 @@ describe('Phase 3: TwinEditor 装配闭环、绑定收窄、筛选与批量替�
     ).toEqual(TWIN_SELECT_MODEL)
   })
 
+  /** 验证批量替换与配置预览支持模型特效，且部件隔离时暂停整机特效。 */
   it('批量点位替换与配置预览均支持模型特效，单部件隔离自动暂停整机特效', () => {
     const cfg = normalizeTwinConfig({
       model: {
@@ -260,7 +268,9 @@ describe('Phase 3: TwinEditor 装配闭环、绑定收窄、筛选与批量替�
   })
 })
 
+/** DashboardEditor 子编辑器摘要展示测试。 */
 describe('Phase 3: DashboardEditor 泛型子编辑器摘要', () => {
+  /** 验证 SubEditorEntry 展示模型名、特效方案名与变量绑定进度。 */
   it('SubEditorEntry 异步解析并展示模型名、特效方案名与变量绑定进度', async () => {
     apiMocks.getAsset.mockResolvedValue(MODEL_ASSET)
     apiMocks.listModelEffects.mockResolvedValue([SAMPLE_EFFECT])

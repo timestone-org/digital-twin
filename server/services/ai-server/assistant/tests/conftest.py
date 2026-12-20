@@ -1,11 +1,4 @@
-"""全局 fixture。
-
-本服务的能力面与技能装配都不碰数据库，故这一层的用例不需要真库；
-碰库的用例自己挂 `requires_postgres`。
-
-⚠ 用例里不要 `from tests.conftest import ...`：workspace 里每个服务都有一个
-顶层 `tests` 包，那条 import 会解析到别的服务的 conftest。
-"""
+"""提供助手服务测试所需的全局 pytest fixture。"""
 
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterable
@@ -26,17 +19,16 @@ from lib.auth import (
 from lib.logging import configure_logging
 from lib.utils.timeutils import utcnow
 
-# 身份头的存活时长，取值本身不参与断言
-HEADER_TTL_S = 900
-FULL_CODES = (ASSISTANT_USE,)
-# 占位取值：本层用例一个都不连
-PLACEHOLDER = "assistant-test"
+HEADER_TTL_S = 900  # 身份头默认有效期（秒）
+FULL_CODES = (ASSISTANT_USE,)  # 测试用全量权限码
+PLACEHOLDER = "assistant-test"  # 占位配置值
 
 HeaderFactory = Callable[..., dict[str, str]]
 
 
 @pytest.fixture(scope="session", autouse=True)
 def _logging() -> None:
+    """配置测试会话期间的日志输出。"""
     configure_logging(
         service="ai-server", role="test", instance="test", log_format="text"
     )
@@ -44,7 +36,7 @@ def _logging() -> None:
 
 @pytest.fixture
 def settings() -> Settings:
-    """一份不连任何依赖的配置。模型默认关着。"""
+    """提供默认不连接外部依赖的测试配置。"""
     return Settings(
         postgres_host=PLACEHOLDER,
         postgres_user=PLACEHOLDER,
@@ -58,7 +50,7 @@ def settings() -> Settings:
 
 @pytest.fixture
 def sign(settings: Settings) -> HeaderFactory:
-    """造一组边缘签名身份头。
+    """返回生成边缘签名身份头字典的工厂函数。
 
     Args: settings。
     """
@@ -70,6 +62,10 @@ def sign(settings: Settings) -> HeaderFactory:
         lifetime_s: int = HEADER_TTL_S,
         role: str = "admin",
     ) -> dict[str, str]:
+        """按指定权限、有效期与角色构造签名身份头。
+
+        Args: codes, lifetime_s, role。
+        """
         user_id = str(uuid.uuid4())
         encoded_role = encode_identity(role)
         permissions = encode_permissions(codes)
@@ -96,7 +92,7 @@ def sign(settings: Settings) -> HeaderFactory:
 async def app_client(
     settings: Settings, sign: HeaderFactory
 ) -> AsyncIterator[httpx.AsyncClient]:
-    """整装应用的客户端，默认带全权身份头。
+    """提供默认携带全权身份头的异步测试客户端。
 
     Args: settings, sign。
     """

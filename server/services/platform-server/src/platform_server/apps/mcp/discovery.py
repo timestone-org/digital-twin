@@ -5,7 +5,7 @@ from typing import Any
 
 from platform_server.apps.mcp.topics import TOPIC_SUMMARIES
 
-ALIASES: dict[str, tuple[str, ...]] = {
+ALIASES: dict[str, tuple[str, ...]] = {  # 操作业务检索别名
     "collection.create_source": (
         "数据采集",
         "数据源",
@@ -177,7 +177,7 @@ ALIASES: dict[str, tuple[str, ...]] = {
     "runtime_params.list_report_params": ("运行参数", "报告参数"),
 }
 
-MODULE_ALIASES: dict[str, tuple[str, ...]] = {
+MODULE_ALIASES: dict[str, tuple[str, ...]] = {  # 模块业务检索别名
     "trend-chart": ("折线图", "时序曲线"),
     "category-combo-chart": ("折线图", "双轴图", "分组柱图"),
     "text-block": ("修改大屏标题", "修改画布文字", "标题文字"),
@@ -200,12 +200,14 @@ MODULE_ALIASES: dict[str, tuple[str, ...]] = {
 
 @dataclass(frozen=True)
 class ToolEntry:
+    """描述单个常驻 MCP 工具的检索条目。"""
+
     summary: str
     aliases: tuple[str, ...]
     next_call: dict[str, object]
 
 
-TOOL_ENTRIES: dict[str, ToolEntry] = {
+TOOL_ENTRIES: dict[str, ToolEntry] = {  # 常驻工具目录条目
     "platform_discover": ToolEntry(
         summary=(
             "列出全部分组/专题/工具，" "或按业务词搜索操作、模块、工具与专题"
@@ -268,7 +270,7 @@ TOOL_ENTRIES: dict[str, ToolEntry] = {
     ),
 }
 
-TOPIC_ALIASES: dict[str, tuple[str, ...]] = {
+TOPIC_ALIASES: dict[str, tuple[str, ...]] = {  # 专题手册检索别名
     "tools": (
         "工具用法",
         "使用方法",

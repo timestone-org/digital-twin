@@ -1,4 +1,4 @@
-/** @fileoverview 大屏绑定模板的下载、回填预览和单次保存。 */
+/** @fileoverview 提供已保存大屏的点位绑定模板导出、导入预览与单次提交功能。 */
 import type { DashboardPayload } from '@dt/contracts'
 import type { GetModuleManifest } from '@dt/runtime'
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
@@ -19,6 +19,7 @@ import {
   type PendingImport,
 } from './offlineBindingTransfer'
 
+/** 离线绑定操作依赖。 */
 interface OfflineBindingDeps {
   file: DashboardDoc
   editor: DashboardEditor
@@ -28,9 +29,10 @@ interface OfflineBindingDeps {
   onSaved: (count: number) => void
 }
 
+/** 离线绑定当前执行的操作类型。 */
 type OfflineOperation = ExportFormat | 'preview' | 'save'
 
-/** 离线绑定只以已保存版本为准。 */
+/** 返回当前阻止离线绑定操作的原因，可操作时返回空字符串。 */
 function blockedReason({
   file,
   editor,
@@ -42,7 +44,10 @@ function blockedReason({
   return editor.isDirty.value || isMetaDirty() ? '请先保存大屏草稿' : ''
 }
 
-/** 页面切走或换屏时作废旧预览，并取消在途读取。 */
+/**
+ * 管理离线绑定面板的会话状态，在切换页面或大屏时自动重置。
+ * @param deps 离线绑定操作依赖
+ */
 function useBindingSession(deps: OfflineBindingDeps) {
   const { file } = deps
   const workspacePage = useWorkspacePage()
@@ -59,6 +64,7 @@ function useBindingSession(deps: OfflineBindingDeps) {
       isReadyToApply(review.value, file.dashboard.value),
   )
 
+  /** 关闭面板并重置当前预览、忙碌态与错误信息。 */
   function close(): void {
     read.cancel()
     open.value = false
@@ -67,6 +73,10 @@ function useBindingSession(deps: OfflineBindingDeps) {
     review.value = null
   }
 
+  /**
+   * 切换面板打开状态，提交期间阻止主动关闭。
+   * @param value 目标开关状态
+   */
   function setOpen(value: boolean): void {
     if (value) open.value = true
     else if (working.value !== 'save') close()
@@ -95,9 +105,17 @@ function useBindingSession(deps: OfflineBindingDeps) {
   }
 }
 
+/** 离线绑定会话状态与控制接口类型。 */
 type BindingSession = ReturnType<typeof useBindingSession>
 
-/** 共享导出和预览的忙碌态与错误出口。 */
+/**
+ * 在统一忙碌态与错误处理下执行模板导出或导入预览任务。
+ * @param session 离线绑定会话状态
+ * @param opened 当前打开的大屏载荷
+ * @param operation 当前执行的读取操作类型
+ * @param run 实际异步读取任务
+ * @param accept 任务成功后的结果处理回调
+ */
 async function readFor<T>(
   session: BindingSession,
   opened: DashboardPayload | null,
@@ -120,7 +138,11 @@ async function readFor<T>(
   })
 }
 
-/** 提交预览版本，并用服务器回包同步同一张大屏的编辑器。 */
+/**
+ * 提交已预览的点位绑定结果并同步编辑器保存状态。
+ * @param deps 离线绑定操作依赖
+ * @param session 离线绑定会话状态
+ */
 async function applyBindings(
   deps: OfflineBindingDeps,
   session: BindingSession,
@@ -146,7 +168,6 @@ async function applyBindings(
   }
   if (editor.nodes.value === editorNodes)
     editor.markSaved(editorNodes, saved.nodes)
-  // 在途助手操作可能改了草稿。保留草稿，阻止旧草稿覆盖已保存的绑定。
   else
     file.conflict.value =
       '绑定已保存，期间大屏草稿发生改动，请重新加载后继续编辑'
@@ -156,11 +177,18 @@ async function applyBindings(
   }
 }
 
+/**
+ * 提取绑定提交失败时的提示信息。
+ * @param file 大屏文档状态
+ */
 function submissionError(file: DashboardDoc): string {
   return file.conflict.value ?? file.error.value ?? '绑定保存失败'
 }
 
-/** 在已保存的画布上准备、预览并提交点位绑定。 */
+/**
+ * 提供已保存大屏的绑定模板导出、导入预览与提交操作。
+ * @param deps 离线绑定操作依赖
+ */
 export function useOfflineBindings(deps: OfflineBindingDeps) {
   const { file } = deps
   const session = useBindingSession(deps)

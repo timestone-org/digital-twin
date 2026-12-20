@@ -1,13 +1,4 @@
-"""推进一个回合 —— 本服务唯一的流式端点。
-
-⚠ **它不走统一信封。** 流一旦开始就没法再改状态码，所以这里的 HTTP 状态码
-只表达「这次请求受不受理」；回合内的失败走 `error` 事件（api-contract 的
-一条显式豁免，理由与边界写在 ADR-0023）。
-
-⚠ 边缘那条 location **必须关掉 `proxy_buffering` 并单独写全超时**：
-`proxy-common.conf` 的 25s 读超时会把一次模型调用拦腰切断，而 nginx 不许在
-同一个 location 里重复声明同一指令，所以那条不能 include 它。
-"""
+"""提供推进回合的流式事件端点（豁免统一信封，详见 ADR-0023）。"""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -48,8 +39,7 @@ AdvanceDep = Annotated[advance_service.AdvanceDeps, Depends(get_advance_deps)]
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 UseDep = Annotated[CallerContext, Depends(require(ASSISTANT_USE))]
 
-# ⚠ 关掉中间层缓冲。攒着一起吐的话，「一步步可见」退化成「最后一起出现」，
-# 而那正是这条端点存在的全部理由
+# 禁用缓冲的流式响应头
 _STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
 
@@ -61,7 +51,7 @@ async def advance_turn(
     deps: AdvanceDep,
     caller: UseDep,
 ) -> StreamingResponse:
-    """跑一个回合，每走完一步就推一帧。
+    """推进指定回合并以事件流逐帧输出。
 
     Args: session_id, payload, session, deps, caller。
     """
@@ -75,13 +65,7 @@ async def advance_turn(
 
 
 def _checked_images(payload: AdvanceIn) -> list[str]:
-    """贴进来的图必须过白名单，且**在开流之前**判；交回重标过格式的那一份。
-
-    ⚠ 开流之后就改不了状态码了，那时只能回一个 `error` 事件——而「这张图不收」
-    是调用方能当场改的事，该拿到一个 422 而不是一条流里的错。
-
-    ⚠ 判的是解出来的字节而不是 URI 里声明的 media type，判定与解码器同一份
-    （`perception/decoders/image`）；转发出去的 media type 也按字节重标。
+    """校验并规范化用户上传图片的数据 URI。
 
     Args: payload。
     """
@@ -97,7 +81,7 @@ def _checked_images(payload: AdvanceIn) -> list[str]:
 def _checked_tool_results(
     payload: AdvanceIn,
 ) -> list[advance_service.ClientToolResult]:
-    """校验并规范工具回执中附带的截图数据 URI，避免绕过魔数与 SVG 拦截。
+    """校验并规范化工具回执中的图片数据 URI。
 
     Args: payload。
     """
@@ -124,12 +108,10 @@ async def _frames(
     session_id: uuid.UUID,
     turn_input: advance_service.AdvanceInput,
 ) -> AsyncIterator[str]:
-    """逐帧吐。回合内的失败落成 `error` 事件而不是断流。
+    """将回合事件流逐帧序列化为 SSE 文本，异常转为错误帧。
 
     Args: deps, session_id, turn_input。
     """
-    # 与统一信封里的那一个同源：用户报「刚才出错了」时，它是唯一能把
-    # 界面上那一条与后端日志接起来的东西
     trace_id = current_log_context().trace_id or ""
     try:
         async with closing_iterator(
@@ -144,7 +126,7 @@ async def _frames(
     except AppError as error:
         _logger.warning("turn_failed", "回合失败", code=error.code)
         yield events.error_frame(error.code, str(error), trace_id)
-    except Exception as error:  # 理由：开流后改不了状态码，只能落成 error 帧
+    except Exception as error:
         _logger.error("turn_crashed", "回合异常中断", error=error)
         yield events.error_frame(
             InfraError.code, "助手内部错误，请稍后重试", trace_id
@@ -152,10 +134,7 @@ async def _frames(
 
 
 def _frame_of(item: advance_service.AdvanceEvent) -> str:
-    """一件产出摊成一帧。
-
-    ⚠ 分档必须穷尽。漏一档的表现是「助手做了一步但界面上没有」，而两侧代码
-    单看都对（events.py 的文件头写了同一条）。
+    """将单条回合事件序列化为 SSE 帧。
 
     Args: item。
     """
@@ -175,6 +154,10 @@ def _to_input(
     images: list[str],
     results: list[advance_service.ClientToolResult] | None = None,
 ) -> advance_service.AdvanceInput:
+    """将推进请求载荷组装为回合输入对象。
+
+    Args: payload, images, results。
+    """
     resolved_results = (
         results if results is not None else _checked_tool_results(payload)
     )

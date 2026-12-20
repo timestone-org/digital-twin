@@ -1,8 +1,4 @@
-"""锁住只读 SQL 源的契约：装配参数、异常收敛、超时兜底、标识符白名单。
-
-⚠ 这一层用 sqlite 跑（testing-standard-python.md §6.3 允许 L1 这么做），
-且**不打任何网络**：验的是本层自己的收敛与映射，方言差异归部署自检。
-"""
+"""验证只读 SQL 数据源的装配参数、异常收敛、超时与标识符校验契约。"""
 
 import time
 from collections.abc import AsyncIterator, Sequence
@@ -14,16 +10,14 @@ from sqlalchemy.pool import StaticPool
 from lib.db import ReadOnlySqlSource, SourceProfile, quote_identifier
 from lib.errors.base import DependencyUnavailable
 
-DSN = "mssql+pymssql://svc:p%40ss@host.internal:1433/main"
-MAX_IDENTIFIER = 128
-STALL_S = 0.5
+DSN = "mssql+pymssql://svc:p%40ss@host.internal:1433/main"  # 示例连接串
+MAX_IDENTIFIER = 128  # 标识符最大允许长度
+STALL_S = 0.5  # 模拟连接阻塞时长（秒）
 
 
 def _sqlite_engine(url: str) -> Engine:
-    """一个进程内的假源。
+    """创建进程内测试用数据库引擎。
 
-    ⚠ 必须同时给 StaticPool 与 check_same_thread=False：被测件把查询放进
-    线程跑，而 sqlite 的连接默认只认创建它的那个线程。
     Args: url。
     """
     return create_engine(
@@ -34,20 +28,25 @@ def _sqlite_engine(url: str) -> Engine:
 
 
 class SqliteFactory:
-    """把只读源接到进程内 sqlite，同时记下它收到的装配参数。
-
-    Args: url（引擎真正指向的地方）, connect_delay_s（模拟卡住的驱动）。
-    """
+    """创建进程内测试引擎并记录收到的装配参数。"""
 
     def __init__(
         self, *, url: str = "sqlite://", connect_delay_s: float = 0.0
     ) -> None:
+        """初始化测试引擎工厂。
+
+        Args: url, connect_delay_s。
+        """
         self.url = url
         self.connect_delay_s = connect_delay_s
         self.received: dict[str, object] = {}
         self.engine: Engine = _sqlite_engine("sqlite://")
 
     def __call__(self, url: str, **options: object) -> Engine:
+        """记录装配参数并返回测试引擎。
+
+        Args: url, options。
+        """
         self.received = {"url": url, **options}
         self.engine = _sqlite_engine(self.url)
         if self.connect_delay_s > 0:
@@ -55,12 +54,15 @@ class SqliteFactory:
         return self.engine
 
     def _stall(self, *_args: object) -> None:
-        # ⚠ 这里的 sleep 就是被测对象本身（一个不返回的驱动），不是在等异步完成
+        """按配置时长阻塞连接以模拟驱动无响应。
+
+        Args: _args。
+        """
         time.sleep(self.connect_delay_s)
 
 
 def seed(engine: Engine, statements: Sequence[str]) -> None:
-    """在假源里建好被查的对象。
+    """在测试引擎中执行初始化语句。
 
     Args: engine, statements。
     """
@@ -72,17 +74,23 @@ def seed(engine: Engine, statements: Sequence[str]) -> None:
 
 @pytest.fixture
 def factory() -> SqliteFactory:
+    """提供测试引擎工厂夹具。"""
     return SqliteFactory()
 
 
 @pytest.fixture
 async def source(factory: SqliteFactory) -> AsyncIterator[ReadOnlySqlSource]:
+    """提供并在用例结束后释放只读 SQL 数据源夹具。
+
+    Args: factory。
+    """
     handle = ReadOnlySqlSource(dsn=DSN, factory=factory)
     yield handle
     await handle.dispose()
 
 
 def test_engine_is_assembled_with_the_configured_pool_and_timeouts() -> None:
+    """验证数据源按配置传递连接池与超时参数。"""
     recorder = SqliteFactory()
     ReadOnlySqlSource(
         dsn=DSN,
@@ -110,7 +118,7 @@ def test_engine_is_assembled_with_the_configured_pool_and_timeouts() -> None:
 
 
 def test_charset_defaults_to_utf8_and_reaches_the_driver() -> None:
-    # ⚠ 字符集配错不会报错，只会把非 ASCII 文本变成乱码，故它必须真的传下去
+    """验证默认字符集为 UTF-8 并传递给驱动。"""
     recorder = SqliteFactory()
     ReadOnlySqlSource(dsn=DSN, factory=recorder)
     connect_args = recorder.received["connect_args"]
@@ -119,7 +127,7 @@ def test_charset_defaults_to_utf8_and_reaches_the_driver() -> None:
 
 
 def test_sub_second_timeouts_round_up_to_a_whole_second() -> None:
-    # ⚠ 向下取整会得到 0，而 0 在驱动那边的含义是「不限时」
+    """验证不足一秒的超时参数会向上取整为整秒。"""
     recorder = SqliteFactory()
     ReadOnlySqlSource(
         dsn=DSN,
@@ -135,7 +143,7 @@ def test_sub_second_timeouts_round_up_to_a_whole_second() -> None:
 
 
 def test_non_pymssql_dsn_omits_pymssql_specific_datetime2_flag() -> None:
-    """BUG-085: 仅 pymssql 驱动启用 use_datetime2，不向其他方言传未知参数。"""
+    """验证非 pymssql 连接串不传递 use_datetime2 参数。"""
     recorder = SqliteFactory()
     ReadOnlySqlSource(
         dsn="postgresql+psycopg://user:pass@host.internal:5432/main",
@@ -149,6 +157,7 @@ def test_non_pymssql_dsn_omits_pymssql_specific_datetime2_flag() -> None:
 
 
 def test_call_budget_covers_login_plus_query() -> None:
+    """验证单次调用总预算覆盖登录与查询超时之和。"""
     profile = SourceProfile(login_timeout_s=5.0, query_timeout_s=15.0)
     assert profile.call_budget_s == 20.0
 
@@ -156,6 +165,10 @@ def test_call_budget_covers_login_plus_query() -> None:
 async def test_fetch_all_maps_rows_by_column_name(
     factory: SqliteFactory, source: ReadOnlySqlSource
 ) -> None:
+    """验证查询结果按列名映射返回。
+
+    Args: factory, source。
+    """
     seed(
         factory.engine,
         [
@@ -175,7 +188,10 @@ async def test_fetch_all_maps_rows_by_column_name(
 async def test_fetch_all_keeps_nulls_instead_of_folding_them_to_zero(
     factory: SqliteFactory, source: ReadOnlySqlSource
 ) -> None:
-    # ⚠ 把 NULL 折成 0 会把一段数据断档读成一次真实的零值
+    """验证查询结果保留空值而不转换为零。
+
+    Args: factory, source。
+    """
     seed(
         factory.engine,
         [
@@ -191,6 +207,10 @@ async def test_fetch_all_keeps_nulls_instead_of_folding_them_to_zero(
 async def test_fetch_all_binds_values_instead_of_interpolating_them(
     source: ReadOnlySqlSource,
 ) -> None:
+    """验证查询参数通过绑定传递而非字符串拼接。
+
+    Args: source。
+    """
     rows = await source.fetch_all(
         "SELECT :probe AS echoed", {"probe": "a' OR 1=1 --"}
     )
@@ -200,6 +220,10 @@ async def test_fetch_all_binds_values_instead_of_interpolating_them(
 async def test_fetch_all_returns_an_empty_list_when_nothing_matches(
     factory: SqliteFactory, source: ReadOnlySqlSource
 ) -> None:
+    """验证无匹配记录时查询返回空列表。
+
+    Args: factory, source。
+    """
     seed(factory.engine, ["CREATE TABLE samples (label text)"])
     assert await source.fetch_all("SELECT label FROM samples", {}) == []
 
@@ -207,7 +231,10 @@ async def test_fetch_all_returns_an_empty_list_when_nothing_matches(
 async def test_driver_errors_are_wrapped_as_dependency_unavailable(
     source: ReadOnlySqlSource,
 ) -> None:
-    # ⚠ 基础设施异常不许裸露给上层：业务层不该认识 SQLAlchemyError
+    """验证驱动异常被收敛为依赖不可用错误。
+
+    Args: source。
+    """
     with pytest.raises(DependencyUnavailable) as caught:
         await source.fetch_all("SELECT * FROM absent", {})
     assert caught.value.context == {"dependency": "sql-source"}
@@ -218,6 +245,7 @@ async def test_driver_errors_are_wrapped_as_dependency_unavailable(
 async def test_a_call_that_outlives_its_budget_is_dependency_unavailable() -> (
     None
 ):
+    """验证超出调用预算的查询会抛出依赖不可用错误。"""
     stalled = SqliteFactory(connect_delay_s=STALL_S)
     handle = ReadOnlySqlSource(
         dsn=DSN,
@@ -231,11 +259,15 @@ async def test_a_call_that_outlives_its_budget_is_dependency_unavailable() -> (
 async def test_ping_is_true_when_the_source_answers(
     source: ReadOnlySqlSource,
 ) -> None:
+    """验证数据源可达时探活返回真。
+
+    Args: source。
+    """
     assert await source.ping() is True
 
 
 async def test_ping_returns_false_instead_of_raising() -> None:
-    # ⚠ 探针不许抛：启动自检要的是一个布尔，不是异常
+    """验证数据源不可达时探活返回假而不抛异常。"""
     unreachable = SqliteFactory(url="sqlite:////nonexistent/dir/probe.db")
     handle = ReadOnlySqlSource(dsn=DSN, factory=unreachable)
     assert await handle.ping() is False
@@ -245,6 +277,10 @@ async def test_ping_returns_false_instead_of_raising() -> None:
 async def test_describe_columns_groups_data_types_by_object(
     factory: SqliteFactory, source: ReadOnlySqlSource
 ) -> None:
+    """验证列信息查询按对象名分组返回数据类型。
+
+    Args: factory, source。
+    """
     seed(
         factory.engine,
         [
@@ -265,13 +301,20 @@ async def test_describe_columns_groups_data_types_by_object(
 async def test_describe_columns_asks_nothing_when_given_no_names(
     source: ReadOnlySqlSource,
 ) -> None:
-    # 空名单还去查会拼出 `IN ()`，那是一条语法错误，不是一个空结果
+    """验证对象名列表为空时列信息查询直接返回空字典。
+
+    Args: source。
+    """
     assert await source.describe_columns([]) == {}
 
 
 async def test_dispose_closes_the_pool(
     factory: SqliteFactory, source: ReadOnlySqlSource
 ) -> None:
+    """验证释放操作会关闭底层连接池。
+
+    Args: factory, source。
+    """
     closed: list[str] = []
     event.listen(
         factory.engine, "engine_disposed", lambda _engine: closed.append("once")
@@ -281,10 +324,12 @@ async def test_dispose_closes_the_pool(
 
 
 def test_quote_identifier_wraps_a_bare_name_in_brackets() -> None:
+    """验证合法标识符会被方括号包裹。"""
     assert quote_identifier("Data_01") == "[Data_01]"
 
 
 def test_quote_identifier_accepts_the_longest_allowed_name() -> None:
+    """验证最大允许长度的合法标识符可通过校验。"""
     name = "a" * MAX_IDENTIFIER
     assert quote_identifier(name) == f"[{name}]"
 
@@ -297,6 +342,9 @@ def test_quote_identifier_accepts_the_longest_allowed_name() -> None:
 def test_quote_identifier_rejects_anything_outside_the_whitelist(
     name: str,
 ) -> None:
-    # ⚠ newline 这档是 fullmatch 与 match 的分水岭：`$` 也匹配结尾换行
+    """验证白名单外的标识符会被拒绝。
+
+    Args: name。
+    """
     with pytest.raises(ValueError, match="标识符不合法"):
         quote_identifier(name)

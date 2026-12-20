@@ -1,4 +1,4 @@
-"""大屏数据访问。"""
+"""提供大屏实体的数据访问能力。"""
 
 import uuid
 
@@ -12,27 +12,26 @@ from platform_server.apps.dashboard.models import (
     DashboardProject,
 )
 
-SORTABLE = {
+SORTABLE = {  # 列表允许的排序字段
     "name": Dashboard.name,
     "created_at": Dashboard.created_at,
     "updated_at": Dashboard.updated_at,
 }
-DEFAULT_ORDER = (Dashboard.name.asc(), Dashboard.id.asc())
+DEFAULT_ORDER = (Dashboard.name.asc(), Dashboard.id.asc())  # 大屏默认排序
 
 
 class DashboardCrud(CrudBase[Dashboard]):
-    """`dashboards` 的数据访问。"""
+    """管理大屏实体的数据访问对象。"""
 
     def __init__(self) -> None:
+        """初始化大屏数据访问对象。"""
         super().__init__(Dashboard)
 
     async def get_locked(
         self, session: AsyncSession, dashboard_id: uuid.UUID
     ) -> Dashboard | None:
-        """按主键取一行并锁到本事务结束。
+        """按标识获取大屏并在当前事务内锁定以读取最新状态。
 
-        ⚠ `populate_existing` 不能省：身份映射里若已有这一行，SQLAlchemy 会把
-        **加锁之前**的属性原样交回来，锁拿到了，版本号却还是旧的。
         Args: session, dashboard_id。
         """
         rows = await session.execute(
@@ -46,7 +45,7 @@ class DashboardCrud(CrudBase[Dashboard]):
     async def node_counts(
         self, session: AsyncSession, dashboard_ids: frozenset[uuid.UUID]
     ) -> dict[uuid.UUID, int]:
-        """批量取每张大屏的节点数。
+        """批量统计各指定大屏包含的节点数量。
 
         Args: session, dashboard_ids。
         """
@@ -65,7 +64,10 @@ class DashboardCrud(CrudBase[Dashboard]):
     async def unpublished_targets(
         self, session: AsyncSession, dashboard_ids: set[uuid.UUID]
     ) -> list[tuple[uuid.UUID, str, str]]:
-        """批查未公开的跳转目标及所属项目。Args: session, dashboard_ids。"""
+        """批量查询指定大屏中尚未公开的跳转目标及所属项目。
+
+        Args: session, dashboard_ids。
+        """
         if not dashboard_ids:
             return []
         rows = await session.execute(
@@ -85,7 +87,7 @@ class DashboardCrud(CrudBase[Dashboard]):
     async def count_by_project(
         self, session: AsyncSession, project_id: uuid.UUID
     ) -> int:
-        """一个项目下有几张大屏。
+        """统计指定项目下的大屏数量。
 
         Args: session, project_id。
         """
@@ -100,7 +102,7 @@ class DashboardCrud(CrudBase[Dashboard]):
     def build_query(
         *, project_id: uuid.UUID | None, keyword: str | None
     ) -> Select[tuple[Dashboard]]:
-        """按项目与关键字构造列表查询。
+        """按项目与关键字构造大屏列表查询条件。
 
         Args: project_id, keyword。
         """

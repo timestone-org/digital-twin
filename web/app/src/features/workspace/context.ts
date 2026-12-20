@@ -1,10 +1,11 @@
-/** @fileoverview 工作页签的会话与页面注入契约。 */
+/** @fileoverview 工作页签的会话状态与页面注入契约。 */
 import { hasInjectionContext, inject, type InjectionKey, type Ref } from 'vue'
 import type {
   RouteLocationNormalized,
   RouteLocationNormalizedLoaded,
 } from 'vue-router'
 
+/** 单个工作页签的元数据与状态。 */
 export interface WorkspaceTab {
   key: string
   route: RouteLocationNormalizedLoaded
@@ -14,6 +15,7 @@ export interface WorkspaceTab {
   generation: number
 }
 
+/** 工作页签会话的操作与状态契约。 */
 export interface Workspace {
   tabs: Readonly<Ref<readonly WorkspaceTab[]>>
   activeKey: Readonly<Ref<string>>
@@ -38,20 +40,24 @@ export interface Workspace {
   recordDashboard: (id: string, version: number, origin: string) => void
 }
 
+/** 单个工作页签页面的注入上下文。 */
 export interface WorkspacePage {
   key: string
   active: Readonly<Ref<boolean>>
   cached: boolean
 }
 
-export const WORKSPACE_KEY: InjectionKey<Workspace> = Symbol('workspace')
+export const WORKSPACE_KEY: InjectionKey<Workspace> = Symbol('workspace') // 工作页签会话注入键
+// 工作页签页面注入键
 export const WORKSPACE_PAGE_KEY: InjectionKey<WorkspacePage> =
   Symbol('workspace-page')
 
+/** 读取当前工作页签会话，未处于工作区时返回空。 */
 export function useWorkspace(): Workspace | null {
   return hasInjectionContext() ? inject(WORKSPACE_KEY, null) : null
 }
 
+/** 读取当前页签页面上下文，未处于页签内时返回空。 */
 export function useWorkspacePage(): WorkspacePage | null {
   return hasInjectionContext() ? inject(WORKSPACE_PAGE_KEY, null) : null
 }

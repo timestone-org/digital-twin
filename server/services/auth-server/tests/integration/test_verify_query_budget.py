@@ -1,8 +1,4 @@
-"""`/verify` 的库往返预算。
-
-边缘对**每一个**请求都要打一次这个端点，它多一次查询就是全站多一次——
-所以往返次数在这里被钉死，改装配时能立刻看见代价。
-"""
+"""验证边缘鉴权校验端点的单次数据库查询预算契约。"""
 
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -17,13 +13,16 @@ from auth_server.settings import API_PREFIX, INTERNAL_PREFIX
 
 pytestmark = pytest.mark.requires_postgres
 
-VERIFY = f"{INTERNAL_PREFIX}/verify"
-SEED_PASSWORD = "Admin123456"
-# 认证一次要的两条：取用户（连角色一次 JOIN 回来）+ 取三个码集
-EXPECTED_SELECTS = 2
+VERIFY = f"{INTERNAL_PREFIX}/verify"  # 内部边缘鉴权校验端点
+SEED_PASSWORD = "Admin123456"  # 种子管理员测试口令
+EXPECTED_SELECTS = 2  # 单次鉴权校验允许的查询次数上限
 
 
 async def admin_token(client: httpx.AsyncClient) -> str:
+    """登录种子管理员并返回访问令牌字符串。
+
+    Args: client。
+    """
     response = await client.post(
         f"{API_PREFIX}/sessions",
         json={"username": "admin", "password": SEED_PASSWORD},
@@ -44,6 +43,11 @@ def counted_selects() -> Iterator[list[str]]:
         _context: Any,
         _is_executemany: object,
     ) -> None:
+        """记录执行语句中的查询语句。
+
+        Args: _connection, _cursor, statement, _parameters,
+            _context, _is_executemany。
+        """
         if statement.lstrip().upper().startswith("SELECT"):
             seen.append(statement)
 
@@ -57,13 +61,16 @@ def counted_selects() -> Iterator[list[str]]:
 async def test_verify_stays_within_its_select_budget(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证单次边缘鉴权请求发出的查询数符合预设预算。
+
+    Args: app_client。
+    """
     token = await admin_token(app_client)
     headers = {
         "Authorization": f"Bearer {token}",
         "X-Original-URI": f"{API_PREFIX}/users",
         "X-Original-Method": "GET",
     }
-    # 先打一发把路由规则缓存焐热，规则回源不算进这次预算
     assert (await app_client.get(VERIFY, headers=headers)).status_code == 200
 
     with counted_selects() as statements:

@@ -1,17 +1,4 @@
-"""这次对话去哪几个库取数：范围的取值、解析，以及「准不准取」的判据。
-
-范围钉在**会话**上，默认全部（ADR-0044）。它是用户给自己划的取数边界，
-**不是权限**——`knowledge:use` 判的是「能不能用知识库」，范围回答的是
-「这一次对话只看这几本手册」。两者混在一起的话，改一次范围就像在改授权。
-
-⚠ 范围是**硬过滤**，不是提示词里的一句请求：提示词只是让模型知情，真正拦住
-越界取数的是工具层每一次调用前的这一道判定。只写提示词的话，模型多数时候听话、
-偶尔不听，而不听的那一次没有任何一处报错——用户看到的是一条来自他明确排除掉的
-库的答案。
-
-⚠ `None`（全部）与空集合（一个都没选）必须分得开，从库里的那一列一直到这里。
-分不开的表现是「用户清空了选择，于是检索悄悄扩到了全部库」。
-"""
+"""定义会话级知识库检索范围的解析、校验与越界判定能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -24,39 +11,34 @@ from knowledge_server.apps.knowledge.services import library_service
 
 
 class BaseOutOfScope(LookupError):
-    """要取的这个库不在这次对话的范围里。
-
-    ⚠ 抛出去而不是回空表：空表与「这个库里确实没这句话」长得一模一样，模型会
-    把它读成「查过了，没有」然后接着往下答。
-    """
+    """表示访问的知识库不在当前会话允许的检索范围内。"""
 
 
 @dataclass(frozen=True)
 class ScopeBase:
-    """范围里的一个库。"""
+    """表示会话检索范围中的单个知识库项。"""
 
     base_id: uuid.UUID
-    # 库名；已经没有这个库时是空串
+    # 知识库名称，不存在时为空串
     name: str
-    # ⚠ 库被删了也留在范围里，只是标成「已不存在」：从范围里抹掉等于替用户把
-    # 边界改宽了，而他从界面上看不出来
+    # 标记知识库是否已不存在
     is_missing: bool
 
 
 @dataclass(frozen=True)
 class BaseScope:
-    """这次对话能取哪几个库的数。`bases is None` = 全部知识库。"""
+    """表示当前会话允许检索的知识库范围。"""
 
     bases: tuple[ScopeBase, ...] | None
 
     def ids(self) -> tuple[uuid.UUID, ...] | None:
-        """范围里那几个库的 id；不限库时给 `None`。"""
+        """返回范围内的知识库 ID 元组，不限范围时返回 None。"""
         if self.bases is None:
             return None
         return tuple(one.base_id for one in self.bases)
 
     def allows(self, base_id: uuid.UUID) -> bool:
-        """这个库在范围里吗。
+        """判断指定知识库是否在当前会话范围内。
 
         Args: base_id。
         """
@@ -65,7 +47,7 @@ class BaseScope:
         )
 
     def require(self, base_id: uuid.UUID) -> None:
-        """不在范围里就抛。
+        """要求指定知识库处于当前范围内，否则抛出越界异常。
 
         Args: base_id。
         """
@@ -77,16 +59,15 @@ class BaseScope:
         )
 
 
-# 不限库。⚠ 会话行上那一列是 NULL 时读出来就是它：没划过范围 = 全都能查
-ALL_BASES = BaseScope(bases=None)
+ALL_BASES = BaseScope(bases=None)  # 不限定知识库的默认范围
 
 
 async def resolve(
     session: AsyncSession, base_ids: Sequence[uuid.UUID] | None
 ) -> BaseScope:
-    """把库里那一列解析成范围：补上库名，认不出的标成已不存在。
+    """将单个会话的知识库 ID 列表解析为范围对象。
 
-    Args: session, base_ids（None = 全部）。
+    Args: session, base_ids。
     """
     made = await resolve_many(session, [base_ids])
     return made[0]
@@ -96,12 +77,9 @@ async def resolve_many(
     session: AsyncSession,
     listed: Sequence[Sequence[uuid.UUID] | None],
 ) -> list[BaseScope]:
-    """一次解析一页会话的范围。
+    """批量解析多个会话的知识库范围对象。
 
-    ⚠ 库名一次问齐而不是逐条问：列表页一页 100 条，逐条问就是 100 次往返，
-    而它只表现为「对话列表有点慢」。
-
-    Args: session, listed（每条会话那一列，None = 全部）。
+    Args: session, listed。
     """
     wanted = {one for ids in listed if ids is not None for one in ids}
     names = await library_service.base_names(session, sorted(wanted))
@@ -111,7 +89,7 @@ async def resolve_many(
 def _scope_of(
     base_ids: Sequence[uuid.UUID] | None, names: dict[uuid.UUID, str]
 ) -> BaseScope:
-    """一条会话那一列 + 一份库名表 → 范围。
+    """根据知识库名称映射构造范围对象。
 
     Args: base_ids, names。
     """
@@ -132,10 +110,7 @@ def _scope_of(
 async def checked(
     session: AsyncSession, base_ids: Sequence[uuid.UUID]
 ) -> list[uuid.UUID]:
-    """写入面校验：去重、逐个确认存在，认不出就整笔拒。
-
-    ⚠ 去重保序而不是拒绝重复：重复选中同一个库不改变边界，拒了只是刁难；
-    但**认不出的 id 不许悄悄丢掉**，丢掉之后范围比用户划的宽。
+    """对输入的知识库 ID 列表去重并校验全部存在。
 
     Args: session, base_ids。
     """

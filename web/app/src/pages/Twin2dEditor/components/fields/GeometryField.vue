@@ -1,18 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 一段 SVG 几何的编辑面：五种形状、坐标口径两档，外加「在画布上取点」
- * ——电路符号的折线与路径靠它画。
- *
- * ⚠ 取点只出**请求**，本控件不碰画布：按下键 emit `pick`，画布怎么进入取点模式由装配层
- *   接；点序列经 `picked` 回流，本控件把它写成折线的 points 或路径的 d 并在框里回显。
- * ⚠ 坐标口径换档**只换口径、不换数**：0.5 在 `unit` 下是本图元盒的中点，在 `px` 下是
- *   半个像素。静默换算会让图形在换档那一下整个跑掉，而每一处取值单看都对。
- * ⚠ 画不出来的几何会被 `normalizeShape` 整段判非法（空 d、少于两点的折线、非正的宽高与
- *   半径），所以这几处当场标红：不标的话存一次再读回来那一段凭空消失，且零报错。
- * ⚠ 折线的点逐键解析、认不出的整对丢弃，但框里留用户敲的原文：不留的话 `0,0 10,0`
- *   删掉末位后那个空格会被一并吃掉，再打就成了 `0,010`。失焦时把框拨回文档里的值。
- * ⚠ 控件自己不碰文档，只 emit；连续输入并成一帧撤销的时机由检查器定：逐键
- *   `commitMerged(next, key)`，收到本控件的 `blur` 时 `endMerge()`。
+ * @fileoverview SVG 几何形状字段编辑器，支持路径、矩形、椭圆、线段与折线配置及画布取点请求。
  */
 import { TWIN_2D_SHAPE_KINDS, TWIN_2D_VEC_COORDS } from '@dt/twin2d'
 import type { Twin2dShape, Twin2dShapeKind, Twin2dVecCoord } from '@dt/twin2d'
@@ -37,16 +25,9 @@ const props = defineProps<{
    * （`buildPinViews` 拿 `marker.length` 当盒边长）。
    */
   coord?: Twin2dVecCoord
-  /**
-   * 画布取回来的点；null 或缺席 = 此刻没在取点。
-   * ⚠ 每多取一个点给一个**新数组**，其余时刻保持同一引用：本控件按引用变化写回，
-   * 每帧重造一个内容相同的数组会让它每帧都写一次。
-   */
+  /** 画布取点回调传入的点序列。 */
   picked?: Twin2dPointSeq | null
-  /**
-   * 装配层接得住取点请求时才给这个键。
-   * ⚠ 缺省不给：没人接的「取点」键按下去毫无反应且零报错，比没有这个键更糟。
-   */
+  /** 是否允许发起画布取点。 */
   canPick?: boolean
 }>()
 
@@ -60,21 +41,17 @@ const emit = defineEmits<{
   blur: []
 }>()
 
-/** 折线至少两个点，再少 `normalizeShape` 把整段几何判非法。 */
-const MIN_POINTS = 2
+const MIN_POINTS = 2 // 折线最少顶点数
 
-/** 像素档新几何的边长；归一档的边长是 1（整只盒）。 */
-const PX_SPAN = 24
+const PX_SPAN = 24 // 像素模式下新几何默认尺寸
 
-/** 归一档一格的步长；像素档一格一像素。 */
-const UNIT_STEP = 0.05
+const UNIT_STEP = 0.05 // 归一模式下数字输入步长
 
-/** 空的 d 会被整段丢掉。 */
-const EMPTY_PATH_HINT = '必填：空路径会在存盘时被整段丢掉'
+const EMPTY_PATH_HINT = '必填：空路径会在存盘时被整段丢掉' // 路径为空提示
 
-/** 点不够的折线会被整段丢掉。 */
-const FEW_POINTS_HINT = '至少两个点，不然这一段几何会在存盘时被整段丢掉'
+const FEW_POINTS_HINT = '至少两个点，不然这一段几何会在存盘时被整段丢掉' // 折线点数不足提示
 
+// 几何类型名称映射
 const KIND_LABELS: Readonly<Record<Twin2dShapeKind, string>> = {
   path: '路径',
   rect: '矩形',
@@ -83,16 +60,19 @@ const KIND_LABELS: Readonly<Record<Twin2dShapeKind, string>> = {
   poly: '折线',
 }
 
+// 坐标口径名称映射
 const COORD_LABELS: Readonly<Record<Twin2dVecCoord, string>> = {
   unit: '归一（本图元盒的 0..1）',
   px: '设计像素',
 }
 
+// 几何类型下拉选项
 const KIND_OPTIONS = TWIN_2D_SHAPE_KINDS.map((value) => ({
   value,
   label: KIND_LABELS[value],
 }))
 
+// 坐标口径下拉选项
 const COORD_OPTIONS = TWIN_2D_VEC_COORDS.map((value) => ({
   value,
   label: COORD_LABELS[value],
@@ -186,11 +166,11 @@ function rangeOf(role: Twin2dNumCell['role']): DtNumberRange {
   return { min: role === 'size' ? step.value : 0, step: step.value }
 }
 
+/** 同步当前折线点到输入框文本。 */
 function seed(): void {
   pointsText.value = twin2dPointsText(polyShape.value?.points ?? [])
 }
 
-// immediate 兼作初值：在 setup 根作用域直接读 props 会丢响应性
 watch(
   () => props.modelValue,
   () => {
@@ -199,15 +179,18 @@ watch(
   { immediate: true },
 )
 
+/** 标记折线点输入框进入聚焦状态。 */
 function onPointsFocusIn(): void {
   pointsFocused.value = true
 }
 
+/** 结束折线点输入框聚焦并回填格式化点文本。 */
 function onPointsFocusOut(): void {
   pointsFocused.value = false
   seed()
 }
 
+/** 通知父级当前字段组失焦。 */
 function onFocusOut(): void {
   emit('blur')
 }
@@ -255,12 +238,20 @@ function blankShape(kind: Twin2dShapeKind, span: number): Twin2dShape {
   }
 }
 
+/**
+ * 切换几何形状类型并生成默认几何参数。
+ * @param next 目标几何类型字符串
+ */
 function writeKind(next: string): void {
   const kind = TWIN_2D_SHAPE_KINDS.find((item) => item === next)
   if (kind === undefined || kind === props.modelValue.kind) return
   emit('update:modelValue', blankShape(kind, isPx.value ? PX_SPAN : 1))
 }
 
+/**
+ * 切换几何坐标口径。
+ * @param next 目标坐标口径字符串
+ */
 function writeCoord(next: string): void {
   const coord = TWIN_2D_VEC_COORDS.find((item) => item === next)
   if (coord === undefined || coord === props.coord) return
@@ -268,16 +259,19 @@ function writeCoord(next: string): void {
 }
 
 /**
- * 写一格数字：把摊平的那份数换掉一格，再按当前这一档拼回去。
- * ⚠ 框清空时不写回：空的宽高会让 `normalizeShape` 把整段几何判非法，而数字框自己
- * 会在下一拍把框拨回文档里的值。
- * @param key 这一格的键
- * @param raw 框里读出来的数，清空时是 undefined
+ * 更新当前几何的单个数值属性。
+ * @param key 属性键名
+ * @param raw 输入数值
  */
 function writeNumber(key: string, raw: number | undefined): void {
   if (raw === undefined) return
   const shape = props.modelValue
   const at: Readonly<Record<string, number>> = { ...numbers.value, [key]: raw }
+  /**
+   * 读取字段最新值，缺失时回退原值。
+   * @param cell 字段键名
+   * @param was 字段原值
+   */
   const got = (cell: string, was: number): number => at[cell] ?? was
   if (shape.kind === 'rect') {
     emit('update:modelValue', {
@@ -307,11 +301,18 @@ function writeNumber(key: string, raw: number | undefined): void {
   }
 }
 
+/**
+ * 更新路径几何的 d 字符串。
+ * @param d SVG 路径数据
+ */
 function writePath(d: string): void {
-  // ⚠ 不 trim：落盘那一步会 trim，在这里 trim 再回填 DOM，空格就永远打不出来
   if (pathShape.value !== null) emit('update:modelValue', { kind: 'path', d })
 }
 
+/**
+ * 更新折线几何的闭合状态。
+ * @param closed 是否闭合
+ */
 function writeClosed(closed: boolean): void {
   const shape = polyShape.value
   if (shape !== null) {
@@ -319,6 +320,10 @@ function writeClosed(closed: boolean): void {
   }
 }
 
+/**
+ * 解析折线点输入并在点数达标时更新几何。
+ * @param raw 折线点原始文本
+ */
 function onPoints(raw: string): void {
   pointsText.value = raw
   const shape = polyShape.value
@@ -339,12 +344,16 @@ const picking = computed(() => pickedPoints.value !== null)
 
 const pickedCount = computed(() => pickedPoints.value?.length ?? 0)
 
+/** 请求父级进入当前几何的画布取点模式。 */
 function requestPick(): void {
   const target = pickTarget.value
   if (target !== null) emit('pick', target)
 }
 
-/** 取回来的点写进几何：折线直接收，路径拼成「首点提笔、其余连线」的 d。 */
+/**
+ * 将画布取回的点序列写入当前折线或路径几何。
+ * @param points 取点坐标序列
+ */
 function applyPicked(points: Twin2dPointSeq): void {
   const poly = polyShape.value
   if (poly !== null) {
@@ -361,7 +370,6 @@ function applyPicked(points: Twin2dPointSeq): void {
   }
 }
 
-// 取点是一段连续输入：点一下写一次（够两点才写得成几何），画布退出取点模式时收尾
 watch(
   () => props.picked,
   (points) => {

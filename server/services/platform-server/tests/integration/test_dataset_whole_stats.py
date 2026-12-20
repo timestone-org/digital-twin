@@ -22,6 +22,7 @@ pytestmark = pytest.mark.requires_postgres
 async def _records(
     session: AsyncSession, table_id: UUID, cells: Sequence[object]
 ) -> None:
+    """按序写入指定单元格样本记录。Args: session, table_id, cells。"""
     now = utcnow()
     for offset, cell in enumerate(cells):
         session.add(
@@ -63,6 +64,10 @@ async def test_whole_stats_counts_present_and_numeric_cells(
     cells: list[object],
     expected: tuple[int, int, float | None],
 ) -> None:
+    """验证整列统计对各类单元格的非空计数、数值计数与求和口径。
+
+    Args: app_client, db_session, cells, expected。
+    """
     table = await create_table(app_client)
     table_id = UUID(str(table["id"]))
     await _records(db_session, table_id, cells)
@@ -78,6 +83,10 @@ async def test_whole_stats_counts_present_and_numeric_cells(
 async def test_stats_respect_explicit_nulls_and_exclude_the_old_row(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证整列统计遵循显式空值覆盖并排除指定旧行。
+
+    Args: app_client, db_session。
+    """
     table = await create_table(app_client)
     table_id = UUID(str(table["id"]))
     now = utcnow()
@@ -118,6 +127,10 @@ async def test_stats_respect_explicit_nulls_and_exclude_the_old_row(
 async def test_large_finite_samples_do_not_abort_the_whole_query(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证极大有限数值样本不会导致整列统计查询失败。
+
+    Args: app_client, db_session。
+    """
     table = await create_table(app_client)
     table_id = UUID(str(table["id"]))
     await _records(db_session, table_id, [1.7e308, 1.7e308])
@@ -132,6 +145,10 @@ async def test_large_finite_samples_do_not_abort_the_whole_query(
 async def test_database_and_python_agree_on_unicode_digits_and_whitespace(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证数据库与 Python 对 Unicode 数字和空白字符口径一致。
+
+    Args: app_client, db_session。
+    """
     table = await create_table(app_client)
     table_id = UUID(str(table["id"]))
     digits = []

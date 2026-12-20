@@ -1,8 +1,4 @@
-"""发布一拍的四条口径：只推有人看的、新观看者收全量、增量只推变化、失败不重推。
-
-⚠ 「推失败仍记成已发送」是最难查的一种：下一拍会以为客户端已经有这些值，
-那批数据就永远补不回来，而日志里只有一条推送失败。
-"""
+"""校验大屏发布器的按需推送、首帧全量、增量更新、状态传播与故障恢复契约。"""
 
 import asyncio
 import logging
@@ -45,29 +41,31 @@ from unit.publish_fakes import (
     subscription_row,
 )
 
-DASHBOARD = uuid.UUID("0198f0c0-0000-7000-8000-0000000000a1")
-OTHER_DASHBOARD = uuid.UUID("0198f0c0-0000-7000-8000-0000000000a2")
-# 观看者的身份是**订阅行 id**：退订重订会换新，连接 id 不会（viewers.py）
+DASHBOARD = uuid.UUID("0198f0c0-0000-7000-8000-0000000000a1")  # 测试大屏 ID
+OTHER_DASHBOARD = uuid.UUID(  # 第二张测试大屏 ID
+    "0198f0c0-0000-7000-8000-0000000000a2"
+)
+# 观看者订阅行 ID
 VIEWER = uuid.UUID("0198f0c0-0000-7000-8000-0000000000b1")
+# 第二位观看者订阅行 ID
 SECOND_VIEWER = uuid.UUID("0198f0c0-0000-7000-8000-0000000000b2")
+# 共享连接 ID
 CONNECTION = uuid.UUID("0198f0c0-0000-7000-8000-0000000000c1")
-SOURCE = "0198f0c0-0000-7000-8000-00000000abcd"
-OUTLET = f"{SOURCE}:outlet_temp"
-INLET = f"{SOURCE}:inlet_temp"
-NOW_MS = 1_760_000_000_000
-# 一天。用来验「很久没变的值照样是正常值」
-A_DAY_MS = 86_400_000
+SOURCE = "0198f0c0-0000-7000-8000-00000000abcd"  # 测试数据源 ID
+OUTLET = f"{SOURCE}:outlet_temp"  # 出口温度点位键
+INLET = f"{SOURCE}:inlet_temp"  # 入口温度点位键
+NOW_MS = 1_760_000_000_000  # 固定测试时间戳（毫秒）
+A_DAY_MS = 86_400_000  # 一天毫秒数
 
 
 @dataclass
 class FakePlanSource:
-    """计划面。用例直接给点位与版本，不打库。"""
+    """提供预设大屏绑定计划的测试替身。"""
 
     plans: dict[uuid.UUID, DashboardPlan] = field(
         default_factory=dict[uuid.UUID, DashboardPlan]
     )
     loads: list[uuid.UUID] = field(default_factory=list[uuid.UUID])
-    # 每一拍问了哪一批。批数 = 这一拍开了几个会话
     batches: list[tuple[uuid.UUID, ...]] = field(
         default_factory=list[tuple[uuid.UUID, ...]]
     )
@@ -77,6 +75,10 @@ class FakePlanSource:
         dashboard_ids: Sequence[uuid.UUID],
         cached: Mapping[uuid.UUID, DashboardPlan],
     ) -> dict[uuid.UUID, PlanLookup]:
+        """批量查询大屏计划并记录批次。
+
+        Args: dashboard_ids, cached。
+        """
         self.batches.append(tuple(dashboard_ids))
         return {
             dashboard_id: self._lookup(dashboard_id, cached.get(dashboard_id))
@@ -86,6 +88,10 @@ class FakePlanSource:
     def _lookup(
         self, dashboard_id: uuid.UUID, cached: DashboardPlan | None
     ) -> PlanLookup:
+        """按版本号判断单张大屏计划是否需要重载。
+
+        Args: dashboard_id, cached。
+        """
         self.loads.append(dashboard_id)
         plan = self.plans.get(dashboard_id)
         if plan is None:
@@ -96,7 +102,7 @@ class FakePlanSource:
 
 
 def plan_of(*node_keys: str, row_version: int = 1) -> DashboardPlan:
-    """一份计划。
+    """构造测试用大屏绑定计划。
 
     Args: node_keys, row_version。
     """
@@ -104,7 +110,7 @@ def plan_of(*node_keys: str, row_version: int = 1) -> DashboardPlan:
 
 
 def reading(value: object, *, age_ms: int = 0) -> PointReading:
-    """一条读数。
+    """构造测试用点位读数。
 
     Args: value, age_ms。
     """
@@ -115,7 +121,7 @@ def reading(value: object, *, age_ms: int = 0) -> PointReading:
 
 @dataclass
 class Harness:
-    """一套装好的发布器与它的四件假件。"""
+    """封装大屏发布器及其测试替身集合。"""
 
     publisher: DashboardPublisher
     plans: FakePlanSource
@@ -124,9 +130,9 @@ class Harness:
     source: FakeViewerSource
 
     def watch(self, *pairs: tuple[uuid.UUID, uuid.UUID]) -> None:
-        """摆出「谁在看哪张大屏」。
+        """设置当前大屏与订阅行的观看关系。
 
-        Args: pairs（大屏, 订阅行 id）。
+        Args: pairs（大屏 ID 与订阅行 ID 元组列表）。
         """
         self.source.rows = [
             subscription_row(topic_of(dashboard_id), subscription_id)
@@ -134,11 +140,11 @@ class Harness:
         ]
 
     def frames(self) -> list[list[dict[str, object]]]:
-        """推出去的每一批条目。"""
+        """返回已推送帧的条目列表集合。"""
         return [items for _topic, items, _trace in self.realtime.published]
 
     def node_keys(self) -> list[list[str]]:
-        """推出去的每一批里的点位身份。"""
+        """返回各已推送帧中的点位键列表。"""
         return [
             [str(item[KEY_NODE]) for item in items] for items in self.frames()
         ]
@@ -150,7 +156,7 @@ def build_harness(
     max_items: int = 100,
     state_history: FakeHistorySource | None = None,
 ) -> Harness:
-    """装一套发布器。
+    """装配大屏发布器测试环境。
 
     Args: readings, max_items, state_history。
     """
@@ -181,6 +187,7 @@ def build_harness(
 
 
 async def test_a_dashboard_nobody_watches_is_never_pushed() -> None:
+    """验证无人观看的大屏不会触发推送。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     report = await harness.publisher.publish_once()
     assert harness.realtime.published == []
@@ -188,6 +195,7 @@ async def test_a_dashboard_nobody_watches_is_never_pushed() -> None:
 
 
 async def test_the_first_frame_carries_every_bound_point() -> None:
+    """验证首帧推送包含全部绑定点位。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.watch((DASHBOARD, VIEWER))
     await harness.publisher.publish_once()
@@ -196,6 +204,7 @@ async def test_the_first_frame_carries_every_bound_point() -> None:
 
 
 async def test_the_next_tick_pushes_only_what_changed() -> None:
+    """验证后续周期仅推送发生变化的点位。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.watch((DASHBOARD, VIEWER))
     await harness.publisher.publish_once()
@@ -205,6 +214,7 @@ async def test_the_next_tick_pushes_only_what_changed() -> None:
 
 
 async def test_an_offline_source_pushes_stale_dashboard_values() -> None:
+    """验证数据源离线时推送陈旧状态且恢复在线后切回正常状态。"""
     history = FakeHistorySource(rows=[{"source_id": SOURCE, "state": "online"}])
     harness = build_harness(
         readings={OUTLET: reading(21.5)}, state_history=history
@@ -233,6 +243,7 @@ async def test_an_offline_source_pushes_stale_dashboard_values() -> None:
 
 
 async def test_a_tick_with_nothing_new_pushes_nothing() -> None:
+    """验证无新变化时不发送任何帧。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.watch((DASHBOARD, VIEWER))
     await harness.publisher.publish_once()
@@ -242,6 +253,7 @@ async def test_a_tick_with_nothing_new_pushes_nothing() -> None:
 
 
 async def test_a_new_viewer_gets_a_full_frame_of_its_own() -> None:
+    """验证新增观看者时会推送全量帧。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.watch((DASHBOARD, VIEWER))
     await harness.publisher.publish_once()
@@ -251,7 +263,7 @@ async def test_a_new_viewer_gets_a_full_frame_of_its_own() -> None:
 
 
 async def test_swapping_one_viewer_for_another_still_counts_as_new() -> None:
-    # 人数不变的换人：按计数判断会让新来的那位一直空着
+    """验证观看者数量不变但订阅更换时仍推送全量帧。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.watch((DASHBOARD, VIEWER))
     await harness.publisher.publish_once()
@@ -261,12 +273,7 @@ async def test_swapping_one_viewer_for_another_still_counts_as_new() -> None:
 
 
 async def test_a_remount_on_the_same_connection_gets_a_full_frame() -> None:
-    """SPA 里从编辑器回到大屏页：同一条连接退订又重订。
-
-    ⚠ 订阅行是删了再插的，主键换新而连接 id 一个字都没变；页面那侧的快照
-    缓存已随组件卸载清空。认不出这位观看者的话，值不变的点位永远等不到
-    首帧，那一格就一直停在「加载中」——而刷新（换新连接）反而正常。
-    """
+    """验证同一连接重新订阅更换订阅行时会收到全量帧。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.source.rows = [
         {
@@ -288,6 +295,7 @@ async def test_a_remount_on_the_same_connection_gets_a_full_frame() -> None:
 
 
 async def test_a_changed_binding_plan_forces_a_full_frame() -> None:
+    """验证绑定计划版本变化后会重新推送全量帧。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.watch((DASHBOARD, VIEWER))
     await harness.publisher.publish_once()
@@ -297,6 +305,7 @@ async def test_a_changed_binding_plan_forces_a_full_frame() -> None:
 
 
 async def test_a_dashboard_without_realtime_bindings_is_skipped() -> None:
+    """验证没有实时绑定点位的大屏会被跳过。"""
     harness = build_harness()
     harness.plans.plans[DASHBOARD] = plan_of()
     harness.watch((DASHBOARD, VIEWER))
@@ -305,6 +314,7 @@ async def test_a_dashboard_without_realtime_bindings_is_skipped() -> None:
 
 
 async def test_a_deleted_dashboard_is_pushed_nothing_and_forgotten() -> None:
+    """验证已删除的大屏不再推送数据。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.watch((DASHBOARD, VIEWER))
     await harness.publisher.publish_once()
@@ -316,6 +326,10 @@ async def test_a_deleted_dashboard_is_pushed_nothing_and_forgotten() -> None:
 async def test_a_non_finite_point_warns_once_not_every_tick(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """验证非有限数值点位仅记录一次告警。
+
+    Args: caplog。
+    """
     harness = build_harness(readings={OUTLET: reading(float("nan"))})
     harness.watch((DASHBOARD, VIEWER))
     with caplog.at_level(logging.WARNING):
@@ -325,6 +339,7 @@ async def test_a_non_finite_point_warns_once_not_every_tick(
 
 
 async def test_a_point_without_a_snapshot_is_pushed_as_unreadable() -> None:
+    """验证缺失快照的点位按错误状态推送。"""
     harness = build_harness()
     harness.watch((DASHBOARD, VIEWER))
     await harness.publisher.publish_once()
@@ -335,7 +350,7 @@ async def test_a_point_without_a_snapshot_is_pushed_as_unreadable() -> None:
 async def test_a_value_that_has_not_changed_all_day_is_pushed_as_normal() -> (
     None
 ):
-    # 一天才变一次的点位不许因为「时刻旧」被降档：现场没停，只是值没变
+    """验证长时间未变化但数据源在线的点位仍按正常状态推送。"""
     harness = build_harness(readings={OUTLET: reading(21.5, age_ms=A_DAY_MS)})
     harness.watch((DASHBOARD, VIEWER))
     await harness.publisher.publish_once()
@@ -345,6 +360,7 @@ async def test_a_value_that_has_not_changed_all_day_is_pushed_as_normal() -> (
 
 
 async def test_an_unreadable_snapshot_store_is_reported_not_hidden() -> None:
+    """验证快照存储不可用时推送错误状态与不可用原因。"""
     harness = build_harness()
     harness.snapshots.failure = DependencyUnavailable("Redis 挂了")
     harness.watch((DASHBOARD, VIEWER))
@@ -357,6 +373,7 @@ async def test_an_unreadable_snapshot_store_is_reported_not_hidden() -> None:
 
 
 async def test_a_dropped_frame_is_pushed_again_next_tick() -> None:
+    """验证推送失败的帧会在下一周期重推。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.watch((DASHBOARD, VIEWER))
     harness.realtime.is_reachable = False
@@ -367,6 +384,7 @@ async def test_a_dropped_frame_is_pushed_again_next_tick() -> None:
 
 
 async def test_an_oversized_frame_is_sharded_by_the_sender() -> None:
+    """验证超大批次会按单帧上限分片发送。"""
     harness = build_harness(readings={OUTLET: reading(21.5)}, max_items=1)
     harness.watch((DASHBOARD, VIEWER))
     report = await harness.publisher.publish_once()
@@ -375,6 +393,7 @@ async def test_an_oversized_frame_is_sharded_by_the_sender() -> None:
 
 
 async def test_the_shards_after_a_failed_one_are_not_sent() -> None:
+    """验证某一分片发送失败后停止发送后续分片。"""
     harness = build_harness(readings={OUTLET: reading(21.5)}, max_items=1)
     harness.watch((DASHBOARD, VIEWER))
     harness.realtime.is_reachable = False
@@ -384,7 +403,7 @@ async def test_the_shards_after_a_failed_one_are_not_sent() -> None:
 
 
 async def test_every_frame_carries_a_traceparent() -> None:
-    # ⚠ 少了它，链路在「推送方 → hub → 订阅方」这一跳齐断
+    """验证推送的每一帧都携带链路追踪标识。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.watch((DASHBOARD, VIEWER))
     await harness.publisher.publish_once()
@@ -394,6 +413,7 @@ async def test_every_frame_carries_a_traceparent() -> None:
 
 
 async def test_two_watched_dashboards_are_pushed_on_their_own_topics() -> None:
+    """验证多张被观看大屏分别推送至各自主题。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.plans.plans[OTHER_DASHBOARD] = plan_of(OUTLET)
     harness.watch((DASHBOARD, VIEWER), (OTHER_DASHBOARD, SECOND_VIEWER))
@@ -404,7 +424,7 @@ async def test_two_watched_dashboards_are_pushed_on_their_own_topics() -> None:
 
 
 async def test_the_snapshot_read_asks_only_for_the_bound_points() -> None:
-    # ⚠ 一个数据源下可能挂着上万个点位，一张大屏只绑其中十几个
+    """验证快照读取仅请求大屏实际绑定的点位。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.watch((DASHBOARD, VIEWER))
     await harness.publisher.publish_once()
@@ -412,6 +432,7 @@ async def test_the_snapshot_read_asks_only_for_the_bound_points() -> None:
 
 
 async def test_losing_the_lease_drops_what_we_believed_the_client_had() -> None:
+    """验证清空缓存状态后下一周期重新推送全量帧。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.watch((DASHBOARD, VIEWER))
     await harness.publisher.publish_once()
@@ -421,6 +442,7 @@ async def test_losing_the_lease_drops_what_we_believed_the_client_had() -> None:
 
 
 async def test_an_unreadable_subscription_table_stops_the_tick() -> None:
+    """验证订阅表不可读时中止本轮推送并抛出异常。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.watch((DASHBOARD, VIEWER))
     harness.source.failure = DependencyUnavailable("订阅表读不了")
@@ -434,6 +456,7 @@ async def test_an_unreadable_subscription_table_stops_the_tick() -> None:
 
 
 async def test_a_dashboard_left_alone_is_forgotten() -> None:
+    """验证无人观看的大屏状态会被清理并在重新观看时推送全量帧。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.watch((DASHBOARD, VIEWER))
     await harness.publisher.publish_once()
@@ -445,11 +468,7 @@ async def test_a_dashboard_left_alone_is_forgotten() -> None:
 
 
 async def test_one_tick_asks_the_plan_source_one_batch() -> None:
-    """一拍一批，与在看的屏数无关。
-
-    ⚠ 按屏各问一次的话，真实现那边就是按屏各开一个只读会话——在看的屏有多少
-    张，每一拍就有多少次 BEGIN/COMMIT，而绝大多数拍里一张都没变。
-    """
+    """验证单次发布周期仅向计划源发起一次批量查询。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.plans.plans[OTHER_DASHBOARD] = plan_of(OUTLET)
     harness.watch((DASHBOARD, VIEWER), (OTHER_DASHBOARD, SECOND_VIEWER))
@@ -461,16 +480,20 @@ async def test_one_tick_asks_the_plan_source_one_batch() -> None:
 
 
 async def test_a_tick_with_nobody_watching_asks_for_an_empty_batch() -> None:
-    # ⚠ 空批必须由真实现自己短路掉，不许换成一条 `IN ()` 查询
+    """验证无人观看时向计划源请求空批次。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     await harness.publisher.publish_once()
     assert harness.plans.batches == [()]
 
 
 class _SlowScreens:
-    """慢屏通过信号控制，健康屏记录真实发送。"""
+    """模拟慢速与健康大屏并发推送的测试替身。"""
 
     def __init__(self, screens: list[uuid.UUID]) -> None:
+        """初始化慢屏集合与同步信号。
+
+        Args: screens。
+        """
         self.slow = {topic_of(screen) for screen in screens[:6]}
         self.started: list[str] = []
         self.sent: set[str] = set()
@@ -486,6 +509,10 @@ class _SlowScreens:
         items: list[dict[str, Any]],
         traceparent: str | None = None,
     ) -> bool:
+        """记录并发发布并在慢屏主题上等待释放信号。
+
+        Args: topic, items, traceparent。
+        """
         assert items
         assert traceparent
         self.started.append(topic)
@@ -503,6 +530,7 @@ class _SlowScreens:
 
 
 def _nine_screens() -> tuple[DashboardPublisher, list[uuid.UUID], _SlowScreens]:
+    """装配九张大屏及并发慢屏替身。"""
     screens = [uuid.UUID(int=i) for i in range(1, 10)]
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.watch(*[(screen, screen) for screen in screens])
@@ -516,6 +544,7 @@ def _nine_screens() -> tuple[DashboardPublisher, list[uuid.UUID], _SlowScreens]:
 async def test_slow_screens_do_not_block_the_three_healthy_tail_screens() -> (
     None
 ):
+    """验证慢屏不会阻塞后续健康大屏的并发推送。"""
     publisher, screens, realtime = _nine_screens()
     task = asyncio.create_task(publisher.publish_once())
     try:
@@ -532,6 +561,7 @@ async def test_slow_screens_do_not_block_the_three_healthy_tail_screens() -> (
 
 
 async def test_cancelled_round_drains_senders_and_advances_cursor() -> None:
+    """验证取消本轮推送后会回收在途发送并推进下一轮起始游标。"""
     publisher, screens, realtime = _nine_screens()
     first = asyncio.create_task(publisher.publish_once())
     try:

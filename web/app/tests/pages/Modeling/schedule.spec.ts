@@ -1,4 +1,4 @@
-/** @fileoverview 工作流定时训练的加载竞态、周期与自动发布配置。 */
+/** @fileoverview 验证工作流定时训练弹窗的加载竞态、权限约束、周期校验与保存交互。 */
 import type { ModelingSchedule } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import * as ui from '@dt/ui'
@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as workflow from '@/api/modelingWorkflow'
 import ScheduleDialog from '@/pages/Modeling/components/PipelineScheduleDialog.vue'
 import { useAuthStore } from '@/stores/auth'
+// 示例定时训练规则
 const schedule: ModelingSchedule = {
   pipeline_id: 'p1',
   is_enabled: false,
@@ -21,7 +22,8 @@ const schedule: ModelingSchedule = {
   revision: 3,
   updated_at: null,
 }
-const wrappers: VueWrapper[] = []
+const wrappers: VueWrapper[] = [] // 待清理的组件包装器列表
+/** 挂载定时训练弹窗组件并登记卸载清理。 */
 function open() {
   const wrapper = mount(ScheduleDialog, {
     props: { pipeline: null },
@@ -44,6 +46,7 @@ afterEach(() => {
   wrappers.length = 0
   vi.restoreAllMocks()
 })
+/** 验证保存时携带周期、首跑时刻、自动发布及修订号。 */
 it('保存周期、首航时刻、自动发布选项与当前修订号', async () => {
   const wrapper = open()
   await wrapper.setProps({ pipeline: { id: 'p1', name: '能耗' } })
@@ -68,6 +71,7 @@ it('保存周期、首航时刻、自动发布选项与当前修订号', async (
   })
   expect(wrapper.emitted('close')).toHaveLength(1)
 })
+/** 验证缺少发布权限时禁用自动发布复选框。 */
 it('无发布权限时不允许启用自动发布', async () => {
   vi.mocked(useAuthStore().can).mockImplementation(
     (codes) => !codes.includes(PERMISSION_CODES.modelingPublish),
@@ -79,6 +83,7 @@ it('无发布权限时不允许启用自动发布', async () => {
     true,
   )
 })
+/** 验证快速切换工作流时忽略先发后至的旧响应。 */
 it('快速切换工作流时迟到的旧规则不能覆盖新规则', async () => {
   let finish: ((value: ModelingSchedule) => void) | undefined
   vi.mocked(workflow.getModelingSchedule).mockImplementationOnce(
@@ -96,6 +101,7 @@ it('快速切换工作流时迟到的旧规则不能覆盖新规则', async () =
   expect(wrapper.getComponent(ui.DtNumberInput).props('modelValue')).toBe(1440)
   expect(wrapper.text()).toContain('第二条')
 })
+/** 验证读取失败可重试且保存失败保留当前表单值。 */
 it('读取失败展示重试，保存冲突保留用户配置', async () => {
   vi.mocked(workflow.getModelingSchedule).mockRejectedValueOnce(
     new Error('offline'),
@@ -123,6 +129,7 @@ it('读取失败展示重试，保存冲突保留用户配置', async () => {
   expect(wrapper.emitted('close')).toBeUndefined()
   expect(wrapper.text()).toContain('请求失败')
 })
+/** 验证挂载时已指定工作流的弹窗自动触发加载。 */
 it('初始已打开的规则也会加载', async () => {
   const wrapper = mount(ScheduleDialog, {
     props: { pipeline: { id: 'p1', name: '能耗' } },
@@ -135,6 +142,7 @@ it('初始已打开的规则也会加载', async () => {
     expect.any(AbortSignal),
   )
 })
+/** 验证间隔低于最小值时显示错误提示并禁用保存。 */
 it('间隔填得比 5 分钟短时当场说明并挡住保存，不悄悄改成 5', async () => {
   const wrapper = open()
   await wrapper.setProps({ pipeline: { id: 'p1', name: '能耗' } })

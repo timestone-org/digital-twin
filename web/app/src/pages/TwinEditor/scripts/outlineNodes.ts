@@ -1,8 +1,4 @@
-/**
- * @fileoverview 大纲树的数据推导：置顶的「场景」区（三个单例）、六个实体分组的
- * 夹视图与散行清单，外加「删了会连带影响什么」与「一条诊断落在哪个实体上」两处
- * 映射。判断全在这里、组件只管画，这些规则才测得动。
- */
+/** @fileoverview 大纲树数据结构推导、删除引用影响评估与诊断定位映射。 */
 import type { TwinConfig, TwinConfigIssue, TwinPart } from '@dt/twin-config'
 import { panelDisplayName, partChildren } from '@dt/twin-config'
 
@@ -14,54 +10,50 @@ import {
 } from './types'
 import type { TwinEntityKind, TwinSelection } from './types'
 
-/** 大纲树上的一行。 */
+/** 大纲树中的单个实体行。 */
 export interface TwinOutlineRow {
-  /**
-   * 行 key。
-   * ⚠ 必须带上下标：id 允许重复（重复由诊断报出来，不静默改名），只用 id 做 key
-   * 会让两行共用一个 key，Vue 的就地复用于是把这两行的本地状态串在一起。
-   */
+  /** 行唯一键。 */
   key: string
   id: string
   kind: TwinEntityKind
-  /** 文档序号，从 1 起。⚠ 它就是数组绑定的对齐位次，进出文件夹都不改它。 */
+  /** 从 1 开始的文档序号。 */
   index: number
-  /** 显示名；名字空着退回 id。 */
+  /** 显示名称；为空时回退为标识。 */
   label: string
-  /** 名字后面的补充信息，可为空串。 */
+  /** 补充信息文本。 */
   meta: string
-  /** 显隐；null = 这一类没有显隐字段（视点）。 */
+  /** 显隐状态；不支持显隐的实体为空值。 */
   visible: boolean | null
-  /** 有诊断问题，行上打红点。 */
+  /** 是否存在关联的诊断问题。 */
   flagged: boolean
   canMoveUp: boolean
   canMoveDown: boolean
 }
 
-/** 段内的一个文件夹视图：成员按文档序排。 */
+/** 大纲分组内的文件夹视图。 */
 export interface TwinOutlineFolderView {
-  /** 折叠键 `folder:<id>`，进大纲树的本地折叠集。 */
+  /** 折叠状态键。 */
   key: string
   id: string
   kind: TwinEntityKind
-  /** 显示名；名字空着退回 id。 */
+  /** 显示名称；为空时回退为标识。 */
   label: string
   rows: readonly TwinOutlineRow[]
 }
 
-/** 大纲树上的一个实体分组：夹在前（按夹表序）、散行在后（按文档序）。 */
+/** 大纲树中的单个实体分组。 */
 export interface TwinOutlineSection {
   key: string
   title: string
   kind: TwinEntityKind
   folders: readonly TwinOutlineFolderView[]
-  /** 不在任何夹里的散行。 */
+  /** 未归属文件夹的散行列表。 */
   rows: readonly TwinOutlineRow[]
-  /** 段内实体总数（夹内 + 散行）。 */
+  /** 分组内实体总数。 */
   count: number
 }
 
-/** 置顶「场景」区的一行：单例配置页的入口，点了选它自己。 */
+/** 场景配置区的单例入口项。 */
 export interface TwinSceneEntry {
   key: 'model' | 'viewpoints' | 'roam'
   title: string
@@ -69,7 +61,7 @@ export interface TwinSceneEntry {
   selection: TwinSelection
 }
 
-/** 「场景」区的三行：模型摆放、视点切换、自动漫游。 */
+// 场景配置区固定入口列表
 export const TWIN_SCENE_ENTRIES: readonly TwinSceneEntry[] = [
   {
     key: 'model',
@@ -91,15 +83,16 @@ export const TWIN_SCENE_ENTRIES: readonly TwinSceneEntry[] = [
   },
 ]
 
-/** 删一个实体会连带悬空的引用条数。 */
+/** 删除实体后将悬空的各类引用计数。 */
 export interface TwinRemoveImpact {
   panels: number
   flows: number
   viewpoints: number
-  /** 远距取景指向它的部件：远距点击会退回自动框住。 */
+  /** 引用该视点的部件数量。 */
   parts: number
 }
 
+// 无悬空引用的零计数默认值
 const NO_IMPACT: TwinRemoveImpact = {
   panels: 0,
   flows: 0,
@@ -107,7 +100,7 @@ const NO_IMPACT: TwinRemoveImpact = {
   parts: 0,
 }
 
-/** 六个实体分组的顺序。 */
+// 大纲实体分组的固定顺序
 const ENTITY_KINDS: readonly TwinEntityKind[] = [
   'parts',
   'anchors',
@@ -117,7 +110,7 @@ const ENTITY_KINDS: readonly TwinEntityKind[] = [
   'flows',
 ]
 
-/** 每种问题的短标签。 */
+// 配置诊断问题的短标签映射
 export const TWIN_ISSUE_LABELS: Readonly<
   Record<TwinConfigIssue['kind'], string>
 > = {
@@ -146,7 +139,7 @@ export const TWIN_ISSUE_LABELS: Readonly<
   'model-effect-duplicate-var': '特效变量重复',
 }
 
-/** 一行渲染所需的、与实体种类无关的那几个值。 */
+/** 构造大纲行所需的通用实体字段。 */
 interface RowInput {
   kind: TwinEntityKind
   id: string
@@ -156,9 +149,9 @@ interface RowInput {
 }
 
 /**
- * 部件行的补充信息：节点数，再加上它在装配里的位置。
- * ⚠ 大纲**不改成嵌套树**：行的序号就是数组绑定的对齐位次，一嵌套，可见次序与
- * 行号就对不上了，而绑点面板正是靠这个次序核对的。层级只当一行文字写在这里。
+ * 生成部件行的补充说明文本。
+ * @param config 当前孪生配置
+ * @param part 目标部件
  */
 function partMeta(config: TwinConfig, part: TwinPart): string {
   const bits = [`${part.nodes.length} 节点`]
@@ -171,7 +164,7 @@ function partMeta(config: TwinConfig, part: TwinPart): string {
   return bits.join(' · ')
 }
 
-/** 六类实体各自怎么摊成行。⚠ 视点没有 visibility，`visible` 恒为 null。 */
+// 各类实体到大纲行输入字段的映射
 const ROW_INPUTS: Readonly<
   Record<TwinEntityKind, (config: TwinConfig) => RowInput[]>
 > = {
@@ -230,6 +223,11 @@ const ROW_INPUTS: Readonly<
     })),
 }
 
+/**
+ * 将通用行输入列表转换为大纲行视图。
+ * @param items 通用行输入列表
+ * @param flaggedIds 存在诊断问题的实体标识集合
+ */
 function buildRows(
   items: readonly RowInput[],
   flaggedIds: ReadonlySet<string>,
@@ -248,10 +246,20 @@ function buildRows(
   }))
 }
 
+/**
+ * 判断字符串是否为合法的大纲实体类别。
+ * @param value 待判断的字符串
+ */
 function isEntityKind(value: string): value is TwinEntityKind {
   return ENTITY_KINDS.some((kind) => kind === value)
 }
 
+/**
+ * 构建指定实体类别的大纲分组。
+ * @param kind 实体类别
+ * @param config 当前孪生配置
+ * @param flaggedIds 存在诊断问题的实体标识集合
+ */
 function buildSection(
   kind: TwinEntityKind,
   config: TwinConfig,
@@ -264,7 +272,6 @@ function buildSection(
   )
   const loose: TwinOutlineRow[] = []
   for (const row of rows) {
-    // 行进哪个夹按成员表找先见的那一个；重复 id 的两行会进同一个夹，文档序不乱
     const home = folders.find((folder) => folder.itemIds.includes(row.id))
     const bucket = home === undefined ? loose : (grouped.get(home.id) ?? loose)
     bucket.push(row)
@@ -286,9 +293,9 @@ function buildSection(
 }
 
 /**
- * 摊出六个实体分组（夹视图 + 散行）。「场景」区是静态的 `TWIN_SCENE_ENTRIES`。
- * @param config 当前配置
- * @param flaggedIds 有诊断问题的实体 id
+ * 根据配置构建六个实体分组的大纲树。
+ * @param config 当前孪生配置
+ * @param flaggedIds 存在诊断问题的实体标识集合
  */
 export function buildTwinOutline(
   config: TwinConfig,
@@ -298,12 +305,10 @@ export function buildTwinOutline(
 }
 
 /**
- * 删掉一个实体之后会有多少条引用悬空。
- * ⚠ 只数不清：悬空引用留给 `collectTwinConfigIssues` 报出来，静默清掉的话
- * 用户会以为自己配的东西凭空消失了。
- * @param config 当前配置
- * @param kind 实体集合
- * @param id 要删的实体 id
+ * 统计删除指定实体后会产生悬空的引用条数。
+ * @param config 当前孪生配置
+ * @param kind 实体类别
+ * @param id 目标实体标识
  */
 export function twinRemoveImpact(
   config: TwinConfig,
@@ -329,11 +334,10 @@ export function twinRemoveImpact(
 }
 
 /**
- * 删除确认里那句「会连带影响什么」；没有连带影响时返回空串。
- * ⚠ 空串还决定要不要问：无连带的删除直接删、靠撤销兜底，只有非空才弹二次确认。
- * @param config 当前配置
- * @param kind 实体集合
- * @param id 要删的实体 id
+ * 生成删除确认提示中的连带影响文案；无影响时返回空串。
+ * @param config 当前孪生配置
+ * @param kind 实体类别
+ * @param id 目标实体标识
  */
 export function twinRemoveImpactText(
   config: TwinConfig,
@@ -352,10 +356,8 @@ export function twinRemoveImpactText(
 }
 
 /**
- * 一条诊断落在哪个实体上。
- * ⚠ 按 `path` 的头一段判，不按 `kind`：悬空视点的 `entityId` 是那个**不存在**的
- * 视点 id，能跳的只有引用它的视点切换段。
- * @param issue 一条配置问题
+ * 根据配置诊断定位对应的编辑器选中项；无法定位时返回空值。
+ * @param issue 配置诊断问题
  */
 export function twinIssueSelection(
   issue: TwinConfigIssue,
@@ -369,8 +371,8 @@ export function twinIssueSelection(
 }
 
 /**
- * 诊断涉及的实体 id 集合，供大纲树打红点。
- * @param issues 全部配置问题
+ * 提取所有配置诊断关联的实体标识集合。
+ * @param issues 配置诊断问题列表
  */
 export function twinFlaggedIds(
   issues: readonly TwinConfigIssue[],

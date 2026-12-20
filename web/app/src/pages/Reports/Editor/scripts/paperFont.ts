@@ -1,11 +1,11 @@
 /**
- * @fileoverview 编辑器纸面的正文字体：缺省值与 Word 生成器 `PageSettings` 相同，
- * 中文字体名补上 macOS / Windows 的同款回落，避免浏览器退回无衬线体。
+ * @fileoverview 编辑器纸面默认字体配置与中文字体回退栈转换。
  */
 
-export const REPORT_DEFAULT_PAGE = { fontFamily: '宋体', fontSizePt: 12 }
+export const REPORT_DEFAULT_PAGE = { fontFamily: '宋体', fontSizePt: 12 } // 报告默认正文字体与字号
 
-const GENERIC = new Set(['serif', 'sans-serif'])
+const GENERIC = new Set(['serif', 'sans-serif']) // CSS 通用字体族集合
+// 中文字体回退候选映射
 const FALLBACKS: Record<string, string[]> = {
   宋体: ['SimSun', 'Songti SC', 'STSong', 'serif'],
   黑体: ['SimHei', 'Heiti SC', 'PingFang SC', 'sans-serif'],
@@ -15,8 +15,8 @@ const FALLBACKS: Record<string, string[]> = {
 }
 
 /**
- * 页面设置里的字体名 → CSS font-family。
- * @param family Word 里写入的字体名
+ * 将字体名称转换为 CSS 字体栈。
+ * @param family 字体名称
  */
 export function paperFontStack(family: string): string {
   const name = family.trim() || REPORT_DEFAULT_PAGE.fontFamily

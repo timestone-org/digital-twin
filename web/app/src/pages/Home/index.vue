@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 工作台：左侧项目栏选项目，右侧网格列出该项目下的大屏。
- *
- * ⚠ 这一页是路由守卫的兜底目的地，自身**不能**挂 `meta.permissions`（挂了会与
- * 守卫互相弹成死循环）。所以「没有 dashboard:view」只能靠不发请求 + 渲染空态
- * 表达；落成错误态的话，只管账号的角色一进系统就撞上一片红。
- */
+/** @fileoverview 工作台页面，提供项目切换、大屏列表浏览、搜索分页及各类管理操作入口。 */
 import {
   provide,
   defineAsyncComponent,
@@ -45,17 +39,15 @@ import { useWorkbenchDialogs } from './scripts/useWorkbenchDialogs'
 const WorkbenchDialogs = defineAsyncComponent(
   () => import('./components/WorkbenchDialogs.vue'),
 )
-const VIEW_CODES = [PERMISSION_CODES.dashboardView]
-const MANAGE_CODES = [PERMISSION_CODES.dashboardManage]
+const VIEW_CODES = [PERMISSION_CODES.dashboardView] // 查看权限码
+const MANAGE_CODES = [PERMISSION_CODES.dashboardManage] // 管理权限码
 
-/** 骨架卡片的固定身份，免得拿下标当 key。 */
-const SKELETON_KEYS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const
+const SKELETON_KEYS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const // 加载占位项标识
 
-/** 卡片入场错峰的步长与封顶张数。 */
-const CARD_STAGGER_MS = 45
-const MAX_STAGGERED_CARDS = 12
+const CARD_STAGGER_MS = 45 // 卡片入场延迟步长（毫秒）
+const MAX_STAGGERED_CARDS = 12 // 卡片入场延迟最大序号
 
-/** 卡片网格：按可用宽度自动铺列，最窄 16rem。 */
+// 大屏卡片网格布局样式
 const GRID_CLASS =
   'grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(16rem,1fr))]'
 
@@ -66,7 +58,6 @@ provide(CARD_IMAGE, images.load)
 watch(() => auth.user?.id, images.clear, { flush: 'sync' })
 onBeforeUnmount(images.clear)
 const dialogs = useWorkbenchDialogs()
-// 模板与导入弹窗有后续步骤，首次打开后保持宿主挂载。
 const dialogsMounted = ref(false)
 watch(
   () => dialogs.openName.value,
@@ -96,7 +87,6 @@ const {
 } = useWorkbench()
 watch(selectedProjectId, images.cancelPending)
 
-// 列表请求可能早于首次上传，回执也可能早于卡片挂载。
 const thumbnailVersions = ref(new Map<string, number>())
 const stopWatchingThumbnails = onDashboardThumbnailSaved((dashboardId) => {
   images.invalidate(dashboardId)
@@ -105,11 +95,7 @@ const stopWatchingThumbnails = onDashboardThumbnailSaved((dashboardId) => {
 })
 onBeforeUnmount(stopWatchingThumbnails)
 
-/**
- * 大屏增删之后重拉。⚠ 项目列表也要重拉：侧栏每一行带着大屏计数，只刷网格的话
- * 删掉或复制一张屏之后那个数停在改动前。项目在前，大屏的结果才是最后一句话。
- * ⚠ 项目没拉到就别拉大屏：大屏成功会清掉错误，侧栏空着却没有错误态。
- */
+/** 大屏变更后重新加载项目与大屏列表。 */
 async function reloadAfterDashboardsChanged(): Promise<void> {
   await reloadProjects()
   if (error.value === null) await reloadDashboards()
@@ -123,15 +109,18 @@ const matches = computed(() =>
 )
 const canManage = computed(() => auth.can(MANAGE_CODES))
 
+/**
+ * 更新大屏搜索关键词。
+ * @param keyword 搜索关键词
+ */
 function onSearch(keyword: string): void {
   search.value = keyword
 }
 
 /**
- * 改项目名。改完重拉项目列表而不是就地改：项目行还带着大屏计数，
- * 只把名字补上会让这一行的其余字段停在改名前那一刻。
- * @param projectId 项目 id
- * @param name 新名字
+ * 更新指定项目名称并刷新项目列表。
+ * @param projectId 项目标识
+ * @param name 新项目名称
  */
 async function renameProject(projectId: string, name: string): Promise<void> {
   try {
@@ -143,19 +132,16 @@ async function renameProject(projectId: string, name: string): Promise<void> {
 }
 
 /**
- * 弹窗改完库之后按范围重拉。
- * ⚠ 项目那一侧走整份 `load()` 而不是只刷项目列表：删掉当前项目之后选中态会
- * 回落到第一个项目，不跟着刷大屏的话，网格里留着的还是那个已经不存在的项目的屏。
- * @param scope 改动波及的范围
+ * 根据弹窗变更范围刷新工作台数据。
+ * @param scope 变更影响范围
  */
 function onDialogChanged(scope: 'projects' | 'dashboards'): void {
   void (scope === 'projects' ? load() : reloadAfterDashboardsChanged())
 }
 
 /**
- * 卡片入场的错峰延迟。⚠ 封顶在第 12 张：不封顶的话第 40 张要等将近两秒才出现，
- * 看着像没加载出来。
- * @param index 卡片在网格里的序号
+ * 计算大屏卡片入场动画延迟时间。
+ * @param index 卡片序号
  */
 function cardDelay(index: number): string {
   return `${Math.min(index, MAX_STAGGERED_CARDS) * CARD_STAGGER_MS}ms`
@@ -316,7 +302,6 @@ onMounted(() => {
       @submit="cards.confirmTransfer"
     />
 
-    <!-- 九个弹窗聚合成一个标签，理由见 WorkbenchDialogs.vue 的文件头 -->
     <WorkbenchDialogs
       v-if="dialogsMounted"
       :open-name="dialogs.openName.value"

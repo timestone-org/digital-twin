@@ -19,6 +19,7 @@ from unit.test_modeling_bdm import NOW, config, connection, success
 
 @pytest.fixture
 def frame_pool() -> Iterator[NodePool]:
+    """提供测试用数据帧组装执行池并在结束时关闭。"""
     pool = NodePool(factory=lambda: ThreadPoolExecutor(max_workers=1))
     try:
         yield pool
@@ -41,10 +42,15 @@ async def test_reads_every_selected_identifier_as_an_output_column(
     result_field: str,
     count: int,
 ) -> None:
+    """验证所有选中标识均作为独立列输出。
+
+    Args: frame_pool, kind, id_field, result_field, count。
+    """
     identifiers = [f"id-{index}" for index in range(count)]
     requests: list[str] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
+        """校验单标识请求并返回递增样本值。Args: request。"""
         selected = json.loads(request.content)[id_field]
         assert len(selected) == 1
         requests.append(selected[0])
@@ -71,9 +77,11 @@ async def test_reads_every_selected_identifier_as_an_output_column(
 async def test_frame_cell_budget_includes_missing_values_after_alignment(
     frame_pool: NodePool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证单元格上限计入对齐产生的缺失占位。Args: frame_pool, monkeypatch。"""
     monkeypatch.setattr(bdm_frame, "MAX_FRAME_CELLS", 3)
 
     def respond(request: httpx.Request) -> httpx.Response:
+        """按标识返回错位时间戳的样本。Args: request。"""
         identifier = json.loads(request.content)["pointIds"][0]
         hour = "00" if identifier == "p1" else "01"
         return success(

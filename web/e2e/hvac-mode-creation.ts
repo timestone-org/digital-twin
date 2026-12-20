@@ -2,8 +2,15 @@
 import { expect, type Page, type TestInfo } from '@playwright/test'
 import { previewOrigin } from './routes'
 
+/** 单向预测用途模式。 */
 type Mode = 'startup' | 'shutdown'
 
+/**
+ * 等待字体就绪、校验无横向溢出并保存页面截图。
+ * @param page 浏览器页面对象
+ * @param info 测试运行信息
+ * @param filename 输出截图文件名
+ */
 async function screenshot(page: Page, info: TestInfo, filename: string) {
   await page.evaluate(() => document.fonts.ready)
   expect(
@@ -17,6 +24,11 @@ async function screenshot(page: Page, info: TestInfo, filename: string) {
   })
 }
 
+/**
+ * 校验仅关机预测详情页的界面限制与试算结果。
+ * @param page 浏览器页面对象
+ * @param info 测试运行信息
+ */
 async function verifyShutdown(page: Page, info: TestInfo): Promise<void> {
   await expect(page.getByText('无需开机训练', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '开机组合推荐' })).toHaveCount(
@@ -36,6 +48,12 @@ async function verifyShutdown(page: Page, info: TestInfo): Promise<void> {
   await screenshot(page, info, 'shutdown-only-trial.png')
 }
 
+/**
+ * 填写并提交新建单向预测模型表单。
+ * @param page 浏览器页面对象
+ * @param info 测试运行信息
+ * @param mode 目标预测用途
+ */
 async function submitModeForm(
   page: Page,
   info: TestInfo,
@@ -83,6 +101,13 @@ async function submitModeForm(
   await expect(page.locator('[role="dialog"]')).toHaveCount(0)
 }
 
+/**
+ * 校验仅开机预测详情页的入口展示与请求覆盖。
+ * @param page 浏览器页面对象
+ * @param info 测试运行信息
+ * @param room 目标房间标识
+ * @param requests 已捕获的平台请求路径
+ */
 async function verifyStartup(
   page: Page,
   info: TestInfo,
@@ -100,6 +125,13 @@ async function verifyStartup(
   await screenshot(page, info, 'startup-only-detail.png')
 }
 
+/**
+ * 校验指定预测用途的新建提交与详情展示契约。
+ * @param page 浏览器页面对象
+ * @param info 测试运行信息
+ * @param room 目标房间标识
+ * @param mode 目标预测用途
+ */
 export async function verifyModeCreation(
   page: Page,
   info: TestInfo,

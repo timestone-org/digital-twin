@@ -1,4 +1,4 @@
-"""点位状态在分页之前筛选，异常查询覆盖全部配置点位。"""
+"""验证点位状态筛选、精确编码匹配与分页在运行态异常下的行为契约。"""
 
 import uuid
 from collections.abc import Sequence
@@ -37,12 +37,19 @@ pytestmark = pytest.mark.requires_postgres
 
 @pytest.fixture
 def snapshots(monkeypatch: pytest.MonkeyPatch) -> FakeSnapshotSource:
-    """替换快照 IO，保留真实路由与数据库查询。Args: monkeypatch。"""
+    """提供可替换快照读取结果的测试夹具。
+
+    Args: monkeypatch。
+    """
     fake = FakeSnapshotSource()
 
     async def read(
         _self: RedisSnapshotSource, node_keys: Sequence[str]
     ) -> dict[str, PointReading]:
+        """将快照读取请求转发到测试替身。
+
+        Args: _self, node_keys。
+        """
         return await fake.read(node_keys)
 
     monkeypatch.setattr(RedisSnapshotSource, "read", read)
@@ -50,7 +57,10 @@ def snapshots(monkeypatch: pytest.MonkeyPatch) -> FakeSnapshotSource:
 
 
 def online(collect_fakes: CollectFakes, source_id: str) -> None:
-    """让采集运行态读侧报告源在线。Args: collect_fakes, source_id。"""
+    """将指定数据源的运行态标记为在线。
+
+    Args: collect_fakes, source_id。
+    """
     collect_fakes.history.rows.append(
         {
             "source_id": source_id,
@@ -71,6 +81,10 @@ async def test_exact_code_is_applied_before_pagination_and_status_filtering(
     snapshots: FakeSnapshotSource,
     status: str,
 ) -> None:
+    """验证精确编码过滤在分页与状态筛选之前生效。
+
+    Args: app_client, collect_fakes, snapshots, status。
+    """
     source = await create_source(app_client)
     other = await create_source(app_client, code="line-2")
     await create_points(
@@ -107,6 +121,10 @@ async def test_abnormal_filter_finds_points_beyond_the_unfiltered_first_page(
     collect_fakes: CollectFakes,
     snapshots: FakeSnapshotSource,
 ) -> None:
+    """验证异常状态筛选能检索到超出未筛选首页的异常点位。
+
+    Args: app_client, collect_fakes, snapshots。
+    """
     source = await create_source(app_client)
     await create_points(
         app_client, source["id"], point_item("alpha"), point_item("zeta")
@@ -149,6 +167,10 @@ async def test_status_filters_use_quality_and_snapshot_presence(
     status: str,
     codes: list[str],
 ) -> None:
+    """验证各类状态筛选正确依据数据质量与快照存在性划分点位。
+
+    Args: app_client, collect_fakes, snapshots, status, codes。
+    """
     source = await create_source(app_client)
     await create_points(
         app_client,
@@ -181,6 +203,10 @@ async def test_a_source_that_is_not_online_cannot_have_good_points(
     snapshots: FakeSnapshotSource,
     state: str | None,
 ) -> None:
+    """验证非在线数据源下的点位不会被判定为正常状态。
+
+    Args: app_client, collect_fakes, snapshots, state。
+    """
     source = await create_source(app_client)
     await create_points(app_client, source["id"])
     if state is not None:
@@ -202,6 +228,10 @@ async def test_status_filters_combine_with_source_and_keyword(
     collect_fakes: CollectFakes,
     snapshots: FakeSnapshotSource,
 ) -> None:
+    """验证状态筛选可与数据源和关键词条件组合生效。
+
+    Args: app_client, collect_fakes, snapshots。
+    """
     first = await create_source(app_client)
     other = await create_source(app_client, code="other")
     for source in (first, other):
@@ -238,6 +268,10 @@ async def test_status_filters_work_across_sources(
     collect_fakes: CollectFakes,
     snapshots: FakeSnapshotSource,
 ) -> None:
+    """验证未指定数据源时状态筛选覆盖多个数据源下的点位。
+
+    Args: app_client, collect_fakes, snapshots。
+    """
     first = await create_source(app_client)
     second = await create_source(app_client, code="other")
     for source in (first, second):
@@ -258,6 +292,10 @@ async def test_filtered_pagination_crosses_snapshot_read_batches(
     collect_fakes: CollectFakes,
     snapshots: FakeSnapshotSource,
 ) -> None:
+    """验证状态筛选分页可跨多个快照读取批次并保持总数准确。
+
+    Args: app_client, collect_fakes, snapshots。
+    """
     source = await create_source(app_client)
     for start in range(0, 503, 200):
         await create_points(
@@ -298,6 +336,10 @@ async def test_filtered_pagination_crosses_snapshot_read_batches(
 async def test_unfiltered_lists_do_not_depend_on_snapshots(
     app_client: httpx.AsyncClient, snapshots: FakeSnapshotSource
 ) -> None:
+    """验证全量点位列表查询不依赖运行态快照可用性。
+
+    Args: app_client, snapshots。
+    """
     source = await create_source(app_client)
     await create_points(app_client, source["id"])
     snapshots.failure = DependencyUnavailable("缓存暂时不可用")
@@ -314,6 +356,10 @@ async def test_empty_configuration_matches_need_no_runtime_reads(
     snapshots: FakeSnapshotSource,
     collect_fakes: CollectFakes,
 ) -> None:
+    """验证配置筛选结果为空时不触发运行态查询。
+
+    Args: app_client, snapshots, collect_fakes。
+    """
     source = await create_source(app_client)
     await create_points(app_client, source["id"])
     collect_fakes.history.queries.clear()
@@ -330,6 +376,10 @@ async def test_empty_configuration_matches_need_no_runtime_reads(
 async def test_an_out_of_range_filtered_page_preserves_the_matching_total(
     app_client: httpx.AsyncClient, snapshots: FakeSnapshotSource
 ) -> None:
+    """验证筛选页码越界时仍返回匹配项总数与空列表。
+
+    Args: app_client, snapshots。
+    """
     source = await create_source(app_client)
     await create_points(app_client, source["id"])
     response = await app_client.get(
@@ -344,6 +394,10 @@ async def test_an_out_of_range_filtered_page_preserves_the_matching_total(
 async def test_snapshot_failure_does_not_look_like_no_abnormal_points(
     app_client: httpx.AsyncClient, snapshots: FakeSnapshotSource
 ) -> None:
+    """验证快照服务故障时返回 503 而非空异常列表。
+
+    Args: app_client, snapshots。
+    """
     source = await create_source(app_client)
     await create_points(app_client, source["id"])
     snapshots.failure = DependencyUnavailable("缓存暂时不可用")
@@ -357,6 +411,10 @@ async def test_snapshot_failure_does_not_look_like_no_abnormal_points(
 async def test_invalid_status_is_rejected(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证非法状态筛选参数返回 400。
+
+    Args: app_client。
+    """
     response = await app_client.get(POINTS, params={"status": "invalid"})
     assert response.status_code == 400
 
@@ -366,6 +424,10 @@ async def test_runtime_dependency_failure_is_reported_unavailable(
     collect_fakes: CollectFakes,
     snapshots: FakeSnapshotSource,
 ) -> None:
+    """验证运行态依赖故障时状态查询返回 503。
+
+    Args: app_client, collect_fakes, snapshots。
+    """
     source = await create_source(app_client)
     await create_points(app_client, source["id"])
     snapshots.readings[f"{source['id']}:outlet_temp"] = PointReading(
@@ -382,6 +444,10 @@ async def test_runtime_dependency_failure_is_reported_unavailable(
 async def test_status_query_timeouts_are_reported_unavailable(
     app_client: httpx.AsyncClient, snapshots: FakeSnapshotSource
 ) -> None:
+    """验证状态查询超时时返回 503 并提示超时原因。
+
+    Args: app_client, snapshots。
+    """
     source = await create_source(app_client)
     await create_points(app_client, source["id"])
     snapshots.failure = TimeoutError("快照读取超时")
@@ -394,11 +460,15 @@ async def test_status_query_timeouts_are_reported_unavailable(
 
 @dataclass
 class OutsideTransactionSnapshots(FakeSnapshotSource):
-    """断言快照 IO 发生在配置事务之外。"""
+    """校验快照读取发生在配置事务之外的测试替身。"""
 
     session: AsyncSession | None = None
 
     async def read(self, node_keys: Sequence[str]) -> dict[str, PointReading]:
+        """断言无活动事务后读取模拟快照结果。
+
+        Args: node_keys。
+        """
         assert self.session is not None
         assert not self.session.in_transaction()
         return await super().read(node_keys)
@@ -407,6 +477,10 @@ class OutsideTransactionSnapshots(FakeSnapshotSource):
 async def test_runtime_reads_release_the_configuration_transaction(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证运行态读取前已释放配置查询事务。
+
+    Args: app_client, db_session。
+    """
     source = await create_source(app_client)
     await create_points(app_client, source["id"])
     snapshots = OutsideTransactionSnapshots(session=db_session)

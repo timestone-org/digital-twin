@@ -1,8 +1,4 @@
-"""会话管理面。事务边界在这一层：crud 不提交，api 不写业务。
-
-⚠ 本模块里 `session` 一律指数据库会话，聊天会话写全 `chat_session`——本服务的
-通用语言里「会话」指的是后者。
-"""
+"""提供聊天会话的查询、创建、更新与删除业务服务。"""
 
 import uuid
 from collections.abc import Collection, Sequence
@@ -34,18 +30,14 @@ _logger = get_logger("assistant.chat.session")
 
 @dataclass(frozen=True)
 class SessionFilters:
-    """列表的两个可选过滤条件。None = 这一项不过滤。"""
+    """定义会话列表查询的可选过滤条件。"""
 
     surface_kind: str | None
     is_archived: bool | None
 
 
 def visible_owner(caller: CallerContext) -> uuid.UUID:
-    """这个人看得见谁的会话 —— 眼下只有他自己的。
-
-    ⚠ 保留这个函数而不是到处写 `caller.user_id`：管理面落地时，「谁看得见谁的」
-    这条判定要能在**一处**改完。散在四个查询里的话，总会漏掉一个，
-    而漏掉的那个是一条越权读。
+    """返回调用者可访问的会话归属用户标识。
 
     Args: caller。
     """
@@ -59,7 +51,7 @@ async def list_sessions(
     filters: SessionFilters,
     page: PageParams,
 ) -> Page[SessionOut]:
-    """分页列出调用者看得见的会话。
+    """分页列出调用者可见的聊天会话。
 
     Args: session, caller, filters, page。
     """
@@ -85,7 +77,7 @@ async def get_session(
     chat_session_id: uuid.UUID,
     caller: CallerContext,
 ) -> SessionDetailOut:
-    """会话详情，连着全部消息与步骤。
+    """获取指定聊天会话的详情及全部消息与步骤。
 
     Args: session, chat_session_id, caller。
     """
@@ -112,13 +104,9 @@ async def create_session(
     payload: SessionCreateIn,
     defaults: ModelDefaults,
 ) -> SessionOut:
-    """建会话。归属钉在调用者身上，入参里给不了别人的 id。
+    """创建归属于当前调用者的聊天会话并应用默认模型配置。
 
-    ⚠ 建行时就把默认那一路**盖上去**，不留 NULL：留 NULL 的话推进那一层会
-    退回按量计费那一路，而界面显示的是能力面报的默认（多半是订阅账号）——
-    两边不一致时运行期毫无迹象，只有账单看得出来。
-
-    Args: session, caller, payload, defaults（这套部署此刻的默认那一路）。
+    Args: session, caller, payload, defaults（默认模型配置）。
     """
     chat_session = ChatSession(
         user_id=caller.user_id,
@@ -131,7 +119,6 @@ async def create_session(
     session_crud.add(session, chat_session)
     await session.flush()
     result = SessionOut.model_validate(chat_session)
-    # 幂等层会在服务返回时缓存结果，须先确认这次建会话已经提交。
     await commit_before_receipt(session)
     _logger.info(
         "chat_session_created",
@@ -143,12 +130,9 @@ async def create_session(
 
 
 def ensure_known_profile(chosen: str | None, known: Collection[str]) -> None:
-    """换模型只能换到此刻在册的那几路上。`None` 表示这次不换。
+    """校验所选模型配置是否处于可用集合内。
 
-    ⚠ 认不出的名字放行的话它会落进会话行，而取模型那一层认不出就退回第一路
-    ——界面上显示「用的是订阅账号」而实际走的是按量端点，账单上才看得出来。
-
-    Args: chosen（这次要换到哪一路）, known（此刻在册的那几路）。
+    Args: chosen（待校验的模型配置名）, known（可用模型配置集合）。
     """
     if chosen is not None and chosen not in known:
         raise UnknownModelProfile("这一路模型不可用")
@@ -162,12 +146,10 @@ async def update_session(
     payload: SessionUpdateIn,
     known_profiles: Collection[str],
 ) -> SessionOut:
-    """改标题、归档，或换一路模型。缺省的字段不动。
+    """更新聊天会话的标题、归档状态或模型配置。
 
-    ⚠ 一个字段都没给时不推进 `row_version`：推了的话 `updated_at` 跟着走，
-    一次什么都没改的 PATCH 会把这条会话顶到列表最前面。
-    Args: session, chat_session_id, caller, payload, known_profiles
-        （此刻在册的那几路；换模型要落在其中一路上）。
+    Args: session, chat_session_id, caller, payload,
+        known_profiles（可用模型配置集合）。
     """
     chat_session = await require_session(
         session, chat_session_id=chat_session_id, caller=caller
@@ -191,7 +173,7 @@ async def delete_session(
     chat_session_id: uuid.UUID,
     caller: CallerContext,
 ) -> None:
-    """删会话。消息与步骤由外键级联跟着走，不留孤儿行。
+    """删除指定的聊天会话及其关联记录。
 
     Args: session, chat_session_id, caller。
     """
@@ -213,10 +195,8 @@ async def require_session(
     chat_session_id: uuid.UUID,
     caller: CallerContext,
 ) -> ChatSession:
-    """取会话，看不见即 404。
+    """获取调用者可见的聊天会话，不可见或不存在时抛出未找到错误。
 
-    ⚠ 别人的会话回 404 而不是 403：403 等于逐个 id 回答「这条对话确实存在」，
-    而会话 id 拿得到就能试。
     Args: session, chat_session_id, caller。
     """
     chat_session = await session_crud.get(session, chat_session_id)
@@ -228,7 +208,7 @@ async def require_session(
 def _to_message_out(
     message: ChatMessage, *, steps: Sequence[ChatStep]
 ) -> MessageOut:
-    """一条消息的对外形态。步骤由调用方按 `seq` 备好。
+    """将消息记录及其步骤转换为对外输出模型。
 
     Args: message, steps。
     """
@@ -247,7 +227,7 @@ def _to_message_out(
 def _to_detail_out(
     chat_session: ChatSession, *, messages: Sequence[MessageOut]
 ) -> SessionDetailOut:
-    """会话详情的对外形态。
+    """将会话记录及其消息列表转换为详情输出模型。
 
     Args: chat_session, messages。
     """

@@ -1,5 +1,7 @@
-/** @fileoverview 层级图 useHierarchyCompute 的生命周期装配。 */
+/** @fileoverview 层级图计算任务状态的组合式装配。 */
 import { Controller, createState } from './hierarchyComputeState'
+
+/** 装配层级图计算任务的执行、状态与取消能力。 */
 export function useHierarchyCompute() {
   const state = createState()
   const controller = new Controller(state)

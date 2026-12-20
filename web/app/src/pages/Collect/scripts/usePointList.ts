@@ -1,4 +1,4 @@
-/** @fileoverview 数据源点位的后端关键词与状态查询、分页和空态。 */
+/** @fileoverview 管理数据源点位的关键词与状态筛选、分页及空态提示。 */
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 import type {
   CollectPoint,
@@ -12,6 +12,7 @@ import * as collect from '@/api/collect'
 import { useAsyncList, type AsyncList } from '@/composables/useAsyncList'
 import { listEmptyState } from '@/utils/listEmpty'
 
+// 各协议空点位列表的引导提示
 const EMPTY_HINTS: Record<CollectReadableProtocol, string> = {
   opcua: '打开地址浏览，勾选变量节点并导入，或用 CSV 批量导入。',
   modbus_tcp: '新增寄存器点位并配置寻址串，或用 CSV 批量导入。',
@@ -19,6 +20,7 @@ const EMPTY_HINTS: Record<CollectReadableProtocol, string> = {
   http: '从 JSON 样例生成点位，或新增点位并配置 JSON Pointer。',
 }
 
+/** 点位列表对外暴露的状态与操作接口。 */
 export interface PointList {
   keyword: Ref<string>
   status: Ref<CollectPointStatus>
@@ -28,9 +30,9 @@ export interface PointList {
 }
 
 /**
- * 管理点位查询；切状态回第一页，切数据源清除筛选。
- * @param sourceId 取当前数据源 id
- * @param protocol 取当前数据源协议
+ * 管理点位查询、状态筛选与空态提示。
+ * @param sourceId 获取当前数据源 ID
+ * @param protocol 获取当前数据源协议
  */
 export function usePointList(
   sourceId: () => string,
@@ -74,6 +76,10 @@ export function usePointList(
     { immediate: true },
   )
 
+  /**
+   * 更新点位状态筛选条件。
+   * @param value 目标状态值
+   */
   function setStatus(value: string): void {
     const next = COLLECT_POINT_STATUSES.find((item) => item === value)
     if (next !== undefined) status.value = next

@@ -8,7 +8,7 @@ import DtPopover from '../DtPopover/DtPopover.vue'
 withDefaults(
   defineProps<{
     text: string
-    /** 无障碍名称，缺省「说明」。同一页有多个时给各自的字段名更好认。 */
+    /** 无障碍名称。 */
     label?: string
     side?: DtOverlaySide
   }>(),

@@ -1,9 +1,4 @@
-"""诊断类评估：残差统计与置换重要性。
-
-⚠ 置换重要性那一组反复验的是**跟量纲无关**：把一列的单位换个量级，重要性排序
-不该跟着变。拿系数绝对值当重要性正是在这里翻车的——「单位大的列系数小」会被
-读成「这列不重要」。
-"""
+"""验证残差统计、置换特征重要性与模型重建预测一致性。"""
 
 from typing import Any
 
@@ -23,17 +18,14 @@ from platform_server.apps.modeling.operators.frame import (
 from platform_server.apps.modeling.operators.payloads import ModelPayload
 from platform_server.apps.modeling.operators.reporting import ReportBlock
 
-STRONG = "有用的列"
-NOISE = "没用的列"
-TARGET = "能耗"
-ROWS = 40
+STRONG = "有用的列"  # 与目标线性相关的测试特征列名
+NOISE = "没用的列"  # 与目标无关的噪声测试特征列名
+TARGET = "能耗"  # 测试目标列名
+ROWS = 40  # 默认训练样本行数
 
 
 def _training(scale: float = 1.0) -> Frame:
-    """目标只由 `STRONG` 决定，`NOISE` 与它无关。
-
-    Args: scale（把有用那一列整体放大，用来验重要性与量纲无关）。
-    """
+    """构造仅由目标相关列驱动的回归训练帧。Args: scale（相关列缩放倍数）。"""
     rows = tuple(
         (
             float(index) * scale,
@@ -59,6 +51,7 @@ def _training(scale: float = 1.0) -> Frame:
 
 
 def _scored(rows: list[tuple[float, float]]) -> Frame:
+    """构造包含真实值与预测值的打分帧。Args: rows。"""
     return Frame(
         columns=(
             FrameColumn(key="y_true", name="真实", dtype="number"),
@@ -69,10 +62,7 @@ def _scored(rows: list[tuple[float, float]]) -> Frame:
 
 
 def _model_of(frame: Frame) -> ModelPayload:
-    """在给定帧上训一个线性回归，回它的模型描述。
-
-    Args: frame。
-    """
+    """在指定数据帧上训练线性回归并返回模型载荷。Args: frame。"""
     operator, _ = registry.build("linear_regression", {})
     operator.bind_runtime(tz_offset_minutes=0, split_plan=None)
     payload = operator.run({"train": frame, "test": frame})["model"]
@@ -81,12 +71,7 @@ def _model_of(frame: Frame) -> ModelPayload:
 
 
 def _importance(frame: Frame, **config: Any) -> dict[str, float | None]:
-    """跑一遍特征重要性，按列名读回它算出来的那几个数。
-
-    ⚠ 读的是块不是 `metrics` 字典：按列名建的键搬进块之后，字典是空的
-    （docs/MODELING_RESULT_VIEW_DESIGN.md R-34）。
-    Args: frame, config。
-    """
+    """执行特征重要性评估并返回按列名映射的得分。Args: frame, config。"""
     operator, _ = registry.build("feature_importance", config)
     operator.bind_runtime(tz_offset_minutes=0, split_plan=None)
     payload = operator.run({"model": _model_of(frame), "test": frame})[
@@ -100,10 +85,7 @@ def _importance(frame: Frame, **config: Any) -> dict[str, float | None]:
 
 
 def _block_of(blocks: tuple[ReportBlock, ...], title: str) -> ReportBlock:
-    """按标题取一块；取不到就当场说清是哪一块没了。
-
-    Args: blocks, title。
-    """
+    """按标题查找报告块。Args: blocks, title。"""
     for block in blocks:
         if block.title == title:
             return block
@@ -111,6 +93,7 @@ def _block_of(blocks: tuple[ReportBlock, ...], title: str) -> ReportBlock:
 
 
 def _residuals(scored: Frame) -> MetricsPayload:
+    """执行残差分析算子并返回指标载荷。Args: scored。"""
     operator, _ = registry.build("residual_analysis", {})
     operator.bind_runtime(tz_offset_minutes=0, split_plan=None)
     payload = operator.run({"scored": scored})["metrics"]
@@ -119,7 +102,7 @@ def _residuals(scored: Frame) -> MetricsPayload:
 
 
 def test_the_column_that_drives_the_target_scores_higher() -> None:
-    """打乱真正起作用的那一列，分掉得多。"""
+    """验证驱动目标的特征列置换重要性高于噪声列。"""
     found = _importance(_training())
     strong = found[STRONG]
     noise = found[NOISE]
@@ -129,10 +112,7 @@ def test_the_column_that_drives_the_target_scores_higher() -> None:
 
 
 def test_importance_does_not_move_with_the_unit() -> None:
-    """把有用那一列整体放大一千倍，它仍然是更重要的那一个。
-
-    ⚠ 这正是不拿系数绝对值当重要性的理由：放大之后系数会小一千倍。
-    """
+    """验证缩放特征列量纲后重要性排序保持不变。"""
     found = _importance(_training(scale=1000.0))
     strong = found[STRONG]
     noise = found[NOISE]
@@ -142,7 +122,7 @@ def test_importance_does_not_move_with_the_unit() -> None:
 
 
 def test_the_same_seed_gives_the_same_numbers() -> None:
-    """种子定住时两次算出来一模一样——不然用户会以为是模型在变。"""
+    """验证固定随机种子时特征重要性结果可复现。"""
     frame = _training()
     assert _importance(frame, random_state=7) == _importance(
         frame, random_state=7
@@ -150,7 +130,7 @@ def test_the_same_seed_gives_the_same_numbers() -> None:
 
 
 def test_a_target_that_never_changes_is_refused() -> None:
-    """目标列没有变化时说清楚算不出来，不给一串 0。"""
+    """验证常量目标列会触发特征重要性校验异常。"""
     flat = Frame(
         columns=(
             FrameColumn(
@@ -167,17 +147,14 @@ def test_a_target_that_never_changes_is_refused() -> None:
 
 
 def test_a_biased_model_shows_it_in_the_residual_mean() -> None:
-    """整体偏高两个单位时，残差均值就是 -2。
-
-    ⚠ 这种系统性偏差在 R² 上看不出来——残差均值是唯一说得出它的那个数。
-    """
+    """验证恒定偏差会在残差均值与标准差中准确体现。"""
     payload = _residuals(_scored([(1.0, 3.0), (2.0, 4.0), (3.0, 5.0)]))
     assert payload.metrics["residual_mean"] == pytest.approx(-2.0)
     assert payload.metrics["residual_std"] == pytest.approx(0.0)
 
 
 def test_the_residual_spread_and_tail_are_reported() -> None:
-    """散布与最大绝对残差都给出来。"""
+    """验证残差分析输出标准差、最大绝对残差与分布分箱。"""
     payload = _residuals(_scored([(0.0, 0.0), (0.0, 1.0), (0.0, -5.0)]))
     assert payload.metrics["residual_max_abs"] == pytest.approx(5.0)
     assert payload.metrics["residual_std"] is not None
@@ -185,11 +162,7 @@ def test_the_residual_spread_and_tail_are_reported() -> None:
 
 
 def test_the_rebuilt_model_predicts_what_the_trained_one_did() -> None:
-    """按模型描述重建出来的那个，打分与训练那一侧一致。
-
-    ⚠ 超参必须是那个算子配置的**原样**：漂了的话这里会拿一份不完整的配置去
-    构造，构造得出来、算出来的却是另一个模型。
-    """
+    """验证按模型载荷重建的模型与训练模型预测结果一致。"""
     frame = _training()
     payload = _model_of(frame)
     rebuilt, _ = registry.build(payload.algo, dict(payload.hyper_params))

@@ -6,8 +6,10 @@ import type {
   DatasetColumn,
 } from '@dt/contracts'
 
+/** 离线绑定支持的来源类型。 */
 export type OfflineBindingKind = 'opcua' | 'archive' | 'dataset'
 
+/** 可通过离线表编辑的单个节点绑定槽定义。 */
 export interface OfflineBindingSlot {
   nodeId: string
   fieldKey: string
@@ -20,6 +22,7 @@ export interface OfflineBindingSlot {
   currentDatasetKey: string | null
 }
 
+/** 离线绑定目录中的采集点位信息。 */
 export interface OfflineBindingPoint {
   sourceCode: string
   sourceName: string
@@ -32,6 +35,7 @@ export interface OfflineBindingPoint {
   nodeKey: string
 }
 
+/** 离线绑定目录中的台账列信息。 */
 export interface OfflineDatasetColumn {
   tableCode: string
   tableName: string
@@ -43,11 +47,13 @@ export interface OfflineDatasetColumn {
   datasetKey: string
 }
 
+/** 当前账号对采集与台账目录的查看权限。 */
 export interface OfflineBindingAccess {
   collect: boolean
   dataset: boolean
 }
 
+/** 从离线绑定表读取的单条绑定填写记录。 */
 export interface OfflineBindingRow {
   dashboardId: string
   dashboardVersion: number
@@ -61,6 +67,7 @@ export interface OfflineBindingRow {
   rowNumber: number
 }
 
+/** 离线绑定导入预览表中的单行结果。 */
 export interface OfflineBindingPreviewRow {
   rowNumber: number
   nodeLabel: string
@@ -71,6 +78,7 @@ export interface OfflineBindingPreviewRow {
   message: string
 }
 
+/** 离线绑定校验与合并规划的完整结果。 */
 export interface OfflineBindingPlan {
   rows: OfflineBindingPreviewRow[]
   nodes: DashboardNodePayload[]

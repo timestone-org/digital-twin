@@ -12,20 +12,23 @@ from platform_server.apps.mcp.gateway import Execute, Outcome, request_operation
 async def _read(
     catalog: Catalog, client: httpx.AsyncClient, args: Execute
 ) -> Outcome:
+    """通过目录与网关执行单次只读操作。Args: catalog, client, args。"""
     return await request_operation(client, catalog.lookup(args.operation), args)
 
 
-_LIMIT = 8
-_KEY_PARTS = 3
+_LIMIT = 8  # 单节点核对的绑定上限
+_KEY_PARTS = 3  # 数据集键分段数量
 
 
 def _data(out: Outcome) -> Any:
+    """提取网关响应中的业务数据载荷。Args: out。"""
     return out.value.get("data") if isinstance(out.value, dict) else None
 
 
 async def _sample(
     catalog: Catalog, client: httpx.AsyncClient, binding: dict[str, Any]
 ) -> dict[str, object]:
+    """探测单条绑定的最新样本可用性。Args: catalog, client, binding。"""
     kind = binding["source_kind"]
     col = None
     if kind in {"archive", "opcua"}:
@@ -69,6 +72,7 @@ async def _sample(
 
 
 def _failed(out: Outcome) -> dict[str, object]:
+    """将失败的下游响应转换为绑定核对状态。Args: out。"""
     return {
         "state": (
             "permission_denied"
@@ -86,6 +90,10 @@ async def probe_node(
     *,
     deadline_s: float | None = None,
 ) -> dict[str, object]:
+    """核对节点绑定并汇总槽位状态。
+
+    Args: catalog, client, node, deadline_s。
+    """
     bindings = node["bindings"]
     result: list[dict[str, object]] = []
     try:
@@ -113,6 +121,10 @@ async def probe_node(
 async def _dataset_target(
     catalog: Catalog, client: httpx.AsyncClient, binding: dict[str, Any]
 ) -> tuple[Execute, str] | dict[str, object]:
+    """解析台账数据集绑定对应的查询操作与列名。
+
+    Args: catalog, client, binding。
+    """
     detail: dict[str, Any] = binding.get("detail_json") or {}
     key = str(
         detail.get("datasetKey") or detail.get("dataset_key") or ""

@@ -1,4 +1,4 @@
-"""一张大屏的当前状态：读节点与绑定、装成校验形态。"""
+"""提供大屏节点与绑定状态的读取及校验对象构造功能。"""
 
 import uuid
 from collections.abc import Sequence
@@ -21,13 +21,13 @@ from platform_server.apps.dashboard.services.drafts import (
 
 @dataclass(frozen=True)
 class DashboardState:
-    """一张大屏已落库的节点与绑定，顺序已经排好。"""
+    """表示大屏当前的节点与绑定集合。"""
 
     nodes: list[DashboardNode]
     bindings: list[DashboardBinding]
 
     def bindings_of(self, node_id: uuid.UUID) -> list[DashboardBinding]:
-        """取某个节点的绑定，顺序沿用列表的 `(field_key, id)`。
+        """获取指定节点对应的绑定列表。
 
         Args: node_id。
         """
@@ -37,7 +37,7 @@ class DashboardState:
 async def load_state(
     session: AsyncSession, dashboard_id: uuid.UUID
 ) -> DashboardState:
-    """读一张大屏的全部节点与绑定。
+    """加载指定大屏的全部节点与绑定。
 
     Args: session, dashboard_id。
     """
@@ -49,7 +49,7 @@ async def load_state(
 
 
 def existing_node_path(node_id: uuid.UUID) -> str:
-    """已落库节点在错误路径里的名字。
+    """生成已保存节点在校验错误中的字段路径。
 
     Args: node_id。
     """
@@ -57,7 +57,7 @@ def existing_node_path(node_id: uuid.UUID) -> str:
 
 
 def existing_binding_path(binding_id: uuid.UUID) -> str:
-    """已落库绑定在错误路径里的名字。
+    """生成已保存绑定在校验错误中的字段路径。
 
     Args: binding_id。
     """
@@ -67,7 +67,7 @@ def existing_binding_path(binding_id: uuid.UUID) -> str:
 def node_drafts(
     nodes: Sequence[DashboardNode], *, replaced: NodeDraft | None = None
 ) -> list[NodeDraft]:
-    """把已落库的节点装成校验形态，`replaced` 顶掉同 id 的那一个。
+    """将节点集合转换为校验草稿，并支持替换指定节点。
 
     Args: nodes, replaced。
     """
@@ -87,9 +87,9 @@ def binding_drafts(
     replaced: BindingDraft | None = None,
     dropped_id: uuid.UUID | None = None,
 ) -> list[BindingDraft]:
-    """把已落库的绑定装成校验形态。
+    """将绑定集合转换为校验草稿，并支持替换或排除指定绑定。
 
-    Args: bindings, replaced（顶掉同 id 的那一条）, dropped_id。
+    Args: bindings, replaced, dropped_id。
     """
     drafts = [
         binding_draft_of(item, field_path=existing_binding_path(item.id))

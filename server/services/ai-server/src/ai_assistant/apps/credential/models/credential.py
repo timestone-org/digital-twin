@@ -1,9 +1,4 @@
-"""模型凭据表。**这一期只留声明，没有任何读写路径**（ADR-0041）。
-
-登录态已经归 platform 的 `llm_provider_credentials` 持有。这张表按扩展—收缩两次
-发布留着——代码可回滚、数据库不回滚，故「新结构 + 旧代码」必须可用；删表在下一次
-发布。留着的这几行密文没有人再解，存量令牌也不搬。
-"""
+"""模型凭据数据表定义（当前仅保留表结构，无读写路径）。"""
 
 import datetime as dt
 import uuid
@@ -20,34 +15,30 @@ from ai_assistant.apps.credential.enums import (
 from ai_assistant.apps.credential.models.base import Base
 from lib.db import TimestampMixin, UuidPrimaryKeyMixin
 
-PROVIDER_MAX_LENGTH = 32
-AUTH_MODE_MAX_LENGTH = 32
-ACCOUNT_MAX_LENGTH = 128
+PROVIDER_MAX_LENGTH = 32  # 凭据类型字段最大长度
+AUTH_MODE_MAX_LENGTH = 32  # 认证方式字段最大长度
+ACCOUNT_MAX_LENGTH = 128  # 账号与计划标签最大长度
 
 
 class ModelCredential(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一路供应商的登录态。一路只有一行。"""
+    """供应商模型账号的登录凭据记录。"""
 
     __tablename__ = "model_credentials"
 
-    # 凭据种类。⚠ 闭合集合，不是那一路的身份——身份在 `provider_ref`
+    # 凭据接入类型
     provider: Mapped[str] = mapped_column(
         String(PROVIDER_MAX_LENGTH), nullable=False
     )
-    # 目录里那一路供应商的 id。⚠ 可空：环境变量配出来的那一路不在目录里，
-    # 它那一行靠 `provider` 认。不建外键指向平台的表——跨 schema 外键是三条
-    # 禁令之一，何况那张表在另一个服务的属主范围里
-    # ⚠ 一路供应商只许有一行；空值互不相撞，故环境变量那一路那几行不受它管
+    # 关联的供应商目录标识
     provider_ref: Mapped[str | None] = mapped_column(
         Text, nullable=True, unique=True
     )
     auth_mode: Mapped[str] = mapped_column(
         String(AUTH_MODE_MAX_LENGTH), nullable=False
     )
-    # 令牌包的密文（access / refresh / id 与过期时刻打成一份 JSON 再加密）
+    # 加密后的令牌内容
     token_enc: Mapped[str] = mapped_column(Text, nullable=False)
-    # 给界面看的那几格。⚠ 账号标识只留掩码不留全量：它是 PII，而界面上
-    # 要回答的问题只是「现在挂着的是不是我那个号」
+    # 脱敏账号显示标签
     account_label: Mapped[str | None] = mapped_column(
         String(ACCOUNT_MAX_LENGTH), nullable=True
     )
@@ -60,11 +51,11 @@ class ModelCredential(UuidPrimaryKeyMixin, TimestampMixin, Base):
     last_refresh_at: Mapped[dt.datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    # 谁登录的。⚠ 不建外键指向 auth 的用户表：跨 schema 外键是三条禁令之一
+    # 最近更新操作者标识
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
     )
-    # 最近一次刷新失败的原因，给人看。⚠ 不带上游 URL 与令牌片段
+    # 最近一次刷新失败摘要
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     row_version: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("1")

@@ -15,16 +15,17 @@ from starlette.types import Message, Scope
 from ai_assistant.app import build_app
 from ai_assistant.settings import Settings
 
-PATH = "/api/v1/assistant/workflow-proposals:generate"
-PIPELINE = "93f7c1c5-3455-44f9-8131-92de3d147813"
-OTHER = "9210c950-95ac-45bf-ada6-9f1ef4426437"
-RUN = "4c7c1c5a-6018-4a6f-a069-a60c9267c195"
-BASELINE = "fd0bf8a4-0ac2-477f-9da0-709cedea5899"
-CODES = ("modeling:view", "modeling:manage")
-STREAM_HEADERS = {"Accept": "text/event-stream"}
+PATH = "/api/v1/assistant/workflow-proposals:generate"  # 建议生成接口路径
+PIPELINE = "93f7c1c5-3455-44f9-8131-92de3d147813"  # 测试用建模流水线标识
+OTHER = "9210c950-95ac-45bf-ada6-9f1ef4426437"  # 测试用其他流水线标识
+RUN = "4c7c1c5a-6018-4a6f-a069-a60c9267c195"  # 测试用运行记录标识
+BASELINE = "fd0bf8a4-0ac2-477f-9da0-709cedea5899"  # 测试用基线运行标识
+CODES = ("modeling:view", "modeling:manage")  # 工作流建议所需权限码
+STREAM_HEADERS = {"Accept": "text/event-stream"}  # 事件流响应请求头
 
 
 def _node() -> dict[str, object]:
+    """构造测试用工作流节点数据。"""
     return {
         "id": "source",
         "operator": "source_demo",
@@ -34,6 +35,7 @@ def _node() -> dict[str, object]:
 
 
 def _operator() -> dict[str, object]:
+    """构造测试用建模算子目录项。"""
     return {
         "code": "source_demo",
         "name": "样例数据源",
@@ -48,6 +50,7 @@ def _operator() -> dict[str, object]:
 
 
 def _body(*, run_id: str | None = RUN) -> dict[str, object]:
+    """构造工作流建议请求体。Args: run_id。"""
     return {
         "pipeline_id": PIPELINE,
         "prompt": "说明当前工作流",
@@ -58,6 +61,7 @@ def _body(*, run_id: str | None = RUN) -> dict[str, object]:
 
 
 def _proposal(code: str = "source_demo") -> dict[str, object]:
+    """构造模型返回的工作流建议响应。Args: code。"""
     return {
         "reply": "可以保留取数步骤。",
         "proposal": {
@@ -72,6 +76,7 @@ def _proposal(code: str = "source_demo") -> dict[str, object]:
 
 
 def _run(pipeline: str) -> dict[str, object]:
+    """构造测试用建模运行记录。Args: pipeline。"""
     return {
         "pipeline_id": pipeline,
         "status": "succeeded",
@@ -91,6 +96,7 @@ def _run(pipeline: str) -> dict[str, object]:
 
 
 def _step(node_id: str = "source") -> dict[str, object]:
+    """构造测试用算子步骤结果。Args: node_id。"""
     return {
         "node_id": node_id,
         "operator": "source_demo",
@@ -109,6 +115,7 @@ def _step(node_id: str = "source") -> dict[str, object]:
 def _batch(
     run_id: str, pipeline: str, *, step_ids: Iterable[str] = ("source",)
 ) -> dict[str, object]:
+    """构造运行算子结果批次。Args: run_id, pipeline, step_ids。"""
     return {
         "run_id": run_id,
         "pipeline_id": pipeline,
@@ -120,6 +127,7 @@ def _batch(
 
 
 def _fixture_data(pipeline: str) -> dict[str, object]:
+    """构造模拟平台只读接口响应表。Args: pipeline。"""
     base = "/api/v1/platform"
     return {
         f"{base}/modeling-pipelines/{PIPELINE}": {"id": PIPELINE},
@@ -140,6 +148,10 @@ def _arrange(
     *,
     fixture_data: dict[str, object] | None = None,
 ):
+    """装配测试应用、模拟模型与模拟平台传输。
+
+    Args: settings, payload, pipeline, fixture_data。
+    """
     app = build_app(settings)
     responder = SimpleNamespace(
         respond=AsyncMock(return_value=AIMessage(content=json.dumps(payload)))
@@ -150,6 +162,7 @@ def _arrange(
     data = _fixture_data(pipeline) if fixture_data is None else fixture_data
 
     def answer(request: httpx.Request) -> httpx.Response:
+        """返回预置的模拟平台响应。Args: request。"""
         calls.append(request)
         path = request.url.path
         assert request.method == "GET"
@@ -177,6 +190,10 @@ async def test_workflow_proposals_require_both_modeling_permissions(
     status: int,
     accept: str,
 ) -> None:
+    """验证工作流建议接口同时校验两项建模权限。
+
+    Args: settings, sign, codes, status, accept。
+    """
     app, model, calls = _arrange(settings, _proposal(), PIPELINE)
     headers = sign(codes) if codes is not None else {}
     headers["Accept"] = accept
@@ -193,6 +210,7 @@ async def test_workflow_proposal_uses_signed_reads_and_aggregate_feedback(
     settings: Settings,
     sign,
 ) -> None:
+    """验证工作流建议透传签名只读请求并仅传聚合反馈。Args: settings, sign。"""
     proposal = _proposal()
     app, model, calls = _arrange(settings, proposal, PIPELINE)
     headers = sign(CODES)
@@ -224,6 +242,7 @@ async def test_workflow_proposal_receives_all_baseline_steps(
     settings: Settings,
     sign,
 ) -> None:
+    """验证工作流建议完整携带基线运行的全部算子步骤。Args: settings, sign。"""
     app, model, calls = _arrange(settings, _proposal(), PIPELINE)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -254,6 +273,7 @@ async def test_workflow_proposal_receives_all_baseline_steps(
 async def test_saved_compute_key_only_applies_to_the_saved_draft(
     settings: Settings, sign, is_matching: bool
 ) -> None:
+    """验证已保存计算键仅匹配已保存草稿。Args: settings, sign, is_matching。"""
     base = "/api/v1/platform"
     saved_graph = {"nodes": [_node()], "edges": []}
     frozen_graph = {
@@ -301,6 +321,7 @@ async def test_workflow_proposal_rejects_foreign_run_before_calling_model(
     settings: Settings,
     sign,
 ) -> None:
+    """验证跨流水线运行记录在调用模型前被拒绝。Args: settings, sign。"""
     app, model, calls = _arrange(settings, _proposal(), OTHER)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -315,6 +336,7 @@ async def test_workflow_proposal_rejects_unregistered_model_output(
     settings: Settings,
     sign,
 ) -> None:
+    """验证模型输出未注册算子时返回上游异常错误。Args: settings, sign。"""
     app, model, calls = _arrange(settings, _proposal("invented"), PIPELINE)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -329,6 +351,7 @@ async def test_workflow_proposal_rejects_unregistered_model_output(
 
 
 def _frames(response: httpx.Response) -> list[tuple[str, object]]:
+    """解析 SSE 响应体为事件名与数据元组列表。Args: response。"""
     frames: list[tuple[str, object]] = []
     for frame in response.text.strip().split("\n\n"):
         event, data = frame.split("\n", maxsplit=1)
@@ -339,6 +362,7 @@ def _frames(response: httpx.Response) -> list[tuple[str, object]]:
 async def test_workflow_stream_reports_progress_and_the_validated_proposal(
     settings: Settings, sign
 ) -> None:
+    """验证流式接口上报进度并输出校验后的建议结果。Args: settings, sign。"""
     proposal = _proposal()
     app, model, _ = _arrange(settings, proposal, PIPELINE)
     model.respond.return_value.additional_kwargs["reasoning_content"] = (
@@ -364,6 +388,7 @@ async def test_workflow_stream_reports_progress_and_the_validated_proposal(
 async def test_workflow_stream_reports_graph_failure_as_terminal_error(
     settings: Settings, sign
 ) -> None:
+    """验证流式接口在图校验失败时输出终态错误事件。Args: settings, sign。"""
     app, _, _ = _arrange(settings, _proposal("invented"), PIPELINE)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -382,6 +407,7 @@ async def test_workflow_stream_reports_graph_failure_as_terminal_error(
 async def test_workflow_stream_reports_progress_and_cancels_on_disconnect(
     settings: Settings, sign
 ) -> None:
+    """验证流式接口在客户端断开时取消模型调用。Args: settings, sign。"""
     app, model, _ = _arrange(settings, _proposal(), PIPELINE)
     waiting, started, cancelled = (
         asyncio.Event(),
@@ -407,6 +433,7 @@ async def test_workflow_stream_reports_progress_and_cancels_on_disconnect(
     consume_body = iter([json.dumps(_body()).encode()])
 
     async def receive() -> Message:
+        """模拟 ASGI 请求体发送与连接断开事件。"""
         body = next(consume_body, None)
         if body is not None:
             return {"type": "http.request", "body": body}
@@ -415,10 +442,12 @@ async def test_workflow_stream_reports_progress_and_cancels_on_disconnect(
         return {"type": "http.disconnect"}
 
     async def send(message: Message) -> None:
+        """监听 SSE 进度事件并触发断开信号。Args: message。"""
         if b"waiting_for_model" in message.get("body", b""):
             waiting.set()
 
     async def respond(**_kwargs: object) -> None:
+        """模拟可被取消的模型异步调用。Args: _kwargs。"""
         started.set()
         try:
             await asyncio.Future[None]()
@@ -443,6 +472,7 @@ async def test_workflow_stream_reports_progress_and_cancels_on_disconnect(
 async def test_workflow_accepts_dialogue_without_a_graph_proposal(
     settings: Settings, sign, reply: str
 ) -> None:
+    """验证接口接受不含工作流提案的纯对话回复。Args: settings, sign, reply。"""
     app, model, _ = _arrange(settings, _proposal(), PIPELINE)
     model.respond.return_value = AIMessage(content=reply)
     async with httpx.AsyncClient(
@@ -468,6 +498,7 @@ async def test_workflow_accepts_dialogue_without_a_graph_proposal(
 async def test_workflow_rejects_incomplete_or_oversized_model_replies(
     settings: Settings, sign, reply: str
 ) -> None:
+    """验证接口拒绝不完整或超长的模型回复。Args: settings, sign, reply。"""
     app, model, _ = _arrange(settings, _proposal(), PIPELINE)
     model.respond.return_value = AIMessage(content=reply)
     async with httpx.AsyncClient(

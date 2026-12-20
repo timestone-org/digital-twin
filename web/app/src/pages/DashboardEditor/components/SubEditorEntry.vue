@@ -1,11 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 整页子编辑器的入口按钮与泛型摘要卡片：某个 config 键复杂到两列表单表达不了时，
- * 属性面板在那个字段的位置画这一块，而不是画通用控件。
- *
- * ⚠ 这里对被接管的那段 config 一无所知，也不许知道：认的是 manifest 上的
- * `subEditor` 与 `subEditorSummary` 声明。一旦在这里按模块类型分支，
- * 第三方模块就永远开不出自己的子编辑器——而且既不报错也不失败。
+ * @fileoverview 整页子编辑器的入口按钮与泛型摘要卡片，依据模块声明渲染入口状态与摘要引用名称。
  */
 import {
   parseAssetRef,
@@ -22,7 +17,7 @@ import { useOpenSubEditor } from '@/features/dashboard/editorContext'
 const props = withDefaults(
   defineProps<{
     subEditor: ModuleSubEditor
-    /** 被接管的那段 config 的当前值，只用来判断配没配过。 */
+    /** 子编辑器接管的配置段当前值，用于判断是否已配置。 */
     value: unknown
     summary?: readonly ModuleSubEditorSummaryItem[] | undefined
   }>(),
@@ -31,7 +26,7 @@ const props = withDefaults(
 
 const open = useOpenSubEditor()
 
-/** 配过没有：非空对象即算配过。不解读内容，那是子编辑器的事。 */
+/** 是否已存在非空配置对象。 */
 const configured = computed(
   () =>
     typeof props.value === 'object' &&
@@ -43,6 +38,10 @@ const summaryItems = computed(() => props.summary ?? [])
 const resolvedNames = ref<Record<string, string>>({})
 const summaryFetch = useRacedFetch()
 
+/**
+ * 解析摘要项中的资源与模型效果引用名称。
+ * @param items 待解析引用的摘要项列表
+ */
 async function resolveSummaryRefs(
   items: readonly ModuleSubEditorSummaryItem[],
 ): Promise<void> {
@@ -103,6 +102,10 @@ watch(
 
 onUnmounted(() => summaryFetch.cancel())
 
+/**
+ * 返回摘要项最终用于展示的名称或原始值。
+ * @param item 待显示的摘要项
+ */
 function displayValue(item: ModuleSubEditorSummaryItem): string {
   if (item.assetRef !== undefined) {
     return resolvedNames.value[`asset:${item.assetRef}`] ?? item.value

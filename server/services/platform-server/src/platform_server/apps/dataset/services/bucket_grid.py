@@ -1,7 +1,4 @@
-"""墙钟桶身份的有序网格、真实样本区间与关闭前沿。
-
-身份解析和取数边界分开，约定见 docs/DATASET_DESIGN.md §4.5。
-"""
+"""提供墙钟桶身份网格、样本时间区间映射与关闭前沿计算能力。"""
 
 from __future__ import annotations
 
@@ -22,16 +19,15 @@ from platform_server.apps.dataset.services.bucket_offsets import (
     offset_segments as _segments,
 )
 
-BUCKET_ORIGIN = datetime(2000, 1, 3)  # noqa: DTZ001
-_UTC_ORIGIN = BUCKET_ORIGIN.replace(tzinfo=UTC)
-_EPSILON = timedelta(microseconds=1)
-# IANA 的最大日期跳变为一整天；两侧各留两天恢复 nominal label。
-_MARGIN = timedelta(days=2)
+BUCKET_ORIGIN = datetime(2000, 1, 3)  # noqa: DTZ001  # 墙钟桶网格原点
+_UTC_ORIGIN = BUCKET_ORIGIN.replace(tzinfo=UTC)  # UTC 对齐原点
+_EPSILON = timedelta(microseconds=1)  # 最小时间步长
+_MARGIN = timedelta(days=2)  # 时区跳变搜索余量
 
 
 @dataclass(frozen=True)
 class BucketDescriptor:
-    """一个身份全部真实样本的最早起点与最终右开界。"""
+    """描述单个桶身份对应的真实样本时间范围。"""
 
     identity: datetime
     source_start: datetime
@@ -40,37 +36,42 @@ class BucketDescriptor:
 
 @dataclass(frozen=True)
 class _IdentityRun:
+    """表示一段连续的同周期桶身份区间。"""
+
     first: datetime
     last: datetime
 
 
 @dataclass(frozen=True)
 class BucketSelection:
-    """稀疏身份集合的紧凑等差段；计数与跨步不逐桶展开。"""
+    """表示由等差区间段组成的稀疏桶身份集合。"""
 
     runs: tuple[_IdentityRun, ...]
     interval: timedelta
 
     @property
     def count(self) -> int:
+        """获取集合中的桶身份总数。"""
         return sum(
             (run.last - run.first) // self.interval + 1 for run in self.runs
         )
 
     @property
     def first(self) -> datetime:
+        """获取集合中最早的桶身份。"""
         if not self.runs:
             raise ValueError("桶集合为空")
         return min(run.first for run in self.runs)
 
     @property
     def last(self) -> datetime:
+        """获取集合中最晚的桶身份。"""
         if not self.runs:
             raise ValueError("桶集合为空")
         return max(run.last for run in self.runs)
 
     def between(self, first: datetime, last: datetime) -> BucketSelection:
-        """按身份闭区间裁剪，保留稀疏段。
+        """按闭区间裁剪桶身份集合。
 
         Args: first, last。
         """
@@ -83,7 +84,7 @@ class BucketSelection:
         )
 
     def rank(self, identity: datetime) -> int:
-        """不晚于这个身份的数量。
+        """统计集合中不晚于指定身份的桶数量。
 
         Args: identity。
         """
@@ -97,7 +98,7 @@ class BucketSelection:
         )
 
     def at(self, index: int) -> datetime:
-        """按升序序号取一个身份，不展开之前的桶。
+        """按升序索引获取对应的桶身份。
 
         Args: index。
         """
@@ -113,7 +114,7 @@ class BucketSelection:
         return left
 
     def take(self, limit: int) -> BucketSelection:
-        """保留最早 limit 个身份。
+        """截取集合中最早的若干个桶身份。
 
         Args: limit。
         """
@@ -122,7 +123,7 @@ class BucketSelection:
         return self.between(self.first, self.at(min(limit, self.count) - 1))
 
     def tail(self, limit: int) -> BucketSelection:
-        """保留最后 limit 个身份。
+        """截取集合中最晚的若干个桶身份。
 
         Args: limit。
         """
@@ -131,7 +132,7 @@ class BucketSelection:
         return self.between(self.at(max(0, self.count - limit)), self.last)
 
     def without(self, other: BucketSelection) -> BucketSelection:
-        """减掉另一份同桶宽身份集合，保留紧凑段。
+        """从当前集合中排除另一集合包含的桶身份。
 
         Args: other。
         """
@@ -147,10 +148,7 @@ class BucketSelection:
         return BucketSelection(runs, self.interval)
 
     def iterate(self) -> Iterator[datetime]:
-        """按身份合并等差段，严格升序。
-
-        Args: 无。
-        """
+        """按升序逐个产出集合中的全部桶身份。"""
         pending = [(run.first, index) for index, run in enumerate(self.runs)]
         heapq.heapify(pending)
         while pending:
@@ -161,27 +159,30 @@ class BucketSelection:
                 heapq.heappush(pending, (following, index))
 
     def sequence(self) -> tuple[datetime, ...]:
+        """将集合展开为升序桶身份元组。"""
         return tuple(self.iterate())
 
 
 @dataclass(frozen=True)
 class BucketGrid:
-    """同一桶宽与业务时区下可被 SQL 产出的身份集合。"""
+    """定义指定周期与业务时区下的桶身份网格。"""
 
     interval: timedelta
     timezone: str
 
     def __post_init__(self) -> None:
+        """校验桶周期必须为正值。"""
         if self.interval <= timedelta(0):
             raise ValueError("桶宽必须为正")
 
     @property
     def zone(self) -> ZoneInfo:
+        """获取网格对应的时区对象。"""
         return ZoneInfo(self.timezone)
 
     @_datetime_boundary
     def align(self, moment: datetime) -> datetime:
-        """墙钟取整后按 PostgreSQL 解析，保留既定桶身份。
+        """将指定时刻对齐到所属的墙钟桶身份。
 
         Args: moment。
         """
@@ -189,11 +190,15 @@ class BucketGrid:
         return _project(_label(self._index(local), self.interval), self.zone)
 
     def _index(self, local: datetime) -> int:
+        """计算本地时间相对网格原点的序号。
+
+        Args: local。
+        """
         return (local - BUCKET_ORIGIN) // self.interval
 
     @_datetime_boundary
     def selection(self, first: datetime, last: datetime) -> BucketSelection:
-        """身份闭区间内的全部可达桶。
+        """获取身份闭区间内的全部可达桶集合。
 
         Args: first, last。
         """
@@ -207,6 +212,10 @@ class BucketGrid:
     def _source_selection(
         self, since: datetime, until: datetime
     ) -> BucketSelection:
+        """获取与真实时间区间相交的全部可达桶集合。
+
+        Args: since, until。
+        """
         since, until = to_utc(since), to_utc(until)
         segments = _segments(since - _MARGIN, until + _MARGIN, self.zone)
         indexes = _reachable_indexes(segments, since, until, self.interval)
@@ -217,7 +226,7 @@ class BucketGrid:
     def identities_for_span(
         self, since: datetime, until: datetime
     ) -> BucketSelection:
-        """与真实 UTC 请求闭区间相交的桶，保留稀疏身份。
+        """获取与指定时间闭区间相交的桶身份集合。
 
         Args: since, until。
         """
@@ -230,7 +239,7 @@ class BucketGrid:
     def retained(
         self, selected: BucketSelection, raw_cutoff: datetime
     ) -> BucketSelection:
-        """只保留全部真实样本都在保留期内的桶。
+        """筛选出全部样本均位于保留期内的桶身份集合。
 
         Args: selected, raw_cutoff。
         """
@@ -243,7 +252,7 @@ class BucketGrid:
 
     @_datetime_boundary
     def floor(self, key: datetime) -> datetime:
-        """不晚于 UTC 身份键的最后一个可达桶。
+        """获取不晚于指定时刻的最后一个可达桶身份。
 
         Args: key。
         """
@@ -252,7 +261,7 @@ class BucketGrid:
 
     @_datetime_boundary
     def ceil(self, key: datetime) -> datetime:
-        """不早于 UTC 身份键的第一个可达桶。
+        """获取不早于指定时刻的第一个可达桶身份。
 
         Args: key。
         """
@@ -261,10 +270,8 @@ class BucketGrid:
 
     @_datetime_boundary
     def resume(self, watermark: datetime) -> datetime:
-        """持久化水位在本网格上的身份：可达身份原样返回，否则向下取整。
+        """将持久化水位映射到当前网格上的有效桶身份。
 
-        ⚠ 不能无条件 floor：春季缺口的身份再次取整后不保证仍是自身。
-        水位离网只发生在改过台账周期之后。
         Args: watermark。
         """
         watermark = to_utc(watermark)
@@ -275,7 +282,7 @@ class BucketGrid:
 
     @_datetime_boundary
     def shift(self, identity: datetime, steps: int) -> datetime:
-        """在严格有序的可达身份中移 steps 格，拒绝非网格身份。
+        """在可达桶身份序列中前后移动指定步数。
 
         Args: identity, steps。
         """
@@ -295,18 +302,25 @@ class BucketGrid:
             margin *= 2
 
     def sequence(self, first: datetime, last: datetime) -> tuple[datetime, ...]:
+        """返回身份闭区间内的升序可达桶序列。
+
+        Args: first, last。
+        """
         return self.selection(first, last).sequence()
 
     def count(self, first: datetime, last: datetime, ceiling: int) -> int:
+        """统计身份闭区间内的可达桶数量并按上限截断。
+
+        Args: first, last, ceiling。
+        """
         return min(self.selection(first, last).count, ceiling + 1)
 
     @_datetime_boundary
     def last_closed(self, now: datetime) -> datetime:
-        """最小尚未关闭身份之前的桶，形成有序水位前沿。
+        """获取给定时刻之前的最后一个已关闭桶身份。
 
         Args: now。
         """
-        # ⚠ 将来的真实样本可能回到较早身份，不能取已闭身份的最大值。
         now = to_utc(now)
         first_open = self._source_selection(
             now, now + _MARGIN + self.interval
@@ -315,7 +329,7 @@ class BucketGrid:
 
     @_datetime_boundary
     def describe(self, identity: datetime) -> BucketDescriptor:
-        """恢复原墙钟标签，合并同身份的全部真实样本区间。
+        """获取指定桶身份对应的完整样本时间范围描述。
 
         Args: identity。
         """
@@ -326,6 +340,10 @@ class BucketGrid:
     def _describe(
         self, identity: datetime, segments: tuple[_OffsetSegment, ...]
     ) -> BucketDescriptor:
+        """基于时区偏移分段构造指定桶身份的描述信息。
+
+        Args: identity, segments。
+        """
         identity = to_utc(identity)
         nominal_labels = {
             identity.replace(tzinfo=None) + segment.offset
@@ -348,7 +366,7 @@ class BucketGrid:
 
     @_datetime_boundary
     def bounds(self, starts: Sequence[datetime]) -> tuple[datetime, datetime]:
-        """一批身份的完整真实样本包络。
+        """计算一批桶身份对应的样本时间包络边界。
 
         Args: starts。
         """
@@ -368,7 +386,7 @@ class BucketGrid:
     def selection_bounds(
         self, selected: BucketSelection
     ) -> tuple[datetime, datetime]:
-        """紧凑身份集合的真实取数包络，不逐桶展开。
+        """计算桶身份集合对应的真实样本时间包络边界。
 
         Args: selected。
         """
@@ -382,7 +400,6 @@ class BucketGrid:
             for run in selected.runs
             for endpoint in (run.first, run.last)
         }
-        # ⚠ 每个等差段内边界单调，额外纳入跳变两侧的跨边界 cell。
         for segment in segments[1:]:
             for moment in (segment.since - _EPSILON, segment.since):
                 identity = self.align(moment)
@@ -398,7 +415,7 @@ class BucketGrid:
 
 
 def _project(local: datetime, zone: ZoneInfo) -> datetime:
-    """按 PostgreSQL 取较晚的 UTC 候选。
+    """将本地墙钟时刻映射为对应的 UTC 桶身份。
 
     Args: local, zone。
     """
@@ -408,6 +425,10 @@ def _project(local: datetime, zone: ZoneInfo) -> datetime:
 
 
 def _label(index: int, interval: timedelta) -> datetime:
+    """根据网格序号计算对应的墙钟起点标签。
+
+    Args: index, interval。
+    """
     return BUCKET_ORIGIN + index * interval
 
 
@@ -417,7 +438,7 @@ def _reachable_indexes(
     until: datetime,
     interval: timedelta,
 ) -> tuple[tuple[int, int], ...]:
-    """真实 UTC 区间能覆盖的墙钟 cell 序号段。
+    """计算指定时间区间覆盖的墙钟序号区间列表。
 
     Args: segments, since, until, interval。
     """
@@ -445,7 +466,7 @@ def _identity_runs(
     segments: tuple[_OffsetSegment, ...],
     interval: timedelta,
 ) -> tuple[_IdentityRun, ...]:
-    """按 PostgreSQL 偏移分段投影可达墙钟 cell。
+    """将序号区间按时区偏移段投影为桶身份区间。
 
     Args: indexes, segments, interval。
     """
@@ -479,7 +500,7 @@ def _identity_runs(
 def _merge_runs(
     runs: tuple[_IdentityRun, ...], interval: timedelta
 ) -> tuple[_IdentityRun, ...]:
-    """合并同相位的重叠身份段，去除别名重复。
+    """合并同周期相位的相邻或重叠桶身份区间。
 
     Args: runs, interval。
     """
@@ -507,7 +528,7 @@ def _clip_run(
     last: datetime,
     interval: timedelta,
 ) -> _IdentityRun | None:
-    """按 UTC 身份闭区间裁剪一段。
+    """按身份闭区间裁剪单个桶身份区间段。
 
     Args: run, first, last, interval。
     """
@@ -527,7 +548,7 @@ def _preimages(
     interval: timedelta,
     segments: tuple[_OffsetSegment, ...],
 ) -> tuple[tuple[datetime, datetime], ...]:
-    """墙钟 cell 与真实 UTC 偏移段的全部交集。
+    """计算墙钟桶标签在各时区偏移段上的时间原像交集。
 
     Args: local, interval, segments。
     """
@@ -544,7 +565,7 @@ def _preimages(
 def _subtract_run(
     run: _IdentityRun, excluded: _IdentityRun, interval: timedelta
 ) -> tuple[_IdentityRun, ...]:
-    """从等差段减掉同相位身份。
+    """从桶身份区间段中减去另一同相位区间段。
 
     Args: run, excluded, interval。
     """

@@ -1,4 +1,4 @@
-/** @fileoverview MCP 确认展示可信完整参数；关闭、停止、卸载拒绝，重复确认只有一次提交。 */
+/** @fileoverview MCP 写入确认弹窗测试：验证可信参数展示、取消与异常收尾及防重复提交。 */
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantMcpWritePrepare } from '@dt/contracts'
@@ -7,6 +7,7 @@ import * as api from '@/api/assistant'
 import AiMcpWriteConfirmHost from '@/components/ai/AiMcpWriteConfirmHost.vue'
 import { runMcpWrite } from '@/features/ai/mcpWriteBridge'
 
+// 测试用服务端预备写入响应
 const PREPARED: AssistantMcpWritePrepare = {
   call_id: 'w1',
   tool_name: 'mcp.test.write',
@@ -20,6 +21,7 @@ const PREPARED: AssistantMcpWritePrepare = {
   ticket: 'secret-ticket',
   expires_at: '2026-10-03T16:00:00.000Z',
 }
+// 测试用写入调用参数
 const CALL = {
   call_id: 'w1',
   name: PREPARED.tool_name,
@@ -28,6 +30,7 @@ const CALL = {
 let wrapper: ReturnType<typeof mount<typeof AiMcpWriteConfirmHost>> | null =
   null
 
+/** 创建一个可由外部手动完成兑现的 Promise 控制器。 */
 function deferred<T>() {
   let resolve: ((value: T) => void) | null = null
   const promise = new Promise<T>((done) => {
@@ -35,12 +38,20 @@ function deferred<T>() {
   })
   return {
     promise,
+    /**
+     * 以指定值兑现关联的 Promise。
+     * @param value 兑现结果值
+     */
     resolve(value: T) {
       resolve?.(value)
     },
   }
 }
 
+/**
+ * 挂载确认弹窗宿主并触发一次 MCP 写入确认流程。
+ * @param signal 可选的中止信号
+ */
 async function open(signal?: AbortSignal) {
   wrapper = mount(AiMcpWriteConfirmHost, { attachTo: document.body })
   const result = runMcpWrite('s1', CALL, signal)
@@ -50,6 +61,10 @@ async function open(signal?: AbortSignal) {
   return { result }
 }
 
+/**
+ * 按显示文案查找当前文档中的按钮元素。
+ * @param text 按钮文本
+ */
 function button(text: string): HTMLButtonElement {
   const found = Array.from(document.querySelectorAll('button')).find(
     (one) => one.textContent?.trim() === text,
@@ -74,7 +89,9 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
+/** 验证逐次 MCP 写入确认弹窗的展示、提交与取消逻辑。 */
 describe('逐次MCP写确认界面', () => {
+  /** 验证弹窗完整展示服务端参数与影响并转义危险文本且隐藏票据。 */
   it('完整显示服务端工具、具体目标、全部参数和影响，文本安全转义且不显示票据', async () => {
     const { result } = await open()
     expect(document.body.textContent).toContain(PREPARED.tool_name)
@@ -91,6 +108,7 @@ describe('逐次MCP写确认界面', () => {
     await result
   })
 
+  /** 验证重复点击确认仅提交一次且提交期间禁用操作按钮。 */
   it('明确确认及重复点击只提交一次，在途控件不可再次提交', async () => {
     const response = deferred<Awaited<ReturnType<typeof api.decideMcpWrite>>>()
     vi.mocked(api.decideMcpWrite).mockReturnValue(response.promise)
@@ -112,6 +130,7 @@ describe('逐次MCP写确认界面', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
+  /** 验证取消、关闭与 Esc 均仅提交拒绝决定。 */
   it.each(['取消，不执行', '关闭', 'Escape'])(
     '%s 只提交拒绝决定',
     async (method) => {
@@ -135,6 +154,7 @@ describe('逐次MCP写确认界面', () => {
     },
   )
 
+  /** 验证停止对话时关闭待确认弹窗并提交拒绝决定。 */
   it('停止对话关闭待确认并拒绝票据', async () => {
     const controller = new AbortController()
     const { result } = await open(controller.signal)
@@ -148,6 +168,7 @@ describe('逐次MCP写确认界面', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
+  /** 验证宿主卸载时仍提交拒绝决定。 */
   it('宿主卸载仍提交拒绝决定而不使用已中止信号', async () => {
     const { result } = await open()
     wrapper?.unmount()
@@ -159,6 +180,7 @@ describe('逐次MCP写确认界面', () => {
     })
   })
 
+  /** 验证已确认执行后卸载宿主仍保留真实返回结果。 */
   it('确认执行后卸载保留实际返回结果，不改成取消', async () => {
     const response = deferred<Awaited<ReturnType<typeof api.decideMcpWrite>>>()
     vi.mocked(api.decideMcpWrite).mockReturnValue(response.promise)
@@ -176,6 +198,7 @@ describe('逐次MCP写确认界面', () => {
     expect(api.decideMcpWrite).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证执行失败后展示错误提示且不提供重试按钮。 */
   it('实际失败保持错误提示但不提供重新执行按钮', async () => {
     vi.mocked(api.decideMcpWrite).mockResolvedValue({
       call_id: 'w1',
@@ -196,6 +219,7 @@ describe('逐次MCP写确认界面', () => {
     expect(api.decideMcpWrite).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证前一笔失败提示未关闭时下一笔写入仍正常弹出确认。 */
   it('上一笔失败的提示还开着时，下一笔写入照样问人而不是直接拒绝', async () => {
     vi.mocked(api.decideMcpWrite)
       .mockResolvedValueOnce({ call_id: 'w1', output: null, error: '失败' })

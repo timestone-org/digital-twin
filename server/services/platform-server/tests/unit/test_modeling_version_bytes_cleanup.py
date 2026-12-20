@@ -1,8 +1,4 @@
-"""模型版本的字节随版本一起走：退役、撞上已有版本、不可服务时都在提交后删掉。
-
-⚠ 不删的话每个退役的二进制模型（最大 32 MB）都永久留在对象存储里，没有任何
-路径会再去清理它。
-"""
+"""验证模型版本退役或复用已有版本时在提交后清理对象存储字节。"""
 
 import uuid
 from dataclasses import dataclass, field
@@ -16,7 +12,9 @@ from lib.db import run_after_commit_hooks
 from lib.objectstore import ObjectStore
 from platform_server.apps.modeling.services import artifact_store, model_service
 
+# 测试用模型版本标识
 VERSION_ID = uuid.UUID("01900000-0000-7000-8000-000000000001")
+# 测试用预上传模型对象键
 PROMOTED = "modeling/models/01900000-0000-7000-8000-000000000002/model.pkl"
 
 
@@ -27,24 +25,27 @@ class RecordingStore:
     deleted: list[str] = field(default_factory=list[str])
 
     async def delete_prefix(self, prefix: str) -> None:
-        """Args: prefix。"""
+        """记录待删除的前缀。Args: prefix。"""
         self.deleted.append(prefix)
 
 
 def _session() -> AsyncSession:
-    """只够登记提交后钩子的假会话。"""
+    """构造仅支持提交后钩子登记的假会话。"""
     return cast("AsyncSession", SimpleNamespace(info={}))
 
 
 def _store(store: RecordingStore) -> ObjectStore:
-    """Args: store。"""
+    """将记录型假存储适配为对象存储接口。Args: store。"""
     return cast("ObjectStore", store)
 
 
 async def test_retiring_a_version_drops_its_bytes_after_commit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证版本退役仅在提交后清理对应对象存储前缀。Args: monkeypatch。"""
+
     async def retired(session: AsyncSession, version_id: uuid.UUID) -> None:
+        """模拟退役版本操作。Args: session, version_id。"""
         del session, version_id
 
     monkeypatch.setattr(model_service, "retire_version", retired)
@@ -61,7 +62,10 @@ async def test_retiring_a_version_drops_its_bytes_after_commit(
 async def test_a_publish_that_hits_an_existing_version_drops_its_copy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证发布复用已有版本时在提交后删除多余副本。Args: monkeypatch。"""
+
     async def anything(*args: Any, **kwargs: Any) -> Any:
+        """返回带测试版本标识的桩对象。Args: args, kwargs。"""
         del args, kwargs
         return SimpleNamespace(id=VERSION_ID)
 

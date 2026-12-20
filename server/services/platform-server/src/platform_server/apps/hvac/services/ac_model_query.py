@@ -42,7 +42,7 @@ def to_model_out(
     *,
     is_batch_stale: bool,
 ) -> AcModelOut:
-    """模型行 → 对外模型。
+    """将模型实体组装为对外响应对象。
 
     Args: model, room, workshop, is_batch_stale。
     """
@@ -83,9 +83,9 @@ async def stale_flags(
     *,
     timezone: str,
 ) -> dict[uuid.UUID, bool]:
-    """一批模型的「数据已更新」位。
+    """计算一批模型的数据过期标记。
 
-    Args: session, models。
+    Args: session, models, timezone。
     """
     found = {model.id: False for model in models}
     startup = [
@@ -117,10 +117,8 @@ async def prediction_page(
     running_set: tuple[str, ...] | None,
     params: PageParams,
 ) -> Page[ModelPredictionOut]:
-    """折外逐条的页码翻页，最新的在前，可按组合过滤。
+    """按页查询模型的折外预测记录，可按开机组合过滤。
 
-    页码而不是游标：折外预测是训练时整体替换的有界快照，不是追加型
-    时序流——总数可知且不会翻着翻着多出新行，页码直选对用户更顺手。
     Args: session, model_id, running_set, params。
     """
     serials = list(running_set) if running_set else None
@@ -143,10 +141,7 @@ async def prediction_page(
 
 
 def _to_prediction(row: AcModelPrediction) -> ModelPredictionOut:
-    """折外预测行 → 对外模型。
-
-    Args: row。
-    """
+    """将折外预测记录转换为对外响应对象。Args: row。"""
     return ModelPredictionOut(
         started_at=row.started_at,
         running_set=list(row.running_set),
@@ -159,10 +154,7 @@ def _to_prediction(row: AcModelPrediction) -> ModelPredictionOut:
 
 
 def _metrics_out(stored: dict[str, object] | None) -> ModelMetricsOut | None:
-    """存库的评估 JSON → 对外模型，可靠性分档在读侧现算。
-
-    Args: stored。
-    """
+    """将存库评估结果转换为对外模型并计算可靠性分档。Args: stored。"""
     if stored is None:
         return None
     overall = _block_out(stored.get("overall"))
@@ -177,12 +169,7 @@ def _metrics_out(stored: dict[str, object] | None) -> ModelMetricsOut | None:
 
 
 def _block_out(raw: object) -> MetricsBlockOut | None:
-    """一个指标块的 JSON → 对外模型；形状不对按没有处理。
-
-    ⚠ 热行/判零字段是后加的，老评估 JSON 里没有——缺就给 None，不算坏形状；
-    重训后自然补齐。
-    Args: raw。
-    """
+    """将单个指标块转换为对外模型，无效输入返回空值。Args: raw。"""
     if not isinstance(raw, dict):
         return None
     values = cast(dict[str, object], raw)
@@ -210,10 +197,7 @@ def _block_out(raw: object) -> MetricsBlockOut | None:
 
 
 def _hot_out(raw: object) -> ErrorStatsOut | None:
-    """热行统计的 JSON → 对外模型；没有热行或老 JSON 都是 None。
-
-    Args: raw。
-    """
+    """将热行误差统计转换为对外模型，缺失时返回空值。Args: raw。"""
     if not isinstance(raw, dict):
         return None
     try:
@@ -223,12 +207,7 @@ def _hot_out(raw: object) -> ErrorStatsOut | None:
 
 
 def _stats_of(values: dict[str, object]) -> ErrorStatsOut:
-    """误差统计的 JSON → 对外模型，可靠性按区间宽度现算。
-
-    ⚠ 六元组按必需键直取（缺一个就整块判坏形状），后加的 `r2` 只能按可选取：
-    写成必需键会让全部老评估 JSON 连同它们完好的六元组一起变成 None。
-    Args: values。
-    """
+    """解析误差统计并计算可靠性分档。Args: values。"""
     mean_width = float(cast(float, values["mean_width"]))
     return ErrorStatsOut(
         count=int(cast(int, values["count"])),
@@ -243,10 +222,7 @@ def _stats_of(values: dict[str, object]) -> ErrorStatsOut:
 
 
 def _number_of(raw: object) -> float | None:
-    """可选的数值字段；缺失或非数按 None。
-
-    Args: raw。
-    """
+    """解析可选数值字段，缺失或非数值时返回空值。Args: raw。"""
     if isinstance(raw, (int, float)):
         return float(raw)
     return None

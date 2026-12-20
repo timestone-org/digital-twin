@@ -1,12 +1,4 @@
-"""分析模型的提供者：台账只认这个抽象，永远不认识建模模块。
-
-⚠ 依赖方向靠这里反转：`apps/modeling` 编译期认识 `apps/dataset`，反过来永远
-不认识。运行期台账求值确实会调到建模的代码，但那是经这张注册表做到的
-（docs/MODELING_DESIGN.md D2、§7.2）。
-⚠ 注册表是**进程内**全局：单行写触发的重算会落到任意 API 副本，回填跑在
-worker 上——**每个角色都要注册**，漏一处的现象是「有时候出数、有时候是空」，
-且与副本编号相关，极难复现。
-"""
+"""提供分析模型提供者的注册与批量加载抽象。"""
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
@@ -39,38 +31,39 @@ type LoadedModels = Mapping[str, AnalysisModel | AnalysisUnavailable]
 
 
 class AnalysisProvider(ABC):
-    """按标识把一批模型编译成可调用对象。"""
+    """定义按标识批量加载分析模型的提供者契约。"""
 
     @property
     @abstractmethod
     def code(self) -> str:
-        """提供者标识，注册表的键。"""
+        """获取提供者唯一标识。"""
 
     @abstractmethod
     async def load(
         self, sessions: Sessions, codes: frozenset[str]
     ) -> LoadedModels:
-        """一次装一批。
+        """批量加载可供求值使用的分析模型。
 
-        ⚠ 允许查库，但**回来的对象在求值期不许再有任何 I/O**：求值器是纯同步
-        的，一次重算横跨上万行。
         Args: sessions, codes。
         """
 
     async def load_preview(
         self, sessions: Sessions, codes: frozenset[str]
     ) -> LoadedModels:
-        """未声明轻量预览能力时拒绝加载。Args: sessions, codes。"""
+        """批量加载用于公式预览的分析模型。
+
+        Args: sessions, codes。
+        """
         del sessions
         unavailable = AnalysisUnavailable(reason="这个模型暂不支持公式预览")
         return dict.fromkeys(codes, unavailable)
 
 
-_PROVIDERS: dict[str, AnalysisProvider] = {}
+_PROVIDERS: dict[str, AnalysisProvider] = {}  # 已登记的分析模型提供者
 
 
 def register_provider(provider: AnalysisProvider) -> None:
-    """登记一个提供者。重名覆盖，故注册天然幂等。
+    """登记或覆盖指定的分析模型提供者。
 
     Args: provider。
     """
@@ -78,18 +71,15 @@ def register_provider(provider: AnalysisProvider) -> None:
 
 
 def registered_providers() -> tuple[str, ...]:
-    """已登记的提供者标识，按字典序。"""
+    """获取已登记提供者标识的有序列表。"""
     return tuple(sorted(_PROVIDERS))
 
 
 async def load_models(
     sessions: Sessions, codes: frozenset[str]
 ) -> dict[str, AnalysisModel | AnalysisUnavailable]:
-    """把这一批标识交给每个提供者去装，合并结果。
+    """通过全部已登记提供者加载指定分析模型。
 
-    ⚠ 一个提供者抛错不许把整次重算带走：那一批标识落成「用不了 + 原因」，
-    其余提供者照常装。整批 500 的话，用户看到的是一整张表都算不出来，
-    而真相可能只是一个模型的版本行坏了。
     Args: sessions, codes。
     """
     return await _load_all(sessions, codes, is_preview=False)
@@ -98,13 +88,20 @@ async def load_models(
 async def load_preview_models(
     sessions: Sessions, codes: frozenset[str]
 ) -> dict[str, AnalysisModel | AnalysisUnavailable]:
-    """只加载提供者明确支持的轻量预览模型。Args: sessions, codes。"""
+    """通过已登记提供者加载支持预览的分析模型。
+
+    Args: sessions, codes。
+    """
     return await _load_all(sessions, codes, is_preview=True)
 
 
 async def _load_all(
     sessions: Sessions, codes: frozenset[str], *, is_preview: bool
 ) -> dict[str, AnalysisModel | AnalysisUnavailable]:
+    """汇聚全部提供者对目标标识的加载结果。
+
+    Args: sessions, codes, is_preview。
+    """
     loaded: dict[str, AnalysisModel | AnalysisUnavailable] = {}
     if not codes:
         return loaded
@@ -122,6 +119,10 @@ async def _load_one(
     *,
     is_preview: bool,
 ) -> LoadedModels:
+    """调用单个提供者加载模型并隔离异常。
+
+    Args: provider, sessions, codes, is_preview。
+    """
     try:
         if is_preview:
             return await provider.load_preview(sessions, codes)

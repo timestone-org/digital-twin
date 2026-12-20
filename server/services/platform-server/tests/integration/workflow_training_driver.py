@@ -1,4 +1,4 @@
-"""创建与重训各自产生独立工作流运行，成功版本供房间试算。"""
+"""驱动选定工作流的训练与运行完成流程。"""
 
 import uuid
 
@@ -23,6 +23,10 @@ async def train_selected_workflow(
     trainer: WorkflowTrainer,
     reader: AcSourceReader | None = None,
 ) -> uuid.UUID:
+    """投递并驱动指定空调模型的工作流训练直至完成。
+
+    Args: context, model_id, trainer, reader。
+    """
     await trainer.stream.ensure_group(trainer.target)
     async with context.sessions.session() as session:
         model = await session.get(AcModel, model_id)

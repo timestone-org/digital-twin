@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 改派角色。这是提权入口，后端会挡「授予超过自身」与
- * 「目标高于自身」，前端只负责把拒绝的原因原样显示出来。
- */
+/** @fileoverview 改派用户角色弹窗，提交角色变更并展示接口返回的拒绝原因。 */
 import { ref, watch } from 'vue'
 import type { RoleSummary, UserBase } from '@dt/contracts'
 import { DtButton, DtModal, DtNotice, DtSelect } from '@dt/ui'
@@ -23,11 +20,10 @@ watch(
     roleId.value = user?.role.id ?? ''
     error.value = null
   },
-  // ⚠ immediate：组件在「已经是打开态」时被挂载（深链、或标记与挂载同一 tick）
-  // 时，只监听变化的 watch 一次都不会跑，表单会是空的。
   { immediate: true },
 )
 
+/** 提交所选角色以改派目标用户角色。 */
 async function onSubmit(): Promise<void> {
   if (busy.value) return
   const user = props.user

@@ -1,8 +1,5 @@
 /**
- * @fileoverview 契约：位置输入框显示的是基准读数、写回的是世界坐标。
- *
- * ⚠ 这两条方向必须对称：只换显示不换写回，用户填 0 会被存成世界原点；
- * 只换写回不换显示，同一个点每打开一次就往外跳一个原点。两种都不报错。
+ * @fileoverview 验证位置输入组件按基准原点显示读数、按世界坐标写回及提示文案契约。
  */
 import type { Vec3 } from '@dt/twin-config'
 import { mount } from '@vue/test-utils'
@@ -11,47 +8,69 @@ import { describe, expect, it } from 'vitest'
 import PositionField from '@/pages/TwinEditor/components/fields/PositionField.vue'
 import type { TwinFrameView } from '@/pages/TwinEditor/scripts/coordFrame'
 
-/** 原点挪到 (10, 0, -30)：模型中心那一档的典型取值。 */
-const CENTER: TwinFrameView = { mode: 'center', origin: [10, 0, -30] }
-const WORLD: TwinFrameView = { mode: 'model', origin: [0, 0, 0] }
+const CENTER: TwinFrameView = { mode: 'center', origin: [10, 0, -30] } // 模型中心基准视图
+const WORLD: TwinFrameView = { mode: 'model', origin: [0, 0, 0] } // 世界原点基准视图
 
+/**
+ * 挂载位置输入组件。
+ * @param modelValue 初始世界坐标
+ * @param frame 坐标基准视图
+ */
 function mountField(modelValue: Vec3, frame: TwinFrameView = CENTER) {
   return mount(PositionField, { props: { modelValue, frame } })
 }
 
+/** 位置输入组件包装器类型。 */
 type Wrapper = ReturnType<typeof mountField>
 
+/**
+ * 按坐标轴名称查找输入框。
+ * @param wrapper 组件包装器
+ * @param axis 坐标轴标签
+ */
 function axisInput(wrapper: Wrapper, axis: string) {
   const found = wrapper.find(`input[aria-label="${axis}"]`)
   if (!found.exists()) throw new Error(`没有 ${axis} 输入框`)
   return found
 }
 
+/**
+ * 读取三个坐标轴输入框当前显示值。
+ * @param wrapper 组件包装器
+ */
 function shownValues(wrapper: Wrapper): string[] {
   return ['X', 'Y', 'Z'].map(
     (axis) => (axisInput(wrapper, axis).element as HTMLInputElement).value,
   )
 }
 
+/**
+ * 读取最后一次写回的世界坐标。
+ * @param wrapper 组件包装器
+ */
 function written(wrapper: Wrapper): Vec3 {
   const events = wrapper.emitted('update:modelValue')
   if (!events?.length) throw new Error('没有写回位置')
   return events[events.length - 1]?.[0] as Vec3
 }
 
+/** 验证位置读数相对基准原点的计算契约。 */
 describe('读数', () => {
+  /** 验证显示值为世界坐标减去基准原点。 */
   it('显示的是世界坐标减基准原点', () => {
     const wrapper = mountField([12, 4, -25])
 
     expect(shownValues(wrapper)).toEqual(['2', '4', '5'])
   })
 
+  /** 验证位于基准原点上的点显示为零向量。 */
   it('基准原点上的点显示成三个 0', () => {
     const wrapper = mountField([10, 0, -30])
 
     expect(shownValues(wrapper)).toEqual(['0', '0', '0'])
   })
 
+  /** 验证原点与世界原点重合时读数等于世界坐标。 */
   it('原点就在世界原点上时读数即世界坐标', () => {
     const wrapper = mountField([12, 4, -25], WORLD)
 
@@ -59,8 +78,9 @@ describe('读数', () => {
   })
 })
 
+/** 验证编辑位置读数时按世界坐标写回的契约。 */
 describe('写回', () => {
-  // ⚠ 写回世界坐标而不是读数：存读数的话换一次基准，落库的点就跟着漂
+  /** 验证输入基准读数会换算为世界坐标写回。 */
   it('填进去的是读数，写回的是世界坐标', async () => {
     const wrapper = mountField([12, 4, -25])
 
@@ -69,6 +89,7 @@ describe('写回', () => {
     expect(written(wrapper)).toEqual([10, 4, -25])
   })
 
+  /** 验证修改单轴时保留其余两轴的世界坐标。 */
   it('只改一个轴，另外两个轴的世界坐标原样带上', async () => {
     const wrapper = mountField([12, 4, -25])
 
@@ -77,6 +98,7 @@ describe('写回', () => {
     expect(written(wrapper)).toEqual([12, 4, -20])
   })
 
+  /** 验证原点与世界原点重合时输入值原样写回。 */
   it('原点在世界原点上时填什么就存什么', async () => {
     const wrapper = mountField([0, 0, 0], WORLD)
 
@@ -86,7 +108,9 @@ describe('写回', () => {
   })
 })
 
+/** 验证基准原点偏移提示的显示条件与文案契约。 */
 describe('提示', () => {
+  /** 验证原点偏移时显示模型中心基准与原点坐标。 */
   it('原点不在世界原点上时把「0 在哪」和原点写出来', () => {
     const wrapper = mountField([12, 4, -25])
 
@@ -94,13 +118,14 @@ describe('提示', () => {
     expect(wrapper.text()).toContain('10 / 0 / -30')
   })
 
+  /** 验证模型原点模式下显示模型原点提示文案。 */
   it('模型原点那一档说的是模型原点', () => {
     const wrapper = mountField([1, 2, 3], { mode: 'model', origin: [4, 1, -2] })
 
     expect(wrapper.text()).toContain('0 在模型原点')
   })
 
-  // 那时读数就是世界坐标，多一行只是噪声
+  /** 验证原点位于世界原点时隐藏基准偏移提示。 */
   it('原点就在世界原点上时一行提示都不出', () => {
     const wrapper = mountField([1, 2, 3], WORLD)
 

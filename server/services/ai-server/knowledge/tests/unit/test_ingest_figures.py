@@ -1,9 +1,4 @@
-"""摄取管线里「存图」那一段：字节上哪去、同一张图怎么合、块与图怎么连。
-
-⚠ 落库那一步在这一份里是假的：真行为已经由 `integration/test_figures.py`
-钉住了，这一份钉的是**落库之前**那几件事——键怎么拼、失败怎么翻、去重与
-联结的编号。两份合起来才是这条路的全貌。
-"""
+"""验证摄取图片存储键生成、去重编号、边界校验与分块关联契约。"""
 
 import uuid
 from collections.abc import AsyncIterator, Sequence
@@ -21,14 +16,18 @@ from knowledge_server.apps.knowledge.services.parsing import (
 )
 from lib.objectstore import ObjectStoreError
 
-BASE = uuid.UUID("00000000-0000-7000-8000-000000000001")
-DOCUMENT = uuid.UUID("00000000-0000-7000-8000-000000000002")
+BASE = uuid.UUID("00000000-0000-7000-8000-000000000001")  # 测试知识库标识
+DOCUMENT = uuid.UUID("00000000-0000-7000-8000-000000000002")  # 测试文档标识
 
 
 class _Store:
-    """记下每一次放件；也能被叫着当场失败。"""
+    """记录写入对象并支持模拟故障的存储替身。"""
 
     def __init__(self, *, should_fail: bool = False) -> None:
+        """初始化对象记录与故障开关。
+
+        Args: should_fail。
+        """
         self.objects: dict[str, bytes] = {}
         self.types: dict[str, str] = {}
         self.should_fail = should_fail
@@ -36,6 +35,10 @@ class _Store:
     async def put_bytes(
         self, key: str, content: bytes, *, content_type: str
     ) -> None:
+        """保存字节内容或按配置抛出存储异常。
+
+        Args: key, content, content_type。
+        """
         if self.should_fail:
             raise ObjectStoreError("桶不理人")
         self.objects[key] = content
@@ -44,15 +47,20 @@ class _Store:
 
 @asynccontextmanager
 async def _no_session() -> AsyncIterator[None]:
-    """一个不连库的事务口子；这一份里落库那一步是打桩的。"""
+    """提供空事务上下文。"""
     yield None
 
 
 def _sessions() -> Any:
+    """返回空事务上下文工厂。"""
     return _no_session
 
 
 def _figure(ref: str, content: bytes, **rest: Any) -> Figure:
+    """构造测试图片对象。
+
+    Args: ref, content, rest。
+    """
     return Figure(
         ref=ref,
         content=content,
@@ -62,12 +70,19 @@ def _figure(ref: str, content: bytes, **rest: Any) -> Figure:
 
 
 def _parsed(*figures: Figure) -> ParsedDocument:
+    """构造仅包含指定图片的解析结果。
+
+    Args: figures。
+    """
     return ParsedDocument(title="a.pdf", blocks=(), figures=figures)
 
 
 @pytest.fixture
 def written(monkeypatch: pytest.MonkeyPatch) -> list[Sequence[FigureWrite]]:
-    """截住落库那一步，把要落的行留下来。"""
+    """拦截图片记录写入并收集待落库行。
+
+    Args: monkeypatch。
+    """
     seen: list[Sequence[FigureWrite]] = []
 
     async def _replace(
@@ -76,6 +91,10 @@ def written(monkeypatch: pytest.MonkeyPatch) -> list[Sequence[FigureWrite]]:
         document_id: uuid.UUID,
         rows: Sequence[FigureWrite],
     ) -> dict[str, uuid.UUID]:
+        """记录图片行并返回模拟标识映射。
+
+        Args: session, base_id, document_id, rows。
+        """
         del session, base_id, document_id
         seen.append(rows)
         return {one.content_hash: uuid.uuid4() for one in rows}
@@ -87,7 +106,10 @@ def written(monkeypatch: pytest.MonkeyPatch) -> list[Sequence[FigureWrite]]:
 async def test_a_document_without_figures_clears_rows_without_touching_store(
     written: list[Sequence[FigureWrite]],
 ) -> None:
-    """⚠ 没图时不触碰对象存储，但仍调 replace_figures 清空旧解析遗留的图行。"""
+    """验证无图文档不访问对象存储但仍清空既有图片记录。
+
+    Args: written。
+    """
     store = _Store()
     made = await ingest_figures.store_figures(
         _sessions(), store, (BASE, DOCUMENT), _parsed()
@@ -100,7 +122,10 @@ async def test_a_document_without_figures_clears_rows_without_touching_store(
 async def test_persist_figures_clears_stale_rows_when_empty(
     written: list[Sequence[FigureWrite]],
 ) -> None:
-    """⚠ 0 图重解进发布事务时仍须清空旧图行，避免残留孤儿图记录。"""
+    """验证空图片集合持久化时仍清空既有图片记录。
+
+    Args: written。
+    """
     made = await ingest_figures.persist_figures(
         cast("Any", None),
         (BASE, DOCUMENT),
@@ -112,8 +137,7 @@ async def test_persist_figures_clears_stale_rows_when_empty(
 
 @pytest.mark.usefixtures("written")
 async def test_the_key_is_the_content_hash_not_the_ordinal() -> None:
-    """⚠ 键用内容哈希：序号会随切分变化而漂，于是重新解析一次就在桶里留下
-    一串孤儿；哈希不会漂，重解算出同一个键。"""
+    """验证图片存储键基于内容哈希生成而非序号。"""
     store = _Store()
     await ingest_figures.store_figures(
         _sessions(), store, (BASE, DOCUMENT), _parsed(_figure("r1", b"png"))
@@ -139,9 +163,10 @@ async def test_the_key_is_the_content_hash_not_the_ordinal() -> None:
 async def test_the_suffix_comes_from_a_whitelist(
     media_type: str, suffix: str
 ) -> None:
-    """⚠ 白名单：media type 是外部解析后端给的，拿它直接拼后缀等于让外部决定
-    对象键的形状。认不出的给 `.bin` 而不是空串——桶里一堆无后缀对象在运维
-    手里就是一团看不出是什么的东西。"""
+    """验证图片对象后缀仅从允许的媒体类型白名单生成。
+
+    Args: media_type, suffix。
+    """
     store = _Store()
     await ingest_figures.store_figures(
         _sessions(),
@@ -155,8 +180,10 @@ async def test_the_suffix_comes_from_a_whitelist(
 async def test_the_same_image_twice_lands_as_one_row(
     written: list[Sequence[FigureWrite]],
 ) -> None:
-    """⚠ 不去重会撞 `(document_id, content_hash)` 那条唯一键，而那一撞会让
-    整份文档摄取失败——每页都有的图框正是这么来的。"""
+    """验证重复图片仅保留一条记录且所有引用均映射到该记录。
+
+    Args: written。
+    """
     store = _Store()
     made = await ingest_figures.store_figures(
         _sessions(),
@@ -167,7 +194,6 @@ async def test_the_same_image_twice_lands_as_one_row(
     rows = written[0]
     assert len(rows) == 1
     assert [one.ordinal for one in rows] == [0]
-    # ⚠ 两个 ref 都要指到那一行：块引的是 ref，合掉的那一个不能跟着消失
     assert set(made) == {"r1", "r2"}
     assert made["r1"] == made["r2"]
 
@@ -175,7 +201,10 @@ async def test_the_same_image_twice_lands_as_one_row(
 async def test_the_ordinals_are_renumbered_after_dedupe(
     written: list[Sequence[FigureWrite]],
 ) -> None:
-    """⚠ 合掉一行之后序号要重排：留着空档的话「第 2 张图」在界面上数不出来。"""
+    """验证图片去重后按顺序连续重新编号。
+
+    Args: written。
+    """
     store = _Store()
     await ingest_figures.store_figures(
         _sessions(),
@@ -189,8 +218,10 @@ async def test_the_ordinals_are_renumbered_after_dedupe(
 async def test_the_bbox_is_flattened_into_named_corners(
     written: list[Sequence[FigureWrite]],
 ) -> None:
-    """⚠ 摊成有名字的四个角而不是存一个四元组：读的那一头分不清 `x1` 是右边
-    还是宽度，而两种口径都有人用。"""
+    """验证图片版面框转换为具名坐标字段保存。
+
+    Args: written。
+    """
     store = _Store()
     await ingest_figures.store_figures(
         _sessions(),
@@ -206,7 +237,10 @@ async def test_the_bbox_is_flattened_into_named_corners(
 async def test_a_figure_without_a_bbox_stores_an_empty_object(
     written: list[Sequence[FigureWrite]],
 ) -> None:
-    """⚠ 拿不到版面框给空对象而不是 null：读的那一头少一次判空。"""
+    """验证缺少版面框的图片记录保存为空映射。
+
+    Args: written。
+    """
     store = _Store()
     await ingest_figures.store_figures(
         _sessions(), store, (BASE, DOCUMENT), _parsed(_figure("r1", b"a"))
@@ -217,8 +251,10 @@ async def test_a_figure_without_a_bbox_stores_an_empty_object(
 async def test_a_store_that_refuses_fails_the_whole_document(
     written: list[Sequence[FigureWrite]],
 ) -> None:
-    """⚠ 存不上就整份判失败，不「少存一张继续走」：少了的那张在引用面上是一个
-    取不到的图，而那与「这一段本来没有图」看起来一模一样。"""
+    """验证图片写入失败时整份文档摄取判为失败。
+
+    Args: written。
+    """
     with pytest.raises(ingest_figures.FigureStoreFailed):
         await ingest_figures.store_figures(
             _sessions(),
@@ -230,6 +266,10 @@ async def test_a_store_that_refuses_fails_the_whole_document(
 
 
 def _chunk(*refs: str) -> Chunk:
+    """构造关联指定图片引用的测试分块。
+
+    Args: refs。
+    """
     return Chunk(
         ordinal=0,
         text="正文",
@@ -240,7 +280,7 @@ def _chunk(*refs: str) -> Chunk:
 
 
 def test_links_number_the_figures_within_each_chunk() -> None:
-    """⚠ 编号是**块内**的：跨块连着编的话，删掉一块会让后面每一块的编号都变。"""
+    """验证分块与图片的关联序号在每个分块内独立编号。"""
     first, second = uuid.uuid4(), uuid.uuid4()
     one, two = uuid.uuid4(), uuid.uuid4()
     made = ingest_figures.links_of(
@@ -252,8 +292,7 @@ def test_links_number_the_figures_within_each_chunk() -> None:
 
 
 def test_a_ref_with_no_bytes_behind_it_is_skipped() -> None:
-    """⚠ 认不出的 ref 跳过而不是抛：解析后端可能给了一个没有对应字节的引用，
-    为它整份判失败会把一份好文档挡在外面。"""
+    """验证缺失对应图片数据的引用在建立关联时被跳过。"""
     chunk_id, figure_id = uuid.uuid4(), uuid.uuid4()
     made = ingest_figures.links_of(
         [_chunk("gone", "here")], [chunk_id], {"here": figure_id}
@@ -262,12 +301,13 @@ def test_a_ref_with_no_bytes_behind_it_is_skipped() -> None:
 
 
 def test_a_chunk_without_figures_makes_no_links() -> None:
+    """验证不含图片引用的分块不产生关联记录。"""
     made = ingest_figures.links_of([_chunk()], [uuid.uuid4()], {})
     assert made == []
 
 
 def test_links_deduplicate_same_figure_id_within_a_single_chunk() -> None:
-    """⚠ 同块内不同 ref 去重后指向同一 figure_id 时只写一条联结。"""
+    """验证同分块内指向同一图片的不同引用仅建立一条关联。"""
     first_chunk, second_chunk = uuid.uuid4(), uuid.uuid4()
     same_figure, other_figure = uuid.uuid4(), uuid.uuid4()
     made = ingest_figures.links_of(

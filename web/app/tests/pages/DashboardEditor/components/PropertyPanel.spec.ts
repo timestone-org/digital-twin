@@ -1,8 +1,4 @@
-/**
- * @fileoverview 契约：「专属配置」页完全由 `configSchema` 泛型渲染——面板里没有一行
- * 针对具体模块的表单代码，换一份清单就换一套表单，且缺省会铺进控件的当前值。
- * 几何 / 显隐 / 卡片外观归「通用配置」页，见 NodeCommonPanel.spec.ts。
- */
+/** @fileoverview 验证专属属性面板的表单渲染、预设状态、配置事件与子编辑器入口行为。 */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import type {
@@ -17,6 +13,7 @@ import { installConfigControls } from '@/features/dashboard/configControls'
 import { EDITOR_SUB_EDITOR_KEY } from '@/features/dashboard/editorContext'
 import PropertyPanel from '@/pages/DashboardEditor/components/PropertyPanel.vue'
 
+// 演示模块清单
 const MANIFEST: ModuleManifest = {
   type: 'demo',
   displayName: '演示',
@@ -44,6 +41,7 @@ const MANIFEST: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
+// 演示节点载荷
 const NODE: DashboardNodePayload = {
   id: 'n1',
   dashboardId: 'd1',
@@ -62,6 +60,10 @@ const NODE: DashboardNodePayload = {
   bindings: [],
 }
 
+/**
+ * 校验区间终点是否大于起点。
+ * @param config 当前节点配置对象
+ */
 function validateRange(config: Record<string, unknown>): readonly string[] {
   return Number(config.end) > Number(config.start) ? [] : ['终点必须大于起点']
 }
@@ -71,7 +73,9 @@ beforeEach(() => {
   installConfigControls()
 })
 
+/** 验证缺少专属配置时的空态展示。 */
 describe('没有专属配置的模块', () => {
+  /** 验证未提供清单时显示无专属配置空态提示。 */
   it('给一句能看的空态，而不是一片空白', () => {
     const wrapper = mount(PropertyPanel, {
       props: { node: NODE, manifest: undefined },
@@ -81,7 +85,9 @@ describe('没有专属配置的模块', () => {
   })
 })
 
+/** 验证基于模块清单的专属表单动态渲染行为。 */
 describe('泛型渲染', () => {
+  /** 验证分组较多时支持搜索、展开并聚焦目标分组且不触发配置改动。 */
   it('超过四个可见分组时支持搜索、展开并聚焦，跳转不写配置', async () => {
     const groups = ['数据', '布局', '样式', '刻度', '目标轨道']
     const manifest: ModuleManifest = {
@@ -131,6 +137,7 @@ describe('泛型渲染', () => {
       wrapper.unmount()
     }
   })
+  /** 验证字段帮助文案仅通过按需帮助入口展示。 */
   it('字段帮助只保留标签旁的按需入口', () => {
     const wrapper = mount(PropertyPanel, {
       props: {
@@ -156,6 +163,7 @@ describe('泛型渲染', () => {
     })
   })
 
+  /** 验证字段标签与对应输入控件正确关联。 */
   it('字段的可见标签关联到该行的原生输入', () => {
     const wrapper = mount(PropertyPanel, {
       props: { node: NODE, manifest: MANIFEST },
@@ -172,6 +180,7 @@ describe('泛型渲染', () => {
     ).toBe(true)
   })
 
+  /** 验证跨字段校验失败时呈现错误提示。 */
   it('跨字段配置无效时使用错误提示明确说明', () => {
     const wrapper = mount(PropertyPanel, {
       props: {
@@ -190,6 +199,7 @@ describe('泛型渲染', () => {
     expect(wrapper.find('[role="alert"]').text()).toContain('终点必须大于起点')
   })
 
+  /** 验证面板按清单分组与标签渲染配置项。 */
   it('按清单声明摆出分段与字段标签', () => {
     const wrapper = mount(PropertyPanel, {
       props: { node: NODE, manifest: MANIFEST },
@@ -200,6 +210,7 @@ describe('泛型渲染', () => {
     expect(wrapper.text()).toContain('强调色')
   })
 
+  /** 验证带显示条件的字段随配置值变化动态显隐。 */
   it('条件不满足的字段不出现，满足了才出现', () => {
     const off = mount(PropertyPanel, {
       props: { node: NODE, manifest: MANIFEST },
@@ -215,6 +226,7 @@ describe('泛型渲染', () => {
     expect(on.text()).toContain('备注')
   })
 
+  /** 验证控件初始值采用清单声明的默认值。 */
   it('清单缺省铺进控件的当前值', () => {
     const wrapper = mount(PropertyPanel, {
       props: { node: NODE, manifest: MANIFEST },
@@ -224,6 +236,7 @@ describe('泛型渲染', () => {
     expect((input.element as HTMLInputElement).value).toBe('缺省标题')
   })
 
+  /** 验证预设按钮展示提示并在点击时抛送预设对象。 */
   it('清单声明了预设就摆出预设按钮，点一下整套抛上去', async () => {
     const preset = {
       id: 'p1',
@@ -254,7 +267,7 @@ describe('泛型渲染', () => {
     expect(wrapper.emitted('preset')?.[0]).toEqual([preset])
   })
 
-  // 子集匹配：预设写过的键全部等于当前 resolved 值就点亮，多个同亮是正常的
+  /** 验证命中的预设按钮显示激活按压态，未命中项保持普通态。 */
   it('命中的预设走 DtButton 按压态（aria-pressed + soft），未命中的是 ghost', () => {
     const wrapper = mount(PropertyPanel, {
       props: {
@@ -262,7 +275,6 @@ describe('泛型渲染', () => {
         manifest: {
           ...MANIFEST,
           configPresets: [
-            // 值恰等于清单缺省也算命中：resolved 铺过缺省后两者无从区分
             {
               id: 'hit-default',
               label: '默认标题',
@@ -290,8 +302,7 @@ describe('泛型渲染', () => {
     expect(stateOf.get('别的')).toEqual({ pressed: 'false', active: false })
   })
 
-  // ⚠ span 是清单里的声明字段：面板不消费它时 typecheck 与 lint 双双放行，
-  //   声明 half 的字段只是静默占满整行。这条钉住「声明必须有消费方」
+  /** 验证半宽与整宽配置项在双列栅格中的占位表现。 */
   it('span:half 的字段带半行占位类、其余整行，分组是两列栅格', () => {
     const wrapper = mount(PropertyPanel, {
       props: {
@@ -315,7 +326,7 @@ describe('泛型渲染', () => {
     )
   })
 
-  // 几何与显隐搬去「通用配置」页了，这里再出现就是两页各画一份
+  /** 验证专属配置面板不包含几何与显隐控件。 */
   it('不再画几何与显隐', () => {
     const wrapper = mount(PropertyPanel, {
       props: { node: NODE, manifest: MANIFEST },
@@ -326,7 +337,9 @@ describe('泛型渲染', () => {
   })
 })
 
+/** 验证配置变更事件的抛出载荷。 */
 describe('抛出的改动', () => {
+  /** 验证输入修改抛出带路径与连续输入标记的配置事件。 */
   it('改配置抛 config，带路径与「是不是连续输入」', async () => {
     const wrapper = mount(PropertyPanel, {
       props: { node: NODE, manifest: MANIFEST },
@@ -338,8 +351,7 @@ describe('抛出的改动', () => {
   })
 })
 
-// ⚠ 声明了子编辑器却仍画通用控件，用户就会在一个 JSON 框里改本该图形化配的东西，
-//   而且改完与子编辑器互相覆盖——两处都不报错
+/** 验证声明子编辑器的字段在面板中的入口展示与交互。 */
 describe('子编辑器入口', () => {
   const WITH_SUB: ModuleManifest = {
     ...MANIFEST,
@@ -355,6 +367,7 @@ describe('子编辑器入口', () => {
     },
   }
 
+  /** 验证子编辑器接管的字段渲染为入口按钮而非通用控件。 */
   it('被接管的字段画成入口按钮，不再画通用控件', () => {
     const opened: ModuleSubEditor[] = []
     const wrapper = mount(PropertyPanel, {
@@ -383,7 +396,7 @@ describe('子编辑器入口', () => {
     expect(wrapper.text()).toContain('尚未配置')
   })
 
-  // 不在编辑器里挂载（没人下发入口）时不该画一个点了没反应的按钮
+  /** 验证未注入打开回调时不渲染子编辑器入口按钮。 */
   it('没人下发入口时不画按钮', () => {
     const wrapper = mount(PropertyPanel, {
       props: { node: NODE, manifest: WITH_SUB },
@@ -396,6 +409,7 @@ describe('子编辑器入口', () => {
     ).toBe(false)
   })
 
+  /** 验证点击子编辑器入口按钮时传递完整子编辑器声明。 */
   it('点入口把这份声明原样交上去', async () => {
     const opened: ModuleSubEditor[] = []
     const wrapper = mount(PropertyPanel, {
@@ -417,6 +431,7 @@ describe('子编辑器入口', () => {
     expect(opened).toEqual([WITH_SUB.subEditor])
   })
 
+  /** 验证未被接管的其余字段继续使用通用控件渲染。 */
   it('其余字段照旧走通用控件', () => {
     const wrapper = mount(PropertyPanel, {
       props: { node: NODE, manifest: WITH_SUB },
@@ -425,6 +440,7 @@ describe('子编辑器入口', () => {
     expect(wrapper.find('input').exists()).toBe(true)
   })
 
+  /** 验证子编辑器字段有配置内容时入口文案反映已配置状态。 */
   it('配过之后入口上说得出来', () => {
     const wrapper = mount(PropertyPanel, {
       props: {

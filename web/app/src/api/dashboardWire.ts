@@ -1,12 +1,5 @@
 /**
- * @fileoverview 大屏出参的线形（后端 snake_case）与它到 `@dt/contracts` 载荷
- * （camelCase）的映射。映射只在这一层做，组件与运行时拿到的一律是载荷类型。
- *
- * ⚠ JSON blob 也逐字段窄化，不写 `as`：后端与前端各改各的时，断言会让错形状
- * 一路流进渲染层，最后崩在某个深层组件里，而不是在这里说「形状不对」。
- * ⚠ `detail_json` 的键是 **snake_case**：服务端要读它里面的 `node_key` 去校验
- * 点位存在（binding_rules.py `_point_key`），写成 camelCase 会让校验静默跳过，
- * 于是一条指向不存在点位的历史绑定照常入库、永不产数据。
+ * @fileoverview 大屏与项目接口数据的传输形状定义及前端领域对象双向映射函数。
  */
 import type {
   ArchiveBindingDetail,
@@ -30,7 +23,7 @@ import {
 
 import { TransportError } from './client'
 
-/** 列表条目与整张大屏共有的那几列。 */
+/** 大屏摘要与详情共用的传输字段。 */
 export interface DashboardFieldsWire {
   id: string
   project_id: string
@@ -46,19 +39,19 @@ export interface DashboardFieldsWire {
   updated_at: string
 }
 
-/** 列表页的大屏条目，不带节点树。 */
+/** 大屏列表条目传输对象结构。 */
 export interface DashboardSummaryWire extends DashboardFieldsWire {
   has_thumbnail: boolean
 }
 
-/** 加载一张大屏，运行时与编辑器共用。 */
+/** 大屏详情传输对象结构。 */
 export interface DashboardWire extends DashboardFieldsWire {
   theme_json: Record<string, unknown>
   chrome_json: Record<string, unknown>
   nodes: NodeWire[]
 }
 
-/** 一个画布节点。 */
+/** 画布节点传输对象结构。 */
 export interface NodeWire {
   id: string
   dashboard_id: string
@@ -77,7 +70,7 @@ export interface NodeWire {
   bindings: BindingWire[]
 }
 
-/** 一条绑定。 */
+/** 绑定记录传输对象结构。 */
 export interface BindingWire {
   id: string
   node_id: string
@@ -92,7 +85,7 @@ export interface BindingWire {
   updated_at: string
 }
 
-/** 一个项目。 */
+/** 大屏项目传输对象结构。 */
 export interface ProjectWire {
   id: string
   name: string
@@ -104,12 +97,12 @@ export interface ProjectWire {
   updated_at: string
 }
 
-/** 项目载荷加上列表页要显示的规模。 */
+/** 含大屏数量统计的项目摘要对象。 */
 export interface ProjectSummary extends ProjectPayload {
   dashboardCount: number
 }
 
-/** 大屏列表项载荷。 */
+/** 大屏列表项领域对象。 */
 export interface DashboardSummary {
   id: string
   projectId: string
@@ -123,37 +116,53 @@ export interface DashboardSummary {
   nodeCount: number
   createdAt: string
   updatedAt: string
-  /** 存没存过缩略图；缺省 = 不知道，照常去取。只有列表端点回这一列。 */
+  /** 是否已存在缩略图，缺失表示未知。 */
   hasThumbnail?: boolean
 }
 
-/** 普通对象（不含数组与 null）。绑定各处的 JSON blob 都先过它。 */
+/**
+ * 判断值是否为非数组普通对象。
+ * @param value 待检查的值
+ */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** 有限数，其余一律按没给。 */
+/**
+ * 提取有限数值，无效时返回 null。
+ * @param value 待转换的值
+ */
 function finite(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+/**
+ * 判断值是否为支持的绑定来源类型。
+ * @param value 待检查的值
+ */
 function isSourceKind(value: unknown): value is BindingSourceKind {
   return BINDING_SOURCE_KINDS.some((kind) => kind === value)
 }
 
+/**
+ * 判断值是否为支持的派生运算操作符。
+ * @param value 待检查的值
+ */
 function isComputeOp(value: unknown): value is ComputeOp {
   return COMPUTE_OPS.some((op) => op === value)
 }
 
+/**
+ * 判断值是否为支持的聚合函数类型。
+ * @param value 待检查的值
+ */
 function isAggregate(value: unknown): value is CollectAggregate {
   return COLLECT_AGGREGATES.some((one) => one === value)
 }
 
 /**
- * 窄化来源种类。
- * ⚠ 认不出就抛：`source_kind` 是闭合集合，出现第五种值意味着两侧的清单漂了，
- * 静默按某一种处理会让整屏数据看上去正常而实际全错。
- * @param raw 线上的来源种类
+ * 校验并将未知值转换为绑定来源类型。
+ * @param raw 原始来源类型值
  */
 export function toSourceKind(raw: unknown): BindingSourceKind {
   if (isSourceKind(raw)) return raw
@@ -161,8 +170,8 @@ export function toSourceKind(raw: unknown): BindingSourceKind {
 }
 
 /**
- * 派生规格。混有非字符串输入的旧规格原样往返，且不参与求值。
- * @param raw 线上的 `compute_json`
+ * 将原始派生规格转换为领域对象，无效时返回 null。
+ * @param raw 原始派生规格数据
  */
 export function toComputeSpec(raw: unknown): ComputeSpec | null {
   if (!isRecord(raw) || !isComputeOp(raw.op)) return null
@@ -186,8 +195,8 @@ export function toComputeSpec(raw: unknown): ComputeSpec | null {
 }
 
 /**
- * 派生规格写回线上形状。
- * @param spec 载荷侧的派生规格
+ * 将派生规格转换为传输结构。
+ * @param spec 派生规格对象
  */
 export function fromComputeSpec(
   spec: ComputeSpec | null,
@@ -201,8 +210,8 @@ export function fromComputeSpec(
 }
 
 /**
- * 定值变换。
- * @param raw 线上的 `transform_json`
+ * 将原始定值变换配置转换为领域对象。
+ * @param raw 原始变换配置数据
  */
 export function toTransform(raw: unknown): BindingTransform | null {
   if (!isRecord(raw)) return null
@@ -214,8 +223,8 @@ export function toTransform(raw: unknown): BindingTransform | null {
 }
 
 /**
- * 定值变换写回线上形状。
- * @param transform 载荷侧的定值变换
+ * 将定值变换对象转换为传输结构。
+ * @param transform 定值变换对象
  */
 export function fromTransform(
   transform: BindingTransform | null,
@@ -229,9 +238,8 @@ export function fromTransform(
 }
 
 /**
- * 历史取数的时间范围。缺席的边界不写进对象——`exactOptionalPropertyTypes` 下
- * 「没有这个键」与「键值是 undefined」是两回事。
- * @param raw 线上的 `range`
+ * 将原始时间范围配置转换为历史查询范围对象。
+ * @param raw 原始时间范围数据
  */
 export function toHistoryRange(raw: unknown): HistoryTimeRange {
   const source = isRecord(raw) ? raw : {}
@@ -249,8 +257,8 @@ export function toHistoryRange(raw: unknown): HistoryTimeRange {
 }
 
 /**
- * 时间范围写回线上形状。
- * @param range 载荷侧的时间范围
+ * 将历史时间范围对象转换为传输结构。
+ * @param range 历史时间范围对象
  */
 export function fromHistoryRange(
   range: HistoryTimeRange,
@@ -263,19 +271,15 @@ export function fromHistoryRange(
   return out
 }
 
-/** 分桶取数的三项：桶宽、聚合档位、时区。 */
+/** 历史查询的分桶与聚合参数子集。 */
 type ArchiveBucketing = Pick<
   ArchiveBindingDetail,
   'interval' | 'aggregate' | 'timezone'
 >
 
 /**
- * 点位历史那一支的分桶口径。缺席与认不出的一律不写那个键——
- * 「没配过」要能与「配了个空的」分开，缺席时才轮得到服务端缺省。
- *
- * ⚠ `aggregate` 必须按白名单窄化：`detail_json` 是自由 JSONB，手编进去的
- * `avgg` 照样入库，原样喂给聚合端点换回来的是一个没头没尾的 422。
- * @param raw 线上的 `detail_json`
+ * 提取点位历史绑定的有效分桶、聚合与时区配置。
+ * @param raw 原始明细对象
  */
 function toBucketing(raw: Record<string, unknown>): ArchiveBucketing {
   const found: ArchiveBucketing = {}
@@ -290,13 +294,8 @@ function toBucketing(raw: Record<string, unknown>): ArchiveBucketing {
 }
 
 /**
- * 序列类绑定的取数说明。缺身份串时给 null：那样的绑定取不到数，
- * 由求值层报「绑定没有取数说明」，而不是在这里凭空补一个点位。
- *
- * ⚠ 按**自身形状**判别是哪一支，不看 `source_kind`：`detail_json` 是自由
- * JSONB，两者不一致时（换过来源却没清干净取数说明）以真正躺在里面的那个
- * 字段为准，比信一个可能对不上的枚举稳。
- * @param raw 线上的 `detail_json`
+ * 将原始绑定明细转换为领域对象，无效时返回 null。
+ * @param raw 原始绑定明细数据
  */
 export function toBindingDetail(raw: unknown): BindingDetail | null {
   if (!isRecord(raw)) return null
@@ -320,8 +319,8 @@ export function toBindingDetail(raw: unknown): BindingDetail | null {
 }
 
 /**
- * 取数说明写回线上形状。
- * @param detail 载荷侧的取数说明
+ * 将绑定明细对象转换为传输结构。
+ * @param detail 绑定明细对象
  */
 export function fromBindingDetail(
   detail: BindingDetail,
@@ -341,8 +340,8 @@ export function fromBindingDetail(
 }
 
 /**
- * 一条绑定的载荷。
- * @param wire 线上的绑定
+ * 将绑定传输对象映射为领域对象。
+ * @param wire 绑定传输对象
  */
 export function toBinding(wire: BindingWire): BindingPayload {
   return {
@@ -361,8 +360,8 @@ export function toBinding(wire: BindingWire): BindingPayload {
 }
 
 /**
- * 一个节点的载荷。
- * @param wire 线上的节点
+ * 将节点传输对象映射为领域对象。
+ * @param wire 节点传输对象
  */
 export function toNode(wire: NodeWire): DashboardNodePayload {
   return {
@@ -385,11 +384,8 @@ export function toNode(wire: NodeWire): DashboardNodePayload {
 }
 
 /**
- * 一张大屏的载荷。
- * ⚠ 不带 `publicToken`：详情端点没有这一列，令牌只在发布面
- * （`dashboardShare.ts`）回。在这里补一个恒为 null 的字段，会让调用方以为
- * 「读一次详情就能拿到当前链接」——它读到的永远是 null，而且不报错。
- * @param wire 线上的大屏
+ * 将大屏详情传输对象映射为领域对象。
+ * @param wire 大屏详情传输对象
  */
 export function toDashboard(wire: DashboardWire): DashboardPayload {
   return {
@@ -401,8 +397,8 @@ export function toDashboard(wire: DashboardWire): DashboardPayload {
 }
 
 /**
- * 列表条目与整张大屏共有的那几列。
- * @param wire 线上的大屏
+ * 映射大屏摘要与详情共用的基础字段。
+ * @param wire 大屏基础传输字段
  */
 function dashboardFields(wire: DashboardFieldsWire): DashboardSummary {
   return {
@@ -422,8 +418,8 @@ function dashboardFields(wire: DashboardFieldsWire): DashboardSummary {
 }
 
 /**
- * 列表项的载荷。
- * @param wire 线上的大屏条目
+ * 将大屏列表项传输对象映射为摘要对象。
+ * @param wire 大屏列表项传输对象
  */
 export function toDashboardSummary(
   wire: DashboardSummaryWire,
@@ -432,8 +428,8 @@ export function toDashboardSummary(
 }
 
 /**
- * 一个项目的载荷。
- * @param wire 线上的项目
+ * 将项目传输对象映射为项目摘要对象。
+ * @param wire 项目传输对象
  */
 export function toProject(wire: ProjectWire): ProjectSummary {
   return {

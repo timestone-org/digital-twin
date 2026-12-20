@@ -1,4 +1,4 @@
-"""按到期时间认领空调训练规则。"""
+"""提供按到期时间认领空调模型训练调度规则的数据访问能力。"""
 
 from datetime import datetime
 
@@ -11,7 +11,10 @@ from platform_server.apps.hvac.models import AcModel, AcTrainingSchedule
 async def lock_due(
     session: AsyncSession, now: datetime, limit: int
 ) -> list[AcModel]:
-    """以模型为加锁顺序，复用手动训练的互斥点。"""
+    """认领并锁定到期且启用的训练调度关联模型。
+
+    Args: session, now, limit。
+    """
     statement = (
         select(AcModel)
         .join(AcTrainingSchedule, AcTrainingSchedule.model_id == AcModel.id)

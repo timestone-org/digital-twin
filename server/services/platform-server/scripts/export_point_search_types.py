@@ -7,11 +7,12 @@ from pathlib import Path
 
 from scripts.export_report_types import OpenApi, type_of
 
-ROOT = Path(__file__).resolve().parents[4]
-OUTPUT = ROOT / "web/packages/contracts/src/collectSearch.ts"
+ROOT = Path(__file__).resolve().parents[4]  # 仓库根目录
+OUTPUT = ROOT / "web/packages/contracts/src/collectSearch.ts"  # 输出契约文件
 
 
 def render() -> str:
+    """读取 OpenAPI 并生成点位语义检索 TypeScript 契约内容。"""
     schema = OpenApi.model_validate_json(
         (ROOT / "server/services/platform-server/openapi.json").read_text()
     )
@@ -24,7 +25,6 @@ def render() -> str:
     pnpm = shutil.which("pnpm")
     if pnpm is None:
         raise RuntimeError("生成契约需要 pnpm")
-    # 固定本地 formatter 与参数，不接受外部命令。
     return subprocess.run(  # noqa: S603
         [pnpm, "--silent", "exec", "prettier", "--stdin-filepath", str(OUTPUT)],
         input=raw,
@@ -37,6 +37,7 @@ def render() -> str:
 
 
 def main() -> None:
+    """校验或写出点位语义检索 TypeScript 契约文件。"""
     made = render()
     if "--check" in sys.argv:
         if OUTPUT.read_text() != made:

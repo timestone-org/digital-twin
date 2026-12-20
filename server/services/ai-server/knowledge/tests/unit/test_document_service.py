@@ -1,4 +1,4 @@
-"""文档服务里不碰库的那几步：格式与大小的闸、直传凭证、哈希与挪件。"""
+"""验证文档上传签发、登记去重、哈希计算与预览读取契约。"""
 
 import uuid
 from collections.abc import Awaitable, Callable
@@ -37,12 +37,15 @@ from lib.objectstore import (
     UploadLimits,
 )
 
-BASE = uuid.UUID("00000000-0000-7000-8000-000000000001")
-DOC = uuid.UUID("00000000-0000-7000-8000-000000000002")
+BASE = uuid.UUID("00000000-0000-7000-8000-000000000001")  # 测试知识库标识
+DOC = uuid.UUID("00000000-0000-7000-8000-000000000002")  # 测试文档标识
 
 
 class _Store:
+    """记录读写操作轨迹的内存对象存储替身。"""
+
     def __init__(self) -> None:
+        """初始化内存对象表及操作记录。"""
         self.objects: dict[str, bytes] = {}
         self.copied: list[tuple[str, str]] = []
         self.deleted: list[str] = []
@@ -57,6 +60,10 @@ class _Store:
         limits: UploadLimits,
         ttl_s: int,
     ) -> PresignedPost:
+        """记录上传策略并返回模拟直传凭证。
+
+        Args: key, content_type, limits, ttl_s。
+        """
         del content_type
         self.limits = limits
         self.ttl = ttl_s
@@ -68,27 +75,42 @@ class _Store:
         )
 
     async def get_bytes(self, key: str) -> bytes:
+        """按对象键读取内存中的字节内容。
+
+        Args: key。
+        """
         try:
             return self.objects[key]
         except KeyError as error:
             raise ObjectNotFound(key) from error
 
     async def copy(self, source_key: str, target_key: str) -> None:
+        """复制对象并记录拷贝轨迹。
+
+        Args: source_key, target_key。
+        """
         self.copied.append((source_key, target_key))
         self.objects[target_key] = self.objects[source_key]
 
     async def delete(self, key: str) -> None:
+        """删除对象并记录删除轨迹。
+
+        Args: key。
+        """
         self.deleted.append(key)
         self.objects.pop(key, None)
 
 
 def _ticket(filename: str, size: int = 10) -> UploadTicketIn:
+    """构造测试用上传凭证请求。
+
+    Args: filename, size。
+    """
     return UploadTicketIn(filename=filename, size_bytes=size)
 
 
 async def test_a_ticket_encodes_the_document_id_into_the_key() -> None:
-    """⚠ id 在签凭证那一步就铸好并编进对象键：登记那一步只认这个键，
-    客户端没法把字节传到一个 id 下、再拿另一个 id 来登记。"""
+    """验证签发的对象键包含知识库标识、文档标识与后缀。"""
     store = _Store()
     made = await document_service.presign_upload(
         store,  # pyright: ignore[reportArgumentType]
@@ -102,8 +124,7 @@ async def test_a_ticket_encodes_the_document_id_into_the_key() -> None:
 
 
 async def test_the_size_limit_is_signed_into_the_policy() -> None:
-    """⚠ 大小闸签进 policy 由存储端强制，不靠前端自觉：只在前端拦的话，
-    一次直连存储的请求就能绕过去。"""
+    """验证上传大小上限会写入签名策略。"""
     store = _Store()
     await document_service.presign_upload(
         store,  # pyright: ignore[reportArgumentType]
@@ -117,8 +138,7 @@ async def test_the_size_limit_is_signed_into_the_policy() -> None:
 
 
 async def test_a_zero_byte_file_is_refused_by_the_policy() -> None:
-    """⚠ 最小字节数不是 0：一份 0 字节的文件传得上去、解出来是空的、状态却是
-    ready，而那与「这份文档里确实没这句话」长得一模一样。"""
+    """验证签名策略会拒绝零字节文件上传。"""
     store = _Store()
     await document_service.presign_upload(
         store,  # pyright: ignore[reportArgumentType]
@@ -134,6 +154,10 @@ async def test_a_zero_byte_file_is_refused_by_the_policy() -> None:
 async def test_an_unsupported_format_is_refused_before_signing(
     filename: str,
 ) -> None:
+    """验证不支持的文件格式在签发前被拒绝。
+
+    Args: filename。
+    """
     with pytest.raises(UnsupportedRawItem):
         await document_service.presign_upload(
             _Store(),  # pyright: ignore[reportArgumentType]
@@ -144,7 +168,7 @@ async def test_an_unsupported_format_is_refused_before_signing(
 
 
 async def test_a_file_over_the_limit_is_refused_before_signing() -> None:
-    """⚠ 在签凭证那一步就拒：签出去之后再拒，用户已经把字节传上来了。"""
+    """验证超过大小上限的请求在签发前被拒绝。"""
     with pytest.raises(UnsupportedRawItem, match="超过上限"):
         await document_service.presign_upload(
             _Store(),  # pyright: ignore[reportArgumentType]
@@ -155,8 +179,7 @@ async def test_a_file_over_the_limit_is_refused_before_signing() -> None:
 
 
 async def test_the_hash_is_computed_on_our_side() -> None:
-    """⚠ 客户端报什么我们就存什么的话，去重就成了一句空话——两份不同内容
-    报同一个哈希，第二份会被当成重复丢掉。"""
+    """验证服务端独立计算上传内容的摘要与字节大小。"""
     store = _Store()
     store.objects["staging"] = b"hello"
     digest, size = await document_service._hashed(
@@ -168,6 +191,7 @@ async def test_the_hash_is_computed_on_our_side() -> None:
 
 
 async def test_the_same_bytes_always_hash_the_same() -> None:
+    """验证相同内容多次计算的摘要结果一致。"""
     store = _Store()
     store.objects["a"] = b"same"
     store.objects["b"] = b"same"
@@ -183,9 +207,13 @@ async def test_the_same_bytes_always_hash_the_same() -> None:
 
 
 class _StuckDeleteStore(_Store):
-    """删除总是瞬时失败的对象存储。"""
+    """删除操作固定抛出不可用异常的对象存储替身。"""
 
     async def delete(self, key: str) -> None:
+        """模拟对象删除失败。
+
+        Args: key。
+        """
         raise ObjectStoreUnavailable(key)
 
 
@@ -195,24 +223,40 @@ def _registration(
     is_duplicate: bool,
     is_registered: bool = False,
 ) -> None:
-    """替换登记走到的库操作；重复时唯一键与判重查询口径一致。
+    """替换文档登记流程依赖的数据访问函数。
 
-    Args: monkeypatch, is_duplicate, is_registered（这个 id 已经登记过了）。
+    Args: monkeypatch, is_duplicate, is_registered（标识是否已登记）。
     """
     inserted: list[bool] = [is_registered]
 
     async def source(*_args: object) -> SimpleNamespace:
+        """返回模拟的数据来源记录。
+
+        Args: *_args。
+        """
         return SimpleNamespace(id=uuid.uuid4())
 
     async def has_hash(*_args: object) -> bool:
+        """返回预设的哈希重复状态。
+
+        Args: *_args。
+        """
         return is_duplicate
 
     async def insert(*_args: object) -> None:
+        """模拟文档写入及重复唯一键冲突。
+
+        Args: *_args。
+        """
         if is_duplicate:
             raise IntegrityError("insert", {}, Exception("唯一键冲突"))
         inserted[0] = True
 
     async def row(*_args: object) -> SimpleNamespace | None:
+        """按已登记状态返回模拟文档记录。
+
+        Args: *_args。
+        """
         if not inserted[0]:
             return None
         return SimpleNamespace(
@@ -237,39 +281,55 @@ def _registration(
 
 
 class _Session:
-    """只记「此刻有没有开着事务」的假数据库会话。
-
-    ⚠ 开局就开着：路由在调登记之前已经查过库，请求那个事务早就开了。
-    """
+    """记录事务开启状态的占位数据库会话。"""
 
     def __init__(self) -> None:
+        """初始化为已开启事务状态。"""
         self.is_open = True
 
     def in_transaction(self) -> bool:
+        """返回当前是否处于事务中。"""
         return self.is_open
 
     async def commit(self) -> None:
+        """提交并关闭模拟事务状态。"""
         self.is_open = False
 
 
 class _WatchingStore(_Store):
-    """每次碰对象存储时记下数据库事务是不是还开着。"""
+    """记录对象存储调用期间事务状态的替身。"""
 
     def __init__(self, session: _Session) -> None:
+        """初始化待观察会话与状态记录。
+
+        Args: session。
+        """
         super().__init__()
         self.session = session
         self.open_during_io: list[bool] = []
 
     async def get_bytes(self, key: str) -> bytes:
+        """记录读取对象时的事务状态并读取内容。
+
+        Args: key。
+        """
         self.open_during_io.append(self.session.in_transaction())
         return await super().get_bytes(key)
 
     async def copy(self, source_key: str, target_key: str) -> None:
+        """记录复制对象时的事务状态并执行复制。
+
+        Args: source_key, target_key。
+        """
         self.open_during_io.append(self.session.in_transaction())
         await super().copy(source_key, target_key)
 
 
 async def _register(store: _Store, session: _Session | None = None) -> str:
+    """调用文档登记接口并返回登记标题。
+
+    Args: store, session。
+    """
     made = await document_service.register_upload(
         cast("AsyncSession", session or _Session()),
         cast("ObjectStore", store),
@@ -283,7 +343,10 @@ async def _register(store: _Store, session: _Session | None = None) -> str:
 async def test_a_duplicate_leaves_no_bytes_behind(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """⚠ 重复传 N 次的界面提示是对的，而桶里会多出 N 份没人引用的原件。"""
+    """验证重复登记时会清理暂存对象。
+
+    Args: monkeypatch。
+    """
     _registration(monkeypatch, is_duplicate=True)
     store = _Store()
     store.objects[staging_key(BASE, DOC, ".md")] = b"hello"
@@ -297,7 +360,10 @@ async def test_a_duplicate_leaves_no_bytes_behind(
 async def test_a_registration_moves_the_bytes_out_of_staging(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """⚠ 挪完不删暂存的话，每次登记都在桶里多留一份没人引用的原件。"""
+    """验证成功登记后会将暂存对象移至正式路径。
+
+    Args: monkeypatch。
+    """
     _registration(monkeypatch, is_duplicate=False)
     store = _Store()
     staging = staging_key(BASE, DOC, ".md")
@@ -314,7 +380,10 @@ async def test_a_registration_moves_the_bytes_out_of_staging(
 async def test_a_failed_staging_delete_does_not_fail_the_registration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """⚠ 字节已经挪好，留下的暂存件只是没人引用，不该给用户一个 5xx。"""
+    """验证删除暂存对象失败不影响登记成功。
+
+    Args: monkeypatch。
+    """
     _registration(monkeypatch, is_duplicate=False)
     store = _StuckDeleteStore()
     store.objects[staging_key(BASE, DOC, ".md")] = b"hello"
@@ -326,8 +395,10 @@ async def test_a_failed_staging_delete_does_not_fail_the_registration(
 async def test_no_transaction_stays_open_across_the_object_store(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """⚠ 读几十兆原件与挪件都是跨网络的外部 IO：事务开着跨过去，几次并发的
-    大文件登记就能把连接池占满（database-standard：事务里禁止外部 IO）。"""
+    """验证访问对象存储前已释放数据库事务。
+
+    Args: monkeypatch。
+    """
     _registration(monkeypatch, is_duplicate=False)
     session = _Session()
     store = _WatchingStore(session)
@@ -341,8 +412,10 @@ async def test_no_transaction_stays_open_across_the_object_store(
 async def test_registering_before_the_bytes_landed_is_a_4xx(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """⚠ 直传没落地、凭证过期或那一步 POST 失败时，回的得是「请重新上传」，
-    而不是一条 500 加一段 ERROR 堆栈。"""
+    """验证暂存对象不存在时登记返回冲突状态。
+
+    Args: monkeypatch。
+    """
     _registration(monkeypatch, is_duplicate=False)
 
     with pytest.raises(UploadNotFound) as caught:
@@ -354,7 +427,10 @@ async def test_registering_before_the_bytes_landed_is_a_4xx(
 async def test_registering_the_same_id_twice_is_a_conflict(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """⚠ 连点一次「确认上传」：第一次已把暂存件挪走，第二次不该是 500。"""
+    """验证重复登记同一文档标识时抛出重复冲突异常。
+
+    Args: monkeypatch。
+    """
     _registration(monkeypatch, is_duplicate=False, is_registered=True)
 
     with pytest.raises(DuplicateDocument, match="登记过"):
@@ -362,7 +438,7 @@ async def test_registering_the_same_id_twice_is_a_conflict(
 
 
 class _DownStore(_Store):
-    """签不出凭证的对象存储。"""
+    """签发凭证固定失败的对象存储替身。"""
 
     async def presign_post(
         self,
@@ -372,11 +448,16 @@ class _DownStore(_Store):
         limits: UploadLimits,
         ttl_s: int,
     ) -> PresignedPost:
+        """模拟签发直传凭证时存储不可用。
+
+        Args: key, content_type, limits, ttl_s。
+        """
         del content_type, limits, ttl_s
         raise ObjectStoreUnavailable(key)
 
 
 async def test_a_store_outage_while_signing_is_a_503() -> None:
+    """验证签发阶段存储不可用时映射为 503 异常。"""
     with pytest.raises(ObjectStoreDown) as caught:
         await document_service.presign_upload(
             _DownStore(),  # pyright: ignore[reportArgumentType]
@@ -401,9 +482,17 @@ class _Document:
 def _document(
     monkeypatch: pytest.MonkeyPatch, row: _Document | None = None
 ) -> None:
+    """替换文档查询接口以返回预设文档记录。
+
+    Args: monkeypatch, row。
+    """
     registered = _Document() if row is None else row
 
     async def read(_session: object, _document_id: uuid.UUID) -> _Document:
+        """返回预设文档记录。
+
+        Args: _session, _document_id。
+        """
         return registered
 
     monkeypatch.setattr(crud.document, "get_document", read)
@@ -421,6 +510,10 @@ async def test_native_pdf_is_read_inline_after_releasing_the_transaction(
         Awaitable[document_service.RawBytes],
     ],
 ) -> None:
+    """验证原生 PDF 在释放事务后以内联方式读取。
+
+    Args: monkeypatch, read。
+    """
     row = _Document(title="规程.pdf", object_key=f"knowledge/{BASE}/{DOC}.pdf")
     _document(monkeypatch, row)
     store = _Store()
@@ -432,6 +525,10 @@ async def test_native_pdf_is_read_inline_after_releasing_the_transaction(
         await session.begin()
 
         async def read_bytes(key: str) -> bytes:
+            """断言无活跃事务后委托读取对象字节。
+
+            Args: key。
+            """
             assert not session.in_transaction()
             return await get_bytes(key)
 
@@ -449,6 +546,10 @@ async def test_native_pdf_is_read_inline_after_releasing_the_transaction(
 async def test_preview_prefers_the_pdf_derivative(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证预览读取优先返回有效的 PDF 派生件。
+
+    Args: monkeypatch。
+    """
     _document(monkeypatch)
     store = _Store()
     pdf = b"%PDF-1.7\nshape"
@@ -471,6 +572,10 @@ async def test_preview_prefers_the_pdf_derivative(
 async def test_docx_preview_falls_back_when_the_derivative_is_unusable(
     monkeypatch: pytest.MonkeyPatch, derivative: bytes | None
 ) -> None:
+    """验证派生 PDF 缺失或损坏时回退返回原 DOCX。
+
+    Args: monkeypatch, derivative。
+    """
     _document(monkeypatch)
     store = _Store()
     store.objects[_Document().object_key] = b"docx"
@@ -490,6 +595,10 @@ async def test_docx_preview_falls_back_when_the_derivative_is_unusable(
 async def test_preview_rejects_an_unsupported_format(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证预览读取会拒绝不支持的文档格式。
+
+    Args: monkeypatch。
+    """
     _document(
         monkeypatch,
         _Document(title="规程.md", object_key=f"knowledge/{BASE}/{DOC}.md"),

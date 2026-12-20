@@ -2,6 +2,10 @@
 import type { ModelingGraph } from '@dt/contracts'
 import { chain, edge, node, type PipelineTemplate } from './templateGraph'
 
+/**
+ * 在评估节点前插入实测已达标归零后处理节点。
+ * @param graph 待补充后处理的工作流图
+ */
 function addCompliancePostprocess(graph: ModelingGraph): void {
   const at = graph.nodes.length - 1
   graph.nodes = [
@@ -17,6 +21,10 @@ function addCompliancePostprocess(graph: ModelingGraph): void {
   ]
 }
 
+/**
+ * 构造房间空调开机达标或关机失标时长训练工作流图。
+ * @param target 目标时长字段名
+ */
 function roomDuration(
   target: 'duration_minutes' | 'loss_minutes',
 ): ModelingGraph {
@@ -67,6 +75,7 @@ function roomDuration(
   }
 }
 
+// 空调时长建模工作流模板列表
 export const HVAC_TEMPLATES: readonly PipelineTemplate[] = [
   {
     key: 'hvac_startup',

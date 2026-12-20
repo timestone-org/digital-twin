@@ -1,4 +1,4 @@
-/** @fileoverview 风向罗盘的角度、缺失态和逐槽状态契约。 */
+/** @fileoverview 验证风向罗盘的角度归一化、缺失态和逐槽状态契约。 */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
@@ -9,10 +9,13 @@ import {
   normalizeDirection,
 } from '../../../src/modules/wind-compass/readings'
 
+/** 验证风向罗盘的组件加载、角度归一与状态显示。 */
 describe('风向罗盘', () => {
+  /** 验证清单异步加载函数返回真实组件。 */
   it('清单按需加载真实渲染组件', async () => {
     expect((await manifest.component()).default).toBe(Component)
   })
+  /** 验证合法风向角度归一化及方位文案映射。 */
   it.each([
     [0, 0, '北'],
     [360, 0, '北'],
@@ -23,10 +26,12 @@ describe('风向罗盘', () => {
     expect(normalizeDirection(raw)).toBe(normalized)
     expect(directionLabel(normalizeDirection(raw))).toBe(label)
   })
+  /** 验证非法风向输入返回空值与占位文案。 */
   it.each([null, undefined, NaN, Infinity, '0'])('拒绝无效角度 %s', (raw) => {
     expect(normalizeDirection(raw)).toBeNull()
     expect(directionLabel(normalizeDirection(raw))).toBe('—')
   })
+  /** 验证风向指针旋转及风速、气温读数独立刷新。 */
   it('指针由风向驱动，风速和气温独立显示并响应更新', async () => {
     const wrapper = mount(Component, {
       props: {
@@ -48,12 +53,14 @@ describe('风向罗盘', () => {
     ).toBe('rotate(270 100 100)')
     wrapper.unmount()
   })
+  /** 验证未绑定数据时隐藏风向指针并显示占位符。 */
   it('无绑定时不显示北风指针', () => {
     const wrapper = mount(Component, { props: { config: {}, values: {} } })
     expect(wrapper.find('[data-testid="wind-pointer"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('—')
     wrapper.unmount()
   })
+  /** 验证异常和等待状态隐藏指针并标注陈旧读数。 */
   it('失败和等待不显示指针，陈旧读数有标注', () => {
     const wrapper = mount(Component, {
       props: {

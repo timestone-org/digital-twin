@@ -1,4 +1,4 @@
-/** @fileoverview 合并 CSV 填写项与已有点位的地址、数据类型，给出行级预检结果。 */
+/** @fileoverview 结合现有点位与协议规则对单行 CSV 解析结果执行预检。 */
 import type {
   CollectPoint,
   CollectProtocol,
@@ -12,6 +12,12 @@ import {
 } from './s7Address'
 import type { ParsedRow } from './pointCsv'
 
+/**
+ * 结合现有点位与目标协议对单行导入数据执行预检。
+ * @param row 单行解析结果
+ * @param stored 同编码已存在的点位记录
+ * @param protocol 数据源采集协议
+ */
 export function checkCsvRow(
   row: ParsedRow,
   stored: CollectPoint | undefined,
@@ -36,6 +42,12 @@ export function checkCsvRow(
   return row
 }
 
+/**
+ * 按 S7 协议规则核对单行地址与数据类型兼容性。
+ * @param source 原始解析行
+ * @param item 待提交点位字段
+ * @param stored 同编码已存在的点位记录
+ */
 function s7Row(
   source: ParsedRow,
   item: CollectPointImportItemInput,
@@ -68,6 +80,12 @@ function s7Row(
   return row
 }
 
+/**
+ * 按 Modbus 协议规则核对单行地址与数据类型兼容性。
+ * @param source 原始解析行
+ * @param item 待提交点位字段
+ * @param stored 同编码已存在的点位记录
+ */
 function modbusRow(
   source: ParsedRow,
   item: CollectPointImportItemInput,
@@ -86,6 +104,5 @@ function modbusRow(
       item: null,
       error: `Modbus 寻址串要求数据类型 ${checked.dataType}，当前为 ${declared}`,
     }
-  // 预检之后可能有同码点位被创建。空白类型由服务端在锁定记录后决定。
   return row
 }

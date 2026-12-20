@@ -1,4 +1,4 @@
-"""真实 PostgreSQL 的项目隔离、幂等、版本和恢复。"""
+"""验证层级图项目的隔离、幂等创建、版本历史与恢复契约。"""
 
 import asyncio
 from uuid import UUID, uuid4
@@ -10,11 +10,15 @@ from sqlalchemy.exc import InvalidRequestError
 from hierarchy_server.apps.projects.crud import projects as crud
 from hierarchy_server.container import build_container
 
-BASE = "/api/v1/hierarchy"
+BASE = "/api/v1/hierarchy"  # 层级图接口基础路径
 pytestmark = [pytest.mark.requires_postgres, pytest.mark.requires_redis]
 
 
 async def create(client, document):
+    """创建测试项目并返回响应数据。
+
+    Args: client, document。
+    """
     result = await client.post(
         f"{BASE}/projects",
         json={"document": document.model_dump(by_alias=True)},
@@ -25,6 +29,10 @@ async def create(client, document):
 
 
 async def test_save_reload_restore_and_delete(client, document):
+    """验证项目保存、重读、分页历史、恢复与删除契约。
+
+    Args: client, document。
+    """
     project = await create(client, document)
     path = f"{BASE}/projects/{project['id']}"
     payload = project["document"]
@@ -59,6 +67,10 @@ async def test_save_reload_restore_and_delete(client, document):
 
 
 async def test_idempotent_create_and_owner_isolation(client, document):
+    """验证幂等创建重放及跨用户项目访问隔离。
+
+    Args: client, document。
+    """
     key = str(uuid4())
     first = await client.post(
         f"{BASE}/projects",
@@ -92,6 +104,10 @@ async def test_idempotent_create_and_owner_isolation(client, document):
 
 
 async def test_concurrent_saves_have_one_winner(client, document):
+    """验证并发保存同一修订时仅有一个请求成功。
+
+    Args: client, document。
+    """
     project = await create(client, document)
     path = f"{BASE}/projects/{project['id']}"
     changes = [
@@ -109,6 +125,10 @@ async def test_concurrent_saves_have_one_winner(client, document):
 
 
 async def test_history_keeps_latest_fifty_versions(client, document):
+    """验证项目历史仅保留最近五十个版本。
+
+    Args: client, document。
+    """
     project = await create(client, document)
     path = f"{BASE}/projects/{project['id']}"
     for revision in range(1, 53):
@@ -140,12 +160,20 @@ async def test_history_keeps_latest_fifty_versions(client, document):
     ],
 )
 async def test_unsigned_requests_are_rejected(client, method, path, body):
+    """验证未携带有效签名的请求会被拒绝。
+
+    Args: client, method, path, body。
+    """
     client.headers.clear()
     result = await client.request(method, BASE + path, json=body)
     assert result.status_code == 401
 
 
 async def test_readonly_cannot_write_and_lists_are_bounded(client, document):
+    """验证只读权限禁止写入且项目列表受分页上限约束。
+
+    Args: client, document。
+    """
     result = await client.post(
         BASE + "/projects",
         json={"document": document.model_dump(by_alias=True)},
@@ -163,6 +191,10 @@ async def test_readonly_cannot_write_and_lists_are_bounded(client, document):
 
 
 async def test_capability_and_unsupplied_idempotency_key(client, document):
+    """验证能力端点输出、未传幂等键创建及缺失项目恢复。
+
+    Args: client, document。
+    """
     capability = await client.get(BASE + "/capabilities")
     assert capability.json()["data"] == {
         "is_enabled": True,
@@ -191,7 +223,10 @@ async def test_capability_and_unsupplied_idempotency_key(client, document):
 async def test_history_listing_does_not_load_snapshots(
     client, document, settings
 ):
-    # ⚠ 历史面板只要版本号与时刻；把每份整图快照读出来再丢掉是白搬数据
+    """验证历史版本列表查询不加载整图快照内容。
+
+    Args: client, document, settings。
+    """
     project = await create(client, document)
     database = build_container(settings).database
     try:

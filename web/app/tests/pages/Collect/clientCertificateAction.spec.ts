@@ -34,6 +34,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+/** 挂载客户端证书操作组件。 */
 function render() {
   return mount(ClientCertificateAction, {
     attachTo: document.body,
@@ -41,6 +42,11 @@ function render() {
   })
 }
 
+/**
+ * 点击指定文案的按钮并等待异步更新。
+ * @param view 组件挂载包装器
+ * @param text 按钮显示文案
+ */
 async function click(view: VueWrapper, text: string) {
   const button = view.findAll('button').find((item) => item.text() === text)
   if (!button) throw new Error(`找不到按钮 ${text}`)
@@ -48,6 +54,7 @@ async function click(view: VueWrapper, text: string) {
   await flushPromises()
 }
 
+/** 验证展示证书信息、复制指纹并下载对应 DER 字节。 */
 it('展示当前应用身份并直接下载与指纹对应的原始 DER 字节', async () => {
   const read = vi
     .spyOn(collect, 'readOpcuaClientCertificate')
@@ -77,6 +84,7 @@ it('展示当前应用身份并直接下载与指纹对应的原始 DER 字节',
   expect(read).toHaveBeenCalledOnce()
 })
 
+/** 验证重新读取失败时清理旧证书并支持重试与空状态重读。 */
 it('重新读取失败时移除旧下载并支持重试，未生成时可以重新读取', async () => {
   vi.spyOn(collect, 'readOpcuaClientCertificate')
     .mockResolvedValueOnce(certificate)
@@ -95,6 +103,7 @@ it('重新读取失败时移除旧下载并支持重试，未生成时可以重�
   expect(view.text()).toContain('CN=New')
 })
 
+/** 验证关闭弹窗取消在途请求且过期响应不覆盖新结果。 */
 it('关闭弹窗取消请求，延迟响应不能覆盖重开的证书', async () => {
   let finish: ((value: CollectClientCertificate) => void) | undefined
   const late = new Promise<CollectClientCertificate>((resolve) => {
@@ -117,6 +126,7 @@ it('关闭弹窗取消请求，延迟响应不能覆盖重开的证书', async (
   expect(view.text()).not.toContain('CN=Old')
 })
 
+/** 验证按当前时间展示证书未生效或已过期状态。 */
 it.each([
   ['2025-12-10', '尚未生效'],
   ['2027-02-10', '已过期'],
@@ -128,6 +138,7 @@ it.each([
   expect(view.text()).toContain(expected)
 })
 
+/** 验证仅在用户点击创建后签发并提供下载。 */
 it('只有用户点击创建才签发，成功后可下载同一份证书', async () => {
   vi.spyOn(collect, 'readOpcuaClientCertificate').mockResolvedValue(null)
   const create = vi
@@ -144,6 +155,7 @@ it('只有用户点击创建才签发，成功后可下载同一份证书', asyn
   expect(view.text()).not.toContain('创建客户端证书')
 })
 
+/** 验证更换证书需要二次确认且按已查看指纹执行替换。 */
 it('换证须二次确认，取消保留原指纹，确认后只替换已查看的版本', async () => {
   vi.spyOn(collect, 'readOpcuaClientCertificate').mockResolvedValue(certificate)
   const replace = vi
@@ -174,6 +186,7 @@ it('换证须二次确认，取消保留原指纹，确认后只替换已查看�
   expect(view.text()).not.toContain(certificate.sha256)
 })
 
+/** 验证外部挂载证书仅支持下载而禁止替换。 */
 it('手工挂载证书只能下载，不能覆盖', async () => {
   vi.spyOn(collect, 'readOpcuaClientCertificate').mockResolvedValue({
     ...certificate,
@@ -186,6 +199,7 @@ it('手工挂载证书只能下载，不能覆盖', async () => {
   expect(view.text()).toContain('下载 DER 证书')
 })
 
+/** 验证换证冲突时改为重新读取且重试不重复发起换证。 */
 it('换证冲突时强制重新读取，重试不会再次发起换证', async () => {
   vi.spyOn(collect, 'readOpcuaClientCertificate')
     .mockResolvedValueOnce(certificate)

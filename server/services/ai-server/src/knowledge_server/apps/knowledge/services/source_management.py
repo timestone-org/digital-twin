@@ -44,7 +44,7 @@ async def preview(
     base_id: uuid.UUID,
     config: PlatformSourceConfig,
 ) -> PlatformSourcePreview:
-    """确认知识库存在后，在事务外试读。
+    """确认目标知识库存在后试读平台来源样例。
 
     Args: sessions, sources, base_id, config。
     """
@@ -59,6 +59,10 @@ async def preview(
 async def _platform_source(
     session: AsyncSession, source_id: uuid.UUID
 ) -> KnowledgeSource:
+    """获取并校验可管理的平台来源记录。
+
+    Args: session, source_id。
+    """
     row = await crud.source.get_source(
         session, source_id, is_locked=True, should_include_detached=True
     )
@@ -70,6 +74,10 @@ async def _platform_source(
 
 
 def _identity(config: PlatformSourceConfig) -> tuple[str, str]:
+    """提取平台来源的路径与记录标识字段。
+
+    Args: config。
+    """
     return config.path, config.id_field or "row_id"
 
 
@@ -78,7 +86,7 @@ async def update(
     source_id: uuid.UUID,
     fields: SourceMetadataIn,
 ) -> SourceOut:
-    """更新名称和指定的配置字段。Args: session, source_id, fields。"""
+    """更新平台来源的名称及指定配置字段。Args: session, source_id, fields。"""
     row = await _platform_source(session, source_id)
     if row.detached_at is not None:
         raise SourceNotFound("平台来源已解绑")
@@ -116,6 +124,5 @@ async def detach(session: AsyncSession, source_id: uuid.UUID) -> None:
     row = await _platform_source(session, source_id)
     if row.detached_at is None:
         row.detached_at = utcnow()
-        # 旧读取者只识别顶层 path，解绑后也不能继续访问上游。
         row.config_json = {"last_active_config": dict(row.config_json)}
         await session.flush()

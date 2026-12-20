@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 孪生编辑器的顶栏动作：撤销重做、视口操作模式、诊断计数、批量与保存。
- * 挂在 `AppShell` 的 actions 插槽里，使用 DtToolbar 按宽度自动收纳低优项。
+ * @fileoverview 孪生编辑器顶栏工具条，提供撤销重做、视口操作模式切换、诊断计数、批量配置与保存入口。
  */
 import type { DtToolbarItem } from '@dt/contracts'
 import type { TwinNavigationMode } from '@dt/twin-config'
@@ -34,11 +33,13 @@ const emit = defineEmits<{
 
 const hasIssues = computed(() => props.issueCount > 0)
 
+// 紧凑模式下的视口操作模式选项
 const COMPACT_NAV_OPTIONS = [
   { value: 'orbit', label: '轨道' },
   { value: 'game', label: '游戏' },
 ] as const
 
+// 展开模式下的视口操作模式选项
 const FULL_NAV_OPTIONS = [
   { value: 'orbit', label: '轨道操作' },
   { value: 'game', label: '游戏操作' },
@@ -83,12 +84,19 @@ const toolbarItems = computed<DtToolbarItem[]>(() => [
   },
 ])
 
-/** 分段控件给回来的是裸字符串；只接受已声明的两档。 */
+/**
+ * 校验并切换编辑视口操作模式。
+ * @param value 目标操作模式标识
+ */
 function onNavigationMode(value: string): void {
   const option = FULL_NAV_OPTIONS.find((item) => item.value === value)
   if (option !== undefined) emit('update:navigationMode', option.value)
 }
 
+/**
+ * 处理工具条溢出菜单中的操作选择。
+ * @param item 选中的工具条菜单项
+ */
 function onOverflowSelect(item: DtToolbarItem): void {
   if (item.id === 'issues') emit('toggleIssues')
   else if (item.id === 'batch') emit('batch')
@@ -153,7 +161,6 @@ function onOverflowSelect(item: DtToolbarItem): void {
     </template>
 
     <template #item-issues>
-      <!-- 计数写在按钮上：诊断面板默认收着，不写数字就没人知道它有内容 -->
       <DtButton
         size="sm"
         :variant="hasIssues ? 'soft' : 'ghost'"

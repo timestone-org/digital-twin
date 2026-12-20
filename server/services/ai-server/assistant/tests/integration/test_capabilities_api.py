@@ -1,22 +1,16 @@
-"""能力面：前端靠它决定摆不摆助手入口。
-
-⚠ 这条端点在模型不可用时必须**照常成功**并如实说「模型没开」——回 5xx 的话，
-前端会把「本部署没接模型」读成「后端坏了」，于是本该干净缺席的场合变成一条
-红色告警。
-"""
+"""验证能力查询接口在模型未启用时的响应、鉴权与默认档位契约。"""
 
 from collections.abc import Callable
 
 import httpx
 
-# 身份头工厂的形状。⚠ 不从 conftest import：workspace 里每个服务都有一个顶层
-# `tests` 包，那条 import 会解析到别的服务的 conftest
-HeaderFactory = Callable[..., dict[str, str]]
+HeaderFactory = Callable[..., dict[str, str]]  # 身份头工厂签名
 
-CAPABILITIES_URL = "/api/v1/assistant/capabilities"
+CAPABILITIES_URL = "/api/v1/assistant/capabilities"  # 能力查询接口路径
 
 
 def _data(response: httpx.Response) -> dict[str, object]:
+    """提取响应信封中的 data 字典。Args: response。"""
     body = response.json()
     assert isinstance(body, dict)
     payload = body["data"]
@@ -27,6 +21,7 @@ def _data(response: httpx.Response) -> dict[str, object]:
 async def test_capabilities_answers_even_when_the_model_is_off(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证模型未启用时能力接口仍正常返回。Args: app_client。"""
     response = await app_client.get(CAPABILITIES_URL)
     assert response.status_code == 200
     assert _data(response)["is_model_enabled"] is False
@@ -35,6 +30,7 @@ async def test_capabilities_answers_even_when_the_model_is_off(
 async def test_capabilities_lists_the_installed_skills(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证能力接口返回已安装技能列表。Args: app_client。"""
     response = await app_client.get(CAPABILITIES_URL)
     skills = _data(response)["skills"]
     assert isinstance(skills, list)
@@ -44,6 +40,7 @@ async def test_capabilities_lists_the_installed_skills(
 async def test_capabilities_carries_a_trace_id(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证能力接口响应包含 trace_id。Args: app_client。"""
     response = await app_client.get(CAPABILITIES_URL)
     body = response.json()
     assert body["trace_id"]
@@ -52,6 +49,7 @@ async def test_capabilities_carries_a_trace_id(
 async def test_capabilities_rejects_an_unsigned_caller(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证未签名调用方被拒绝并返回 401。Args: app_client。"""
     response = await app_client.get(
         CAPABILITIES_URL, headers={"X-Auth-Sig": ""}
     )
@@ -61,6 +59,7 @@ async def test_capabilities_rejects_an_unsigned_caller(
 async def test_capabilities_rejects_a_caller_without_the_code(
     app_client: httpx.AsyncClient, sign: HeaderFactory
 ) -> None:
+    """验证缺少权限码的调用方被拒绝并返回 403。Args: app_client, sign。"""
     response = await app_client.get(
         CAPABILITIES_URL, headers=sign(["dashboard:view"])
     )
@@ -70,7 +69,7 @@ async def test_capabilities_rejects_a_caller_without_the_code(
 async def test_capabilities_lists_no_model_route_when_none_is_configured(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 摆出一个点了报错的选项，比干净地不摆更难查
+    """验证未配置模型时返回空模型列表。Args: app_client。"""
     body = _data(await app_client.get(CAPABILITIES_URL))
     assert body["models"] == []
     assert body["is_model_enabled"] is False
@@ -79,6 +78,6 @@ async def test_capabilities_lists_no_model_route_when_none_is_configured(
 async def test_capabilities_hands_out_a_default_effort(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """前端要把它填进 choice.effort；缺了这一格订阅那一路按端点缺省档跑。"""
+    """验证能力接口返回默认推理档位。Args: app_client。"""
     body = _data(await app_client.get(CAPABILITIES_URL))
     assert body["default_effort"] == "medium"

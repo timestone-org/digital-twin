@@ -1,4 +1,4 @@
-"""带补检的检索循环。用假模型跑——用例不许打真端点。"""
+"""验证带补检的智能体检索循环、重排与事务边界契约。"""
 
 import uuid
 from collections.abc import Sequence
@@ -25,7 +25,7 @@ from llmcore.rerank import RerankScore
 
 @dataclass
 class _Answerer:
-    """按 system 提示词分档回话的假模型。"""
+    """按系统提示词返回预设结果的模拟回答模型。"""
 
     queries: str = '["出口温度", "冷却水"]'
     grade: str = "no"
@@ -34,6 +34,10 @@ class _Answerer:
     seen: list[tuple[str, str]] = field(default_factory=list)
 
     async def complete(self, system: str, user: str) -> str:
+        """记录输入并返回预设的改写、判定或回答结果。
+
+        Args: system, user。
+        """
         self.seen.append((system, user))
         if "改写检索式" in system:
             return self.queries
@@ -44,22 +48,24 @@ class _Answerer:
 
 @dataclass
 class _Session:
-    """只记「此刻有没有开着事务」的假数据库会话。"""
+    """记录事务开启与提交状态的模拟数据库会话。"""
 
     is_open: bool = False
     commits: int = 0
 
     def in_transaction(self) -> bool:
+        """返回当前是否处于打开事务中。"""
         return self.is_open
 
     async def commit(self) -> None:
+        """模拟提交当前事务并累加提交次数。"""
         self.is_open = False
         self.commits += 1
 
 
 @dataclass
 class _Hybrid:
-    """按调用次数吐不同结果的假混合检索；跑一次就在会话上开一个事务。"""
+    """按调用顺序返回预设批次结果的模拟混合检索器。"""
 
     batches: list[tuple[Hit, ...]] = field(default_factory=list)
     calls: int = 0
@@ -67,6 +73,10 @@ class _Hybrid:
     async def retrieve(
         self, session: object, request: RetrievalRequest
     ) -> RetrievalResult:
+        """返回下一批模拟命中结果并标记会话进入事务。
+
+        Args: session, request。
+        """
         del request
         if isinstance(session, _Session):
             session.is_open = True
@@ -78,6 +88,10 @@ class _Hybrid:
 
 
 def _hit(text: str, score: float = 0.9) -> Hit:
+    """构造测试用检索命中片段。
+
+    Args: text, score。
+    """
     return Hit(
         chunk_id=uuid.uuid4(),
         document_id=uuid.uuid4(),
@@ -91,6 +105,10 @@ def _hit(text: str, score: float = 0.9) -> Hit:
 
 
 def _agentic(hybrid: _Hybrid, answerer: _Answerer) -> Agentic:
+    """使用模拟检索器与模拟模型构建待测智能体检索器。
+
+    Args: hybrid, answerer。
+    """
     return Agentic(
         hybrid=hybrid,  # pyright: ignore[reportArgumentType]
         answerer=answerer,  # pyright: ignore[reportArgumentType]
@@ -98,12 +116,12 @@ def _agentic(hybrid: _Hybrid, answerer: _Answerer) -> Agentic:
 
 
 def _request() -> RetrievalRequest:
+    """构造默认检索请求对象。"""
     return RetrievalRequest(base_id=uuid.uuid4(), query="出口温度多少", limit=3)
 
 
 async def test_no_model_means_this_strategy_is_unavailable() -> None:
-    """⚠ 如实不可用，**不悄悄退化成 hybrid**：悄悄退化的表现是「质量忽然
-    变差了」，而没有任何一处报错。"""
+    """验证缺少回答模型时检索策略显式报告不可用。"""
     made = _agentic(_Hybrid(), _Answerer())
     absent = Agentic(hybrid=made.hybrid, answerer=NullAnswerer())
     with pytest.raises(RetrievalUnavailable):
@@ -113,6 +131,7 @@ async def test_no_model_means_this_strategy_is_unavailable() -> None:
 
 
 async def test_it_stops_as_soon_as_the_grader_says_enough() -> None:
+    """验证判定结果足够时检索循环立即结束。"""
     hybrid = _Hybrid(batches=[(_hit("甲"),)])
     made = await _agentic(hybrid, _Answerer(grade="yes")).retrieve(
         _Session(),  # pyright: ignore[reportArgumentType]
@@ -123,8 +142,7 @@ async def test_it_stops_as_soon_as_the_grader_says_enough() -> None:
 
 
 async def test_it_keeps_going_while_the_grader_says_not_enough() -> None:
-    """⚠ 判不出来当**不够**：多查一轮的代价是几秒，而拿半份资料下结论的
-    代价是一个看着很确定的错答案。"""
+    """验证判定结果不足时检索循环继续补检至轮数上限。"""
     hybrid = _Hybrid(batches=[(_hit("甲"),), (_hit("乙"),), (_hit("丙"),)])
     made = await _agentic(hybrid, _Answerer(grade="no")).retrieve(
         _Session(),  # pyright: ignore[reportArgumentType]
@@ -134,8 +152,7 @@ async def test_it_keeps_going_while_the_grader_says_not_enough() -> None:
 
 
 async def test_hitting_the_ceiling_says_so() -> None:
-    """⚠ 到顶就把手上最好的那一批**连同「我没查全」一起**交出去，
-    而不是装作查完了。"""
+    """验证达到轮数上限时标记未完成并说明原因。"""
     hybrid = _Hybrid(batches=[(_hit(str(one)),) for one in range(9)])
     made = await _agentic(hybrid, _Answerer(grade="no")).retrieve(
         _Session(),  # pyright: ignore[reportArgumentType]
@@ -147,6 +164,7 @@ async def test_hitting_the_ceiling_says_so() -> None:
 
 
 async def test_every_rewritten_query_really_runs() -> None:
+    """验证改写得到的每条检索式均被执行。"""
     hybrid = _Hybrid(batches=[(_hit("甲"),), (_hit("乙"),)])
     await _agentic(hybrid, _Answerer(grade="yes")).retrieve(
         _Session(),  # pyright: ignore[reportArgumentType]
@@ -156,7 +174,7 @@ async def test_every_rewritten_query_really_runs() -> None:
 
 
 async def test_a_broken_rewrite_falls_back_to_the_original_question() -> None:
-    """⚠ 改写只是锦上添花：一次 JSON 解析失败不该让整次提问失败。"""
+    """验证改写结果无法解析时仍使用原问题完成检索。"""
     hybrid = _Hybrid(batches=[(_hit("甲"),)])
     made = await _agentic(
         hybrid, _Answerer(queries="模型今天不想回 JSON", grade="yes")
@@ -169,8 +187,7 @@ async def test_a_broken_rewrite_falls_back_to_the_original_question() -> None:
 
 
 async def test_the_same_chunk_never_comes_back_twice() -> None:
-    """两轮召回撞上同一块时只留一份——留两份的话，角标 [1] 与 [2] 指着
-    同一段文字，而模型会以为它有两个来源。"""
+    """验证多轮召回的同一片段仅保留一份。"""
     same = _hit("甲")
     hybrid = _Hybrid(batches=[(same,), (same,)])
     made = await _agentic(hybrid, _Answerer(grade="no")).retrieve(
@@ -181,8 +198,7 @@ async def test_the_same_chunk_never_comes_back_twice() -> None:
 
 
 async def test_no_hits_means_no_answer() -> None:
-    """⚠ 一条都没召回时不去问模型：问了它只会凭常识编一段，
-    而那段话没有任何一个角标指得到。"""
+    """验证无命中片段时不生成回答内容。"""
     made = await _agentic(_Hybrid(), _Answerer(grade="no")).retrieve(
         _Session(),  # pyright: ignore[reportArgumentType]
         _request(),
@@ -192,8 +208,7 @@ async def test_no_hits_means_no_answer() -> None:
 
 
 async def test_the_answer_prompt_numbers_the_snippets_from_one() -> None:
-    """⚠ 片段顺序即角标：模型挂 [2] 的时候，那一条必须真的是第二段。
-    乱序的话引用全指错，而看着完全正常。"""
+    """验证生成回答的提示词按序从 1 开始为片段编号。"""
     answerer = _Answerer(grade="yes")
     hybrid = _Hybrid(batches=[(_hit("甲", 0.9), _hit("乙", 0.8))])
     await _agentic(hybrid, answerer).retrieve(
@@ -206,12 +221,13 @@ async def test_the_answer_prompt_numbers_the_snippets_from_one() -> None:
 
 
 async def test_the_null_answerer_raises_by_name() -> None:
+    """验证空回答模型调用时抛出不可用异常。"""
     with pytest.raises(AnswerUnavailable):
         await NullAnswerer().complete("s", "u")
 
 
 class _Reranker:
-    """按脚本回分的假重排；也可以恒抛。"""
+    """返回预设分数或抛出异常的模拟重排器。"""
 
     def __init__(
         self,
@@ -219,6 +235,10 @@ class _Reranker:
         *,
         raises: Exception | None = None,
     ) -> None:
+        """初始化模拟重排器返回分数或待抛出异常。
+
+        Args: scores, raises。
+        """
         self.id = "remote-rerank"
         self.model = "rerank-1"
         self.can_rerank = True
@@ -229,6 +249,10 @@ class _Reranker:
     async def rerank(
         self, query: str, documents: Sequence[str], *, top_n: int
     ) -> list[RerankScore]:
+        """记录查询并返回预设重排分数或抛出异常。
+
+        Args: query, documents, top_n。
+        """
         del documents, top_n
         self.asked.append(query)
         if self.raises is not None:
@@ -239,8 +263,7 @@ class _Reranker:
 async def test_the_pool_is_reranked_once_against_the_original_question() -> (
     None
 ):
-    """⚠ 对着原问题排，不对着最后一条改写式：用户问的是前者，
-    而改写式只是为了把资料捞出来。"""
+    """验证候选片段依据原始问题执行重排。"""
     hybrid = _Hybrid(batches=[(_hit("甲", 0.9), _hit("乙", 0.8))])
     lane = _Reranker(
         [RerankScore(index=1, score=0.95), RerankScore(index=0, score=0.10)]
@@ -258,8 +281,7 @@ async def test_the_pool_is_reranked_once_against_the_original_question() -> (
 
 
 async def test_a_failed_rerank_still_answers_and_says_what_happened() -> None:
-    """⚠ 重排挂了不许把整次检索带塌：它是排序增强，退回融合名次就好——
-    但要说出来，不说的话质量忽然变了却一处不报错。"""
+    """验证重排失败时仍能作答并在备注中说明失败原因。"""
     hybrid = _Hybrid(batches=[(_hit("甲", 0.9), _hit("乙", 0.8))])
     made = await Agentic(
         hybrid=hybrid,  # pyright: ignore[reportArgumentType]
@@ -278,19 +300,22 @@ async def test_a_failed_rerank_still_answers_and_says_what_happened() -> None:
 
 @dataclass
 class _WatchingAnswerer(_Answerer):
-    """每次被调用时记下数据库会话是不是还开着事务。"""
+    """记录每次模型调用期间事务是否仍处于开启状态的模拟模型。"""
 
     session: _Session = field(default_factory=_Session)
     open_during_calls: list[bool] = field(default_factory=list)
 
     async def complete(self, system: str, user: str) -> str:
+        """记录会话事务状态后委派父类返回预设结果。
+
+        Args: system, user。
+        """
         self.open_during_calls.append(self.session.in_transaction())
         return await super().complete(system, user)
 
 
 async def test_no_transaction_stays_open_across_a_model_call() -> None:
-    """⚠ 一次提问要跑好几次模型调用，事务开着跨过去的话，连接在池里空占
-    几十秒；几个并发提问就能把整个池子占满，连带别的端点一起卡住。"""
+    """验证调用回答模型期间不保持打开的数据库事务。"""
     session = _Session(is_open=True)
     answerer = _WatchingAnswerer(grade="no", session=session)
     hybrid = _Hybrid(batches=[(_hit("甲"),), (_hit("乙"),), (_hit("丙"),)])
@@ -303,8 +328,7 @@ async def test_no_transaction_stays_open_across_a_model_call() -> None:
 
 
 async def test_a_retry_round_is_told_what_was_already_tried() -> None:
-    """⚠ 每一轮都只拿原句去改写的话，确定性的模型回同一批检索式、召回同一批
-    片段——补检这件事根本没发生，只是多花了两轮模型钱。"""
+    """验证补检轮次的改写请求包含已尝试查询与已有命中信息。"""
     answerer = _Answerer(grade="no")
     hybrid = _Hybrid(batches=[(_hit("甲"),), (_hit("乙"),), (_hit("丙"),)])
     await _agentic(hybrid, answerer).retrieve(
@@ -321,7 +345,7 @@ async def test_a_retry_round_is_told_what_was_already_tried() -> None:
 
 
 async def test_a_round_that_finds_nothing_new_ends_the_loop() -> None:
-    """⚠ 一轮下来一条新片段都没有，再查一轮也只会是同一批。"""
+    """验证本轮未发现新片段时提前终止补检循环。"""
     same = _hit("甲")
     hybrid = _Hybrid(batches=[(same,), (same,), (same,)])
     made = await _agentic(hybrid, _Answerer(grade="no")).retrieve(

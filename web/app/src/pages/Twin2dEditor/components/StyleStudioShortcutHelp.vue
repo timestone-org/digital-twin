@@ -1,16 +1,18 @@
 <script setup lang="ts">
 /**
- * @fileoverview 样式工作台快捷键速查弹窗：按节点 / 连线模式分组展示常用视图、
- * 直操、矢量取点与编辑快捷键，支持顶栏按钮或按 `?` 一键唤起。
+ * @fileoverview 样式工作台快捷键速查弹窗，按节点或连线模式分组展示常用视图、
+ * 直操、矢量取点与编辑快捷键。
  */
 import { DtButton, DtModal } from '@dt/ui'
 import { computed } from 'vue'
 
+/** 快捷键速查分组定义。 */
 interface ShortcutGroup {
   title: string
   items: readonly { keys: string; desc: string }[]
 }
 
+// 节点样式工作台快捷键分组
 const NODE_GROUPS: readonly ShortcutGroup[] = [
   {
     title: '画布与视图',
@@ -49,6 +51,7 @@ const NODE_GROUPS: readonly ShortcutGroup[] = [
   },
 ]
 
+// 连线样式工作台快捷键分组
 const EDGE_GROUPS: readonly ShortcutGroup[] = [
   {
     title: '预览舞台与视图',

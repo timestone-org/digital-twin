@@ -1,9 +1,4 @@
-"""能力探测面：这套知识库此刻能干什么。
-
-⚠ 这条端点在嵌入档与对话档都没配时也必须能答，且答的是「没接」而不是 5xx：
-前端要靠它决定摆不摆知识库入口，一个 5xx 会被它读成「后端坏了」，
-于是本该干净缺席的场合变成了一条红色告警。
-"""
+"""提供知识库能力探测接口。"""
 
 from typing import Annotated
 
@@ -36,10 +31,7 @@ UseDep = Annotated[CallerContext, Depends(require(KNOWLEDGE_USE))]
 async def read_capabilities(
     container: ContainerDep, _caller: UseDep
 ) -> ApiResponse[CapabilityOut]:
-    """嵌入档与对话档接没接，两路索引各自走在哪一档上。
-
-    ⚠ 先让目录刷新：两路接没接读的是目录快照，不刷新的话界面上刚分配的
-    模型这里报的还是「没接」。
+    """查询当前知识库的模型与能力配置状态。
 
     Args: container, _caller。
     """
@@ -48,7 +40,7 @@ async def read_capabilities(
 
 
 def _capability_of(container: Container) -> CapabilityOut:
-    """按容器此刻的状态拼出能力面。
+    """构造当前运行状态对应的能力描述对象。
 
     Args: container。
     """

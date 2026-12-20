@@ -1,9 +1,4 @@
-"""逻辑回归的概率列：声明、取值、阈值，以及下游会不会串味。
-
-⚠ 硬标签是**概率过一次阈值**的产物，两者必须在同一个数上翻面：各算一遍的话，
-阈值附近的行会出现「概率 0.62、标签却是负类」这种自相矛盾且不报错的结果
-（docs/MODELING_RESULT_VIEW_DESIGN.md §13）。
-"""
+"""逻辑回归概率列的声明、取值、阈值与下游兼容性测试。"""
 
 import math
 from typing import Any
@@ -40,19 +35,15 @@ from platform_server.apps.modeling.services.run_executor import execute_graph
 from platform_server.apps.modeling.services.serving import compile_model
 from unit.modeling_fakes import DirectRunner, edge, execution_of, node
 
-FEATURE = "温度"
-TARGET = "报警"
-TABLE = "alarm_h"
-# 判正类的出厂阈值，也是存量已发布版本读不到这个键时的回落值
-DEFAULT_THRESHOLD = 0.5
-# 一个偏高的阈值：正好落在下面那份重叠数据的概率区间中段
-STRICT_THRESHOLD = 0.7
-# 温度过它就报警——图上那份取数数据的分界
-ALARM_AT = 6
-# 一小时一行，起点随便取一个 UTC 毫秒时刻
-START_MS = 1_754_380_800_000
-STEP_MS = 3_600_000
-# 两类分得开的一小份数据：概率贴着 0 与 1
+FEATURE = "温度"  # 示例特征列名
+TARGET = "报警"  # 示例目标列名
+TABLE = "alarm_h"  # 示例台账表编码
+DEFAULT_THRESHOLD = 0.5  # 正类默认判定阈值
+STRICT_THRESHOLD = 0.7  # 偏高判定阈值示例
+ALARM_AT = 6  # 示例告警温度分界值
+START_MS = 1_754_380_800_000  # 示例起始 UTC 毫秒时间戳
+STEP_MS = 3_600_000  # 一小时毫秒步长
+# 两类分得开的示例数据
 SEPARABLE = [
     (1.0, 0.0),
     (2.0, 0.0),
@@ -72,9 +63,8 @@ OVERLAPPING = [
     (7.0, 1.0),
     (8.0, 1.0),
 ]
-# 三行手写打分数据上的两个手算指标
-HAND_ACCURACY = 2 / 3
-HAND_MAE = 1 / 3
+HAND_ACCURACY = 2 / 3  # 手算准确率基准值
+HAND_MAE = 1 / 3  # 手算平均绝对误差基准值
 
 
 def _training(rows: list[tuple[float, float]]) -> Frame:
@@ -124,10 +114,7 @@ def test_the_scored_frame_carries_a_probability_column() -> None:
 
 
 def test_the_declaration_names_the_same_three_columns() -> None:
-    """`describe_columns` 说的与真跑出来的是同一份列，且同序。
-
-    ⚠ 声明写错不报错：它只让入口契约与下游列候选悄悄错一列。
-    """
+    """验证输出列声明与实际打分帧列名及顺序一致。"""
     config = LogisticRegressionOperator.CONFIG_MODEL.model_validate({})
     declared = LogisticRegressionOperator.describe_columns(
         config, {"train": (FEATURE, TARGET), "test": (FEATURE, TARGET)}
@@ -137,12 +124,7 @@ def test_the_declaration_names_the_same_three_columns() -> None:
 
 
 def test_the_probability_column_is_shaped_like_the_other_two() -> None:
-    """概率列的列定义与真实值 / 预测值那两列同款：数值、无单位、同一个角色。
-
-    ⚠ 帧上合法的角色只有 feature / target / ignored 三个
-    （`operators/frame.py` 的 `COLUMN_ROLES`）：自造一个第四种的话，
-    `keys_by_role` 那一族会把这一列整个漏掉，而没有任何一处会报错。
-    """
+    """验证概率列数据类型、单位与角色符合打分帧规范。"""
     scored = _scored_of()
     proba = scored.column_of(SCORED_PROBA)
     assert (proba.dtype, proba.unit) == (DTYPE_NUMBER, "")
@@ -179,11 +161,7 @@ def test_the_probability_is_the_sigmoid_of_the_fitted_line() -> None:
 
 
 def test_a_row_sitting_exactly_on_the_threshold_counts_as_positive() -> None:
-    """概率正好等于阈值的那一行算正类。
-
-    ⚠ 「不小于」写成「大于」的话，恰好落在阈值上的行会被判成负类，而除了这
-    一行以外一切照旧——用不贴边的数据永远试不出来。
-    """
+    """验证概率恰好等于阈值时判定为正类。"""
     edge = _floats(_scored_of(OVERLAPPING), SCORED_PROBA)[0]
     scored = _scored_of(OVERLAPPING, positive_threshold=edge)
     assert _floats(scored, SCORED_PROBA)[0] == edge
@@ -226,11 +204,7 @@ def test_the_threshold_is_a_bounded_hyper_parameter() -> None:
 
 
 def test_the_threshold_reaches_whoever_rebuilds_the_model() -> None:
-    """阈值进 `hyper_params`，重建出来的模型判得出同一批标签。
-
-    ⚠ 特征重要性就是拿 `hyper_params` 重建模型再打分的：漏了这个键，重要性
-    是在 0.5 上算的，而模型上线用的是另一个阈值。
-    """
+    """验证判定阈值随超参保存并在模型重建后保持一致。"""
     operator, _ = registry.build(
         "logistic_regression", {"positive_threshold": STRICT_THRESHOLD}
     )
@@ -247,10 +221,7 @@ def test_the_threshold_reaches_whoever_rebuilds_the_model() -> None:
 
 
 def test_a_third_class_yields_no_frame_at_all_let_alone_a_probability() -> None:
-    """三个类目当场拒绝——多分类连打分帧都没有，更没有概率列。
-
-    ⚠ ROC / PR / 校准曲线都要二分类的每行概率，这一条是它们的前提。
-    """
+    """验证逻辑回归遇到三分类目标时拒绝运行。"""
     operator, _ = registry.build("logistic_regression", {})
     operator.bind_runtime(tz_offset_minutes=0, split_plan=None)
     frame = _training([(1.0, 0.0), (2.0, 1.0), (3.0, 2.0)])
@@ -301,10 +272,9 @@ def _metrics_of(code: str, scored: Frame) -> MetricsPayload:
 def test_the_downstream_evaluators_ignore_the_extra_column(
     code: str, metric: str, hand: float
 ) -> None:
-    """多出来的那一列一个指标都不改，且指标与手算一致。
+    """验证下游评估算子忽略额外概率列并产出准确指标。
 
-    ⚠ 按位置取列的话多一列就整帧错位，而错位不报错，只是数字变得莫名其妙：
-    这三条钉的就是它们按列 key 取数（§13.5 R-38）。
+    Args: code, metric, hand。
     """
     wide = _metrics_of(code, _wide_scored())
     assert wide.metrics == _metrics_of(code, _narrow_scored()).metrics
@@ -433,10 +403,7 @@ async def test_the_published_version_carries_the_threshold() -> None:
 async def test_a_version_from_before_the_threshold_falls_back_to_a_half() -> (
     None
 ):
-    """存量版本的参数里没有这个键，推理侧回落 0.5，与今天的行为一字不差。
-
-    ⚠ 不回填存量版本：模型版本不可变，历史版本按当初的口径继续算才是对的。
-    """
+    """验证缺少阈值参数的旧版本推理时默认采用 0.5。"""
     graph, records = await _records()
     serving = inspect_run(graph, records).serving
     stripped = _with_model_config(serving, {})
@@ -492,10 +459,6 @@ def _importance_baseline(threshold: float) -> float:
 
 
 def test_feature_importance_eats_the_test_frame_not_the_scored_one() -> None:
-    """特征重要性拿的是测试集那一份，概率列进不了它；基线跟着阈值走。
-
-    ⚠ 它是唯一一个**重建模型再打分**的下游：漏掉阈值这个超参的话，重要性是
-    在 0.5 上算的，而模型上线用的是另一个阈值，两个数没有一处对得上。
-    """
+    """验证特征重要性使用测试集并按模型阈值计算基线指标。"""
     assert _importance_baseline(DEFAULT_THRESHOLD) == pytest.approx(0.75)
     assert _importance_baseline(0.99) == pytest.approx(0.5)

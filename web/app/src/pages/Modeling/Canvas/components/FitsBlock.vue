@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview `fits` 块的画法：学到了什么、能不能核对——逐列一行的表
- * ＋ 一行结论 ＋ 表下逐列一行的算式。
- *
- * ⚠ 算式一律摆在表格**下方**而不是塞进单元格：塞进去之后分式与根号只能压成
- * 一行文本，一条公式的优先级从版式上就读不出来了（规格 §11 的 R-28）。
- * ⚠ 参数列由数据自适应展开，取料在 `scripts/fitsTable.ts`。
- */
+/** @fileoverview 拟合参数结果块，展示逐列参数表、结论、公式及提示信息。 */
 import { DtCard, DtEmpty, DtTable, DtTooltip } from '@dt/ui'
 import { computed } from 'vue'
 
@@ -28,11 +21,11 @@ import FormulaBlock from './FormulaBlock.vue'
 
 const props = defineProps<{ block: ReportBlock }>()
 
-// 列名那一列宽 12rem（长中文列名收省略号），参数列各 8rem，理由列 14rem
-const NAME_REM = 12
-const PARAM_REM = 8
-const REASON_REM = 14
+const NAME_REM = 12 // 列名列宽（rem）
+const PARAM_REM = 8 // 参数列宽（rem）
+const REASON_REM = 14 // 未处理原因列宽（rem）
 
+// 列名列配置
 const NAME_COLUMN: FitColumn = {
   key: 'key',
   label: '列',
@@ -41,6 +34,7 @@ const NAME_COLUMN: FitColumn = {
   slot: 'cell-key',
 }
 
+// 未处理原因列配置
 const REASON_COLUMN: FitColumn = {
   key: 'reason',
   label: '没处理的原因',
@@ -62,7 +56,6 @@ const columns = computed<FitColumn[]>(() => [
 
 const tableRows = computed(() => fitTableRowsOf(rows.value, paramColumns.value))
 
-// 列多了让 DtTable 自己横滚，不把每一列压到读不出来
 const minWidth = computed(
   () =>
     `${NAME_REM + paramColumns.value.length * PARAM_REM + (isSkipShown.value ? REASON_REM : 0)}rem`,
@@ -70,16 +63,9 @@ const minWidth = computed(
 
 const summary = computed(() => fitsSummary(fit.value, rows.value))
 
-/**
- * 表自己的名字。
- *
- * ⚠ 不许再拿块标题：那句话已经印在表**上方**，`<caption>` 是可见的（12px 灰
- * 字），两处一字不差就是同一句话印两遍。这里改说这张表的每一行是什么。
- */
-const CAPTION = '逐行一列的拟合参数'
+const CAPTION = '逐行一列的拟合参数' // 表格标题
 
 const formulas = computed(() => fitFormulasOf(rows.value))
-// ⚠ 两档不能合并：会让人读出错误结论的那一句要整条摆，口径说明一行灰字就够
 const notes = computed(() => sortedNotes(notesOf(props.block.payload)))
 </script>
 
@@ -154,9 +140,6 @@ const notes = computed(() => sortedNotes(notesOf(props.block.payload)))
     font-weight: 600;
   }
 
-  // 长中文列名统一口径：12rem 省略号，全名走 DtTooltip（规格 §7 末）
-  // ⚠ 省略号必须落在里面这层：DtTooltip 的根是 inline-flex，文字在它上面是
-  // 匿名弹性项，`text-overflow` 管不着，名字会把整列顶宽
   &__name {
     display: flex;
     max-width: 12rem;
@@ -196,7 +179,6 @@ const notes = computed(() => sortedNotes(notesOf(props.block.payload)))
     font-weight: 600;
   }
 
-  // 一列一行等宽起排：左边缘对齐，读者按行比得出哪一列的参数不一样
   &__fx-row {
     padding: 0.125rem 0;
   }
@@ -209,7 +191,6 @@ const notes = computed(() => sortedNotes(notesOf(props.block.payload)))
     line-height: 1.6;
   }
 
-  // 会让人读出错误结论的那一句自己带底与边：一行灰字在一屏数字里会被略过
   &__note--alert {
     padding: 0.125rem 0.375rem;
     border-left: 3px solid rgba(var(--state-warning-rgb), 0.7);

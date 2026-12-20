@@ -1,8 +1,4 @@
-"""建模各表在迁移里建的索引，ORM 模型上也都声明了。
-
-⚠ 模型上漏声明的索引，下一次 `alembic revision --autogenerate` 会提议删掉它，
-没人细看就把游标列表与归档筛选打回全表扫描。
-"""
+"""建模表索引在迁移与 ORM 模型声明之间保持一致。"""
 
 import pytest
 from alembic.autogenerate import compare_metadata
@@ -35,5 +31,9 @@ def _dropped_indexes(connection: Connection) -> list[str]:
 async def test_no_modeling_index_would_be_dropped_by_autogenerate(
     db_session: AsyncSession,
 ) -> None:
+    """验证自动生成迁移不会提议删除任何建模表索引。
+
+    Args: db_session。
+    """
     connection = await db_session.connection()
     assert await connection.run_sync(_dropped_indexes) == []

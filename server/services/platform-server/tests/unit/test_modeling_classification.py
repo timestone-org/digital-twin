@@ -1,8 +1,4 @@
-"""分类那条路：逻辑回归判两类、分类评估算指标与混淆矩阵。
-
-⚠ 指标全部手算核对：`accuracy` 这种数「看着合理」与「算对了」相差很远，
-而分类指标里分母为 0 的情形特别多——每一个都要显式验成 `None` 而不是 0。
-"""
+"""验证二分类逻辑回归、分类评估指标与混淆矩阵契约。"""
 
 from typing import Any
 
@@ -20,17 +16,14 @@ from platform_server.apps.modeling.operators.frame import (
     ROLE_TARGET,
 )
 
-FEATURE = "温度"
-TARGET = "报警"
-SCORED_TRUE = "y_true"
-SCORED_PRED = "y_pred"
+FEATURE = "温度"  # 特征列名
+TARGET = "报警"  # 目标列名
+SCORED_TRUE = "y_true"  # 真实标签列名
+SCORED_PRED = "y_pred"  # 预测标签列名
 
 
 def _training(rows: list[tuple[float, float]]) -> Frame:
-    """一列特征、一列两类目标的训练帧。
-
-    Args: rows。
-    """
+    """构造单特征二分类训练帧。Args: rows。"""
     return Frame(
         columns=(
             FrameColumn(
@@ -45,10 +38,7 @@ def _training(rows: list[tuple[float, float]]) -> Frame:
 
 
 def _scored(rows: list[tuple[float, float]]) -> Frame:
-    """真实类目与预测类目两列。
-
-    Args: rows。
-    """
+    """构造包含真实与预测标签的打分帧。Args: rows。"""
     return Frame(
         columns=(
             FrameColumn(key=SCORED_TRUE, name="真实", dtype="number"),
@@ -59,10 +49,7 @@ def _scored(rows: list[tuple[float, float]]) -> Frame:
 
 
 def _fitted_logit(rows: list[tuple[float, float]]) -> Any:
-    """在给定训练帧上拟合一个逻辑回归。
-
-    Args: rows。
-    """
+    """在指定样本上拟合逻辑回归算子。Args: rows。"""
     operator, _ = registry.build("logistic_regression", {})
     operator.bind_runtime(tz_offset_minutes=0, split_plan=None)
     frame = _training(rows)
@@ -71,10 +58,7 @@ def _fitted_logit(rows: list[tuple[float, float]]) -> Any:
 
 
 def _metrics(scored: Frame, **config: Any) -> MetricsPayload:
-    """跑一遍分类评估。
-
-    Args: scored, config。
-    """
+    """执行分类评估并返回指标载荷。Args: scored, config。"""
     operator, _ = registry.build("classification_metrics", config)
     operator.bind_runtime(tz_offset_minutes=0, split_plan=None)
     payload = operator.run({"scored": scored})["metrics"]
@@ -82,7 +66,7 @@ def _metrics(scored: Frame, **config: Any) -> MetricsPayload:
     return payload
 
 
-SEPARABLE = [
+SEPARABLE = [  # 线性可分二分类测试样本
     (1.0, 0.0),
     (2.0, 0.0),
     (3.0, 0.0),
@@ -93,14 +77,14 @@ SEPARABLE = [
 
 
 def test_a_separable_set_is_classified_perfectly() -> None:
-    """两类分得开时，判出来的类目与真实一模一样。"""
+    """验证线性可分数据集中分类预测完全匹配真实标签。"""
     operator = _fitted_logit(SEPARABLE)
     got = operator.predict_rows(_training(SEPARABLE))
     assert got == [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
 
 
 def test_the_model_reports_the_classification_task() -> None:
-    """产出的模型说自己是分类，评估那一侧照它挑指标。"""
+    """验证模型产物声明分类任务与 JSON 服务通道。"""
     operator = _fitted_logit(SEPARABLE)
     payload = operator.run(
         {"train": _training(SEPARABLE), "test": _training(SEPARABLE)}
@@ -110,11 +94,7 @@ def test_the_model_reports_the_classification_task() -> None:
 
 
 def test_the_fitted_params_round_trip_and_predict_the_same() -> None:
-    """回灌之后判出来的类目与训练那一侧一致。
-
-    ⚠ 类目也要跟着存：只存系数与截距的话，回灌出来的模型只判得出 0 / 1，
-    而真实类目可能是别的两个数。
-    """
+    """验证拟合参数往返加载后预测结果保持一致。"""
     trained = _fitted_logit(SEPARABLE)
     served, _ = registry.build("logistic_regression", {})
     served.bind_runtime(tz_offset_minutes=0, split_plan=None)
@@ -124,25 +104,21 @@ def test_the_fitted_params_round_trip_and_predict_the_same() -> None:
 
 
 def test_labels_other_than_zero_and_one_survive() -> None:
-    """类目是 3 与 7 时，判出来的也是 3 与 7。"""
+    """验证非零一数值类别标签在预测输出中得以保留。"""
     rows = [(1.0, 3.0), (2.0, 3.0), (9.0, 7.0), (10.0, 7.0)]
     got = _fitted_logit(rows).predict_rows(_training(rows))
     assert set(got) == {3.0, 7.0}
 
 
 def test_three_classes_are_refused_with_a_readable_reason() -> None:
-    """三个类目当场说清楚，不悄悄挑两个出来算。"""
+    """验证超过两个类别的训练数据被拒绝并给出提示。"""
     rows = [(1.0, 0.0), (2.0, 1.0), (3.0, 2.0)]
     with pytest.raises(OperatorError, match="只做两类"):
         _fitted_logit(rows)
 
 
 def test_the_scores_are_hand_checkable() -> None:
-    """四个指标手算核对。
-
-    真实 [1,1,1,0,0]，预测 [1,1,0,0,1]：命中 3/5；正类判了 3 次中 2 次；
-    正类共 3 个召回 2 个。
-    """
+    """验证准确率、精确率、召回率与 F1 与人工计算一致。"""
     payload = _metrics(
         _scored([(1.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0), (0.0, 1.0)])
     )
@@ -153,10 +129,7 @@ def test_the_scores_are_hand_checkable() -> None:
 
 
 def test_a_metric_without_a_denominator_is_null_not_zero() -> None:
-    """一条都没判成正类时，精确率是「算不出来」而不是 0。
-
-    ⚠ 显示成 0 读起来像「模型很差」，而实际是这个数没有定义。
-    """
+    """验证分母为零的精确率与 F1 返回 None 而非零。"""
     payload = _metrics(_scored([(1.0, 0.0), (1.0, 0.0)]))
     assert payload.metrics["precision"] is None
     assert payload.metrics["f1"] is None
@@ -164,7 +137,7 @@ def test_a_metric_without_a_denominator_is_null_not_zero() -> None:
 
 
 def test_the_confusion_matrix_counts_every_row_once() -> None:
-    """混淆矩阵按类目升序排，格子加起来等于总行数。"""
+    """验证混淆矩阵按类别升序排列且总计等于样本行数。"""
     payload = _metrics(
         _scored([(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 1.0)])
     )
@@ -174,7 +147,7 @@ def test_the_confusion_matrix_counts_every_row_once() -> None:
 
 
 def test_the_positive_class_can_be_the_other_one() -> None:
-    """挑另一类当正类时，精确率与召回率跟着换。"""
+    """验证切换正类配置后指标按指定正类计算。"""
     scored = _scored([(0.0, 0.0), (0.0, 1.0), (1.0, 1.0)])
     assert _metrics(scored, positive_label=0.0).metrics[
         "recall"

@@ -1,12 +1,4 @@
-/**
- * @fileoverview info-card 一格的全部取值：四档状态、按值类型格式化、值规则命中、涨跌块与
- * 状态点，最后收成一份纯数据的 `CardCell[]`。纯函数，不碰 DOM。
- *
- * ⚠ 四档在 `values` 里长得一模一样（键都不存在），全靠 `meta.slots` 分开——合成一档的
- * 代价是现场断了的那一格与从没配过的那一格在墙上是同一个「—」（DASHBOARD_DESIGN §4.3）。
- * ⚠ 没配来源与等首帧显示的是**同一个**占位符，只靠颜色与透明度分开：一格里摆不下
- * 「未绑定」「等待首帧」这样的短标签，完整原因挂 `title`。
- */
+/** @fileoverview 信息卡片指标格的数据构建纯函数，负责归一化配置、计算状态与格式化文本、评估阈值规则并生成涨跌对比与状态点。 */
 import type { ModuleSlotMeta } from '@dt/contracts'
 import type { CSSProperties } from 'vue'
 
@@ -53,185 +45,231 @@ import {
   type ValueRule,
 } from '../../shared/valueRules'
 
-/**
- * 格读数的数组绑定槽键。
- * ⚠ 清单与渲染两处都从这里取，不许各写一遍字面量：拼错的那一份既不报错也永远取不到值。
- */
-export const CARD_SLOT_KEY = 'cardValues'
+export const CARD_SLOT_KEY = 'cardValues' // 格读数数组绑定槽键
 
-/** 格列表的配置键。 */
-export const CARD_ITEMS_KEY = 'items'
+export const CARD_ITEMS_KEY = 'items' // 指标格列表配置键
 
-/** 一格里的两个子槽：主读数与对比值。加子槽不改行数，只让绑点面板那份平铺变长。 */
-export const CARD_SLOT_FIELDS = ['value', 'aux'] as const
+export const CARD_SLOT_FIELDS = ['value', 'aux'] as const // 单格的主读数与对比值子槽名
+/** 单格绑定子槽名类型。 */
 export type CardSlotField = (typeof CARD_SLOT_FIELDS)[number]
 
 export { CELL_STATES, cellState, reasonOf, REASONS, type CellState }
 
-// 涨跌箭头：三档各一个字，与参考仓 kpi-card 逐字相同
-const ARROW_UP = '▲'
-const ARROW_DOWN = '▼'
-const ARROW_FLAT = '—'
+const ARROW_UP = '▲' // 上涨方向箭头
+const ARROW_DOWN = '▼' // 下跌方向箭头
+const ARROW_FLAT = '—' // 持平方向符号
 
-/** 涨跌百分比固定最多一位小数，与参考仓 kpi-card 同口径。 */
-const PCT_DIGITS = 1
+const PCT_DIGITS = 1 // 涨跌百分比最大小数位数
 
-const MAX_PRECISION = 6
-const PERCENT = 100
+const MAX_PRECISION = 6 // 数值最大小数位数
+const PERCENT = 100 // 百分比换算基数
 
+/** 逐格 CSS 变量名联合类型。 */
 type IcCellVarName = '--ic-cell-color' | '--ic-trend' | '--ic-dot-color'
 
-/** 逐格注入的 CSS 变量；样式表只认变量，不认取值口径。 */
+/** 逐格注入的 CSS 变量集合。 */
 export type CardCellVars = CSSProperties &
   Partial<Record<IcCellVarName, string>>
 
-/** 逐格变量名清单，给「联合 ⟷ scss 引用集合双向吻合」那条契约测试用。 */
+// 逐格 CSS 变量名列表
 export const IC_CELL_VAR_NAMES: readonly IcCellVarName[] = [
   '--ic-cell-color',
   '--ic-trend',
   '--ic-dot-color',
 ]
 
-/** 归一化后的一格配置。 */
+/** 归一化后的单个指标格配置。 */
 export interface CardItem {
-  /** ⚠ 空串 = 这一格不画标签行：档位类名也跟着不挂（MODULE_INFO_CARD_DESIGN §4.1）。 */
+  /** 标签文案；为空时隐藏标签行。 */
   label: string
-  /** ⚠ 不 trim：`'° C'` 这类带空格是用户显式的排版意图。 */
+  /** 单位文案，保留原始空白。 */
   unit: string
+  /** 小数位数。 */
   precision: number
+  /** 值类型。 */
   kind: CardValueKind
+  /** 开关量为真时的显示文案。 */
   trueText: string
+  /** 开关量为假时的显示文案。 */
   falseText: string
-  /** 开关量为真时的读数色；空串 = 沿用固定颜色或默认读数色。 */
+  /** 开关量为真时的读数颜色。 */
   trueColor: string
-  /** 开关量为假时的读数色；空串 = 沿用固定颜色或默认读数色。 */
+  /** 开关量为假时的读数颜色。 */
   falseColor: string
+  /** 备用 emoji 图标。 */
   emoji: string
-  /** 已解析的图标地址；空串 = 没有素材图。 */
+  /** 已解析的素材图标地址。 */
   icon: string
-  /** 逐格静态色，填了就固定纯色并压过渐变。 */
+  /** 逐格静态覆盖色。 */
   color: string
-  /** 联动上抛的值；空串 = 这一格点了不上抛。 */
+  /** 点击时上抛的联动值。 */
   emitValue: string
 }
 
-/** 涨跌方向，用来选箭头与好坏配色。 */
+/** 涨跌方向类型。 */
 export type CompareDir = 'up' | 'down' | 'flat'
 
-/** 一格的涨跌块。 */
+/** 指标格涨跌对比信息。 */
 export interface CellCompare {
+  /** 涨跌方向。 */
   dir: CompareDir
+  /** 方向符号。 */
   arrow: string
-  /** 差值 /（差值 +）百分比，已按对比档拼好。 */
+  /** 格式化后的差值或百分比文案。 */
   text: string
-  /** 「较上期」这类注脚，空串 = 不画。 */
+  /** 对比注脚文案。 */
   label: string
 }
 
-/** 状态点。⚠ 只在命中规则时才有：没有判据就连「正常」都不该说。 */
+/** 命中规则后的状态点信息。 */
 export interface CellDot {
+  /** 严重度等级。 */
   level: ThresholdLevel
-  /** 严重度的中文词，给读屏与悬停提示——点自己没有文字。 */
+  /** 严重度显示文案。 */
   text: string
 }
 
+/** 百分比细轨显示参数。 */
 interface PercentRail {
+  /** 量程下限。 */
   min: number
+  /** 填充百分比。 */
   fill: number
 }
 
-/** 一格要画的全部东西。 */
+/** 渲染单个指标格所需的视图数据。 */
 export interface CardCell {
-  /** `v-for` 的键：格签名，配置重排时同一逻辑格的键不变。 */
+  /** 稳定列表键。 */
   key: string
-  /** 文档序下标，取绑定槽与派生行都用它。 */
+  /** 文档序下标。 */
   index: number
-  /** 标签行的字：命中文案优先，其次行内标签；空串 = 整行不渲染。 */
+  /** 最终显示的标签文案。 */
   label: string
-  /** 标签画的是命中文案，颜色跟着这一格的数值色走。 */
+  /** 标签是否来自命中规则文案。 */
   labelIsHit: boolean
+  /** 备用 emoji 图标。 */
   emoji: string
+  /** 素材图标地址。 */
   icon: string
+  /** 槽位状态。 */
   state: CellState
+  /** 主读数展示文案。 */
   text: string
-  /** ⚠ 非 `ok` 档一律空串——「— kV」看着像是有读数的。 */
+  /** 展示单位；无有效值时为空。 */
   unit: string
-  /** 这一格为什么没有值，一句完整的话，挂 `title`；`ok` 档是空串。 */
+  /** 无值原因提示。 */
   reason: string
-  /** 这个值有没有资格用数字字体。 */
+  /** 是否使用数字字体。 */
   digit: boolean
+  /** 百分比细轨数据；不显示时为 null。 */
   percentRail: PercentRail | null
-  /** 渐变文字的三个前提都成立。 */
+  /** 是否启用渐变文字。 */
   gradient: boolean
+  /** 是否闪烁提示。 */
   blink: boolean
+  /** 状态点信息；未命中或未开启时为 null。 */
   dot: CellDot | null
+  /** 涨跌对比信息；不满足展示条件时为 null。 */
   compare: CellCompare | null
+  /** 点击上抛的联动值。 */
   emitValue: string
+  /** 逐格 CSS 变量。 */
   vars: CardCellVars
 }
 
-/** 组装一整块的格要用到的输入。 */
+/** 构建整块指标格数据的输入参数。 */
 export interface CardCellsInput {
+  /** 节点配置对象。 */
   config: Record<string, unknown>
-  /** `values[CARD_SLOT_KEY]` 的原值，正常是一个格数组。 */
+  /** 绑定槽位传入的原始行数组。 */
   rows: unknown
-  /** `meta.slots`；缺席表示运行时没下发逐槽结论（设计态与独立挂载）。 */
+  /** 运行时下发的逐槽状态元数据。 */
   slots: Readonly<Record<string, ModuleSlotMeta>> | undefined
 }
 
-/** 涨跌块那一簇。 */
+/** 涨跌对比展示配置。 */
 interface CompareLook {
+  /** 是否显示涨跌块。 */
   show: boolean
+  /** 对比展示方式。 */
   mode: CardCompareMode
+  /** 对比标注文案。 */
   label: string
-  /** 下降为好（能耗 / 成本类）：反转涨跌的好坏配色。 */
+  /** 是否将下降视为正向趋势。 */
   invertTrend: boolean
 }
 
-/** 一格读数那四个字段，`toCell` 原样摊进格里。 */
+/** 单格主读数的展示计算结果。 */
 interface CellReading {
+  /** 槽位状态。 */
   state: CellState
+  /** 展示文本。 */
   text: string
+  /** 展示单位。 */
   unit: string
+  /** 无值原因说明。 */
   reason: string
+  /** 是否使用数字字体。 */
   digit: boolean
+  /** 百分比细轨参数。 */
   percentRail: PercentRail | null
 }
 
+/** 整块卡片共享的格计算上下文。 */
 interface CellContext {
+  /** 原始绑定行数组。 */
   raws: readonly unknown[]
+  /** 逐槽元数据映射。 */
   slots: Readonly<Record<string, ModuleSlotMeta>> | undefined
+  /** 是否存在逐槽元数据。 */
   hasSlots: boolean
+  /** 归一化后的取值规则列表。 */
   rules: readonly ValueRule[]
+  /** 缺值占位符。 */
   emptyText: string
-  /** 数值要不要千分位。 */
+  /** 是否启用千分位分隔。 */
   grouping: boolean
-  /** 按小数位补零，读数跳动时位数不变。 */
+  /** 是否固定小数位数。 */
   fixed: boolean
+  /** 是否显示百分比细轨。 */
   showPercentRail: boolean
+  /** 百分比细轨下限。 */
   percentRailMin: number
+  /** 是否开启渐变填充。 */
   gradientOn: boolean
-  /** 文本值与缺值回退正文字体 + 纯色。 */
+  /** 文本值与缺值是否回退正文字体与纯色。 */
   textPlain: boolean
+  /** 涨跌对比配置。 */
   compare: CompareLook
+  /** 是否启用状态点。 */
   dotOn: boolean
+  /** 格签名去重计数表。 */
   seen: Map<string, number>
 }
 
+/**
+ * 将数值限制在闭区间内。
+ * @param value 待限制的数值
+ * @param low 下限
+ * @param high 上限
+ */
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
 }
 
-/** 将实际百分比映射到细轨量程。 */
+/**
+ * 将实际百分比映射到细轨量程。
+ * @param value 当前百分比数值
+ * @param min 细轨下限
+ */
 function percentRailOf(value: number, min: number): PercentRail {
   const span = PERCENT - min
   return { min, fill: clamp(value - min, 0, span) * (PERCENT / span) }
 }
 
 /**
- * 第 index 格第 field 个子槽的 `fieldKey`。
- * ⚠ index 是**归一化输出**里的文档序：派生绑定行与读值必须喂同一份列表。
- * @param index 归一化后的下标
+ * 生成指定格与子槽对应的绑定字段键。
+ * @param index 归一化后的格下标
  * @param field 子槽名
  */
 export function cardFieldKey(index: number, field: CardSlotField): string {
@@ -239,10 +277,8 @@ export function cardFieldKey(index: number, field: CardSlotField): string {
 }
 
 /**
- * 把配置里的一行规整成一格。缺什么补什么，不丢格。
- * ⚠ 脏行不丢、只补默认：丢一格会让它之后每一条绑定改喂另一格，而绑定的 `fieldKey`
- * 是按下标拼的。
- * @param raw 配置数组里的一行
+ * 将单条原始格配置归一化为标准结构。
+ * @param raw 原始配置项
  */
 function toItem(raw: unknown): CardItem {
   const row = readRecord(raw)
@@ -267,18 +303,18 @@ function toItem(raw: unknown): CardItem {
 }
 
 /**
- * 格列表的归一化。
- * @param raw `config[CARD_ITEMS_KEY]` 的原值
+ * 归一化指标格配置列表。
+ * @param raw 原始格列表配置值
  */
 export function readCardItems(raw: unknown): CardItem[] {
   return readArray(raw).map(toItem)
 }
 
 /**
- * 数值的展示文本。补零那一档走 `fmtDecimal`，其余按千分位开关二选一。
- * @param raw 待格式化的原值
- * @param precision 最多几位小数
- * @param ctx 整块共用的展示口径
+ * 格式化数值展示文本。
+ * @param raw 原始数值
+ * @param precision 最大小数位数
+ * @param ctx 整块展示上下文
  */
 function numberText(raw: unknown, precision: number, ctx: CellContext): string {
   if (ctx.fixed) return fmtDecimal(raw, precision, ctx.grouping)
@@ -286,9 +322,9 @@ function numberText(raw: unknown, precision: number, ctx: CellContext): string {
 }
 
 /**
- * 认不出的值照实显示，不静默换成占位符——「现场报的就是这么个东西」本身就是要看的信息。
- * @param raw 槽里的原值
- * @param empty 一格都取不到时的占位符
+ * 将原始值转为可读文本，空值返回占位符。
+ * @param raw 原始槽位值
+ * @param empty 缺值占位符
  */
 function plainText(raw: unknown, empty: string): string {
   if (typeof raw === 'string' && raw.trim() !== '') return raw
@@ -298,10 +334,8 @@ function plainText(raw: unknown, empty: string): string {
 }
 
 /**
- * 开关量的真假判定。
- * ⚠ 数值 `0` 是假、非零是真：工控点位的开关量绝大多数是 0/1 的数值而不是 JSON 布尔，
- * 只认 `true` 会让每一台运行中的设备都显示成「停止」。
- * @param raw 槽里的原值
+ * 将布尔值或数值转换为开关量真假；无法识别时返回 null。
+ * @param raw 原始槽位值
  */
 function toBool(raw: unknown): boolean | null {
   if (typeof raw === 'boolean') return raw
@@ -310,11 +344,10 @@ function toBool(raw: unknown): boolean | null {
 }
 
 /**
- * 有值那一档的展示文本。
- * ⚠ 文本档不做数字格式化：那一档装的是风向、工况这类原样上墙的字。
- * @param raw 槽里的原值
- * @param item 归一化后的这一格
- * @param ctx 整块共用的展示口径
+ * 按格值类型生成有效读数的展示文本。
+ * @param raw 原始槽位值
+ * @param item 归一化格配置
+ * @param ctx 整块展示上下文
  */
 function valueText(raw: unknown, item: CardItem, ctx: CellContext): string {
   if (item.kind === 'text') return plainText(raw, ctx.emptyText)
@@ -328,12 +361,11 @@ function valueText(raw: unknown, item: CardItem, ctx: CellContext): string {
 }
 
 /**
- * 涨跌文案。
- * ⚠ 百分比档基数为 0 时回退显绝对差值，不留空——那一格空着看不出是「没变」还是「算不了」。
- * @param delta 与对比值的差
- * @param pct 涨跌百分比；`null` = 基数为 0，算不出
- * @param item 归一化后的这一格
- * @param ctx 整块共用的展示口径
+ * 按对比模式生成涨跌文案；基数为 0 无法计算百分比时仅显示差值。
+ * @param delta 与基准值的差
+ * @param pct 涨跌百分比，基数为 0 时为 null
+ * @param item 归一化格配置
+ * @param ctx 整块展示上下文
  */
 function compareText(
   delta: number,
@@ -353,13 +385,20 @@ function compareText(
   return parts.join(' ')
 }
 
-/** 涨跌方向；持平也是一档，箭头换成一道横线。 */
+/**
+ * 根据差值符号判定涨跌方向。
+ * @param delta 与基准值的差
+ */
 function compareDir(delta: number): CompareDir {
   if (delta === 0) return 'flat'
   return delta > 0 ? 'up' : 'down'
 }
 
-/** 涨 = 好（绿）、跌 = 坏（红），`invertTrend` 反转；持平中性。 */
+/**
+ * 根据涨跌方向与反转配置确定趋势颜色。
+ * @param dir 涨跌方向
+ * @param invert 是否将下降视为正向
+ */
 function trendColor(dir: CompareDir, invert: boolean): string {
   if (dir === 'flat') return 'var(--text-secondary)'
   return (dir === 'up') !== invert
@@ -367,6 +406,7 @@ function trendColor(dir: CompareDir, invert: boolean): string {
     : 'var(--state-danger)'
 }
 
+// 涨跌方向对应的箭头符号映射
 const ARROWS: Record<CompareDir, string> = {
   up: ARROW_UP,
   down: ARROW_DOWN,
@@ -374,11 +414,11 @@ const ARROWS: Record<CompareDir, string> = {
 }
 
 /**
- * 涨跌块；当前值与对比值任一缺席都不画。
- * @param raw 主读数原值
- * @param base 对比值原值
- * @param item 归一化后的这一格
- * @param ctx 整块共用的展示口径
+ * 计算单格的涨跌对比数据；任一数值缺失或未开启对比时返回 null。
+ * @param raw 主读数原始值
+ * @param base 基准值原始值
+ * @param item 归一化格配置
+ * @param ctx 整块展示上下文
  */
 function compareOf(
   raw: unknown,
@@ -389,7 +429,6 @@ function compareOf(
   if (!ctx.compare.show) return null
   if (!isPresent(raw) || !isPresent(base)) return null
   const delta = raw - base
-  // ⚠ 除零不算百分比：基数 0 时任何涨跌都是无穷大
   const pct = base === 0 ? null : (delta / base) * PERCENT
   const dir = compareDir(delta)
   return {
@@ -401,11 +440,11 @@ function compareOf(
 }
 
 /**
- * 逐格注入的三个色。「没有 = 不写键」，由 `_variants.scss` 里的兜底接手。
- * @param override 这一格的纯色覆盖，空串 = 不覆盖
- * @param compare 涨跌块，`null` = 不画
- * @param hit 命中的规则，`null` = 没命中
- * @param invert 下降为好，反转涨跌的好坏配色
+ * 构建单格的覆盖色、趋势色与状态点 CSS 变量。
+ * @param override 覆盖色，为空时不写入
+ * @param compare 涨跌对比数据
+ * @param hit 命中的取值规则
+ * @param invert 是否反转涨跌配色
  */
 function cellVars(
   override: string,
@@ -416,18 +455,27 @@ function cellVars(
   const vars: CardCellVars = {}
   if (override !== '') vars['--ic-cell-color'] = override
   if (compare !== null) vars['--ic-trend'] = trendColor(compare.dir, invert)
-  // ⚠ 状态点跟的是**命中的那条规则**（规则自己的色，留空则严重度语义色），不是逐格
-  //   静态色：静态色是这一格的身份，它不该在没有告警的时候画出一个点来
   if (hit !== null) vars['--ic-dot-color'] = hit.color
   return vars
 }
 
-/** 取第 index 格某个子槽注入的原值；没有这一格给 undefined。 */
+/**
+ * 读取指定格与子槽的原始值。
+ * @param ctx 整块展示上下文
+ * @param index 格下标
+ * @param field 子槽名
+ */
 function rawAt(ctx: CellContext, index: number, field: CardSlotField): unknown {
   const row = ctx.raws[index]
   return row === undefined ? undefined : readRecord(row)[field]
 }
 
+/**
+ * 读取指定格与子槽的元数据。
+ * @param ctx 整块展示上下文
+ * @param index 格下标
+ * @param field 子槽名
+ */
 function slotAt(
   ctx: CellContext,
   index: number,
@@ -437,10 +485,9 @@ function slotAt(
 }
 
 /**
- * 格签名：只由格身份派生，不含实时值。
- * ⚠ 同签名的格按出现序加后缀去重——两格完全同配置时仍得到不同的键。
- * @param item 归一化后的这一格
- * @param ctx 整块共用的展示口径
+ * 生成格的稳定去重键。
+ * @param item 归一化格配置
+ * @param ctx 整块展示上下文
  */
 function cellKey(item: CardItem, ctx: CellContext): string {
   const signature = [item.emitValue, item.label, item.unit].join('␟')
@@ -449,7 +496,13 @@ function cellKey(item: CardItem, ctx: CellContext): string {
   return seen === 0 ? signature : `${signature}#${seen}`
 }
 
-/** 命中的规则；⚠ 只有数值档评估：文本与开关量命中不了阈值，也就没有告警色。 */
+/**
+ * 对有效数值格匹配取值规则。
+ * @param raw 主读数原始值
+ * @param item 归一化格配置
+ * @param state 槽位状态
+ * @param ctx 整块展示上下文
+ */
 function hitOf(
   raw: unknown,
   item: CardItem,
@@ -460,7 +513,12 @@ function hitOf(
   return evaluateValueRules(raw, ctx.rules)
 }
 
-/** 开关量按真假值取色；仅在有值且识别为布尔/0/非零数时生效，缺值或未知文案不伪装状态色。 */
+/**
+ * 获取开关量格对应的真假状态颜色。
+ * @param raw 主读数原始值
+ * @param item 归一化格配置
+ * @param state 槽位状态
+ */
 function booleanColorOf(
   raw: unknown,
   item: CardItem,
@@ -472,17 +530,17 @@ function booleanColorOf(
   return flag ? item.trueColor : item.falseColor
 }
 
-/** 状态点自己没有文字，靠严重度的中文词给出无障碍名与悬停提示。 */
+/**
+ * 生成命中规则对应的状态点数据。
+ * @param hit 命中的取值规则
+ */
 function dotOf(hit: ValueHit): CellDot {
   return { level: hit.level, text: LEVEL_TEXT[hit.level] }
 }
 
 /**
- * 这一格的读数：落在哪一档、显什么字、有没有单位、为什么没有值。
- * ⚠ 单位只在有值那一档给：「— kV」看着像是有读数的。
- * @param item 归一化后的这一格
- * @param index 文档序下标
- * @param ctx 整块共用的展示口径
+ * 判断原始值是否包含可展示内容。
+ * @param raw 原始槽位值
  */
 function hasDisplayValue(raw: unknown): boolean {
   return (
@@ -492,6 +550,12 @@ function hasDisplayValue(raw: unknown): boolean {
   )
 }
 
+/**
+ * 计算单格的读数状态、显示文本、单位及细轨信息。
+ * @param item 归一化格配置
+ * @param index 格下标
+ * @param ctx 整块展示上下文
+ */
 function readingOf(
   item: CardItem,
   index: number,
@@ -517,10 +581,9 @@ function readingOf(
 }
 
 /**
- * 标签行的字：命中文案顶掉行内标签。
- * ⚠ 两者都空时给空串——整行不渲染，档位类名也不挂。
- * @param item 归一化后的这一格
- * @param hit 命中的规则，`null` = 没命中
+ * 解析格标签文案及是否来自命中规则。
+ * @param item 归一化格配置
+ * @param hit 命中的取值规则
  */
 function labelOf(
   item: CardItem,
@@ -532,9 +595,9 @@ function labelOf(
 }
 
 /**
- * 闪烁与状态点。
- * @param hit 命中的规则，`null` = 没命中
- * @param ctx 整块共用的展示口径
+ * 解析命中的告警闪烁与状态点配置。
+ * @param hit 命中的取值规则
+ * @param ctx 整块展示上下文
  */
 function alarmOf(
   hit: ValueHit | null,
@@ -545,12 +608,10 @@ function alarmOf(
 }
 
 /**
- * 渐变文字的三个前提，缺一即静默降级成纯色。
- * ⚠ 再加一条「有值」：`background-clip: text` 会把四档占位符的颜色一起洗掉，
- * 而那四档在墙上本来就只靠颜色与透明度分得开。
- * @param read 这一格的读数
- * @param override 这一格的纯色覆盖，空串 = 不覆盖
- * @param ctx 整块共用的展示口径
+ * 判断读数是否满足渐变文字显示条件。
+ * @param read 读数计算结果
+ * @param override 覆盖色，为空表示未覆盖
+ * @param ctx 整块展示上下文
  */
 function gradientOf(
   read: CellReading,
@@ -561,16 +622,15 @@ function gradientOf(
 }
 
 /**
- * 一格配置 + 这一格两槽的结论 → 一格。
- * @param item 归一化后的这一格
- * @param index 文档序下标
- * @param ctx 整块共用的展示口径
+ * 组装单个指标格的渲染视图数据。
+ * @param item 归一化格配置
+ * @param index 格下标
+ * @param ctx 整块展示上下文
  */
 function toCell(item: CardItem, index: number, ctx: CellContext): CardCell {
   const raw = rawAt(ctx, index, 'value')
   const read = readingOf(item, index, ctx)
   const hit = hitOf(raw, item, read.state, ctx)
-  // ⚠ 命中色与开关量真假色压过逐格静态色：静态色是身份，规则/运行态是此刻的事实
   const override =
     hit?.color ?? (booleanColorOf(raw, item, read.state) || item.color)
   const compare =
@@ -593,8 +653,8 @@ function toCell(item: CardItem, index: number, ctx: CellContext): CardCell {
 }
 
 /**
- * 涨跌块那一簇。
- * @param config 该节点落库的配置
+ * 读取涨跌对比配置。
+ * @param config 节点配置对象
  */
 function readCompare(config: Record<string, unknown>): CompareLook {
   const compare = readRecord(config.compare)
@@ -607,8 +667,8 @@ function readCompare(config: Record<string, unknown>): CompareLook {
 }
 
 /**
- * 整块共用的展示口径。
- * @param input 配置、注入袋与逐槽结论
+ * 构建整块卡片共享的格计算上下文。
+ * @param input 构建指标格的输入参数
  */
 function cellContext(input: CardCellsInput): CellContext {
   const config = input.config
@@ -638,8 +698,8 @@ function cellContext(input: CardCellsInput): CellContext {
 }
 
 /**
- * 摊出整块要画的格，文档序。
- * @param input 配置、注入袋与逐槽结论
+ * 构建整块信息卡片的全部指标格视图数据。
+ * @param input 构建指标格的输入参数
  */
 export function buildCardCells(input: CardCellsInput): CardCell[] {
   const items = readCardItems(input.config[CARD_ITEMS_KEY])

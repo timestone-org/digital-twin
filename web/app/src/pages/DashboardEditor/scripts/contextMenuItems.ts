@@ -1,9 +1,8 @@
 /**
- * @fileoverview 画布右键菜单的条目表：按当前状态算出分组、文案、快捷键提示与置灰。
- * 判定收在纯函数里而不是组件内，是为了让「什么时候该置灰」可被单测钉住。
+ * @fileoverview 画布右键菜单条目构建工具，依据当前编辑状态生成菜单分组、文案、快捷键提示与可用态。
  */
 
-/** 一条菜单项对应的动作，与 `useEditorContextMenu` 的分发一一对应。 */
+/** 一条菜单项对应的动作标识。 */
 export type ContextMenuAction =
   | 'front'
   | 'forward'
@@ -21,6 +20,7 @@ export type ContextMenuAction =
   | 'customize'
   | 'select-canvas'
 
+/** 单条右键菜单项的展示模型。 */
 export interface ContextMenuEntry {
   action: ContextMenuAction
   label: string
@@ -37,7 +37,7 @@ export interface ContextMenuGroup {
   items: readonly ContextMenuEntry[]
 }
 
-/** 算条目要看的全部状态。 */
+/** 计算右键菜单条目所需的当前编辑状态。 */
 export interface ContextMenuInput {
   /** 右键落在哪个节点上；落在空白处为 null。 */
   nodeId: string | null
@@ -52,16 +52,20 @@ export interface ContextMenuInput {
   canSelectAll: boolean
   /** 画布已经在「适应窗口」档。 */
   isFitted: boolean
-  /** 修饰键展示名，由 `modLabel` 给。 */
+  /** 修饰键展示名。 */
   mod: string
-  /**
-   * 这个节点的清单声明的子编辑器入口文案；空串 = 它没有子编辑器，不摆这一条。
-   * ⚠ 读**声明**不读模块类型：按类型名判的话，第三方模块与后加的模块永远拿不到
-   * 这条入口，而那类判断 typecheck 与 lint 双双放行（DASHBOARD_DESIGN §5.3 陷阱 ③）。
-   */
+  /** 当前节点模块声明的子编辑器入口文案；空串表示无子编辑器。 */
   subEditorLabel: string
 }
 
+/**
+ * 构造一条右键菜单项描述对象。
+ * @param action 动作标识
+ * @param label 显示文案
+ * @param keys 快捷键提示文本
+ * @param disabled 是否禁用
+ * @param danger 是否为危险操作
+ */
 function entry(
   action: ContextMenuAction,
   label: string,
@@ -72,7 +76,10 @@ function entry(
   return { action, label, keys, disabled, danger }
 }
 
-/** 右键落在节点上：层序一组，定位/复制/再制/删除一组，再单独一组显隐切换。 */
+/**
+ * 生成右键落在节点上时的菜单分组。
+ * @param input 当前编辑状态
+ */
 function nodeGroups(input: ContextMenuInput): ContextMenuGroup[] {
   return [
     {
@@ -84,8 +91,6 @@ function nodeGroups(input: ContextMenuInput): ContextMenuGroup[] {
         entry('back', '置底', `${input.mod} ⇧ [`, !input.canBackward),
       ],
     },
-    // 子编辑器排在最前：它是「进去整页改这一个」，与下面那组「在画布上摆弄它」
-    // 不是一类动作
     ...(input.subEditorLabel === ''
       ? []
       : [
@@ -127,7 +132,10 @@ function nodeGroups(input: ContextMenuInput): ContextMenuGroup[] {
   ]
 }
 
-/** 右键落在空白处：粘贴与全选，再单独一组视图。 */
+/**
+ * 生成右键落在画布空白处时的菜单分组。
+ * @param input 当前编辑状态
+ */
 function canvasGroups(input: ContextMenuInput): ContextMenuGroup[] {
   return [
     {
@@ -144,7 +152,10 @@ function canvasGroups(input: ContextMenuInput): ContextMenuGroup[] {
   ]
 }
 
-/** 按落点给菜单分组：节点上是节点组，空白处是画布组。 */
+/**
+ * 根据右键落点返回对应的菜单分组列表。
+ * @param input 当前编辑状态
+ */
 export function contextMenuGroups(
   input: ContextMenuInput,
 ): readonly ContextMenuGroup[] {

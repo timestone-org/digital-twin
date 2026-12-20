@@ -1,4 +1,4 @@
-/** @fileoverview 历史实例当前页的批量训练提交与可恢复归档。 */
+/** @fileoverview 模型实例当前页的批量训练提交与归档恢复操作。 */
 import type { ModelingInstance } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import type { DtDataViewSelection } from '@dt/ui'
@@ -8,11 +8,20 @@ import { useAuthStore } from '@/stores/auth'
 import { isTraining } from '../../scripts/instancePresentation'
 import { useModelingBatch } from '../../scripts/useModelingBatch'
 
+/**
+ * 判断实例是否应跳过批量训练，并返回跳过原因。
+ * @param row 目标模型实例
+ */
 function trainingSkip(row: ModelingInstance): string | null {
   if (row.archived_at) return '实例已归档，请先恢复'
   return isTraining(row.latest_run?.status) ? '已有训练正在进行' : null
 }
 
+/**
+ * 判断实例是否应跳过批量归档或恢复，并返回跳过原因。
+ * @param row 目标模型实例
+ * @param shouldArchive 是否执行归档操作
+ */
 function archiveSkip(
   row: ModelingInstance,
   shouldArchive: boolean,
@@ -24,6 +33,13 @@ function archiveSkip(
     : null
 }
 
+/**
+ * 管理模型实例当前页的批量选择、训练提交与归档恢复。
+ * @param rows 当前页模型实例列表来源
+ * @param scope 批量选择作用域标识来源
+ * @param onDone 批量操作结束后的刷新回调
+ * @param isDisabled 当前是否禁用批量操作
+ */
 export function useInstanceBatch(
   rows: () => readonly ModelingInstance[],
   scope: () => string,
@@ -32,6 +48,7 @@ export function useInstanceBatch(
 ) {
   const auth = useAuthStore()
   const allowed = computed(() => auth.can([PERMISSION_CODES.modelingRun]))
+  /** 计算含权限状态的批量选择作用域标识。 */
   const batchScope = () => `${scope()}:${allowed.value}`
   const batch = useModelingBatch(rows, (row) => row.name, batchScope)
   const selection = computed<DtDataViewSelection<ModelingInstance> | undefined>(
@@ -45,6 +62,7 @@ export function useInstanceBatch(
         : undefined,
   )
 
+  /** 批量提交所选实例的训练任务。 */
   async function train(): Promise<void> {
     if (!allowed.value || isDisabled()) return
     const report = await batch.run({
@@ -57,6 +75,10 @@ export function useInstanceBatch(
     if (report !== null) await onDone()
   }
 
+  /**
+   * 批量归档或恢复所选模型实例。
+   * @param shouldArchive 是否执行归档操作
+   */
   async function archive(shouldArchive: boolean): Promise<void> {
     if (!allowed.value || isDisabled()) return
     const changeState = shouldArchive

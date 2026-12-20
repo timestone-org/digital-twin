@@ -24,6 +24,7 @@ from platform_server.apps.report.services.docx_import import import_docx
 
 
 def test_import_resolves_style_font_size_and_basic_run_marks():
+    """验证导入往返正确解析样式字体、字号与基础文字格式。"""
     imported, generated, _result = roundtrip(fixture_document())
     paragraph = imported.doc_json.content[0]
     mark = next(
@@ -46,6 +47,7 @@ def test_import_resolves_style_font_size_and_basic_run_marks():
 
 
 def test_import_roundtrip_preserves_effective_paragraph_layout():
+    """验证导入往返保留有效段落对齐、缩进与间距布局。"""
     imported, generated, _result = roundtrip(fixture_document())
     attrs = imported.doc_json.content[0].attrs
     assert attrs["textAlign"] == "right"
@@ -65,6 +67,10 @@ def test_import_roundtrip_preserves_effective_paragraph_layout():
     "color", ["rgb(17, 34, 51)", "rgba(17, 34, 51, 1)", "#123"]
 )
 def test_browser_normalized_text_color_remains_in_word(color):
+    """验证浏览器归一化后的文本颜色在导出 Word 时保持一致。
+
+    Args: color。
+    """
     imported = import_docx(payload(fixture_document()))
     first = imported.doc_json.content[0].content[0]
     style = next(mark for mark in first.marks if mark.type == "textStyle")
@@ -74,6 +80,7 @@ def test_browser_normalized_text_color_remains_in_word(color):
 
 
 def test_explicit_disabled_heading_emphasis_has_a_fidelity_warning():
+    """验证显式取消标题继承加粗时生成保真度提示。"""
     document = Document()
     paragraph = document.add_paragraph(style="Heading 2")
     paragraph.add_run("取消标题加粗").bold = False
@@ -82,6 +89,7 @@ def test_explicit_disabled_heading_emphasis_has_a_fidelity_warning():
 
 
 def test_inherited_title_border_and_direct_shading_have_precise_loss_warnings():
+    """验证继承标题边框与直接底纹均产生准确的未导入提示。"""
     document = Document()
     paragraph = document.add_paragraph("继承标题边框", style="Title")
     properties = document.styles["Title"].element.get_or_add_pPr()
@@ -94,6 +102,7 @@ def test_inherited_title_border_and_direct_shading_have_precise_loss_warnings():
 
 
 def test_document_default_font_size_and_spacing_are_not_replaced():
+    """验证文档默认字号、段后间距与行距不被错误替换。"""
     document = Document()
     document.add_paragraph("文档默认样式")
     imported, generated, _result = roundtrip(document)
@@ -104,6 +113,7 @@ def test_document_default_font_size_and_spacing_are_not_replaced():
 
 
 def test_real_editor_string_spacing_and_native_indent_remain_compatible():
+    """验证编辑器产生的字符串间距与原生缩进属性兼容导出。"""
     imported = import_docx(payload(fixture_document()))
     attrs = imported.doc_json.content[0].attrs
     attrs.pop("firstLineIndentPt")
@@ -125,6 +135,10 @@ def test_real_editor_string_spacing_and_native_indent_remain_compatible():
 
 @pytest.mark.parametrize("header", [False, True])
 def test_only_explicit_table_header_rows_repeat_across_pages(header):
+    """验证仅显式标记的表头行在导出时跨页重复。
+
+    Args: header。
+    """
     document = Document()
     table = document.add_table(rows=1, cols=1)
     table.cell(0, 0).text = "表格第一行"
@@ -136,6 +150,7 @@ def test_only_explicit_table_header_rows_repeat_across_pages(header):
 
 
 def test_expanded_static_table_grid_has_an_upfront_memory_budget():
+    """验证静态表格展开网格超过上限时在校验阶段被拦截。"""
     table = DocumentNode(
         type="table",
         content=[
@@ -158,6 +173,7 @@ def test_expanded_static_table_grid_has_an_upfront_memory_budget():
 
 
 def test_static_table_spans_cannot_overlap_an_existing_vertical_merge():
+    """验证静态表格跨度与已有纵向合并重叠时校验失败。"""
     table = DocumentNode(
         type="table",
         content=[
@@ -185,6 +201,10 @@ def test_static_table_spans_cannot_overlap_an_existing_vertical_merge():
 
 @pytest.mark.parametrize("indent", [-21, 0, 21])
 def test_first_line_indentation_has_no_two_point_rounding(indent):
+    """验证首行与悬挂缩进在往返转换时不发生舍入偏差。
+
+    Args: indent。
+    """
     document = Document()
     paragraph = document.add_paragraph("首行与悬挂缩进")
     paragraph.paragraph_format.first_line_indent = Pt(indent)
@@ -193,6 +213,7 @@ def test_first_line_indentation_has_no_two_point_rounding(indent):
 
 
 def test_exact_line_spacing_and_zero_margins_survive_roundtrip():
+    """验证固定行距和零段间距在导入导出往返后保持不变。"""
     document = Document()
     paragraph = document.add_paragraph("固定行距")
     paragraph.paragraph_format.line_spacing = Pt(22)
@@ -207,6 +228,7 @@ def test_exact_line_spacing_and_zero_margins_survive_roundtrip():
 
 
 def test_table_cell_layout_does_not_get_overwritten_by_report_defaults():
+    """验证表格单元格段落布局与字号不被报告默认样式覆盖。"""
     document = Document()
     table = document.add_table(rows=1, cols=1)
     paragraph = table.cell(0, 0).paragraphs[0]
@@ -225,6 +247,7 @@ def test_table_cell_layout_does_not_get_overwritten_by_report_defaults():
 
 
 def test_merged_table_has_single_content_and_native_span_structure():
+    """验证合并单元格保留单份内容并输出原生跨行跨列结构。"""
     document = Document()
     table = document.add_table(rows=2, cols=3)
     table.cell(0, 0).merge(table.cell(1, 1)).text = "合并内容"
@@ -242,6 +265,7 @@ def test_merged_table_has_single_content_and_native_span_structure():
 
 
 def test_breaks_and_external_hyperlink_display_text_are_not_lost():
+    """验证换行符和外部超链接显示文本保留且不保留外部地址关系。"""
     document = Document()
     paragraph = document.add_paragraph("之前")
     relation = document.part.relate_to(
@@ -269,6 +293,7 @@ def test_breaks_and_external_hyperlink_display_text_are_not_lost():
 
 
 def test_unmappable_formatting_is_reported_instead_of_silent_loss():
+    """验证无法映射的排版属性会被报告而非静默丢弃。"""
     document = Document()
     paragraph = document.add_paragraph("最小行距与制表位")
     paragraph.paragraph_format.line_spacing = Pt(20)
@@ -280,6 +305,7 @@ def test_unmappable_formatting_is_reported_instead_of_silent_loss():
 
 
 def test_macro_payload_is_rejected_before_parser_runs():
+    """验证含宏部件的 Word 文件在进入解析前被拒绝。"""
     base = payload(Document())
     output = io.BytesIO()
     with (
@@ -294,6 +320,7 @@ def test_macro_payload_is_rejected_before_parser_runs():
 
 
 def test_theme_font_projection_reports_static_font_conversion():
+    """验证主题字体转换会输出需核对字形的提示。"""
     document = Document()
     document.add_paragraph("主题字体的中西文字形需核对", style="Title")
     imported = import_docx(payload(document))
@@ -301,6 +328,7 @@ def test_theme_font_projection_reports_static_font_conversion():
 
 
 def test_table_inside_borders_are_not_mistaken_for_tracked_changes():
+    """验证表格内部边框不会被误判为修订标记。"""
     document = Document()
     table = document.add_table(rows=2, cols=2)
     table.style = "Table Grid"
@@ -313,6 +341,7 @@ def test_table_inside_borders_are_not_mistaken_for_tracked_changes():
 
 
 def test_a_real_tracked_insertion_is_still_reported():
+    """验证真实的修订插入标记仍会被识别并提示。"""
     document = Document()
     paragraph = document.add_paragraph()
     insertion = OxmlElement("w:ins")

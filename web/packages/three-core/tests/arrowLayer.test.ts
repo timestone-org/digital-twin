@@ -1,17 +1,14 @@
-/**
- * @fileoverview 箭头层守三样：GPU 资源与 DOM 都能收干净、朝向不出 NaN、
- * 读数取不到时说取不到。
- *
- * ⚠ 泄漏是这一层最贵的错：编辑器一开就是几天，每次重建都漏一份几何与材质时，
- * 表现是「用久了越来越卡」，而没有任何一处报错。CSS2D 的 DOM 尤其容易漏——
- * 从场景图上摘下对象带不走它，标签会留在页面上飘着。
- */
+/** @fileoverview 箭头层的对象构建、资源与 DOM 释放、朝向计算、读数展示与体量缩放契约。 */
 import type { TwinArrow } from '@dt/twin-config'
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ArrowLayer } from '../src/arrowLayer'
 
+/**
+ * 构造测试用箭头配置对象。
+ * @param overrides 需要覆盖的箭头属性
+ */
 function arrow(overrides: Partial<TwinArrow> = {}): TwinArrow {
   return {
     id: 'a1',
@@ -30,6 +27,10 @@ function arrow(overrides: Partial<TwinArrow> = {}): TwinArrow {
   }
 }
 
+/**
+ * 提取箭头层中全部标签节点的文本内容。
+ * @param layer 箭头层实例
+ */
 function labelTexts(layer: ArrowLayer): string[] {
   return layer.group.children
     .filter((child) => child.type === 'Object3D' && 'element' in child)
@@ -39,10 +40,18 @@ function labelTexts(layer: ArrowLayer): string[] {
     })
 }
 
+/**
+ * 判断场景对象是否为网格。
+ * @param object 待判断的三维对象
+ */
 function isMesh(object: THREE.Object3D): object is THREE.Mesh {
   return object instanceof THREE.Mesh
 }
 
+/**
+ * 收集箭头层中的全部网格对象。
+ * @param layer 箭头层实例
+ */
 function meshesOf(layer: ArrowLayer): THREE.Mesh[] {
   const found: THREE.Object3D[] = []
   layer.group.traverse((object: THREE.Object3D) => {
@@ -51,14 +60,19 @@ function meshesOf(layer: ArrowLayer): THREE.Mesh[] {
   return found.filter(isMesh)
 }
 
-/** 第一个网格；一个都没有时当场失败，别让断言在 undefined 上悄悄通过。 */
+/**
+ * 获取箭头层中的首个网格对象，缺失时抛错。
+ * @param layer 箭头层实例
+ */
 function firstMesh(layer: ArrowLayer): THREE.Mesh {
   const mesh = meshesOf(layer)[0]
   if (mesh === undefined) throw new Error('这份输入本该建出网格')
   return mesh
 }
 
+/** 验证箭头对象的构建、显隐过滤、重建清理与几何复用。 */
 describe('建与清', () => {
+  /** 验证单支可见箭头会创建杆与锥头两个网格。 */
   it('一支箭头建一根杆加一个锥头', () => {
     const layer = new ArrowLayer(null)
     layer.build([arrow()])
@@ -66,6 +80,7 @@ describe('建与清', () => {
     expect(meshesOf(layer)).toHaveLength(2)
   })
 
+  /** 验证不可见箭头不会创建任何网格对象。 */
   it('看不见的箭头一个对象都不建', () => {
     const layer = new ArrowLayer(null)
     layer.build([
@@ -82,6 +97,7 @@ describe('建与清', () => {
     expect(meshesOf(layer)).toHaveLength(0)
   })
 
+  /** 验证重建箭头层时会先清理旧对象。 */
   it('重建先清旧的，不叠加', () => {
     const layer = new ArrowLayer(null)
     layer.build([arrow({ id: 'a1' }), arrow({ id: 'a2' })])
@@ -90,6 +106,7 @@ describe('建与清', () => {
     expect(meshesOf(layer)).toHaveLength(2)
   })
 
+  /** 验证多支箭头共享杆与锥头几何体。 */
   it('两份几何全场共用，不是一支箭头一份', () => {
     const layer = new ArrowLayer(null)
     layer.build([arrow({ id: 'a1' }), arrow({ id: 'a2' })])
@@ -99,7 +116,9 @@ describe('建与清', () => {
   })
 })
 
+/** 验证箭头层销毁时的资源与 DOM 清理。 */
 describe('释放', () => {
+  /** 验证销毁时释放全部几何与材质资源。 */
   it('几何与材质都 dispose 掉', () => {
     const layer = new ArrowLayer(null)
     layer.build([arrow()])
@@ -115,7 +134,7 @@ describe('释放', () => {
     expect(materialSpy).toHaveBeenCalled()
   })
 
-  // ⚠ 从场景图上摘下对象带不走 CSS2D 的 DOM，漏了它标签会留在页面上飘着
+  /** 验证销毁时从文档中移除标签 DOM 节点。 */
   it('标签的 DOM 从页面上摘掉', () => {
     const host = document.createElement('div')
     document.body.append(host)
@@ -132,6 +151,7 @@ describe('释放', () => {
     host.remove()
   })
 
+  /** 验证销毁后箭头层组内无残留子对象。 */
   it('清完之后组里什么都不剩', () => {
     const layer = new ArrowLayer(null)
     layer.build([arrow()])
@@ -141,7 +161,9 @@ describe('释放', () => {
   })
 })
 
+/** 验证箭头朝向旋转计算的正确性与数值稳定性。 */
 describe('朝向', () => {
+  /** 验证朝向正 Y 轴时保持零旋转。 */
   it('朝 +Y 时不旋转', () => {
     const layer = new ArrowLayer(null)
     layer.build([arrow({ direction: [0, 1, 0] })])
@@ -150,8 +172,7 @@ describe('朝向', () => {
     expect(pivot?.quaternion.angleTo(new THREE.Quaternion())).toBeCloseTo(0)
   })
 
-  // ⚠ 与 +Y 完全相反时叉积是零向量，setFromUnitVectors 会给出一个不确定的
-  // 旋转——那一支箭头指向随机方向，且只在这一个角度上发生
+  /** 验证朝向负 Y 轴时能给出确定的翻转方向。 */
   it('朝 -Y 这个退化角度上也给出确定的翻转', () => {
     const layer = new ArrowLayer(null)
     layer.build([arrow({ direction: [0, -1, 0] })])
@@ -164,6 +185,7 @@ describe('朝向', () => {
     expect(Number.isNaN(tip.x)).toBe(false)
   })
 
+  /** 验证非轴向或横向矢量能正确对准方向。 */
   it('斜向也能对上', () => {
     const layer = new ArrowLayer(null)
     layer.build([arrow({ direction: [1, 0, 0] })])
@@ -176,7 +198,9 @@ describe('朝向', () => {
   })
 })
 
+/** 验证箭头标签文案、实时读数、缺测与陈旧态展示。 */
 describe('读数', () => {
+  /** 验证无读数时仅展示固定标签文案。 */
   it('没有值时显示固定文案', () => {
     const layer = new ArrowLayer(null)
     layer.build([arrow({ labelText: '进气' })])
@@ -184,6 +208,7 @@ describe('读数', () => {
     expect(labelTexts(layer)).toEqual(['进气'])
   })
 
+  /** 验证存在读数时按格式拼接固定文案、数值与单位。 */
   it('固定文案与读数拼在一起', () => {
     const layer = new ArrowLayer(null)
     layer.build([arrow({ labelText: '进气' })])
@@ -192,6 +217,7 @@ describe('读数', () => {
     expect(labelTexts(layer)).toEqual(['进气 3.1 m/s'])
   })
 
+  /** 验证文案与读数均为空时显示缺测占位符。 */
   it('两样都空时说取不到，不留一块空白', () => {
     const layer = new ArrowLayer(null)
     layer.build([arrow({ labelText: '', unit: '' })])
@@ -199,6 +225,7 @@ describe('读数', () => {
     expect(labelTexts(layer)).toEqual(['—'])
   })
 
+  /** 验证非有限数值不会被渲染到标签上。 */
   it('非有限数不上屏', () => {
     const layer = new ArrowLayer(null)
     layer.build([arrow({ labelText: '进气' })])
@@ -207,6 +234,7 @@ describe('读数', () => {
     expect(labelTexts(layer)).toEqual(['进气 m/s'])
   })
 
+  /** 验证已绑定箭头在 pending、error 或空读数时显示占位符而不回退静态文案。 */
   it('已绑定但 pending 或 error 或空读数时显示缺测占位符，绝不回退静态文案', () => {
     const layer = new ArrowLayer(null)
     layer.build([
@@ -231,6 +259,7 @@ describe('读数', () => {
     expect(labels[3]?.dataset.slotState).toBeUndefined()
   })
 
+  /** 验证陈旧读数保留末次文本并标记陈旧态，恢复新鲜后清除标记。 */
   it('陈旧读数保留最后已知文本并标记陈旧态，恢复新鲜值后清除标记', () => {
     const layer = new ArrowLayer(null)
     layer.build([arrow({ id: 'a1', labelText: '进气' })])
@@ -254,7 +283,9 @@ describe('读数', () => {
   })
 })
 
+/** 验证箭头尺寸随场景体量缩放及非法体量兜底。 */
 describe('随模型体量缩放', () => {
+  /** 验证更大场景体量下箭头长度同步增大。 */
   it('大模型上箭头跟着变长', () => {
     const layer = new ArrowLayer(null)
     layer.build([arrow()])
@@ -266,6 +297,7 @@ describe('随模型体量缩放', () => {
     expect(big).toBeGreaterThan(small)
   })
 
+  /** 验证体量数值非法时回退默认缩放而不产生 NaN。 */
   it('对角线取不到时按 1 算，不产出 NaN 尺寸', () => {
     const layer = new ArrowLayer(null)
     layer.build([arrow()])

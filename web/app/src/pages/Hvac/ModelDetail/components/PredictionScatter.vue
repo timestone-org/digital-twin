@@ -1,38 +1,30 @@
 <script setup lang="ts">
-/**
- * @fileoverview 折外预测-实际散点：x=实际、y=p50，对角线为理想。
- *
- * 自绘 SVG 而不是 echarts：图表包只注册了折线图，而这张图只有点、一条对角线
- * 和一条参考带，拉整个 ScatterChart 进包不划算（AC_MODEL_UI_DESIGN §3.7）。
- * 配色走语义 CSS 变量，随主题换肤。
- * ⚠ 两轴用**同一个**变换函数：这保证 `y = x` 那条理想对角线在两种刻度下都还是
- * 那条对角线，语义不损。
- */
+/** @fileoverview 折外预测与实际达标时长的散点对比图。 */
 import { computed } from 'vue'
 import type { ModelPrediction } from '@dt/contracts'
 import { DtEmpty } from '@dt/ui'
 
 import { isCovered } from '@/features/hvac/modelView'
 
-// 画布逻辑尺寸与留白（viewBox 单位）；参考带的采样点数
-const SIZE = 384
-const PAD = 40
-const BAND_STEPS = 32
+const SIZE = 384 // 画布边长
+const PAD = 40 // 画布内边距
+const BAND_STEPS = 32 // 参考带采样分段数
 
 const props = defineProps<{
   rows: readonly ModelPrediction[]
-  /** ±MAE 参考带的半宽（分钟）；没有热行时不画带。 */
+  /** 参考带半宽（分钟），为空时不展示。 */
   hotMae: number | null
   scale: 'linear' | 'sqrt'
 }>()
 
+/** 散点绘制数据。 */
 interface Dot {
-  /** 事件起始时刻：模型内唯一，充当稳定 key。 */
+  /** 事件起始时刻标识。 */
   id: string
   x: number
   y: number
   radius: number
-  /** 着色类：零行淡化，区间失手标警示色，其余是正常热行。 */
+  /** 点的样式类名。 */
   paint: string
   title: string
 }
@@ -40,7 +32,6 @@ interface Dot {
 const limit = computed(() => {
   const values = props.rows.flatMap((row) => [row.actual_minutes, row.p50])
   const top = values.length === 0 ? 1 : Math.max(...values)
-  // 顶到 10 的倍数，免得最大点贴着边框
   return Math.max(10, Math.ceil(top / 10) * 10)
 })
 
@@ -68,7 +59,10 @@ const dots = computed<Dot[]>(() =>
   })),
 )
 
-/** ⚠ 零行（开机即达标且判对）淡化：它们堆在原点，压住热行的真实表现。 */
+/**
+ * 获取单条预测记录对应的点样式。
+ * @param row 折外预测记录
+ */
 function paintOf(row: ModelPrediction): string {
   if (!isCovered(row)) return 'fill-state-warning'
   if (row.actual_minutes === 0 && row.p50 === 0) return 'fill-text-disabled/40'
@@ -83,10 +77,6 @@ const ticks = computed(() => {
   }))
 })
 
-/**
- * ±MAE 带：非线性刻度下带宽不是常数，所以逐点算上下沿再拼成一个多边形。
- * 带外的点就是超出平均水平的失手。
- */
 const band = computed(() => {
   const mae = props.hotMae
   if (mae === null || props.rows.length === 0) return ''
@@ -100,7 +90,10 @@ const band = computed(() => {
   return [...upper, ...lower.reverse()].join(' ')
 })
 
-/** 分钟 → 画布坐标。两轴共用，所以 y 只要拿 SIZE 减一下。 */
+/**
+ * 将达标时长换算为画布坐标位置。
+ * @param minutes 达标时长（分钟）
+ */
 function at(minutes: number): number {
   const span = SIZE - PAD * 2
   const ratio =
@@ -126,7 +119,6 @@ function at(minutes: number): number {
         aria-label="折外预测与实际的散点对比"
       >
         <polygon v-if="band" :points="band" class="fill-accent-primary/8" />
-        <!-- 轴 -->
         <line
           :x1="PAD"
           :y1="SIZE - PAD"
@@ -141,7 +133,6 @@ function at(minutes: number): number {
           :y2="SIZE - PAD"
           class="stroke-border-strong"
         />
-        <!-- 对角线：预测 = 实际 -->
         <line
           :x1="PAD"
           :y1="SIZE - PAD"
@@ -196,7 +187,6 @@ function at(minutes: number): number {
           <title>{{ dot.title }}</title>
         </circle>
       </svg>
-      <!-- 这句话对所有人都有用，所以不是 sr-only -->
       <p class="text-2xs text-text-secondary">{{ summary }}</p>
     </template>
   </div>

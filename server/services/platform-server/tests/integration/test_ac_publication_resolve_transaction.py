@@ -26,6 +26,10 @@ async def test_node_checks_release_the_transaction_and_revalidate_sets(
     monkeypatch: pytest.MonkeyPatch,
     is_changing_sets: bool,
 ) -> None:
+    """验证节点校验不占用事务并在写回前重校验服务组合。
+
+    Args: app_context, sign, node_writer, monkeypatch, is_changing_sets。
+    """
     client = app_context.client
     model, keys = await _seeded_model(client, app_context.session, sign)
     requested = next(key for key in keys if "+" in key)
@@ -34,6 +38,7 @@ async def test_node_checks_release_the_transaction_and_revalidate_sets(
     node_writer.add(INSTANCE, node, data_type="double")
 
     async def change_sets() -> None:
+        """在节点校验期间变更模型服务组合。"""
         result = await client.patch(
             f"/api/v1/platform/ac-models/{model['id']}",
             headers=sign([AC_MANAGE]),

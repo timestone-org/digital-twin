@@ -1,10 +1,11 @@
-/** @fileoverview 模拟值编辑只发出预览覆盖事件，明确区分无数据。 */
+/** @fileoverview 验证模拟数据编辑控件区分零值、无数据与恢复实时事件。 */
 import { normalizeTwinConfig, twinSceneValues } from '@dt/twin-config'
 import { DtInput, DtSwitch } from '@dt/ui'
 import { mount, flushPromises } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import TwinPreviewData from '@/pages/TwinEditor/components/TwinPreviewData.vue'
 import { previewDataRows } from '@/pages/TwinEditor/scripts/previewData'
+/** 验证输入零值、标记无数据与恢复实时值分别触发对应事件。 */
 it('填写零值、无数据和恢复实时分别发出明确事件', async () => {
   const config = normalizeTwinConfig({
     panels: [{ id: 'p', name: '牌', fields: [{ key: 't', label: '温度' }] }],

@@ -1,4 +1,4 @@
-"""消息表：一次对话里的一条发言。"""
+"""定义对话消息表模型。"""
 
 import uuid
 from typing import Any
@@ -19,31 +19,28 @@ from knowledge_server.orm import Base
 from knowledge_server.settings import DB_SCHEMA
 from lib.db import TimestampMixin, UuidPrimaryKeyMixin
 
-ROLE_MAX_LENGTH = 16
-FAILED_QUESTION_KEY = "turn_failed"
+ROLE_MAX_LENGTH = 16  # 角色字段最大长度
+FAILED_QUESTION_KEY = "turn_failed"  # 失败提问标记键
 
 
 class ChatMessage(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一条消息。`(session_id, seq)` 唯一，`seq` 从 1 起连续。"""
+    """表示一次对话中的单条消息。"""
 
     __tablename__ = "kb_chat_messages"
 
     session_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), nullable=False
     )
-    # 会话内序号。⚠ 排序靠它而不是 created_at：同一毫秒内写两条时时间戳会撞
+    # 会话内顺序序号
     seq: Mapped[int] = mapped_column(Integer, nullable=False)
     role: Mapped[str] = mapped_column(String(ROLE_MAX_LENGTH), nullable=False)
-    # 消息体。形状随 role 变，本层不解析——解析归 `llmcore.memory.history`
+    # 消息内容，结构随角色区分
     content_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
-    # 这一条花了多少 token。取不到时留空，不填 0——0 与「没拿到」是两件事。
-    # ⚠ 回合产出此刻不带用量，所以这一列恒空：列与出参先留着，别读成「没花钱」
+    # 令牌用量统计，未知时为空
     usage_json: Mapped[dict[str, Any] | None] = mapped_column(
         JSONB, nullable=True
     )
-    # 这一轮答案真正用到的那几条依据，摊好的一份（形状见
-    # `chat/services/citations.py::as_json`）。⚠ 与 `content_json` 分开一列：
-    # 参与模型上下文的消息体要原样回放，引用留在单独一列。
+    # 回答引用的依据列表
     citations_json: Mapped[list[Any] | None] = mapped_column(
         JSONB, nullable=True
     )

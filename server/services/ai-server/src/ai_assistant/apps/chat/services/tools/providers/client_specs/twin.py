@@ -3,7 +3,7 @@
 from ai_assistant.apps.chat.services.tools.pagination import page_properties
 from llmcore.tools.shapes import ToolSpec, object_schema, string_schema
 
-ENTITY_SECTIONS = (
+ENTITY_SECTIONS = (  # 三维孪生实体配置节
     "parts",
     "anchors",
     "cameras",
@@ -11,10 +11,10 @@ ENTITY_SECTIONS = (
     "arrows",
     "flows",
 )
-SINGLETON_SECTIONS = ("model", "viewpoints", "roam")
-SECTIONS = (*SINGLETON_SECTIONS, *ENTITY_SECTIONS)
+SINGLETON_SECTIONS = ("model", "viewpoints", "roam")  # 三维孪生单例配置节
+SECTIONS = (*SINGLETON_SECTIONS, *ENTITY_SECTIONS)  # 三维孪生全部配置节
 
-TWIN_SPECS: tuple[ToolSpec, ...] = (
+TWIN_SPECS: tuple[ToolSpec, ...] = (  # 三维孪生客户端工具规格
     ToolSpec(
         name="twin.list_folders",
         description=(

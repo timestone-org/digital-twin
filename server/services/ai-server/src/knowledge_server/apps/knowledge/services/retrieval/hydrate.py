@@ -1,9 +1,4 @@
-"""把召回的块 id 补成带出处的 `Hit`。
-
-⚠ 顺序**按打分的名次重排**，不照单全收数据库回来的顺序：SQL 的 `IN` 不承诺
-顺序，照单全收的话检索结果的先后会变成数据库的物理顺序——而那时排序看着
-「有点随机」，谁也说不清是哪一层错了。
-"""
+"""提供召回分块补全为带出处结果对象的能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -22,19 +17,12 @@ from knowledge_server.apps.knowledge.services.retrieval.ports import (
 
 
 def _locator(raw: dict[str, Any]) -> Locator:
-    """把落库的那袋 JSON 还原成定位。
-
-    ⚠ 逐格取而不是 `Locator(**raw)`：库里可能存着旧版本写下的多余键，
-    而 `**` 展开会当场抛——一条读不出来的旧记录不该让整次检索失败。
-
-    Args: raw。
-    """
+    """将持久化定位信息转换为定位对象。Args: raw。"""
     path = cast("list[object]", raw.get("path") or [])
     page = _as_int(raw.get("page"))
     page_end = _as_int(raw.get("page_end"))
     return Locator(
         page=page,
-        # ⚠ 切块对同页块也写止页，而出参契约是跨页才有值
         page_end=None if page_end == page else page_end,
         sheet=str(raw.get("sheet") or ""),
         row=_as_int(raw.get("row")),
@@ -43,22 +31,16 @@ def _locator(raw: dict[str, Any]) -> Locator:
 
 
 def _as_int(given: object) -> int | None:
-    """一格页码 / 行号；不是整数就当没有。
-
-    ⚠ 不抛：库里可能存着旧版本写下的字符串，而一条读不出来的旧记录不该让
-    整次检索失败——它只该少一格出处。
-
-    Args: given。
-    """
+    """提取整型定位数值；非整数时返回空值。Args: given。"""
     return given if isinstance(given, int) else None
 
 
 async def hydrated(
     session: AsyncSession, ranked: Sequence[Fused], limit: int
 ) -> tuple[Hit, ...]:
-    """按名次把前几条补成带出处的召回。
+    """按输入顺序将候选分块补全为带出处的检索结果。
 
-    Args: session, ranked（已按分数降序）, limit。
+    Args: session, ranked, limit。
     """
     wanted = list(ranked)[:limit]
     rows = await crud.chunk.chunks_by_ids(
@@ -89,13 +71,7 @@ async def hydrated(
 async def _titles(
     session: AsyncSession, document_ids: set[uuid.UUID]
 ) -> dict[uuid.UUID, str]:
-    """一批文档的标题。
-
-    ⚠ 一次取回来而不是每条召回查一次：十条召回就是十次往返，而它只表现为
-    「检索有点慢」。
-
-    Args: session, document_ids。
-    """
+    """批量查询文档标识对应的标题映射。Args: session, document_ids。"""
     if not document_ids:
         return {}
     found = await session.execute(

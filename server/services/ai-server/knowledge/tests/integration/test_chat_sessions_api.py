@@ -1,4 +1,4 @@
-"""对话的会话面，打真库：列、建、看、改、删，以及别人的看不见。"""
+"""验证对话会话的增删改查、归档、权限隔离与并发锁契约。"""
 
 import uuid
 
@@ -12,10 +12,11 @@ from knowledge_server.settings import API_PREFIX
 
 pytestmark = pytest.mark.requires_postgres
 
-URL = f"{API_PREFIX}/chat-sessions"
+URL = f"{API_PREFIX}/chat-sessions"  # 对话会话接口路径
 
 
 async def _create(client: httpx.AsyncClient, title: str = "") -> dict[str, str]:
+    """创建对话会话并返回响应数据。Args: client, title。"""
     response = await client.post(URL, json={"title": title})
     assert response.status_code == 201, response.text
     return response.json()["data"]
@@ -24,6 +25,7 @@ async def _create(client: httpx.AsyncClient, title: str = "") -> dict[str, str]:
 async def test_empty_session_is_readable_but_not_listed(
     db_client: httpx.AsyncClient,
 ) -> None:
+    """验证空会话可读取详情但不会出现在会话列表中。Args: db_client。"""
     made = await _create(db_client, "锅炉那几台")
 
     listed = await db_client.get(URL)
@@ -39,6 +41,7 @@ async def test_empty_session_is_readable_but_not_listed(
 
 
 async def _add_message(stack: DbStack, session_id: str) -> None:
+    """向指定会话写入一条用户测试消息。Args: stack, session_id。"""
     async with stack.sessions() as session:
         session.add(
             ChatMessage(
@@ -54,6 +57,7 @@ async def _add_message(stack: DbStack, session_id: str) -> None:
 async def test_create_is_idempotent_under_the_same_key(
     db_client: httpx.AsyncClient,
 ) -> None:
+    """验证相同幂等键重复创建会返回同一会话。Args: db_client。"""
     headers = {"Idempotency-Key": str(uuid.uuid4())}
 
     first = await db_client.post(URL, json={"title": "a"}, headers=headers)
@@ -65,6 +69,7 @@ async def test_create_is_idempotent_under_the_same_key(
 async def test_rename_bumps_the_row_version_and_archive_hides_it(
     db_client: httpx.AsyncClient,
 ) -> None:
+    """验证重命名与归档均递增版本且归档后从默认列表隐藏。Args: db_client。"""
     made = await _create(db_client)
 
     renamed = await db_client.patch(
@@ -83,7 +88,7 @@ async def test_rename_bumps_the_row_version_and_archive_hides_it(
 async def test_an_empty_patch_leaves_the_version_alone(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 推了的话 `updated_at` 跟着走，空 PATCH 会把它顶到最前。"""
+    """验证空更新请求不会递增行版本号。Args: db_client。"""
     made = await _create(db_client)
 
     touched = await db_client.patch(f"{URL}/{made['id']}", json={})
@@ -94,6 +99,7 @@ async def test_an_empty_patch_leaves_the_version_alone(
 async def test_null_on_a_non_nullable_field_is_refused(
     db_client: httpx.AsyncClient,
 ) -> None:
+    """验证非空字段传入空值会被拒绝。Args: db_client。"""
     made = await _create(db_client)
 
     response = await db_client.patch(
@@ -104,6 +110,7 @@ async def test_null_on_a_non_nullable_field_is_refused(
 
 
 async def test_delete_removes_it(db_client: httpx.AsyncClient) -> None:
+    """验证删除会话后再次读取返回 404。Args: db_client。"""
     made = await _create(db_client)
 
     gone = await db_client.delete(f"{URL}/{made['id']}")
@@ -116,7 +123,7 @@ async def test_delete_removes_it(db_client: httpx.AsyncClient) -> None:
 async def test_someone_elses_session_is_404_not_403(
     db_stack: DbStack, sign: HeaderFactory
 ) -> None:
-    """⚠ 403 等于逐个 id 回答「这条对话确实存在」。"""
+    """验证访问或修改他人会话均返回 404。Args: db_stack, sign。"""
     made = await _create(db_stack.client)
     stranger = sign()
 
@@ -132,6 +139,7 @@ async def test_someone_elses_session_is_404_not_403(
 async def test_the_list_only_shows_my_own(
     db_stack: DbStack, sign: HeaderFactory
 ) -> None:
+    """验证会话列表仅返回当前用户的会话。Args: db_stack, sign。"""
     mine = await _create(db_stack.client)
     theirs = await db_stack.client.post(
         URL, json={"title": "别人的"}, headers=sign()
@@ -149,7 +157,7 @@ async def test_the_list_only_shows_my_own(
 async def test_use_is_enough_and_nothing_less_gets_in(
     db_stack: DbStack, sign: HeaderFactory
 ) -> None:
-    """对话面只要 `knowledge:use`（设计 §6）。"""
+    """验证会话创建要求具备使用权限。Args: db_stack, sign。"""
     reader = sign(codes=("knowledge:use",))
     nobody = sign(codes=())
 
@@ -163,12 +171,12 @@ async def test_use_is_enough_and_nothing_less_gets_in(
 async def test_an_update_locks_the_row_before_checking_the_version(
     db_stack: DbStack,
 ) -> None:
-    """⚠ 不锁就判版本，两个标签页拿同一个版本号同时改：两边都判过、都提交，
-    后到的那次把先到的范围悄悄顶掉，而两边拿到的是同一个新版本号。"""
+    """验证更新会话时会在校验版本前加行锁。Args: db_stack。"""
     made = await _create(db_stack.client)
     seen: list[str] = []
 
     def record(*args: object) -> None:
+        """记录执行过的 SQL 语句文本。Args: args。"""
         seen.append(str(args[2]))
 
     engine = db_stack.app.state.container.database.engine.sync_engine

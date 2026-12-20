@@ -1,9 +1,4 @@
-"""阈值网格上滑杆默认停的那一档，与 ② 区那张指标卡是不是同一刀。
-
-⚠ 只有真链路规模的夹具分得出这一条：网格是从全部不同概率值上抽 59 档抽出来
-的，四行的小夹具根本不触发抽样，「默认档就是打分那一档」在那上面恒成立
-（docs/MODELING_RESULT_VIEW_DESIGN.md §13.3）。
-"""
+"""验证分类阈值网格默认档位与分类指标卡口径一致。"""
 
 from typing import Any
 
@@ -18,28 +13,21 @@ from platform_server.apps.modeling.operators.evalcurves import GRID_POINTS
 from platform_server.apps.modeling.operators.frame import ROLE_TARGET
 from platform_server.apps.modeling.operators.reporting import ReportBlock
 
-HOUR_MS = 3_600_000
-# 真链路那一档规模：160 行、160 个各不相同的概率，59 档必然抽掉一批
-ROWS = 160
-# 温度过了它就算超标
-CUT = 5.9
-# 这几行的标签翻面，好让打分帧上真有判错的行：全判对的话四格里两格恒为 0
-FLIPPED = frozenset({31, 77, 101, 133})
-# 逻辑回归打分时配的那个阈值。⚠ 分类评估拿不到它，只能从打分帧上反推
-SCORING_THRESHOLD = 0.5
+HOUR_MS = 3_600_000  # 单小时毫秒数
+ROWS = 160  # 触发阈值网格抽样的样本行数
+CUT = 5.9  # 判定超标的特征阈值
+FLIPPED = frozenset({31, 77, 101, 133})  # 标签取反的行索引集合
+SCORING_THRESHOLD = 0.5  # 逻辑回归打分阈值
 
 
 def label_of(seat: int) -> float:
-    """第几行的真实类目；翻面的那几行取反。
-
-    Args: seat。
-    """
+    """返回指定行索引的样本标签。Args: seat。"""
     high = seat / 10.0 > CUT
     return float(not high) if seat in FLIPPED else float(high)
 
 
 def trained() -> Frame:
-    """一份 160 行的两类数据，逻辑回归拿它训、也拿它打分。"""
+    """构造用于训练与打分的二分类样本数据帧。"""
     return Frame(
         columns=(
             FrameColumn(key="温度", name="温度", dtype="number"),
@@ -56,7 +44,7 @@ def trained() -> Frame:
 
 
 def scored() -> Frame:
-    """整条链路走一遍，交回那份带每行概率的打分帧。"""
+    """执行逻辑回归并返回带概率列的打分数据帧。"""
     model, _ = registry.build(
         "logistic_regression", {"positive_threshold": SCORING_THRESHOLD}
     )
@@ -67,10 +55,7 @@ def scored() -> Frame:
 
 
 def reported(frame: Frame) -> tuple[ReportBlock, ...]:
-    """拿分类评估讲一遍这份打分帧。
-
-    Args: frame。
-    """
+    """执行分类评估并返回报告块元组。Args: frame。"""
     operator, _ = registry.build("classification_metrics", {})
     operator.bind_runtime(tz_offset_minutes=480, split_plan=None)
     operator.run({"scored": frame})
@@ -78,10 +63,7 @@ def reported(frame: Frame) -> tuple[ReportBlock, ...]:
 
 
 def block_of(blocks: tuple[ReportBlock, ...], title: str) -> ReportBlock:
-    """按标题取一块；取不到就当场说清是哪一块没了。
-
-    Args: blocks, title。
-    """
+    """按标题从报告块元组中查找目标块。Args: blocks, title。"""
     for block in blocks:
         if block.title == title:
             return block
@@ -89,19 +71,13 @@ def block_of(blocks: tuple[ReportBlock, ...], title: str) -> ReportBlock:
 
 
 def items_of(blocks: tuple[ReportBlock, ...], title: str) -> list[Any]:
-    """一块按项的数里的那几项。
-
-    Args: blocks, title。
-    """
+    """提取指定报告块载荷中的条目列表。Args: blocks, title。"""
     payload: list[Any] = block_of(blocks, title).payload["items"]
     return payload
 
 
 def marked_tick(blocks: tuple[ReportBlock, ...]) -> dict[str, Any]:
-    """网格上竖线站的那一档；抽样把它抽掉了就当场说清。
-
-    Args: blocks。
-    """
+    """查找阈值网格中基准阈值对应的刻度项。Args: blocks。"""
     baseline = block_of(blocks, "阈值网格").payload["baseline"]
     for point in items_of(blocks, "阈值网格"):
         if point["threshold"] == baseline:
@@ -110,11 +86,7 @@ def marked_tick(blocks: tuple[ReportBlock, ...]) -> dict[str, Any]:
 
 
 def scoring_cells(frame: Frame) -> tuple[int, int, int, int]:
-    """打分帧上直接数出来的 (TP, FP, TN, FN)，也就是 ② 区那张卡站的四格。
-
-    ⚠ 独立数一遍，不问网格要：拿网格的数去核网格等于什么都没核。
-    Args: frame。
-    """
+    """独立统计打分帧的混淆矩阵四格计数。Args: frame。"""
     pairs = [(row[0] == 1.0, row[1] == 1.0) for row in frame.rows]
     return (
         sum(1 for actual, guess in pairs if actual and guess),
@@ -125,14 +97,14 @@ def scoring_cells(frame: Frame) -> tuple[int, int, int, int]:
 
 
 def test_the_fixture_has_more_distinct_probabilities_than_ticks() -> None:
-    """⚠ 夹具先得触发抽样：不同概率不比档数多的话，这一整个文件恒绿。"""
+    """验证样本不同概率数量大于网格档数上限以触发抽样。"""
     frame = scored()
     assert len({row[2] for row in frame.rows}) == ROWS
     assert ROWS > GRID_POINTS
 
 
 def test_the_sampled_grid_still_carries_the_scoring_tick() -> None:
-    """打分那一档在抽样后仍在网格上，且没把档数撑出上限。"""
+    """验证抽样后的阈值网格仍保留打分基准档且不超上限。"""
     blocks = reported(scored())
     assert len(items_of(blocks, "阈值网格")) == GRID_POINTS
     assert marked_tick(blocks)["threshold"] == pytest.approx(
@@ -141,10 +113,7 @@ def test_the_sampled_grid_still_carries_the_scoring_tick() -> None:
 
 
 def test_the_default_tick_is_the_one_the_metrics_card_stands_on() -> None:
-    """滑杆默认那一档的四格 = 打分帧上直接数出来的四格，一格都不差。
-
-    ⚠ 差一格就是同一屏摆出两张混淆矩阵：② 区一张、⑤ 区一张，数还不一样。
-    """
+    """验证默认刻度档位的混淆矩阵与打分帧统计完全一致。"""
     frame = scored()
     point = marked_tick(reported(frame))
     four = (point["tp"], point["fp"], point["tn"], point["fn"])
@@ -152,7 +121,7 @@ def test_the_default_tick_is_the_one_the_metrics_card_stands_on() -> None:
 
 
 def test_the_default_tick_prints_the_same_four_ratios_as_the_card() -> None:
-    """四个比率也一字不差：卡片与滑杆是同一刀，不许各印一套。"""
+    """验证默认刻度档位对应的四项分类指标与指标卡一致。"""
     blocks = reported(scored())
     point = marked_tick(blocks)
     card = {item["key"]: item["value"] for item in items_of(blocks, "分类指标")}

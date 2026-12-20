@@ -1,4 +1,4 @@
-"""多分类汇总与未定义项保持显式语义，旧指定类口径不变。"""
+"""验证多分类汇总口径与未定义指标显式语义。"""
 
 import json
 
@@ -13,6 +13,7 @@ from platform_server.apps.modeling.operators import (
 
 
 def scored_frame() -> Frame:
+    """构造三分类打分测试帧。"""
     return Frame(
         columns=(
             FrameColumn(key="y_true", name="真实", dtype="number"),
@@ -36,6 +37,10 @@ def scored_frame() -> Frame:
 def test_multiclass_averages_match_hand_calculated_counts(
     average: str, precision: float, recall: float, f1: float
 ) -> None:
+    """验证宏平均与加权平均指标与人工计算一致。
+
+    Args: average, precision, recall, f1。
+    """
     operator, _ = registry.build("classification_metrics", {"average": average})
     payload = operator.run({"scored": scored_frame()})["metrics"]
     assert isinstance(payload, MetricsPayload)
@@ -54,6 +59,7 @@ def test_multiclass_averages_match_hand_calculated_counts(
 def test_default_classification_keeps_existing_one_vs_rest_result_shape() -> (
     None
 ):
+    """验证默认分类评估保持指定正类输出结构。"""
     operator, _ = registry.build("classification_metrics", {})
     payload = operator.run({"scored": scored_frame()})["metrics"]
     assert isinstance(payload, MetricsPayload)
@@ -68,6 +74,7 @@ def test_default_classification_keeps_existing_one_vs_rest_result_shape() -> (
 def test_macro_precision_excludes_undefined_class_but_f1_zero_is_defined() -> (
     None
 ):
+    """验证宏平均精确率忽略未定义类别而保留已定义零值 F1。"""
     operator, _ = registry.build("classification_metrics", {"average": "macro"})
     frame = Frame(columns=scored_frame().columns, rows=((0.0, 0.0), (1.0, 0.0)))
     payload = operator.run({"scored": frame})["metrics"]
@@ -81,6 +88,7 @@ def test_macro_precision_excludes_undefined_class_but_f1_zero_is_defined() -> (
 def test_aggregate_report_does_not_mislabel_average_as_an_absent_class(
     average: str,
 ) -> None:
+    """验证汇总模式报告不会将平均口径误报为缺失正类。Args: average。"""
     operator, _ = registry.build("classification_metrics", {"average": average})
     operator.run({"scored": scored_frame()})
     text = json.dumps(

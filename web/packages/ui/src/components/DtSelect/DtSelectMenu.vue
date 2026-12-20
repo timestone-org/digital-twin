@@ -1,17 +1,10 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtSelect 的浮层：搜索框 + 选项列表。只负责渲染与滚动，
- * 选中、键盘与定位都在 DtSelect 里。
- *
- * ⚠ teleport 到 body：`position: fixed` 的包含块会被祖先的 `transform` /
- * `filter` / `backdrop-filter` 劫持——本仓的顶栏与侧栏正好都开了 backdrop-blur，
- * 不 teleport 的话浮层会贴到那些元素上而不是视口。
- */
+/** @fileoverview 下拉选择浮层组件，负责渲染搜索框与选项列表。 */
 import { nextTick, ref, watch } from 'vue'
 import type { DtSelectOption } from '@dt/contracts'
 import DtIcon from '../DtIcon/DtIcon.vue'
 
-/** 搜索这件事的四个取值：要不要、当前词、占位、无结果时的文案。 */
+/** 搜索框配置项。 */
 export interface DtSelectMenuSearch {
   enabled: boolean
   remote?: boolean
@@ -28,7 +21,7 @@ const props = defineProps<{
   style: Record<string, string>
   search: DtSelectMenuSearch
   labelledby: string | undefined
-  /** teleport 目标。见 DtSelect 里挑目标的理由。 */
+  /** 浮层挂载目标。 */
   to: string | HTMLElement
 }>()
 
@@ -42,13 +35,17 @@ const emit = defineEmits<{
 const el = ref<HTMLElement | null>(null)
 const searchEl = ref<HTMLInputElement | null>(null)
 
-/** 键盘移动高亮时把它滚进可视区；`nearest` 保证不会整页跳。 */
+/** 将当前高亮选项滚入可视区域。 */
 function scrollActiveIntoView(): void {
   el.value
     ?.querySelector<HTMLElement>('[data-active="true"]')
     ?.scrollIntoView({ block: 'nearest' })
 }
 
+/**
+ * 处理搜索框内的按键事件。
+ * @param event 键盘事件
+ */
 function searchKeydown(event: KeyboardEvent): void {
   const action = el.value?.querySelector<HTMLButtonElement>(
     '.dt-select-menu__actions button:not([disabled])',
@@ -59,6 +56,7 @@ function searchKeydown(event: KeyboardEvent): void {
   } else emit('keydown', event)
 }
 
+/** 将焦点移入搜索框。 */
 function focusSearch(): void {
   searchEl.value?.focus()
 }
@@ -208,7 +206,6 @@ defineExpose({ el, focusSearch, scrollActiveIntoView })
     font-size: var(--font-size-compact);
     cursor: pointer;
 
-    // 高亮跟着键盘与指针走：两者共用一个状态，免得出现两条高亮
     &.is-active {
       background: rgba(var(--accent-primary-rgb), 0.14);
       color: var(--text-primary);

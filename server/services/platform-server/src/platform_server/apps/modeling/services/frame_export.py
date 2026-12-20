@@ -1,15 +1,4 @@
-"""把一次运行里某个端口的**全量帧**写成 CSV，以及把它取回来交给下载。
-
-摘要那一份有硬上限（200 行）——它是给人看一眼的，不是数据。想把处理好的数据
-拿走是另一件事，且要另一个权限码（docs/MODELING_PLATFORM_DESIGN.md D12）。
-
-⚠ 这些 CSV 里含**台账原始数据**，所以下载要 `dataset:record:export`，
-不是 `modeling:view` 就够。
-⚠ 默认不写：运行参数上那一档默认关。默认开会让每一次运行都往对象存储写几十
-MB，而绝大多数运行只是在调参数。
-⚠ 与运行记录同一个保留期：清理那一趟按 `modeling/runs/{run_id}/` 整片删，
-CSV 与二进制产物都在那个前缀底下。
-"""
+"""提供运行端口全量帧的 CSV 导出、上传与下载读取能力。"""
 
 import asyncio
 import csv
@@ -45,21 +34,17 @@ if TYPE_CHECKING:
 
 _logger = get_logger("platform.modeling.export")
 
-# CSV 的内容类型
-CONTENT_TYPE = "text/csv; charset=utf-8"
+CONTENT_TYPE = "text/csv; charset=utf-8"  # 导出 CSV 的媒体类型
 
-# 单端口的导出行数与编码时间预算
-MAX_EXPORT_ROWS = 200_000
-ENCODE_TIMEOUT_S = 30.0
+MAX_EXPORT_ROWS = 200_000  # 单端口导出行数上限
+ENCODE_TIMEOUT_S = 30.0  # 单端口 CSV 编码超时秒数
 
-# 时刻那一列在 CSV 里的表头。⚠ 与任何一个真实列 key 都不会撞：帧的列 key 来自
-# 台账列名，而这个名字里有下划线包起来的保留形状
-INDEX_HEADER = "__ts__"
+INDEX_HEADER = "__ts__"  # 帧索引在 CSV 中的表头名
 
 
 @dataclass(frozen=True)
 class ExportedFrame:
-    """写出去的一份 CSV。"""
+    """已导出的端口 CSV 元信息。"""
 
     object_key: str
     row_count: int
@@ -67,15 +52,11 @@ class ExportedFrame:
     is_truncated: bool
 
 
-_SAFE_KEY_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+_SAFE_KEY_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")  # 安全键段
 
 
 def frame_key(run_id: str, node_id: str, port: str) -> str:
-    """一次运行里某个节点某个端口的 CSV 键。
-
-    ⚠ 键由服务端拼，请求里的任何字符串都不进来。
-    Args: run_id, node_id, port。
-    """
+    """生成指定运行端口对应的 CSV 对象键。Args: run_id, node_id, port。"""
     if not _SAFE_KEY_SEGMENT.fullmatch(node_id):
         raise ValueError(f"非法的节点标识：{node_id!r}")
     if not _SAFE_KEY_SEGMENT.fullmatch(port):
@@ -84,12 +65,7 @@ def frame_key(run_id: str, node_id: str, port: str) -> str:
 
 
 def to_csv(frame: Frame) -> tuple[bytes, int, bool]:
-    """把一张帧写成 CSV 字节，回 (字节, 行数, 是否被截断)。
-
-    ⚠ 带索引的帧要把时刻写成**第一列**：不写的话，导出来的数据没法与台账对上，
-    而那正是导出的用处。
-    Args: frame。
-    """
+    """将帧序列化为 CSV 字节并返回行数与截断标记。Args: frame。"""
     buffer = io.StringIO(newline="")
     kept = _write_csv(buffer, frame)
     return (
@@ -100,7 +76,7 @@ def to_csv(frame: Frame) -> tuple[bytes, int, bool]:
 
 
 def _write_csv(stream: TextIO, frame: Frame) -> int:
-    """将保留的行写进文本流并返回行数。Args: stream, frame。"""
+    """将帧的保留行写入文本流并返回导出行数。Args: stream, frame。"""
     writer = csv.writer(stream)
     has_index = frame.index is not None
     head = [INDEX_HEADER] if has_index else []
@@ -115,14 +91,14 @@ def _write_csv(stream: TextIO, frame: Frame) -> int:
 
 
 def _encode_file(path: Path, frame: Frame) -> tuple[int, int]:
-    """子进程逐行写入 CSV，只回行数与大小。Args: path, frame。"""
+    """将帧写入指定 CSV 文件并返回行数与字节大小。Args: path, frame。"""
     with path.open("w", encoding="utf-8", newline="") as stream:
         kept = _write_csv(stream, frame)
     return kept, path.stat().st_size
 
 
 def _bounded_frame(frame: Frame) -> Frame:
-    """只把能导出的行送进进程池。Args: frame。"""
+    """按导出行数上限裁剪帧。Args: frame。"""
     if frame.row_count <= MAX_EXPORT_ROWS:
         return frame
     return replace(
@@ -135,7 +111,7 @@ def _bounded_frame(frame: Frame) -> Frame:
 async def write_frame(
     store: ObjectStore, key: str, frame: Frame, *, pool: "NodePool"
 ) -> ExportedFrame:
-    """编码并上传一个端口的临时文件。Args: store, key, frame, pool。"""
+    """编码并上传指定端口的全量帧 CSV。Args: store, key, frame, pool。"""
     directory = await asyncio.to_thread(
         TemporaryDirectory, prefix="modeling-frame-"
     )
@@ -171,10 +147,8 @@ async def write_all(
     *,
     pool: "NodePool | None",
 ) -> dict[str, dict[str, object]]:
-    """把一个节点每个输出端口的帧都写出去，回按端口建键的元信息。
+    """导出节点各输出端口的帧并返回元信息映射。
 
-    ⚠ 写不进去只记一条日志、**不让这个节点失败**：全量产物是附加品，
-    为它把一次跑通的训练判成失败是本末倒置。
     Args: store, run_id, node_id, frames, pool。
     """
     if store is None or pool is None or not frames:
@@ -212,25 +186,25 @@ async def write_all(
 
 @dataclass(frozen=True)
 class Download:
-    """一份可以直接交给浏览器的 CSV。"""
+    """用于下载的端口 CSV 内容。"""
 
     filename: str
     payload: bytes
 
 
-_STREAM_CHUNK_BYTES = 64 * 1024
+_STREAM_CHUNK_BYTES = 64 * 1024  # 流式下载单块字节数
 
 
 @dataclass(frozen=True)
 class DownloadStream:
-    """按块流式传输的 CSV，传输结束后自动清理临时目录。"""
+    """按块输出并自动清理资源的 CSV 下载流。"""
 
     filename: str
     directory: Path
     path: Path
 
     async def chunks(self) -> AsyncIterator[bytes]:
-        """在独立线程按块读取 CSV，不把整份文件读入 API 进程内存。"""
+        """按块异步产出 CSV 字节内容。"""
         handle = await asyncio.to_thread(self.path.open, "rb")
         try:
             while True:
@@ -246,6 +220,10 @@ class DownloadStream:
 async def _resolve_object_key(
     session: AsyncSession, store: ObjectStore | None, wanted: "Wanted"
 ) -> tuple[ObjectStore, str]:
+    """校验并返回导出文件对应的对象存储与对象键。
+
+    Args: session, store, wanted。
+    """
     row = await node_run_crud.get_node(
         session, run_id=wanted.run_id, node_id=wanted.node_id
     )
@@ -268,10 +246,9 @@ async def _resolve_object_key(
 async def open_stream(
     session: AsyncSession, store: ObjectStore | None, wanted: "Wanted"
 ) -> DownloadStream:
-    """按临时文件流式打开端口 CSV。Args: session, store, wanted。"""
+    """以流式下载对象打开指定端口 CSV。Args: session, store, wanted。"""
     active_store, object_key = await _resolve_object_key(session, store, wanted)
     directory = Path(await asyncio.to_thread(mkdtemp, prefix="dt-frame-"))
-    # ⚠ 临时文件固定名，绝不把外部 node_id/port 拼进本地文件系统路径
     path = directory / "frame.csv"
     try:
         await active_store.download_to(object_key, path)
@@ -293,14 +270,7 @@ async def open_stream(
 async def fetch(
     session: AsyncSession, store: ObjectStore | None, wanted: "Wanted"
 ) -> Download:
-    """把某个端口那份 CSV 取回来。
-
-    ⚠ 字节**走服务端转发**，不发预签名 URL：SigV4 把 Host 也签进去，而边缘那条
-    `/oss/` location 会把 Host 换成站点自己的域名，签出来的链接到了存储端一律
-    验签失败。转发多一跳，但它是这个部署形态下唯一走得通的做法（偏离 D12 的
-    「短时预签名 URL」，理由就在这里）。
-    Args: session, store, wanted。
-    """
+    """读取并返回指定端口 CSV 的完整下载内容。Args: session, store, wanted。"""
     active_store, object_key = await _resolve_object_key(session, store, wanted)
     try:
         payload = await active_store.get_bytes(object_key)
@@ -315,7 +285,7 @@ async def fetch(
 
 @dataclass(frozen=True)
 class Wanted:
-    """要取哪一份。打成一包是因为形参上限是 5。"""
+    """定位目标导出端口 CSV 的查询参数。"""
 
     run_id: uuid.UUID
     node_id: str

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview Word 原件预览，原生图表原位渲染，单个异常图表就地降级而不拖垮整篇文档。 */
+/** @fileoverview 报告文档预览组件，支持原生图表原位呈现与单图表异常降级。 */
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { DtSpinner } from '@dt/ui'
 import DocumentPreviewDocx from '@/components/documents/DocumentPreviewDocx.vue'
@@ -30,6 +30,10 @@ const effectiveWatermark = computed(
   () => props.watermarkText.trim() || document.value?.watermarkText || '',
 )
 
+/**
+ * 将未知错误转换为可读的预览失败提示。
+ * @param error 捕获的错误对象
+ */
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : '报告无法预览，请下载原件'
 }
@@ -56,6 +60,10 @@ watch(
   { immediate: true },
 )
 
+/**
+ * 在正文渲染完成后定位图表挂载点。
+ * @param host 文档正文容器
+ */
 function rendered(host: HTMLElement): void {
   try {
     anchors.value = locateWordCharts(host, document.value?.charts ?? [])

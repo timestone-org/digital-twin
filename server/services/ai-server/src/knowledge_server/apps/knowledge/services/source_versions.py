@@ -1,4 +1,4 @@
-"""根据来源记录身份选择当前或待处理的不可变文档。"""
+"""管理来源记录与对应文档版本的登记及切换。"""
 
 from dataclasses import dataclass, replace
 from datetime import timedelta
@@ -19,12 +19,16 @@ from lib.utils.timeutils import utcnow
 
 @dataclass(frozen=True)
 class SourceItem:
+    """表示待登记的单条来源记录及其文档写入信息。"""
+
     record_key: str
     write: crud.document.DocumentWrite
 
 
 @dataclass(frozen=True)
 class Registration:
+    """表示来源记录登记后的变更状态及待入队文档。"""
+
     is_changed: bool
     queued: KnowledgeDocument | None
 
@@ -32,6 +36,10 @@ class Registration:
 async def _stored(
     session: AsyncSession, write: crud.document.DocumentWrite
 ) -> tuple[KnowledgeDocument, bool]:
+    """查询已有或新登记的来源文档记录。
+
+    Args: session, write。
+    """
     found = await records.by_hash(session, write.base_id, write.content_hash)
     if found is not None:
         return found, False
@@ -67,6 +75,10 @@ def _needs_requeue(document: KnowledgeDocument, grace: timedelta) -> bool:
 async def _resume_pending(
     session: AsyncSession, document: KnowledgeDocument, grace: timedelta
 ) -> Registration:
+    """对失败或超时的现有来源文档重新安排摄取。
+
+    Args: session, document, grace。
+    """
     if not _needs_requeue(document, grace):
         return Registration(False, None)
     if not await records.lock_documents(session, {document.id}):
@@ -128,9 +140,10 @@ async def _select_version(
     *,
     is_new: bool,
 ) -> bool:
-    """选择当前或候选版本，必要时重新为已有块编索引或重排失败/停滞版本。
+    """确定记录的当前或候选文档版本并标记是否需要重新摄取。
 
-    Args: session, record, document, grace, is_new。"""
+    Args: session, record, document, grace, is_new。
+    """
     should_reindex = (
         document.status == "ready"
         and document.source_revision_state in ("historical", "pending")

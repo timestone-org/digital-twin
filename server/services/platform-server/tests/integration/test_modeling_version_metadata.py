@@ -9,7 +9,7 @@ from integration.modeling_helpers import data_of
 from integration.test_modeling_open_api import DEPLOYMENTS, _served
 
 pytestmark = pytest.mark.requires_postgres
-VERSIONS = "/api/v1/platform/modeling-model-versions"
+VERSIONS = "/api/v1/platform/modeling-model-versions"  # 模型版本接口路径
 
 
 async def test_rename_changes_metadata_without_replacing_version_or_service(
@@ -17,6 +17,10 @@ async def test_rename_changes_metadata_without_replacing_version_or_service(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证修改版本展示信息不改变版本身份与部署绑定。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     deployment, _key = await _served(
         app_client, db_session, worker_sessions, "metadata-model"
     )

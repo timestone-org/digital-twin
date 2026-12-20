@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 导入 `.dtefx.zip` 三维特效包弹窗：支持拖拽或选择归档、下载示例清单、展示安全提示并进入调试台。
- */
+/** @fileoverview 导入三维特效包弹窗：支持选择或拖拽归档文件、下载示例清单、展示安全提示并进入调试台。 */
 import type { EffectPluginImportResult } from '@dt/contracts'
 import {
   DtButton,
@@ -22,6 +20,7 @@ import {
 } from '@/api/effectPlugins'
 import { formatSize } from '@/utils/filesize'
 
+// 示例特效包清单模板
 const SAMPLE_PLUGIN_MANIFEST = {
   apiVersion: 1,
   slug: 'custom.sample-glow',
@@ -107,6 +106,7 @@ const warningItems = computed(() =>
   })),
 )
 
+/** 清理示例清单下载产生的临时资源与定时器。 */
 function cleanupTemplateUrl(): void {
   if (revokeTimer !== null) {
     clearTimeout(revokeTimer)
@@ -118,10 +118,15 @@ function cleanupTemplateUrl(): void {
   }
 }
 
+/** 关闭导入弹窗。 */
 function close(): void {
   emit('update:modelValue', false)
 }
 
+/**
+ * 校验并记录用户选中的特效包文件。
+ * @param files 选中的文件列表
+ */
 function onSelectFiles(files: File[]): void {
   error.value = ''
   const file = files[0] ?? null
@@ -133,6 +138,10 @@ function onSelectFiles(files: File[]): void {
   selectedFile.value = file
 }
 
+/**
+ * 处理文件拖拽释放并选中首个文件。
+ * @param event 拖拽释放事件
+ */
 function onDropFiles(event: DragEvent): void {
   isDragging.value = false
   if (busy.value) return
@@ -142,11 +151,13 @@ function onDropFiles(event: DragEvent): void {
   }
 }
 
+/** 清除当前已选文件与错误提示。 */
 function clearFile(): void {
   selectedFile.value = null
   error.value = ''
 }
 
+/** 生成并触发示例插件清单文件下载。 */
 function downloadTemplateManifest(): void {
   cleanupTemplateUrl()
   const content = `${JSON.stringify(SAMPLE_PLUGIN_MANIFEST, null, 2)}\n`
@@ -162,6 +173,7 @@ function downloadTemplateManifest(): void {
   revokeTimer = setTimeout(cleanupTemplateUrl, 1000)
 }
 
+/** 关闭当前弹窗并携带安全提示进入调试台。 */
 function proceedToStudio(): void {
   const summary = importedSummary.value
   if (summary === null) return
@@ -172,6 +184,7 @@ function proceedToStudio(): void {
   close()
 }
 
+/** 提交并导入当前选中的特效包。 */
 async function submit(): Promise<void> {
   const file = selectedFile.value
   if (file === null || busy.value) return

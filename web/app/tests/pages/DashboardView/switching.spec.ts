@@ -1,8 +1,6 @@
 /**
- * @fileoverview 契约：跨屏跳转时上一屏的画面留在原地，只摆一条「正在切换」，
- * 整屏的加载态只留给「手上一张都没有」的首次进入。
- * ⚠ 切屏就整屏换成加载态的话，墙上每跳一次先白一下；而**不声不响**地留着上一屏
- * 同样不行——那就成了「看起来在跑、实际停在上一张」。
+ * @fileoverview 验证大屏查看页在首次加载、跨屏切换、重新订阅以及
+ * 目标大屏加载失败时的画面保持、切换提示与错误态回退契约。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -17,6 +15,7 @@ import DashboardView from '@/pages/DashboardView/index.vue'
 const requested = ref('d-1')
 vi.mock('vue-router', () => ({
   useRoute: () => ({
+    /** 返回当前测试路由参数。 */
     get params() {
       return { dashboardId: requested.value }
     },
@@ -37,6 +36,11 @@ vi.mock('@/composables/useRealtimeChannel', () => ({
   }),
 }))
 
+/**
+ * 构造测试用大屏文档数据。
+ * @param id 大屏标识
+ * @param title 大屏标题
+ */
 function payload(id: string, title: string): DashboardPayload {
   return {
     id,
@@ -104,7 +108,9 @@ beforeEach(() => {
   __resetDashboardBootstrap()
 })
 
+/** 验证大屏切换过程中的画面保留、订阅更新与错误处理。 */
 describe('切屏时的画面', () => {
+  /** 验证首次进入且无已加载大屏时展示整屏加载态。 */
   it('手上一张都没有时是整屏加载态', async () => {
     loading.value = true
     const wrapper = mount(DashboardView)
@@ -117,6 +123,7 @@ describe('切屏时的画面', () => {
     wrapper.unmount()
   })
 
+  /** 验证切屏加载期间保留上一屏画面并展示切换提示。 */
   it('已经开着一张再去加载另一张时，上一屏还在，并且说明自己正在切换', async () => {
     dashboard.value = payload('d-1', '总览屏')
     const wrapper = mount(DashboardView)
@@ -134,7 +141,12 @@ describe('切屏时的画面', () => {
     wrapper.unmount()
   })
 
+  /** 验证新文档就绪后才使用目标标识重新订阅实时频道。 */
   it('新文档就绪才用目标 id 重新订阅相同点位', async () => {
+    /**
+     * 构造包含单个点位绑定的测试大屏文档。
+     * @param id 大屏标识
+     */
     const withPoint = (id: string) => {
       const doc = payload(id, id)
       doc.nodes = doc.nodes.map((node) => ({
@@ -182,12 +194,12 @@ describe('切屏时的画面', () => {
     wrapper.unmount()
   })
 
+  /** 验证目标大屏加载失败时切换为整屏错误态。 */
   it('新的那张加载失败时回到整屏错误态，而不是继续摆着上一屏', async () => {
     dashboard.value = payload('d-1', '总览屏')
     const wrapper = mount(DashboardView)
     await flushPromises()
 
-    // 加载失败时 docIo 会把文档置空，界面据此翻到错误态
     dashboard.value = null
     error.value = '加载失败'
     await flushPromises()

@@ -1,14 +1,5 @@
 /**
- * @fileoverview 把 `buildCalendarOption` 出的 option 交给**真** echarts 跑一遍 SSR，
- * 断言取不到 / 等首帧的那几张的名字真的出现在画出来的 SVG 里，且它们的日历框照建、
- * 一格不画。
- *
- * ⚠ 这一条组件用例抓不到：那边把 echarts 整包打了桩、断言的是 option 的形状，
- * 而这里要拦的是「这份合法的 option 交给真 echarts 之后画不出来」。日历族的逐张状态
- * 挂在 `title` 上（没有图例可挂、`graphic` 组件没注册），title 写错位置或没被渲染时
- * option 依旧合法、依旧没有半个字——只有真渲一遍才看得见。
- * ⚠ 注册清单与 `shared/chart/echarts.ts` 那份逐项对应，只把渲染器换成 SVG：
- * canvas 在 node 里出不了可断言的文本。
+ * @fileoverview 验证日历热力在真实图表渲染下的状态标题可见性、网格占位、月名本地化与空画布契约。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -21,7 +12,7 @@ import {
 import { buildCalendarOption } from '../../../src/modules/calendar-heat/option'
 import type { ChartTheme } from '../../../src/shared/chart/theme'
 
-/** 真渲染要真色值：主题在这里是喂进去的，不从 CSS 变量读。 */
+// 渲染测试主题色表
 const THEME: ChartTheme = {
   palette: ['#4f8cff', '#3ec98a', '#f2b544', '#ef5f5f', '#9b6cff', '#8b93a7'],
   text: '#e6eaf2',
@@ -34,8 +25,9 @@ const THEME: ChartTheme = {
   tooltipBorder: '#39415a',
 }
 
-const CANVAS = { width: 640, height: 360 }
+const CANVAS = { width: 640, height: 360 } // 渲染画布尺寸
 
+// 三指标测试配置
 const CONFIG = {
   timezone: 'UTC',
   [METRIC_ITEMS_KEY]: [
@@ -45,13 +37,17 @@ const CONFIG = {
   ],
 }
 
+/**
+ * 将时间戳与读数二元组转换为序列点数组。
+ * @param samples 时间戳与数值二元组列表
+ */
 function pointsOf(...samples: readonly (readonly [number, number])[]) {
   return samples.map(([at, reading]) => ({ t: at, v: reading }))
 }
 
-const JAN_5 = Date.UTC(2026, 0, 5)
-const FEB_11 = Date.UTC(2026, 1, 11)
-const MAR_3 = Date.UTC(2026, 2, 3)
+const JAN_5 = Date.UTC(2026, 0, 5) // 示例日期 2026-01-05 UTC
+const FEB_11 = Date.UTC(2026, 1, 11) // 示例日期 2026-02-11 UTC
+const MAR_3 = Date.UTC(2026, 2, 3) // 示例日期 2026-03-03 UTC
 
 /**
  * 第一张有三天读数；第二张取不到；第三张按传进来的档走。
@@ -114,12 +110,17 @@ async function renderSvg(
   return svg
 }
 
-/** SVG 里画了多少个图元。 */
+/**
+ * 统计 SVG 字符串中的路径图元数量。
+ * @param svg 渲染得到的 SVG 字符串
+ */
 function shapeCount(svg: string): number {
   return svg.split('<path').length - 1
 }
 
+/** 验证真实图表渲染中的日历热力视觉元素与标题展示。 */
 describe('真 echarts 渲出来的那张图', () => {
+  /** 验证失败与等待指标的带后缀标题渲染进 SVG。 */
   it('取不到与等首帧的那两张，名字真的出现在画面上', async () => {
     const svg = await renderSvg(CONFIG, viewsOf('pending'))
 
@@ -127,6 +128,7 @@ describe('真 echarts 渲出来的那张图', () => {
     expect(svg).toContain('每日产量 · t（等待读数）')
   })
 
+  /** 验证正常指标与异常指标标题均出现在输出 SVG 中。 */
   it('画得出来的那张也在，三张的标题一条都不少', async () => {
     const svg = await renderSvg(CONFIG, viewsOf('pending'))
 
@@ -134,16 +136,16 @@ describe('真 echarts 渲出来的那张图', () => {
     expect(svg.split('<text').length - 1).toBeGreaterThan(3)
   })
 
+  /** 验证无读数指标保留底格且有数据后图元数量增加。 */
   it('没读数的那几张日历框照建，格子一个不画', async () => {
     const blank = await renderSvg(CONFIG, viewsOf('pending'))
     const drawn = await renderSvg(CONFIG, viewsOf('ok'))
 
-    // 第三张从「等首帧」变成有两天读数，多出来的图元就是那两格
     expect(shapeCount(drawn)).toBeGreaterThan(shapeCount(blank))
-    // 框本身是画着的：三块日历的底格远多于一条空图
     expect(shapeCount(blank)).toBeGreaterThan(100)
   })
 
+  /** 验证月份标签按固定中文数组渲染。 */
   it('月名按写死的那份数组画，不跟着 runner 的 locale 变', async () => {
     const svg = await renderSvg(CONFIG, viewsOf('ok'))
 
@@ -151,6 +153,7 @@ describe('真 echarts 渲出来的那张图', () => {
     expect(svg).not.toContain('Jan')
   })
 
+  /** 验证矩阵布局正常渲染状态标题与年月轴标签。 */
   it('矩阵铺法同样画得出三张的标题与年月轴', async () => {
     const config = { ...CONFIG, chartStyle: 'matrix' }
     const svg = await renderSvg(config, viewsOf('ok'))
@@ -159,6 +162,7 @@ describe('真 echarts 渲出来的那张图', () => {
     expect(svg).toContain('2026-01')
   })
 
+  /** 验证空视图可渲染为无图元的合法 SVG 画布。 */
   it('一天都没取到时渲得出来，只是一张空画布', async () => {
     const svg = await renderSvg(CONFIG, [])
 

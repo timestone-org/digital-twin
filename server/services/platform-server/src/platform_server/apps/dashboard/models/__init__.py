@@ -1,7 +1,4 @@
-"""大屏组态的全部 ORM 模型。
-
-alembic 的 `env.py` 通过本文件收集元数据，故须维护 `__all__`：漏一个即迁移漏表。
-"""
+"""聚合导出大屏组态模块的全部数据表模型。"""
 
 from platform_server.apps.dashboard.models.base import Base
 from platform_server.apps.dashboard.models.binding import DashboardBinding

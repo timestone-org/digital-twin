@@ -24,17 +24,19 @@ from platform_server.apps.modeling.services.bdm_client import (
 from platform_server.apps.modeling.services.bdm_frame import load_frame
 from platform_server.apps.modeling.services.run_pool import NodePool
 
-FORMULA_ROWS = 4
-HISTORY_ROWS = 1001
-HISTORY_COLUMNS = 2
+FORMULA_ROWS = 4  # 预期分时公式返回行数
+HISTORY_ROWS = 1001  # 预期历史分页汇总行数
+HISTORY_COLUMNS = 2  # 预期历史结果数据列数
 
 
 def check(condition: bool, message: str) -> None:
+    """断言验收条件成立，失败时抛出错误。Args: condition, message。"""
     if not condition:
         raise RuntimeError(message)
 
 
 def config(code: str = "DEMO_ENERGY") -> BdmSourceConfig:
+    """构造分时公式测试查询配置。Args: code。"""
     return BdmSourceConfig(
         kind="formula",
         identifiers=[code],
@@ -46,6 +48,10 @@ def config(code: str = "DEMO_ENERGY") -> BdmSourceConfig:
 
 
 async def verify_frames(connection: BdmConnection, pool: NodePool) -> None:
+    """验证分时公式、历史分页及异常场景的数据读取契约。
+
+    Args: connection, pool。
+    """
     async with BdmClient(connection) as client:
         frame = await load_frame(
             client, config(), now=datetime.now(UTC), pool=pool
@@ -92,6 +98,7 @@ async def verify_frames(connection: BdmConnection, pool: NodePool) -> None:
 
 
 async def main() -> None:
+    """执行能管目录、指标与数据读取的端到端本地验证。"""
     connection = BdmConnection(
         base_url=sys.argv[1],
         api_key=SecretStr("local-simulation-only-0123456789abcdef"),

@@ -1,8 +1,4 @@
-"""FastAPI 依赖：取容器、取会话、认人。
-
-⚠ 本服务不自己校验令牌：它读的是边缘调过认证之后注入的**签名**身份头，
-与其余业务服务同一口径（lib/web/authdeps.py）。
-"""
+"""提供知识库路由所需的容器、会话、来源集与鉴权依赖。"""
 
 from collections.abc import AsyncIterator
 from typing import Annotated
@@ -24,12 +20,7 @@ from lib.web.authdeps import build_auth_deps
 
 
 def get_container(connection: HTTPConnection) -> Container:
-    """取组合根。
-
-    ⚠ 形参类型是 `HTTPConnection` 而不是 `Request`：WebSocket 端点上 FastAPI
-    注入的是 `WebSocket`，声明成 `Request` 会在**握手时**以「missing 1 required
-    positional argument」失败——而那条路径只有真实握手的用例才照得出来。
-    `HTTPConnection` 是两者的共同基类，HTTP 与 WS 都接得住。
+    """从 HTTP 或 WebSocket 连接中获取已装配的容器。
 
     Args: connection。
     """
@@ -37,8 +28,7 @@ def get_container(connection: HTTPConnection) -> Container:
     container = getattr(
         state, "knowledge_container", getattr(state, "container", None)
     )
-    # pragma 理由：装配失败时进程根本起不来，这条分支没有可达的测试路径
-    if not isinstance(container, Container):  # pragma: no cover
+    if not isinstance(container, Container):  # pragma: no cover  # 装配失败
         raise RuntimeError("应用未装配 container")
     return container
 
@@ -46,7 +36,7 @@ def get_container(connection: HTTPConnection) -> Container:
 async def _request_transaction(
     container: Annotated[Container, Depends(get_container)],
 ) -> AsyncIterator[AsyncSession]:
-    """一个请求一个事务：正常出块提交，异常回滚。
+    """为单次请求提供受控的数据库会话事务。
 
     Args: container。
     """
@@ -59,21 +49,21 @@ async def get_session(
         AsyncSession, Depends(_request_transaction, scope="function")
     ],
 ) -> AsyncSession:
-    """在发送响应和开始推送事件流前完成请求事务。Args: session。"""
+    """向路由注入请求级数据库会话。Args: session。"""
     return session
 
 
 def get_sync_sessions(
     container: Annotated[Container, Depends(get_container)],
 ) -> Sessions:
-    """提供来源同步独立开启与结束会话的边界。Args: container。"""
+    """提供来源同步使用的独立会话工厂。Args: container。"""
     return container.database.session
 
 
 def get_idempotency_key(
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> str | None:
-    """取幂等键；空白或非法值一律拒绝。
+    """解析并校验请求头中的幂等键。
 
     Args: idempotency_key。
     """
@@ -81,11 +71,19 @@ def get_idempotency_key(
 
 
 def _signing_secret_of(request: Request) -> str:
+    """读取边缘身份签名密钥。
+
+    Args: request。
+    """
     settings = get_container(request).settings
     return settings.edge_signing_secret.get_secret_value()
 
 
 def _service_key_of(request: Request) -> str:
+    """读取内部服务调用密钥。
+
+    Args: request。
+    """
     return get_container(request).settings.edge_service_key.get_secret_value()
 
 
@@ -100,10 +98,7 @@ require_service_key = _auth.service_key
 
 
 def request_sources(request: Request) -> tuple[KnowledgeSource, ...]:
-    """按这一次请求造一份来源集，把调用者的签名身份头带上。
-
-    ⚠ **按请求造**：做成进程级单例会让两个用户互相借用对方的身份，而那
-    从外面完全看不出来——两次同步都成功，只是其中一次读到了它不该读的东西。
+    """按当前请求身份构造知识来源集合。
 
     Args: request。
     """

@@ -1,6 +1,5 @@
 /**
- * @fileoverview 常量（`static`）来源的 provider：值就写在绑定里，
- * 没有连接也没有历史。
+ * @fileoverview 常量（`static`）数据源 provider 与常量取值函数。
  */
 import type { DataSourceProvider } from '@dt/contracts'
 
@@ -9,13 +8,11 @@ import { DataSourceError } from '../errors'
 import type { DataSlot } from '../slot'
 import { errorSlot, okSlot } from '../slot'
 
-const KIND = 'static'
+const KIND = 'static' // 常量数据源类型标识
 
 /**
- * 取常量绑定的值。
- * ⚠ `0` / `false` / `''` 都是合法常量，只有没配过（`undefined` / `null`）
- * 才算取不到——把 falsy 当成「还没有值」会让一整屏的零值消失。
- * @param configured 绑定的 `staticValueJson`
+ * 解析常量绑定配置值，仅在未配置或为 null 时返回错误结果。
+ * @param configured 绑定配置中的常量值
  */
 export function resolveStaticValue(configured: unknown): DataSlot<unknown> {
   if (configured === undefined || configured === null) {
@@ -26,7 +23,7 @@ export function resolveStaticValue(configured: unknown): DataSlot<unknown> {
   return okSlot(configured)
 }
 
-/** 造一个常量 provider。 */
+/** 创建常量数据源 provider。 */
 export function createStaticProvider(): DataSourceProvider {
   return {
     kind: KIND,

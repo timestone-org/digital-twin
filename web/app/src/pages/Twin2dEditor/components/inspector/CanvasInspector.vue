@@ -1,20 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 画布检查器：这张图自己的坐标系（宽高）、网格、底图与四档铺法、
- * 底纹四档与它的颜色/间距/线宽。收整份配置，产出整份新配置往上抛，
- * 本组件一处都不碰文档态与撤销栈。
- *
- * ⚠ 画布宽高与大屏的 `designWidth/Height` **无关**：这是这张图自己的坐标系，上到
- *   大屏后按 §9.1 等比缩放贴进模块矩形。两者混为一谈的表现是「改了画布宽高想换大屏
- *   分辨率，结果只有图上所有线宽跟着变」，所以这一节把话写在面上。
- * ⚠ 「按格子对齐」那一下不在这里，在顶栏：它要知道这块模块在大屏上占多大，而那是
- *   页面从大屏节点上读出来的，本组件只收整份配置。
- * ⚠ 底图与底纹的取值不在这里消毒：消毒连同「被拒的值回落缺省并进诊断」是渲染层
- *   `cssValue.ts` 的事（§11.5），在这里先拦一道会让用户看不出自己填的值哪里不合口径。
- * ⚠ 文本与数字一律走合并撤销（`merge` + 焦点离开时 `endMerge`）：逐帧各记一条的话，
- *   敲一个底图地址就往撤销栈里塞进几十格，撤销键从此按不回上一步。
- * ⚠ 不生效的控件一律不摆：没配底图就没有铺法可言，底纹关着时颜色/间距/线宽同理。
- */
+/** @fileoverview 画布检查器，用于配置画布尺寸、网格、底图及铺法与底纹样式。 */
 import {
   TWIN_2D_BACKGROUND_FITS,
   TWIN_2D_MAX_GRID,
@@ -36,19 +21,20 @@ import ColorField from '../fields/ColorField.vue'
 import Twin2dAssetPicker from '../fields/Twin2dAssetPicker.vue'
 
 const props = defineProps<{
-  /** 整份配置；画布就是它的 `canvas` 那一块。 */
+  /** 当前画布所属的完整配置。 */
   config: Twin2dConfig
 }>()
 
 const emit = defineEmits<{
-  /** 一次性改动，落一帧撤销。 */
+  /** 提交一次性配置变更。 */
   change: [config: Twin2dConfig]
-  /** 连续输入：同 `key` 的连着并成一帧。 */
+  /** 提交可合并的连续配置变更。 */
   merge: [config: Twin2dConfig, key: string]
-  /** 焦点离开输入框，这一段连续输入到此为止。 */
+  /** 结束当前连续输入合并段。 */
   endMerge: []
 }>()
 
+// 底图铺法显示文案
 const FIT_LABELS: Readonly<Record<Twin2dBackgroundFit, string>> = {
   cover: '覆盖',
   contain: '完整',
@@ -56,6 +42,7 @@ const FIT_LABELS: Readonly<Record<Twin2dBackgroundFit, string>> = {
   tile: '平铺',
 }
 
+// 底纹图案显示文案
 const PATTERN_LABELS: Readonly<Record<Twin2dPattern, string>> = {
   none: '无',
   weave: '编织',
@@ -63,75 +50,85 @@ const PATTERN_LABELS: Readonly<Record<Twin2dPattern, string>> = {
   lines: '斜线',
 }
 
+// 底图铺法选项
 const FIT_OPTIONS = enumOptions(TWIN_2D_BACKGROUND_FITS, FIT_LABELS)
+// 底纹图案选项
 const PATTERN_OPTIONS = enumOptions(TWIN_2D_PATTERNS, PATTERN_LABELS)
 
-/** ⚠ 下限与归一化同一份常量：抄一个数在这里，改常量时这一格会悄悄放行更小的画布。 */
-const SIZE_RANGE = { min: TWIN_2D_MIN_CANVAS_SIZE, step: 10 }
+const SIZE_RANGE = { min: TWIN_2D_MIN_CANVAS_SIZE, step: 10 } // 画布尺寸最小值与步长
+// 网格步长取值范围
 const GRID_RANGE = {
   min: TWIN_2D_MIN_GRID,
   max: TWIN_2D_MAX_GRID,
   step: 1,
   precision: 0,
 }
-const GAP_RANGE = { min: TWIN_2D_MIN_GRID, max: TWIN_2D_MAX_GRID, step: 1 }
-const PATTERN_WIDTH_RANGE = { min: 0.5, max: 20, step: 0.5 }
+const GAP_RANGE = { min: TWIN_2D_MIN_GRID, max: TWIN_2D_MAX_GRID, step: 1 } // 底纹间距取值范围
+const PATTERN_WIDTH_RANGE = { min: 0.5, max: 20, step: 0.5 } // 底纹线宽取值范围
 
 const canvas = computed<Twin2dCanvas>(() => props.config.canvas)
 const hasBackground = computed(() => canvas.value.background !== '')
 const hasPattern = computed(() => canvas.value.pattern !== 'none')
 
 /**
- * 这个补丁里至少有一个字段与现值不同。
- * ⚠ 数字框每次失焦都回抛一次当前值，不比一遍的话「点进去又点出来」就白记一帧撤销。
- * @param patch 待写入的字段
+ * 判断补丁是否包含与当前画布不同的字段。
+ * @param patch 待更新的画布字段
  */
 function changed(patch: Partial<Twin2dCanvas>): boolean {
   return fieldsChanged({ ...canvas.value }, { ...patch })
 }
 
 /**
- * 把补丁落到整份配置上。
- * @param patch 待写入的字段
+ * 生成应用画布补丁后的完整配置。
+ * @param patch 待更新的画布字段
  */
 function patched(patch: Partial<Twin2dCanvas>): Twin2dConfig {
   return { ...props.config, canvas: { ...canvas.value, ...patch } }
 }
 
 /**
- * 一次性改动。
- * @param patch 待写入的字段
+ * 提交一次性画布配置变更。
+ * @param patch 待更新的画布字段
  */
 function write(patch: Partial<Twin2dCanvas>): void {
   if (changed(patch)) emit('change', patched(patch))
 }
 
 /**
- * 连续输入：同一格里连着敲并成一帧撤销。
- * @param patch 待写入的字段
- * @param field 这一格的名字，参与合并键
+ * 提交可合并的连续画布配置变更。
+ * @param patch 待更新的画布字段
+ * @param field 变更字段标识
  */
 function writeMerged(patch: Partial<Twin2dCanvas>, field: string): void {
   if (changed(patch)) emit('merge', patched(patch), `canvas:${field}`)
 }
 
+/** 结束当前连续输入合并段。 */
 function endMerge(): void {
   emit('endMerge')
 }
 
+/**
+ * 更新底图铺法。
+ * @param next 目标铺法
+ */
 function writeFit(next: string): void {
   const found = TWIN_2D_BACKGROUND_FITS.find((item) => item === next)
   if (found !== undefined) write({ backgroundFit: found })
 }
 
+/**
+ * 更新底纹图案类型。
+ * @param next 目标图案类型
+ */
 function writePattern(next: string): void {
   const found = TWIN_2D_PATTERNS.find((item) => item === next)
   if (found !== undefined) write({ pattern: found })
 }
 
 /**
- * 网格步长；空框落回下限而不是 0——0 会让吸附整个静默失效。
- * @param next 新值
+ * 更新网格步长。
+ * @param next 新网格步长
  */
 function writeGrid(next: number | undefined): void {
   writeMerged({ grid: next ?? TWIN_2D_MIN_GRID }, 'grid')

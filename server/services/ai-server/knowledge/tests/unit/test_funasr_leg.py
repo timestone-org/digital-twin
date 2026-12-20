@@ -1,6 +1,6 @@
-"""到 FunASR 那条腿的契约：握手形状、init、PCM 原样到达、收口补静音、增量拼接。
+"""验证 FunASR 协议握手、音频传输、收口补静音与文本拼接契约。
 
-对着一台进程内的假 FunASR 跑，真服务的三条协议硬事实见 ADR-0038。
+协议背景详见 ADR-0038。
 """
 
 import pytest
@@ -23,12 +23,13 @@ from knowledge_server.apps.speech.services.protocol import (
     Transcript,
 )
 
-PCM = bytes(range(256)) * 8
-WAIT_S = 2.0
-END = '{"is_speaking": false}'
+PCM = bytes(range(256)) * 8  # 测试用 PCM 音频样本
+WAIT_S = 2.0  # 测试等待识别结果超时秒数
+END = '{"is_speaking": false}'  # 结束发言控制帧载荷
 
 
 async def test_the_handshake_offers_binary_and_sends_init_first() -> None:
+    """验证握手携带二进制子协议并首先发送初始化帧。"""
     fake = FakeFunAsr()
     async with fake.serving() as url:
         leg = await open_leg(
@@ -49,8 +50,7 @@ async def test_the_handshake_offers_binary_and_sends_init_first() -> None:
 async def test_audio_arrives_verbatim_and_finish_pads_silence_then_ends() -> (
     None
 ):
-    """⚠ 尾部静音不够长，FunASR 的 VAD 判不出说完、不给终稿。缺省 3 s：
-    本部署实测 1.5 s 不够。"""
+    """验证音频原样送达且收口时补足默认尾静音并发送结束帧。"""
     fake = FakeFunAsr()
     async with fake.serving() as url:
         leg = await open_leg(FunAsrConfig(url=url), wav_name="t2")
@@ -66,7 +66,7 @@ async def test_audio_arrives_verbatim_and_finish_pads_silence_then_ends() -> (
 
 
 async def test_the_tail_silence_length_follows_the_config() -> None:
-    """现场 VAD 的尾部判定各不相同，静音长短要能按部署调。"""
+    """验证收口尾静音时长遵循配置参数。"""
     fake = FakeFunAsr()
     async with fake.serving() as url:
         leg = await open_leg(
@@ -79,6 +79,7 @@ async def test_the_tail_silence_length_follows_the_config() -> None:
 
 
 async def test_online_increments_concatenate_and_offline_replaces() -> None:
+    """验证在线增量文本拼接且离线整句替换当前结果。"""
     fake = FakeFunAsr(Script(online=("冷", "却水"), offline="冷却水出口温度？"))
     async with fake.serving() as url:
         leg = await open_leg(FunAsrConfig(url=url), wav_name="t3")
@@ -96,7 +97,7 @@ async def test_online_increments_concatenate_and_offline_replaces() -> None:
 
 
 async def test_no_final_within_the_timeout_is_reported_as_none() -> None:
-    """服务端不回终稿时如实给 None，由编排层决定拿手头的当终稿。"""
+    """验证超时未收到终稿时返回空值并保留已有文本。"""
     fake = FakeFunAsr(Script(online=("冷",), has_final=False))
     async with fake.serving() as url:
         leg = await open_leg(FunAsrConfig(url=url), wav_name="t4")
@@ -109,6 +110,7 @@ async def test_no_final_within_the_timeout_is_reported_as_none() -> None:
 
 
 async def test_an_unreachable_server_surfaces_as_unavailable() -> None:
+    """验证服务端不可达时抛出语音识别不可用异常。"""
     with pytest.raises(AsrUnavailable):
         await open_leg(
             FunAsrConfig(url="ws://127.0.0.1:1", connect_timeout_s=0.5),
@@ -117,6 +119,7 @@ async def test_an_unreachable_server_surfaces_as_unavailable() -> None:
 
 
 async def test_a_mid_stream_drop_surfaces_as_unavailable() -> None:
+    """验证流式传输中途断连时抛出语音识别不可用异常。"""
     fake = FakeFunAsr(Script(drop_after=1))
     async with fake.serving() as url:
         leg = await open_leg(FunAsrConfig(url=url), wav_name="t6")
@@ -127,7 +130,7 @@ async def test_a_mid_stream_drop_surfaces_as_unavailable() -> None:
 
 
 def test_the_stitcher_keeps_committed_sentences_across_segments() -> None:
-    """⚠ 中途的离线整句是 `is_final=false` 的：它替换当前句、不结束整段。"""
+    """验证拼接器跨分段保留已确认离线整句。"""
     stitcher = Stitcher()
     stitcher.absorb(AsrFrame("2pass-online", "第一", is_final=False))
     stitcher.absorb(AsrFrame("2pass-offline", "第一句。", is_final=False))
@@ -140,8 +143,7 @@ def test_the_stitcher_keeps_committed_sentences_across_segments() -> None:
 
 
 def test_after_finish_the_first_offline_sentence_is_final_regardless() -> None:
-    """⚠ FunASR 的 python 服务端把 `is_final` 填成 `is_speaking`：收口之后回的
-    整句带着 false。只认那一格的表现是明明拿到了终稿还要干等超时。"""
+    """验证进入收口状态后首个离线整句视为终稿。"""
     stitcher = Stitcher()
     stitcher.absorb(AsrFrame("2pass-online", "冷却", is_final=False))
     stitcher.is_ending = True
@@ -152,6 +154,7 @@ def test_after_finish_the_first_offline_sentence_is_final_regardless() -> None:
 
 
 def test_frames_that_are_not_transcripts_are_ignored() -> None:
+    """验证非转写格式的协议帧会被解析器忽略。"""
     assert parse_frame("[1]") is None
     assert parse_frame("nope") is None
     assert parse_frame('{"text": "x"}') is None

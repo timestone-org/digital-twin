@@ -1,84 +1,68 @@
-/**
- * @fileoverview 散点四态的画幅算料：抽样后的点、理想对角线、横向参考线与 ±σ 带、
- * 双轴刻度、图下那行结论。四态共用同一把尺子，只有参考几何与轴的绑法不同。
- *
- * ⚠ 逻辑放在这里而不是组件里，是因为退化分支（空序列 / 全等值 / 超上限抽样 /
- * 参考线落在数据之外）只有当纯函数才测得到——挂载测试量不出一个点的位置。
- */
+/** @fileoverview 计算散点图系列路径、参考线、误差带、坐标轴刻度与结论摘要。 */
 import { grouped, niceNumber } from './numbers'
 import type { Bounds } from './svgScale'
 import { bounds, niceTicks, project } from './svgScale'
 
-/**
- * 五态：真值对预测 / 残差诊断 / 按行序或时间的序列 / 正态 QQ / 比率曲线。
- *
- * ⚠ `curve` 的两轴一律钉死在 0–1：ROC、PR 与校准三条曲线的横纵轴都是比率，
- * 按数据定界会让「假正率只到 0.3」的那张图铺满整幅，与旁边那张读起来不同尺。
- */
+/** 散点图展示模式。 */
 export type ScatterMode = 'pairs' | 'residual' | 'series' | 'qq' | 'curve'
 
+/** 二维数值坐标点。 */
 export type ScatterPoint = readonly [number, number]
 
+/** 散点系列绘制方式。 */
 export type ScatterDraw = 'dots' | 'line' | 'both'
 
-/** 一路序列；`isBefore` 那一路画成空心描边，即规格 §7 的「之前」。 */
+/** 单条散点系列输入数据。 */
 export interface ScatterSeries {
   name: string
   points: readonly ScatterPoint[]
   draw?: ScatterDraw
   isBefore?: boolean
-  /**
-   * 逐点：这一点画成空心（校准曲线里样本不足十行的那几箱）。
-   *
-   * ⚠ 与 `points` 同序：抽样与丢非有限值都按点走，两个数组因此必须一起走，
-   * 分开筛会让空心落到别的点上，而屏幕上看着完全正常。
-   */
+  /** 与点位同序的空心标记开关。 */
   hollow?: readonly boolean[]
 }
 
-/** 一条横向参考线：零残差线、累计重要性的 80% 线都走它。 */
+/** 横向参考线定义。 */
 export interface ScatterRule {
   at: number
   label: string
   intent: 'reference' | 'threshold'
 }
 
-/** 纵向的一条带：±1σ 走它。 */
+/** 纵向参考区间带定义。 */
 export interface ScatterBand {
   low: number
   high: number
   label: string
 }
 
+/** 散点图几何计算输入参数。 */
 export interface ScatterInput {
   mode: ScatterMode
   series: readonly ScatterSeries[]
   rules: readonly ScatterRule[]
   band: ScatterBand | null
-  /**
-   * curve 态画不画那条对角线；别的态不看它。
-   *
-   * ⚠ 不能按态一刀切：ROC 与校准的对角线是随机基准与完美校准，而 PR 的基准是
-   * 正类占比那条横线，给它画一条对角线等于凭空立一个不存在的判据。
-   */
+  /** 曲线模式是否绘制对角基准线。 */
   diagonal?: boolean
 }
 
-/** 标记形状：颜色之外的第二重编码，三种轮着来。 */
+/** 散点标记形状类别。 */
 export type ScatterShape = 'circle' | 'square' | 'diamond'
 
+/** 单条系列的可渲染视图数据。 */
 interface SeriesView {
   key: string
   name: string
-  /** 样式档：`before` 是空心描边，`t0`–`t5` 是系列色轮。 */
+  /** 系列样式色调标识。 */
   tone: string
   shape: ScatterShape
   dotsPath: string
-  /** 空心那几个点单独一条路径：它们与实心点是两种可信度，不是两路数据。 */
+  /** 空心标记独立绘制路径。 */
   hollowPath: string
   linePoints: string
 }
 
+/** 参考线渲染描述。 */
 interface RuleView {
   key: string
   intent: ScatterRule['intent']
@@ -87,6 +71,7 @@ interface RuleView {
   text: string
 }
 
+/** 参考区间带渲染描述。 */
 interface BandView {
   top: number
   height: number
@@ -94,13 +79,14 @@ interface BandView {
   label: string
 }
 
-/** 一根刻度：`at` 是它在画幅上的坐标，不是刻度值本身。 */
+/** 单根坐标刻度渲染描述。 */
 interface TickView {
   key: string
   at: number
   text: string
 }
 
+/** 对角线端点坐标。 */
 interface DiagonalView {
   x1: number
   y1: number
@@ -108,74 +94,60 @@ interface DiagonalView {
   y2: number
 }
 
+/** 散点图完整可渲染视图模型。 */
 export interface ScatterView {
   viewBox: string
-  /** 画幅四条边：左、右、上、横轴。 */
+  /** 绘图区四边坐标。 */
   plot: { left: number; right: number; top: number; baseline: number }
   series: SeriesView[]
-  /** 理想线；只有两轴同尺的 pairs 与 qq 有。 */
+  /** 对角理想线或基准线坐标。 */
   diagonal: DiagonalView | null
   drawnRules: RuleView[]
-  /** 落在这段数据之外的参考线：不画到框外去，改成图下一行字。 */
+  /** 超出当前纵轴范围的参考线列表。 */
   strayRules: RuleView[]
   band: BandView | null
   xTicks: TickView[]
   yTicks: TickView[]
   hasLegend: boolean
-  /** 一个点都没有：这一步压根没有散点可画。 */
+  /** 当前是否存在有效数据点。 */
   isBlank: boolean
   summary: string
   sampledNote: string
 }
 
-/** 画幅（SVG 用户坐标）。 */
-const WIDTH = 360
-const HEIGHT = 182
-const PAD_LEFT = 38
-const PAD_RIGHT = 8
-const PAD_TOP = 14
-/** 横轴那条线的纵坐标。 */
-const BASELINE = 148
-/**
- * curve 态另一副高矮：两轴都是 0–1，横轴那么长纵轴那么短会把曲线压扁。
- *
- * ⚠ 宽度仍是 360：刻度字是 7 个用户单位，换一副宽度就等于换一档字号，同一屏
- * 上几张图的刻度会一大一小（实测口径见 §7）。
- */
-const CURVE_HEIGHT = 240
-const CURVE_BASELINE = 206
-/** curve 态两轴钉死的量程。 */
-const RATE_AXIS: Bounds = { low: 0, high: 1 }
-const DOT_R = 2.2
-/** 一路序列最多画这么多点。 */
-const MAX_POINTS = 500
-/** 系列色轮有这么多档，多出来的绕回去。 */
-const TONES = 6
-const SHAPES: readonly ScatterShape[] = ['circle', 'square', 'diamond']
-/** 参考线贴着上边框时标签改摆到线下面。 */
-const LABEL_KEEPOUT = 10
-/**
- * 两轴各排几根刻度。
- *
- * ⚠ curve 态要 5 不要 4：0–1 上按 4 根算出来的好步长是 0.5，整条轴只剩
- * 0 / 0.5 / 1 三个数，读不出「假正率 0.2 处真正率已经到 0.8」这种话。
- */
-const TICKS = 4
-const CURVE_TICKS = 5
+const WIDTH = 360 // 画幅宽度
+const HEIGHT = 182 // 常规模式画幅高度
+const PAD_LEFT = 38 // 左侧留白宽度
+const PAD_RIGHT = 8 // 右侧留白宽度
+const PAD_TOP = 14 // 顶部留白高度
+const BASELINE = 148 // 常规模式横轴基线纵坐标
+const CURVE_HEIGHT = 240 // 曲线模式画幅高度
+const CURVE_BASELINE = 206 // 曲线模式横轴基线纵坐标
+const RATE_AXIS: Bounds = { low: 0, high: 1 } // 比率轴固定量程
+const DOT_R = 2.2 // 散点标记半径
+const MAX_POINTS = 500 // 单系列最大绘制点数
+const TONES = 6 // 系列色轮档位数
+const SHAPES: readonly ScatterShape[] = ['circle', 'square', 'diamond'] // 标记形状轮换列表
+const LABEL_KEEPOUT = 10 // 上边界参考线标签避让距离
+const TICKS = 4 // 常规模式目标刻度数
+const CURVE_TICKS = 5 // 曲线模式目标刻度数
 
-/** 把值折进画幅的两把尺子。 */
+/** 数据值到画幅坐标的双向映射函数对。 */
 interface Scale {
   x: (value: number) => number
   y: (value: number) => number
 }
 
-/** 一个点连它的可信度：空心的那些是样本不足的档。 */
+/** 带空心标记属性的单个散点。 */
 interface Spot {
   point: ScatterPoint
   isHollow: boolean
 }
 
-/** 一路序列摊成逐点的样子；没给空心表就全是实心。Args: one。 */
+/**
+ * 将系列数据展开为逐点对象列表。
+ * @param one 单条散点系列
+ */
 function spotsOf(one: ScatterSeries): Spot[] {
   return one.points.map((point, seat) => ({
     point,
@@ -184,10 +156,8 @@ function spotsOf(one: ScatterSeries): Spot[] {
 }
 
 /**
- * 等距抽样到上限以内。
- *
- * ⚠ 不能头切：时序数据上头切等于只看最早那一段，异方差与漂移正好在后半段。
- * Args: spots（非有限值直接丢掉）。
+ * 过滤非有限点位并按上限抽样。
+ * @param spots 原始散点列表
  */
 function sampled(spots: readonly Spot[]): {
   kept: Spot[]
@@ -206,7 +176,12 @@ function sampled(spots: readonly Spot[]): {
   return { kept, total: clean.length }
 }
 
-/** 一个标记的路径。整路序列拼成一个 `<path>`，五百个点也只落一个节点。 */
+/**
+ * 生成单个散点标记的矢量路径片段。
+ * @param shape 标记形状类别
+ * @param left 横坐标
+ * @param top 纵坐标
+ */
 function marker(shape: ScatterShape, left: number, top: number): string {
   const x = Number(left.toFixed(2))
   const y = Number(top.toFixed(2))
@@ -220,7 +195,12 @@ function marker(shape: ScatterShape, left: number, top: number): string {
   return `M${x - DOT_R},${y}a${DOT_R},${DOT_R} 0 1,0 ${wide},0a${DOT_R},${DOT_R} 0 1,0 ${-wide},0`
 }
 
-/** 这一路要不要画线；⚠ 只有一个点的折线在 SVG 上什么都不画，会静默消失。 */
+/**
+ * 解析系列实际采用的绘制模式。
+ * @param one 单条散点系列
+ * @param mode 图表展示模式
+ * @param count 有效点数量
+ */
 function drawOf(
   one: ScatterSeries,
   mode: ScatterMode,
@@ -230,13 +210,17 @@ function drawOf(
   return wanted === 'line' && count < 2 ? 'dots' : wanted
 }
 
-/** 抽样之后的一路序列：画出来的那些点，加上抽样前的总数。 */
+/** 完成过滤与抽样后的系列数据。 */
 interface Prepared {
   one: ScatterSeries
   kept: Spot[]
   total: number
 }
 
+/**
+ * 预处理所有输入系列并返回抽样结果。
+ * @param series 原始系列列表
+ */
 function prepare(series: readonly ScatterSeries[]): Prepared[] {
   return series.map((one) => {
     const { kept, total } = sampled(spotsOf(one))
@@ -244,7 +228,11 @@ function prepare(series: readonly ScatterSeries[]): Prepared[] {
   })
 }
 
-/** 一批点拼成的标记路径。Args: spots 已折到画幅上的坐标；shape。 */
+/**
+ * 将一组画幅坐标点拼接为复合标记路径。
+ * @param spots 坐标与空心标记列表
+ * @param shape 标记形状类别
+ */
 function markersOf(
   spots: readonly (readonly [number, number, boolean])[],
   shape: ScatterShape,
@@ -252,6 +240,12 @@ function markersOf(
   return spots.map(([x, y]) => marker(shape, x, y)).join('')
 }
 
+/**
+ * 生成全部系列的渲染视图数据。
+ * @param ready 预处理后的系列列表
+ * @param mode 图表展示模式
+ * @param scale 坐标映射函数对
+ */
 function seriesOf(
   ready: readonly Prepared[],
   mode: ScatterMode,
@@ -287,12 +281,21 @@ function seriesOf(
   return views
 }
 
-/** 残差态自带一条零线：不画它就看不出系统性偏差偏到哪一边。 */
+/**
+ * 汇总需要展示的横向参考线列表。
+ * @param input 散点图输入参数
+ */
 function rulesOf(input: ScatterInput): ScatterRule[] {
   if (input.mode !== 'residual') return [...input.rules]
   return [{ at: 0, label: '零残差', intent: 'reference' }, ...input.rules]
 }
 
+/**
+ * 将参考线划分为画幅内与越界两组并计算显示位置。
+ * @param rules 参考线定义列表
+ * @param at 纵轴数值范围
+ * @param scale 坐标映射函数对
+ */
 function placeRules(
   rules: readonly ScatterRule[],
   at: Bounds,
@@ -316,6 +319,11 @@ function placeRules(
   return { drawn, stray }
 }
 
+/**
+ * 计算参考区间带的渲染描述。
+ * @param band 区间带定义
+ * @param scale 坐标映射函数对
+ */
 function bandOf(band: ScatterBand | null, scale: Scale): BandView | null {
   if (band === null || !(band.high > band.low)) return null
   const top = scale.y(band.high)
@@ -327,7 +335,11 @@ function bandOf(band: ScatterBand | null, scale: Scale): BandView | null {
   }
 }
 
-/** 两轴的上下界；pairs 与 qq 必须同尺，否则那条对角线什么也不代表。 */
+/**
+ * 计算横纵坐标轴的数值上下界。
+ * @param input 散点图输入参数
+ * @param ready 预处理后的系列列表
+ */
 function axesOf(
   input: ScatterInput,
   ready: readonly Prepared[],
@@ -350,6 +362,11 @@ function axesOf(
   return { x: bounds(xs), y: bounds([...ys, ...extra]) }
 }
 
+/**
+ * 将刻度数值映射为刻度视图列表。
+ * @param values 刻度数值数组
+ * @param place 数值到坐标的映射函数
+ */
 function ticksOf(
   values: readonly number[],
   place: (value: number) => number,
@@ -361,7 +378,12 @@ function ticksOf(
   }))
 }
 
-/** 图下那行给所有人看的结论（规格 P6）。 */
+/**
+ * 生成散点图下方的摘要结论文本。
+ * @param input 散点图输入参数
+ * @param drawn 实际绘制的点总数
+ * @param at 横纵坐标轴范围
+ */
 function summaryOf(
   input: ScatterInput,
   drawn: number,
@@ -382,14 +404,17 @@ function summaryOf(
   return `${count}；${across}，${up}`
 }
 
-/** 一态的画幅：多高、横轴在哪、两轴各排几根刻度。 */
+/** 指定模式对应的画幅高度、基线与目标刻度数。 */
 interface Frame {
   height: number
   baseline: number
   ticks: number
 }
 
-/** curve 态另一副高矮与刻度密度，别的四态共用一副。Args: mode。 */
+/**
+ * 获取指定模式对应的画幅参数配置。
+ * @param mode 图表展示模式
+ */
 function frameOf(mode: ScatterMode): Frame {
   if (mode === 'curve') {
     return {
@@ -401,7 +426,10 @@ function frameOf(mode: ScatterMode): Frame {
   return { height: HEIGHT, baseline: BASELINE, ticks: TICKS }
 }
 
-/** 画出来几个点、抽样前一共几个。Args: ready。 */
+/**
+ * 统计实际绘制点数与抽样前总点数。
+ * @param ready 预处理后的系列列表
+ */
 function countOf(ready: readonly Prepared[]): { drawn: number; total: number } {
   let drawn = 0
   let total = 0
@@ -413,18 +441,18 @@ function countOf(ready: readonly Prepared[]): { drawn: number; total: number } {
   return { drawn, total }
 }
 
-/** 要不要那条对角线：两轴同尺的两态自带，curve 态由调用方说了算。Args: input。 */
+/**
+ * 判断当前图表是否需要绘制对角参考线。
+ * @param input 散点图输入参数
+ */
 function wantsDiagonal(input: ScatterInput): boolean {
   if (input.mode === 'curve') return input.diagonal === true
   return input.mode === 'pairs' || input.mode === 'qq'
 }
 
 /**
- * 把一份散点数据折成画幅上的几何。
- *
- * ⚠ 抽样发生在定界之前：画出来的那些点自己说了算，免得轴的两端挂着一个
- * 根本没画的极值。
- * Args: input。
+ * 根据散点图输入计算完整的几何与视图模型。
+ * @param input 散点图输入参数
  */
 export function scatterGeometry(input: ScatterInput): ScatterView {
   const right = WIDTH - PAD_RIGHT

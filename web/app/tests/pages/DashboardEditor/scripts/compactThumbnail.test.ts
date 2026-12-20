@@ -7,6 +7,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
+/** 验证小图直接返回、大图逐档压缩以及无法继续压缩时保留原图的策略。 */
 it('小图不转码，大图逐档压缩，无法继续缩小时保留最小版本', async () => {
   vi.stubGlobal(
     'Image',

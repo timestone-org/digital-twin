@@ -1,36 +1,40 @@
-/**
- * @fileoverview 坐标基准在右栏的那点文案：两档选项，与「0 在哪」的说法。
- * 换算本身在 `@dt/twin-config` 的 coordFrame，这里一行算术都不做。
- */
+/** @fileoverview 坐标基准选项与坐标数值的展示文案格式化。 */
 import type { DtSegmentedOption } from '@dt/contracts'
 import type { TwinCoordFrame, Vec3 } from '@dt/twin-config'
 
-/**
- * 坐标框要知道的两件事：0 落在哪，以及这套基准怎么称呼。
- * ⚠ 原点由视口算（`center` 那一档要模型的世界包围盒），不是从配置里读得出来的。
- */
+/** 坐标基准视图信息，包含模式与世界坐标原点。 */
 export interface TwinFrameView {
   mode: TwinCoordFrame
-  /** 基准原点，世界坐标。 */
+  /** 基准原点的世界坐标。 */
   origin: Vec3
 }
 
+// 坐标基准切换选项列表
 export const COORD_FRAME_OPTIONS: readonly DtSegmentedOption[] = [
   { value: 'model', label: '模型原点' },
   { value: 'center', label: '模型中心' },
 ]
 
-/** 坐标框下那行提示里「0 在哪」的说法。 */
+/**
+ * 返回坐标基准原点位置的提示文案。
+ * @param mode 坐标基准模式
+ */
 export function coordFrameZeroLabel(mode: TwinCoordFrame): string {
   return mode === 'center' ? '0 在模型中心' : '0 在模型原点'
 }
 
-/** 一个轴的读数文案：最多两位小数，末尾的 0 不留。 */
+/**
+ * 将单个坐标轴数值格式化为展示文本。
+ * @param value 坐标轴数值
+ */
 export function coordAxisText(value: number): string {
   return Number.isFinite(value) ? String(Number(value.toFixed(2))) : '—'
 }
 
-/** 三元组的读数文案，「x / y / z」。 */
+/**
+ * 将三维坐标格式化为斜杠分隔的展示文本。
+ * @param value 三维坐标值
+ */
 export function coordText(value: Vec3): string {
   return value.map(coordAxisText).join(' / ')
 }

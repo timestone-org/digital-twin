@@ -1,4 +1,4 @@
-/** @fileoverview 全局命令面板（⌘K / Ctrl+K）条目整理、过滤与键盘交互契约。 */
+/** @fileoverview 全局命令面板条目整理、过滤与键盘交互测试。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -40,7 +40,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 命令面板纯函数逻辑测试。 */
 describe('commandPalette 纯函数', () => {
+  /** 验证条目合并、多词筛选及索引循环步进逻辑。 */
   it('合并已打开页签、权限导航与个人中心，支持多词过滤与上下循环步进', () => {
     const tabRoute = {
       path: '/datasets/t1/records',
@@ -88,7 +90,9 @@ describe('commandPalette 纯函数', () => {
   })
 })
 
+/** 命令面板组件交互测试。 */
 describe('CommandPalette 组件', () => {
+  /** 验证实时筛选、空结果展示、键盘导航及确认跳转关闭流程。 */
   it('支持实时筛选、上下键选择与回车/点击跳转并关闭弹窗', async () => {
     const fakeWorkspace: Workspace = {
       tabs: ref([
@@ -138,14 +142,12 @@ describe('CommandPalette 组件', () => {
       1,
     )
 
-    // 空命中
     await input.setValue('不存在的目标XYZ')
     await flushPromises()
     expect(wrapper.find('[data-test="command-palette-empty"]').exists()).toBe(
       true,
     )
 
-    // 键盘方向键 + Enter 跳转
     await input.setValue('台账')
     await flushPromises()
     const box = wrapper.get('[data-test="command-palette"]')

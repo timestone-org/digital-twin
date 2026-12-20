@@ -1,14 +1,14 @@
 /**
- * @fileoverview 多个报告编辑器实例共享的 `<html theme-mode>` 引用计数与单监听同步，
- * 避免关闭任一页签抹掉另一活跃实例的主题，并在页签失活时暂停 MutationObserver。
+ * @fileoverview 多报告编辑器实例共享的主题属性引用计数与同步控制。
  */
 
-const THEME_ATTRIBUTE = 'theme-mode'
+const THEME_ATTRIBUTE = 'theme-mode' // 文档主题属性名
 
 const activeOwners = new Set<symbol>()
 let savedTheme: string | null = null
 let observer: MutationObserver | null = null
 
+/** 根据当前色彩方案同步文档主题属性。 */
 function syncThemeAttribute(): void {
   const isDark = getComputedStyle(
     document.documentElement,
@@ -20,7 +20,7 @@ function syncThemeAttribute(): void {
 }
 
 /**
- * 声明一个活跃的报告编辑器实例需要同步 `<html theme-mode>`。
+ * 注册活跃报告编辑器实例并按需开启主题同步。
  * @param owner 实例唯一令牌
  */
 export function acquireUmoTheme(owner: symbol): void {
@@ -38,7 +38,7 @@ export function acquireUmoTheme(owner: symbol): void {
 }
 
 /**
- * 释放一个活跃实例的主题占用；最后一个活跃实例离开时断开监听并恢复原属性。
+ * 释放活跃实例的主题占用，最后一个实例离开时恢复原主题属性。
  * @param owner 实例唯一令牌
  */
 export function releaseUmoTheme(owner: symbol): void {

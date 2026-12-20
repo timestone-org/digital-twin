@@ -1,9 +1,4 @@
-/**
- * @fileoverview 地址空间这一屏要走通的那条路：找到某个点 → 看它现在多少。
- *
- * 这里守的是「找得到」：搜索三个字段都认、命中的祖先留着、搜索时不许有东西
- * 藏在折叠的分支里、分页截断要如实说。
- */
+/** @fileoverview 地址空间浏览器的默认展开、搜索筛选、折叠控制、配置编辑与删除联动验证。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -16,8 +11,6 @@ import NodeExplorer from '@/pages/Tools/OpcuaServerDetail/components/NodeExplore
 import { useAuthStore } from '@/stores/auth'
 import type * as RealtimeChannel from '@/composables/useRealtimeChannel'
 
-// ⚠ 通道必须打桩：不桩的话挂载就真的开一条 WebSocket，它排下的重连定时器
-// 会在测试环境拆掉之后到点，整轮 vitest 因此报一条未处理异常（见 testing/realtimeChannel）
 vi.mock('@/composables/useRealtimeChannel', async () => {
   const actual = await vi.importActual<typeof RealtimeChannel>(
     '@/composables/useRealtimeChannel',
@@ -43,6 +36,10 @@ vi.mock('@dt/ui', async () => {
   }
 })
 
+/**
+ * 构造测试用 OPC UA 实例数据。
+ * @param over 覆盖默认字段的取值。
+ */
 function instance(over: Partial<OpcuaInstance> = {}): OpcuaInstance {
   return {
     id: 'i1',
@@ -68,6 +65,10 @@ function instance(over: Partial<OpcuaInstance> = {}): OpcuaInstance {
   }
 }
 
+/**
+ * 构造测试用节点数据。
+ * @param over 覆盖默认字段的取值。
+ */
 function node(over: Partial<OpcuaNode> = {}): OpcuaNode {
   return {
     id: 'n1',
@@ -90,6 +91,7 @@ function node(over: Partial<OpcuaNode> = {}): OpcuaNode {
   }
 }
 
+// 地址空间示例节点树
 const TREE: OpcuaNode[] = [
   node({
     id: 'a',
@@ -128,6 +130,10 @@ const TREE: OpcuaNode[] = [
   }),
 ]
 
+/**
+ * 挂载地址空间浏览器并准备分页节点数据。
+ * @param rows 提供的节点列表。
+ */
 async function explorer(rows: OpcuaNode[] = TREE) {
   vi.spyOn(opcuaApi, 'listNodes').mockImplementation((_, query) => {
     const size = query?.size ?? 200
@@ -155,7 +161,11 @@ async function explorer(rows: OpcuaNode[] = TREE) {
   return wrapper
 }
 
-/** 往搜索框里打字。 */
+/**
+ * 在地址空间搜索框输入关键词。
+ * @param wrapper 已挂载的地址空间包装器。
+ * @param keyword 搜索关键词。
+ */
 async function search(
   wrapper: Awaited<ReturnType<typeof explorer>>,
   keyword: string,
@@ -164,6 +174,10 @@ async function search(
   await flushPromises()
 }
 
+/**
+ * 读取当前可见树节点的显示标签。
+ * @param wrapper 已挂载的地址空间包装器。
+ */
 function labels(wrapper: Awaited<ReturnType<typeof explorer>>): string[] {
   return wrapper
     .findAll('[role="treeitem"]')
@@ -193,7 +207,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证地址空间初始展开状态、默认选中与空态提示。 */
 describe('进来先看见全貌', () => {
+  /** 验证初始状态下展开全部节点。 */
   it('默认整棵树展开，不用一层层点开才知道有什么', async () => {
     expect(labels(await explorer())).toEqual([
       'Line1',
@@ -204,6 +220,7 @@ describe('进来先看见全貌', () => {
     ])
   })
 
+  /** 验证初始加载后默认选中首节点。 */
   it('默认选中第一个节点，右侧不是一片空白', async () => {
     const wrapper = await explorer()
     expect(
@@ -212,42 +229,50 @@ describe('进来先看见全貌', () => {
     expect(wrapper.text()).toContain('ns=2;s=Line1')
   })
 
+  /** 验证空地址空间给出指引文案。 */
   it('一个节点都没有时说清楚下一步做什么', async () => {
     const wrapper = await explorer([])
     expect(wrapper.text()).toContain('暂无节点')
     expect(wrapper.text()).toContain('向上位机提供数据')
   })
 
+  /** 验证界面显示节点总数。 */
   it('报出节点总数', async () => {
     expect((await explorer()).text()).toContain('共 5 个节点')
   })
 })
 
+/** 验证按多字段搜索、保留祖先与展开匹配分支。 */
 describe('搜索', () => {
+  /** 验证支持按 BrowseName 搜索节点。 */
   it('按 BrowseName 搜得到', async () => {
     const wrapper = await explorer()
     await search(wrapper, 'Flow')
     expect(labels(wrapper)).toEqual(['Line2', 'Flow'])
   })
 
+  /** 验证支持按 NodeId 搜索节点。 */
   it('⚠ 按 NodeId 也搜得到——现场手里往往只有组态里那一串', async () => {
     const wrapper = await explorer()
     await search(wrapper, 'ns=2;s=Line1.Press')
     expect(labels(wrapper)).toEqual(['Line1', 'Pressure'])
   })
 
+  /** 验证支持忽略大小写按标识搜索节点。 */
   it('按标识搜得到，且大小写不敏感', async () => {
     const wrapper = await explorer()
     await search(wrapper, 'line2.flow')
     expect(labels(wrapper)).toEqual(['Line2', 'Flow'])
   })
 
+  /** 验证搜索结果保留命中节点的祖先路径。 */
   it('⚠ 命中的祖先留着——同名的 Temperature 常常有好几个，没有上下文分不出', async () => {
     const wrapper = await explorer()
     await search(wrapper, 'Temperature')
     expect(labels(wrapper)).toEqual(['Line1', 'Temperature'])
   })
 
+  /** 验证搜索时临时展开折叠分支以呈现匹配节点。 */
   it('⚠ 搜索时整棵树临时全展开，命中的东西不许藏在折叠的分支里', async () => {
     const wrapper = await explorer()
     await wrapper.find('button[aria-label="全部折叠"]').trigger('click')
@@ -257,12 +282,14 @@ describe('搜索', () => {
     expect(labels(wrapper)).toEqual(['Line2', 'Flow'])
   })
 
+  /** 验证搜索时显示命中数与节点总数。 */
   it('报出命中数与总数，而不是只剩一个孤零零的列表', async () => {
     const wrapper = await explorer()
     await search(wrapper, 'Line1')
     expect(wrapper.text()).toContain('命中 3 / 5 个节点')
   })
 
+  /** 验证无匹配结果时展示无匹配提示而非空态文案。 */
   it('一个都没命中时给出改搜法的提示，而不是「暂无节点」', async () => {
     const wrapper = await explorer()
     await search(wrapper, 'zzz')
@@ -270,6 +297,7 @@ describe('搜索', () => {
     expect(wrapper.text()).not.toContain('暂无节点')
   })
 
+  /** 验证清空关键词后恢复原有折叠状态。 */
   it('清空关键词回到折叠状态本来的样子', async () => {
     const wrapper = await explorer()
     await wrapper.find('button[aria-label="全部折叠"]').trigger('click')
@@ -279,13 +307,16 @@ describe('搜索', () => {
   })
 })
 
+/** 验证节点树展开与折叠操作。 */
 describe('展开与折叠', () => {
+  /** 验证全部折叠后仅显示根节点。 */
   it('一键全部折叠只剩根', async () => {
     const wrapper = await explorer()
     await wrapper.find('button[aria-label="全部折叠"]').trigger('click')
     expect(labels(wrapper)).toEqual(['Line1', 'Line2'])
   })
 
+  /** 验证全部展开后显示所有节点。 */
   it('一键全部展开', async () => {
     const wrapper = await explorer()
     await wrapper.find('button[aria-label="全部折叠"]').trigger('click')
@@ -293,12 +324,14 @@ describe('展开与折叠', () => {
     expect(labels(wrapper)).toHaveLength(5)
   })
 
+  /** 验证点击折叠按钮收起对应分支。 */
   it('点折叠钮收起单个分支', async () => {
     const wrapper = await explorer()
     await wrapper.findAll('.node-caret')[0]?.trigger('click')
     expect(labels(wrapper)).toEqual(['Line1', 'Line2', 'Flow'])
   })
 
+  /** 验证再次点击折叠按钮重新展开分支。 */
   it('再点一次又打开', async () => {
     const wrapper = await explorer()
     await wrapper.findAll('.node-caret')[0]?.trigger('click')
@@ -306,8 +339,10 @@ describe('展开与折叠', () => {
     expect(labels(wrapper)).toHaveLength(5)
   })
 
+  /** 验证方向键可展开和收起节点分支。 */
   it('键盘的 collapse / expand 与折叠钮走同一条路', async () => {
     const wrapper = await explorer()
+    /** 查询当前可见的树节点行。 */
     const rows = () => wrapper.findAll('[role="treeitem"]')
     await rows()[0]?.trigger('keydown', { key: 'ArrowLeft' })
     expect(labels(wrapper)).toEqual(['Line1', 'Line2', 'Flow'])
@@ -315,6 +350,7 @@ describe('展开与折叠', () => {
     expect(labels(wrapper)).toHaveLength(5)
   })
 
+  /** 验证选中折叠分支中的节点时自动展开其路径。 */
   it('⚠ 选中折叠分支里的节点时，把这条路展开——否则选中了却看不见在哪', async () => {
     const wrapper = await explorer()
     await wrapper.find('button[aria-label="全部折叠"]').trigger('click')
@@ -326,7 +362,9 @@ describe('展开与折叠', () => {
   })
 })
 
+/** 验证多页地址空间加载与实例切换竞态防护。 */
 describe('完整地址空间', () => {
+  /** 验证后续分页节点支持搜索与编辑。 */
   it('可搜索和编辑后续页的节点', async () => {
     const many = Array.from({ length: 201 }, (_, index) =>
       node({ id: `n${index}`, browse_name: `N${index}` }),
@@ -339,8 +377,10 @@ describe('完整地址空间', () => {
     expect(wrapper.get('[role="dialog"]').text()).toContain('编辑节点配置')
   })
 
+  /** 验证切换实例后旧实例的滞后响应不覆盖当前列表。 */
   it('换实例之后，旧实例的分页结果不能覆盖新地址空间', async () => {
     const wrapper = await explorer()
+    /** 完成被挂起的旧实例分页请求。 */
     let finish: (result: Page<OpcuaNode>) => void = () => {}
     const slow = new Promise<Page<OpcuaNode>>((resolve) => (finish = resolve))
     const old = node({ browse_name: '旧实例节点' })
@@ -360,6 +400,11 @@ describe('完整地址空间', () => {
   })
 })
 
+/**
+ * 点击地址空间中指定文本的按钮。
+ * @param wrapper 已挂载的地址空间包装器。
+ * @param label 按钮显示文本。
+ */
 async function clickButton(
   wrapper: Awaited<ReturnType<typeof explorer>>,
   label: string,
@@ -369,6 +414,11 @@ async function clickButton(
   await button.trigger('click')
 }
 
+/**
+ * 通过编辑弹窗修改第一个节点的浏览名称并保存。
+ * @param wrapper 已挂载的地址空间包装器。
+ * @param name 目标浏览名称。
+ */
 async function renameFirstNode(
   wrapper: Awaited<ReturnType<typeof explorer>>,
   name: string,
@@ -384,7 +434,9 @@ async function renameFirstNode(
   await flushPromises()
 }
 
+/** 验证节点配置更新流程、错误处理与权限控制。 */
 describe('节点配置更新', () => {
+  /** 验证重命名后保留 NodeId 与选中状态并提示重启。 */
   it('改名保留 NodeId 与选中位置，并按回执提示重启', async () => {
     const first = node({ id: 'a', node_class: 'object', browse_name: 'Line1' })
     const save = vi.spyOn(opcuaApi, 'updateNode').mockResolvedValue({
@@ -405,6 +457,7 @@ describe('节点配置更新', () => {
     expect(wrapper.emitted('configuration-changed')).toHaveLength(1)
   })
 
+  /** 验证更新失败时保留编辑草稿并展示服务端错误。 */
   it('保存失败保留编辑草稿，并显示服务端错误', async () => {
     vi.spyOn(opcuaApi, 'updateNode').mockRejectedValue(
       new BizError(42111, '保存失败', 409, 'trace-update'),
@@ -421,6 +474,7 @@ describe('节点配置更新', () => {
     expect(wrapper.emitted('configuration-changed')).toBeUndefined()
   })
 
+  /** 验证无管理权限时隐藏编辑与删除按钮。 */
   it('没有管理权限时不显示配置变更操作', async () => {
     const user = useAuthStore().user
     if (user === null) throw new Error('需要登录用户')
@@ -431,7 +485,9 @@ describe('节点配置更新', () => {
   })
 })
 
+/** 验证删除节点后选中状态与错误处理的联动。 */
 describe('选中与删除的联动', () => {
+  /** 验证删除选中节点后详情区恢复空态。 */
   it('删掉当前选中的节点后右侧回到空态，而不是停在已经没了的节点上', async () => {
     const wrapper = await explorer()
     const remove = vi.spyOn(opcuaApi, 'deleteNode').mockResolvedValue()
@@ -448,6 +504,7 @@ describe('选中与删除的联动', () => {
     expect(wrapper.emitted('configuration-changed')).toHaveLength(1)
   })
 
+  /** 验证取消删除后保留当前节点。 */
   it('取消删除后仍保留当前节点', async () => {
     confirmNode.mockResolvedValue(false)
     const remove = vi.spyOn(opcuaApi, 'deleteNode')
@@ -458,6 +515,7 @@ describe('选中与删除的联动', () => {
     expect(labels(wrapper)).toContain('Line1')
   })
 
+  /** 验证删除失败时保留节点并展示错误提示。 */
   it('删除失败时保留节点并显示错误', async () => {
     vi.spyOn(opcuaApi, 'deleteNode').mockRejectedValue(
       new BizError(42101, '删除失败', 409, 'trace-delete'),
@@ -471,7 +529,9 @@ describe('选中与删除的联动', () => {
   })
 })
 
+/** 验证分页读取期间节点变更时的一致性提示。 */
 describe('地址空间的一致性', () => {
+  /** 验证分页版本不一致时提示重试并避免展示不完整结果。 */
   it('读取期间发生变更时提示重试，保留整树语义', async () => {
     const wrapper = await explorer()
     const first = Array.from({ length: 200 }, (_, i) =>

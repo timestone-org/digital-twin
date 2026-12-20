@@ -1,10 +1,5 @@
 /**
- * @fileoverview 图标渲染件守的契约：四来源各落对的宿主元素、`ico.color` 按 symbol
- * 分档生效（4 枚插画式的染不上、另 7 枚染得上）、素材解析槽未注入时整枝不渲染
- * 而不是留一个空 `src`，以及手绘一档摊平成绘制遍时的层序。
- *
- * ⚠ 这几件事错了都不报错：颜色控件点了没反应、图标静默消失、空 `src` 让浏览器
- * 把当前页地址再请求一遍——只有这份用例看得出来。
+ * @fileoverview 校验图标图元渲染组件在空档、隐藏、组件名、精灵、资源与手绘模式下的元素输出、着色与样式映射行为。
  */
 import { DtIcon } from '@dt/ui'
 import { mount } from '@vue/test-utils'
@@ -21,6 +16,7 @@ import type {
   Twin2dIcoSrc,
 } from '../../src/typesPrim'
 
+// 测试用基础节点对象
 const NODE: Twin2dNode = {
   id: 'n1',
   styleId: 's1',
@@ -45,8 +41,9 @@ const NODE: Twin2dNode = {
   ports: [],
 }
 
-const CTX: Twin2dPaintCtx = { node: NODE, boxW: 200, boxH: 120, idPrefix: 'a1' }
+const CTX: Twin2dPaintCtx = { node: NODE, boxW: 200, boxH: 120, idPrefix: 'a1' } // 测试用绘制上下文
 
+// 测试用基础图标图元配置
 const BASE: Twin2dIcoPrim = {
   id: 'glyph',
   kind: 'ico',
@@ -69,6 +66,7 @@ const BASE: Twin2dIcoPrim = {
   color: 'var(--t2-accent)',
 }
 
+// 测试用手绘图标线段配置
 const DRAW_PART: Twin2dDrawPart = {
   shape: { kind: 'line', x1: 0, y1: 12, x2: 24, y2: 12 },
   fill: { kind: 'none' },
@@ -97,8 +95,9 @@ const DRAW_PART: Twin2dDrawPart = {
 }
 
 /**
- * ⚠ 未注入那一档是「一个键都不给」，不是「给 undefined」：给了键就等于装了一个槽，
- * 那正是这份用例要分开的两种情形。
+ * 挂载图标组件并支持可选注入资源解析函数。
+ * @param patch 图标图元覆盖项
+ * @param resolveIcon 可选的图标资源路径解析函数
  */
 function render(
   patch: Partial<Twin2dIcoPrim>,
@@ -110,12 +109,14 @@ function render(
   })
 }
 
+/** 验证空图标源与隐藏图标的渲染行为。 */
 describe('空档与隐藏', () => {
+  /** 验证 none 类型图标不输出任何 DOM 元素。 */
   it('none 档什么都不渲染', () => {
     expect(render({}).find('*').exists()).toBe(false)
   })
 
-  // hidden 那一档 paintBase 连样式都不产，留下元素就是个没尺寸没定位的空壳
+  /** 验证隐藏标志为真时不渲染图标元素。 */
   it('hidden 的图元整枝不渲染', () => {
     const src: Twin2dIcoSrc = { kind: 'sprite', id: 'ico-vsl-tank' }
 
@@ -123,7 +124,9 @@ describe('空档与隐藏', () => {
   })
 })
 
+/** 验证图标名模式委托给 DtIcon 组件并传递尺寸与颜色。 */
 describe('name 档', () => {
+  /** 验证图标注册名透传至 DtIcon。 */
   it('交给 DtIcon，注册名原样传下去', () => {
     const src: Twin2dIcoSrc = { kind: 'name', name: 'activity' }
 
@@ -132,6 +135,7 @@ describe('name 档', () => {
     expect(icon.props('name')).toBe('activity')
   })
 
+  /** 验证数值宽度作为 DtIcon 的尺寸属性传递。 */
   it('像素宽度当 DtIcon 的边长', () => {
     const src: Twin2dIcoSrc = { kind: 'name', name: 'activity' }
 
@@ -140,8 +144,7 @@ describe('name 档', () => {
     expect(wrapper.findComponent(DtIcon).props('size')).toBe(40)
   })
 
-  // ⚠ 百分比与 auto 写进 width 属性是非法值，DtIcon 会整体回落，
-  // 配的那个宽度看着「没生效」——所以那两档干脆不传，让它用自己的缺省
+  /** 验证非像素宽度时 DtIcon 回落至默认尺寸。 */
   it('百分比宽度不往下传，让 DtIcon 用自己的缺省', () => {
     const src: Twin2dIcoSrc = { kind: 'name', name: 'activity' }
 
@@ -150,6 +153,7 @@ describe('name 档', () => {
     expect(wrapper.findComponent(DtIcon).props('size')).toBe(18)
   })
 
+  /** 验证 name 模式输出图标颜色内联样式。 */
   it('ico.color 生效', () => {
     const src: Twin2dIcoSrc = { kind: 'name', name: 'activity' }
 
@@ -159,13 +163,16 @@ describe('name 档', () => {
   })
 })
 
+/** 验证精灵模式的元素属性、引用地址与分档着色规则。 */
 describe('sprite 档', () => {
+  /** 验证精灵图标使用固定 viewBox。 */
   it('外壳 viewBox 恒定，画幅由 <use> 贴合进来', () => {
     const src: Twin2dIcoSrc = { kind: 'sprite', id: 'ico-src-solar' }
 
     expect(render({ src }).attributes('viewBox')).toBe('0 0 48 48')
   })
 
+  /** 验证 use 元素 href 指向对应的 symbol 标识。 */
   it('<use> 指向 symbol 的 id', () => {
     const src: Twin2dIcoSrc = { kind: 'sprite', id: 'ico-term-radiator' }
 
@@ -174,7 +181,7 @@ describe('sprite 档', () => {
     )
   })
 
-  // 7 枚单色 symbol 通篇 currentColor，染得上
+  /** 验证单色精灵图标应用 color 内联样式。 */
   it('单色档吃 ico.color', () => {
     const src: Twin2dIcoSrc = { kind: 'sprite', id: 'ico-vsl-tank' }
 
@@ -183,8 +190,7 @@ describe('sprite 档', () => {
     )
   })
 
-  // ⚠ 4 枚能源源图标的颜色是插画的一部分、写死在 sprite 里：产一个被忽略的
-  // color 声明会让检查器与渲染面对「这里能不能染色」的答案有两份
+  /** 验证多色插画精灵图标不输出 color 内联样式。 */
   it('插画式的四枚一个 color 声明都不产', () => {
     const src: Twin2dIcoSrc = { kind: 'sprite', id: 'ico-src-waste-heat' }
 
@@ -192,7 +198,9 @@ describe('sprite 档', () => {
   })
 })
 
+/** 验证图片资源模式的地址解析、空值保护、着色与无障碍属性。 */
 describe('asset 档', () => {
+  /** 验证解析函数返回的地址直接写入 img src。 */
   it('注入的解析槽产出什么就是 src 什么', () => {
     const src: Twin2dIcoSrc = { kind: 'asset', ref: 'asset:7f3a' }
 
@@ -201,6 +209,7 @@ describe('asset 档', () => {
     expect(wrapper.get('img').attributes('src')).toBe('/oss/icons/asset:7f3a')
   })
 
+  /** 验证解析函数返回空串时合法 HTTPS 图片地址仍可渲染。 */
   it('素材库未解析到的 HTTPS 图片地址仍渲染成图标', () => {
     const url = 'https://cdn.example.test/pump.svg?sig=a%2Bb%2F#icon'
     const src: Twin2dIcoSrc = { kind: 'asset', ref: `  ${url}  ` }
@@ -210,8 +219,7 @@ describe('asset 档', () => {
     expect(wrapper.get('img').attributes('src')).toBe(url)
   })
 
-  // ⚠ 空 src 的 <img> 会让浏览器把当前页地址重新请求一遍；这一档该整枝不渲染，
-  // 「图标为什么没了」由诊断面板说，不是靠一个空壳暗示
+  /** 验证未注入解析函数时不渲染图片元素。 */
   it('未注入解析槽时整枝不渲染，不留一个空 src', () => {
     const src: Twin2dIcoSrc = { kind: 'asset', ref: 'asset:7f3a' }
 
@@ -221,6 +229,7 @@ describe('asset 档', () => {
     expect(wrapper.html()).not.toContain('src')
   })
 
+  /** 验证解析函数返回空字符串时不渲染图片元素。 */
   it('解析槽回空串时同样不渲染', () => {
     const src: Twin2dIcoSrc = { kind: 'asset', ref: 'asset:7f3a' }
 
@@ -229,7 +238,7 @@ describe('asset 档', () => {
     expect(wrapper.find('img').exists()).toBe(false)
   })
 
-  // 图片里的颜色拿不到 currentColor，这一档配了色也只是骗人
+  /** 验证图片资源模式不输出 color 内联样式。 */
   it('ico.color 对图片无效，不产 color 声明', () => {
     const src: Twin2dIcoSrc = { kind: 'asset', ref: 'asset:7f3a' }
 
@@ -238,6 +247,7 @@ describe('asset 档', () => {
     expect(wrapper.attributes('style')).not.toContain('color:')
   })
 
+  /** 验证图片资源图标使用空 alt 属性。 */
   it('是装饰件，不给辅助技术念图名', () => {
     const src: Twin2dIcoSrc = { kind: 'asset', ref: 'asset:7f3a' }
 
@@ -247,6 +257,7 @@ describe('asset 档', () => {
   })
 })
 
+/** 验证手绘矢量图标模式的 viewBox、绘制层序、渐变回退与着色。 */
 describe('draw 档', () => {
   const src: Twin2dIcoSrc = {
     kind: 'draw',
@@ -254,10 +265,12 @@ describe('draw 档', () => {
     parts: [DRAW_PART],
   }
 
+  /** 验证手绘图标的 viewBox 来自 src.viewBox。 */
   it('画幅来自 src.viewBox', () => {
     expect(render({ src }).attributes('viewBox')).toBe('0 0 24 24')
   })
 
+  /** 验证同一部件的多遍描边按文档序输出独立元素。 */
   it('一笔里的多遍描边按文档序各出一个元素', () => {
     const wrapper = render({ src })
 
@@ -267,12 +280,14 @@ describe('draw 档', () => {
     expect(widths).toEqual(['4', '2'])
   })
 
+  /** 验证手绘元素保留 viewBox 坐标系下的几何属性。 */
   it('几何属性逐遍带上，坐标就是 viewBox 像素', () => {
     const wrapper = render({ src })
 
     expect(wrapper.get('line').attributes('x2')).toBe('24')
   })
 
+  /** 验证多个手绘部件按文档顺序依次叠加渲染。 */
   it('多笔按文档序叠，后一笔画在前一笔上面', () => {
     const second: Twin2dDrawPart = {
       shape: { kind: 'ellipse', cx: 12, cy: 12, rx: 6, ry: 6 },
@@ -294,8 +309,7 @@ describe('draw 档', () => {
     ])
   })
 
-  // ⚠ 手绘一笔没有渐变表：引渐变时必须落回不上色，去够别的图元里同名的那个
-  // 会让这枚图标被隔壁的配色染了，两边都不报错
+  /** 验证手绘部件引用渐变填充时回退为无填充。 */
   it('引渐变的填充退回不上色', () => {
     const gradientPart: Twin2dIcoSrc = {
       kind: 'draw',
@@ -314,6 +328,7 @@ describe('draw 档', () => {
     )
   })
 
+  /** 验证手绘图标输出 color 内联样式供 currentColor 使用。 */
   it('ico.color 生效（描边写的是 currentColor 时靠它取色）', () => {
     expect(render({ src }).attributes('style')).toContain(
       'color: var(--t2-accent)',
@@ -321,7 +336,9 @@ describe('draw 档', () => {
   })
 })
 
+/** 验证图标组件的内联样式与动画类名与 paintIco 输出一致。 */
 describe('样式只有一份真源', () => {
+  /** 验证组件内联样式包含 paintIco 返回的全部样式声明。 */
   it('每一条内联样式都来自 paintIco', () => {
     const src: Twin2dIcoSrc = { kind: 'sprite', id: 'ico-hx' }
     const prim: Twin2dIcoPrim = { ...BASE, src }
@@ -333,6 +350,7 @@ describe('样式只有一份真源', () => {
     }
   })
 
+  /** 验证组件关键帧动画类名与 paintIco 输出一致。 */
   it('keyframes 那一档的类名也来自 paintIco', () => {
     const src: Twin2dIcoSrc = { kind: 'sprite', id: 'ico-hx' }
 

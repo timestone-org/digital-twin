@@ -1,7 +1,11 @@
-/** @fileoverview 大屏卡片仅保存缩略图。完整预览仍从文档与原始素材渲染。 */
-const MAX_URL_LENGTH = 98_000
-/** 对超出列表预算的截图逐档压缩，保留文字和细线。
- * @param source 预览首帧 PNG
+/**
+ * @fileoverview 大屏列表缩略图压缩工具，确保预览截图满足体积预算并保持清晰可读。
+ */
+const MAX_URL_LENGTH = 98_000 // 缩略图数据地址最大长度预算
+
+/**
+ * 将超出预算的预览截图逐档压缩为更小的图片数据地址。
+ * @param source 原始预览首帧图片地址
  */
 export async function compactThumbnail(source: string): Promise<string> {
   if (source.length <= MAX_URL_LENGTH) return source

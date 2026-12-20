@@ -1,49 +1,45 @@
-/**
- * @fileoverview 台账详情页作为助手的工作面：它能读什么、能被要求做什么。
- *
- * ⚠ **这一页没有撤销栈。** 大屏编辑器改的是一份本地草稿，这里每一次写入都是
- * 真实落库。所以助手在这一页只有一个写动作，而它写的不是库、是一张**待用户
- * 确认的提议**（ADR-0023 的边界那一条）。
- *
- * ⚠ 列 key 建后不可改：它是数据行 JSONB 里的字段名，也是公式里的 `{列key}`。
- * 提议一个新列时给错 key，用户改不回来——所以提议里把 key 原样摆出来给人看。
- */
+/** @fileoverview 台账详情页的助手工作面定义，提供列读取与公式提议能力。 */
 import { ref, type Ref } from 'vue'
 import type { AssistantToolCall, DatasetColumn } from '@dt/contracts'
 
 import type { AiSurface, SurfaceSnapshot } from '@/features/ai/surfaces'
 
-/** 这一页实现了哪些客户端工具。⚠ 与技能清单里声明的名字逐字相同。 */
+// 当前工作面支持的客户端工具名称列表
 export const TABLE_TOOLS = [
   'dataset.read_columns',
   'dataset.propose_formula',
 ] as const
 
-/** 助手交上来、等用户点头的一条公式。 */
+/** 待用户确认的公式提议。 */
 export interface FormulaProposal {
-  /** 写给哪一列；这一列还不存在时就是助手建议的新 key。 */
+  /** 目标列标识；不存在时表示建议新建列。 */
   columnKey: string
   formula: string
-  /** 一句话说明它在算什么。 */
+  /** 公式业务含义说明。 */
   reading: string
-  /** 这一列此刻在不在表上——不在就是「要新建一列」。 */
+  /** 目标列是否已存在。 */
   isExisting: boolean
 }
 
+/** 创建台账工作面所需的依赖。 */
 export interface TableSurfaceDeps {
   tableId: () => string
   tableName: () => string
   columns: () => readonly DatasetColumn[]
 }
 
+/** 台账详情助手工作面及其待确认提议状态。 */
 export interface TableSurface {
   surface: AiSurface
-  /** 待确认的提议；用户点过之后由页面清掉。 */
+  /** 当前待确认的公式提议。 */
   proposal: Ref<FormulaProposal | null>
   clearProposal: () => void
 }
 
-/** 造出台账详情这个工作面。 */
+/**
+ * 创建台账详情页的助手工作面。
+ * @param deps 工作面依赖项
+ */
 export function createTableSurface(deps: TableSurfaceDeps): TableSurface {
   const proposal = ref<FormulaProposal | null>(null)
   return {
@@ -61,15 +57,23 @@ export function createTableSurface(deps: TableSurfaceDeps): TableSurface {
   }
 }
 
-/** `surface_context` 中最多直列多少列，防止超长公式撑爆 40,000 字符上限。 */
-const MAX_SNAPSHOT_COLUMNS = 60
-const MAX_SNAPSHOT_FORMULA_CHARS = 120
-const MAX_SNAPSHOT_TEXT_CHARS = 80
+const MAX_SNAPSHOT_COLUMNS = 60 // 上下文快照最多包含的列数
+const MAX_SNAPSHOT_FORMULA_CHARS = 120 // 上下文快照单条公式最大字符数
+const MAX_SNAPSHOT_TEXT_CHARS = 80 // 上下文快照单段文本最大字符数
 
+/**
+ * 按最大字符数截断文本并附加省略号。
+ * @param value 原始文本
+ * @param maxChars 最大保留字符数
+ */
 function clipText(value: string, maxChars: number): string {
   return value.length <= maxChars ? value : `${value.slice(0, maxChars)}…`
 }
 
+/**
+ * 构建供助手上下文使用的台账列快照。
+ * @param deps 工作面依赖项
+ */
 function snapshotOf(deps: TableSurfaceDeps): SurfaceSnapshot {
   const all = deps.columns()
   const listed = all.slice(0, MAX_SNAPSHOT_COLUMNS)
@@ -82,6 +86,10 @@ function snapshotOf(deps: TableSurfaceDeps): SurfaceSnapshot {
   }
 }
 
+/**
+ * 将单列定义裁剪为快照字段对象。
+ * @param column 列定义
+ */
 function snapshotColumnOf(column: DatasetColumn): SurfaceSnapshot {
   const formula = column.formula
   const formulaPreview =
@@ -102,6 +110,10 @@ function snapshotColumnOf(column: DatasetColumn): SurfaceSnapshot {
   }
 }
 
+/**
+ * 读取当前台账的完整列清单。
+ * @param deps 工作面依赖项
+ */
 function readColumnsOf(deps: TableSurfaceDeps): SurfaceSnapshot {
   return {
     table_id: deps.tableId(),
@@ -111,6 +123,10 @@ function readColumnsOf(deps: TableSurfaceDeps): SurfaceSnapshot {
   }
 }
 
+/**
+ * 提取单列供工具返回的核心字段。
+ * @param column 列定义
+ */
 function columnOf(column: DatasetColumn): SurfaceSnapshot {
   return {
     key: column.key,
@@ -123,9 +139,10 @@ function columnOf(column: DatasetColumn): SurfaceSnapshot {
 }
 
 /**
- * 把同步的分派收成一个 Promise。
- * ⚠ 必须接住同步抛：`Promise.resolve(dispatch(...))` 会在建出 Promise 之前
- * 就把异常扔出去，于是只挂了 `.catch()` 的调用方一个都收不到。
+ * 执行工具调用并将同步异常统一收敛为 Promise 拒绝结果。
+ * @param deps 工作面依赖项
+ * @param proposal 待确认提议引用
+ * @param call 工具调用请求
  */
 function settle(
   deps: TableSurfaceDeps,
@@ -141,6 +158,12 @@ function settle(
   }
 }
 
+/**
+ * 根据工具名称分派对应处理逻辑。
+ * @param deps 工作面依赖项
+ * @param proposal 待确认提议引用
+ * @param call 工具调用请求
+ */
 function dispatch(
   deps: TableSurfaceDeps,
   proposal: Ref<FormulaProposal | null>,
@@ -153,6 +176,12 @@ function dispatch(
   throw new Error(`当前页面没有实现 ${call.name}`)
 }
 
+/**
+ * 暂存一条待用户确认的公式提议并返回确认摘要。
+ * @param deps 工作面依赖项
+ * @param proposal 待确认提议引用
+ * @param call 工具调用请求
+ */
 function propose(
   deps: TableSurfaceDeps,
   proposal: Ref<FormulaProposal | null>,
@@ -166,7 +195,6 @@ function propose(
     reading: textArg(call, 'reading'),
     isExisting,
   }
-  // 把「这是新建还是改现有」如实回给模型：它据此决定该跟用户说哪一句
   return {
     ok: true,
     staged: true,
@@ -176,6 +204,11 @@ function propose(
   }
 }
 
+/**
+ * 从工具参数中提取必填非空字符串字段。
+ * @param call 工具调用请求
+ * @param name 参数字段名
+ */
 function textArg(call: AssistantToolCall, name: string): string {
   const given = call.arguments[name]
   if (typeof given !== 'string' || given === '') {

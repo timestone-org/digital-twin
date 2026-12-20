@@ -1,21 +1,13 @@
-"""结果面上的「块」：算子把这一步做了什么讲成若干块，界面按区摆。
-
-块自带 `zone` 而不自带顺序，渲染器按一张常量顺序表排——24 个算子分批写出来的
-结果面才读着像同一个产品（docs/MODELING_RESULT_VIEW_DESIGN.md §4.3）。
-⚠ 每种块的硬上限在这里截断，算子侧只调构造函数、不手拼字典：手拼的那一份不会
-被截断，而超出的字节要到落库那一刻才被预算静默削掉。
-"""
+"""定义算子结果报告块的数据结构、限额常量与构造方法。"""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal, get_args
 
-# 一项自由形状的明细。⚠ 只有**外层条数**在这里截断，内层长度由带类型的
-# 那几个结构（`CellChange`/`ColumnBins`/`Pdp`）自己保证
+# 单条明细映射类型
 type Item = Mapping[str, Any]
 
-# 八种块，一种回答一个问题。⚠ 前端派发表按这张花名册遍历，两侧漂了由双向契约
-# 逮住：块的内部形状没有 openapi 保护，键名写错时 typecheck 与 lint 全绿
+# 支持的结果报告块类型
 BlockKind = Literal[
     "rows",
     "columns",
@@ -27,174 +19,164 @@ BlockKind = Literal[
     "structure",
 ]
 
-BLOCK_KINDS: tuple[str, ...] = tuple(get_args(BlockKind))
+BLOCK_KINDS: tuple[str, ...] = tuple(get_args(BlockKind))  # 全部报告块类型元组
 
-# 结果面的分区。⚠ 声明顺序就是渲染顺序，别按字母排
+# 结果报告展示分区类型
 Zone = Literal["step", "stats", "charts", "formula", "table"]
 
-ZONES: tuple[str, ...] = tuple(get_args(Zone))
+ZONES: tuple[str, ...] = tuple(get_args(Zone))  # 全部展示分区顺序元组
 
-# 一句话的两档，一个键两种摆法（§4.3 的 `notes`、§11 的 R-24）
+# 报告块说明级别
 type NoteLevel = Literal["alert", "hint"]
 
-#: 会让人读出**错误结论**的那一句。界面整条摆出来，收进小问号等于没说
-NOTE_ALERT: NoteLevel = "alert"
-#: 口径说明。收进图旁的小问号，不占版面
-NOTE_HINT: NoteLevel = "hint"
+NOTE_ALERT: NoteLevel = "alert"  # 告警级说明级别
+NOTE_HINT: NoteLevel = "hint"  # 提示级说明级别
 
-# 降档档位：标量 / 小数组 / 大数组
-TIER_SCALAR = 0
-TIER_SMALL = 1
-TIER_LARGE = 2
+TIER_SCALAR = 0  # 标量载荷降档等级
+TIER_SMALL = 1  # 小数组载荷降档等级
+TIER_LARGE = 2  # 大数组载荷降档等级
 
-# 逐块硬上限（§4.3 的表）
-MAX_FUNNEL = 6
-MAX_ROW_COLUMNS = 12
-MAX_COLUMN_NAMES = 60
-MAX_DTYPE_BEFORE = 12
-MAX_CELL_COLUMNS = 12
-MAX_SAMPLES = 3
-MAX_FIT_COLUMNS = 60
-MAX_BIN_COLUMNS = 8
-MAX_BINS = 40
-MAX_MARKS = 4
-MAX_OCCUPANCY = 200
-MAX_GAPS = 20
-MAX_SEGMENTS = 20
-MAX_ITEMS = 60
-MAX_IMPORTANCES = 60
-MAX_RANGES = 60
-MAX_TREE_NODES = 31
-MAX_PDP = 10
-MAX_PDP_POINTS = 20
-MAX_LOADINGS = 20
-MAX_LOADING_WIDTH = 20
-MAX_EXPLAINED = 20
-MAX_CLOUD_POINTS = 200
+MAX_FUNNEL = 6  # 漏斗级数上限
+MAX_ROW_COLUMNS = 12  # 行数归因列数上限
+MAX_COLUMN_NAMES = 60  # 增删列名列表上限
+MAX_DTYPE_BEFORE = 12  # 类型变更前记录上限
+MAX_CELL_COLUMNS = 12  # 单元格变更列数上限
+MAX_SAMPLES = 3  # 单列变更样例数上限
+MAX_FIT_COLUMNS = 60  # 拟合明细列数上限
+MAX_BIN_COLUMNS = 8  # 分布直方图列数上限
+MAX_BINS = 40  # 单列分箱数上限
+MAX_MARKS = 4  # 单列参考线数上限
+MAX_OCCUPANCY = 200  # 时间轴占用率点数上限
+MAX_GAPS = 20  # 时间轴缺口记录上限
+MAX_SEGMENTS = 20  # 时间轴区段记录上限
+MAX_ITEMS = 60  # 分项明细条数上限
+MAX_IMPORTANCES = 60  # 特征重要性条数上限
+MAX_RANGES = 60  # 特征训练区间条数上限
+MAX_TREE_NODES = 31  # 代表树节点数上限
+MAX_PDP = 10  # 部分依赖曲线条数上限
+MAX_PDP_POINTS = 20  # 单条部分依赖点数上限
+MAX_LOADINGS = 20  # 载荷矩阵行数上限
+MAX_LOADING_WIDTH = 20  # 载荷矩阵列数上限
+MAX_EXPLAINED = 20  # 解释方差序列长度上限
+MAX_CLOUD_POINTS = 200  # 单张散点图点数上限
 
 
 @dataclass(frozen=True)
 class ReportBlock:
-    """结果面上的一块。跨进程回传，故全是纯数据。"""
+    """单个结果报告块的数据结构。"""
 
     kind: BlockKind
     zone: Zone
-    #: 空串 = 节点级，不属于任何一个输出端口
+    #: 所属输出端口名，空串表示节点级报告块
     port: str
     title: str
-    #: 0 标量 / 1 小数组 / 2 大数组，超预算时按它与 zone 一起决定谁先丢
+    #: 载荷降档等级
     tier: int
     payload: dict[str, Any]
 
 
 @dataclass(frozen=True)
 class BlockAt:
-    """一块摆在哪儿。八个构造函数共用这一包，好把形参压在上限内。"""
+    """报告块的展示位置与元数据。"""
 
     zone: Zone
     title: str
     port: str = ""
     tier: int = TIER_SCALAR
-    #: 图区的块必填：True=主体图（最后才丢）、False=辅图；None=不是图区的块
-    #: ⚠ 缺省不许是 True——降档梯子第 2 档只丢辅图，漏标的辅图会挤掉真正的主体图
-    #: （§4.6），而漏标在运行期是静默的，只有契约用例逐个算子问得出来
+    #: 图区主体图标识
     is_primary: bool | None = None
 
 
 @dataclass(frozen=True)
 class RowCounts:
-    """行数账：进来多少、出去多少、丢了多少、其中空行多少。"""
+    """算子执行前后的行数统计。"""
 
     before: int
     after: int
     dropped: int = 0
     dropped_blank: int = 0
-    #: 用户配的那个比例；None = 这个算子没有比例参数
+    #: 配置的目标比例
     ratio_configured: float | None = None
-    #: 实际达成的比例。⚠ 与配的那个分开：两者差得远时用户才有得追
+    #: 实际执行比例
     ratio_actual: float | None = None
 
 
 @dataclass(frozen=True)
 class ColumnChange:
-    """列的去向：多出来的是谁造的、少掉的是谁删的。"""
+    """算子执行前后的列变更摘要。"""
 
     added: Sequence[str] = ()
     removed: Sequence[str] = ()
-    #: 最终输出列数，包含这一步新增的列
+    #: 输出总列数
     kept: int = 0
-    #: 换过类型的列原本是什么类型
+    #: 变更前的列类型记录
     dtype_before: Sequence[Item] = ()
     reason: str = ""
 
 
 @dataclass(frozen=True)
 class CellChange:
-    """一列上默默改过的那些格。"""
+    """单列单元格修改统计与样例。"""
 
     key: str
     changed: int
     low: float | None = None
     high: float | None = None
-    #: 改之前的原值样例，给用户核对用
+    #: 修改前的原始值样例
     samples: Sequence[float | str | None] = ()
 
 
 @dataclass(frozen=True)
 class ColumnBins:
-    """一列的分布：桶高、轴的两端、几条参考线、以及落在轴外的那一撮。"""
+    """单列分箱分布及参考线描述。"""
 
     key: str
     bins: Sequence[float] = ()
-    #: 每根柱各自叫什么，与 `bins` 同序等长；空 = 这几根柱是一条分布上的桶，
-    #: 没有各自的名字。⚠ 带了名字就不是分布：界面据此把它们画成互不相交的几段，
-    #: 而不是一条轴上的相邻两桶
+    #: 柱状条目名称列表
     labels: Sequence[str] = ()
-    #: 逐桶里被这一步丢掉的行数，与 `bins` 同序等长。⚠ 必须由后端逐桶数：前端
-    #: 拿参考线的哪一侧去推的话，判据是 `>` 还是 `<` 它根本不知道
+    #: 各分箱被丢弃的行数
     dropped: Sequence[float] = ()
-    #: 同均值同方差的正态参考曲线 `{mean, sd}`；None = 这张图不比对正态
+    #: 正态参考曲线参数
     curve: Item | None = None
-    #: 这条轴的两端。⚠ 桶高自己说不出它横跨哪一段，缺了这两个数，界面既画不出
-    #: 刻度也放不下参考线——只有一排不知道量的是什么的柱子
+    #: 坐标轴下界
     low: float | None = None
     high: float | None = None
-    #: 每条线是 `{at, label, intent}`
+    #: 参考线标记列表
     marks: Sequence[Item] = ()
-    #: `{label, count}`；None = 没有落在轴外的
+    #: 轴外样本统计
     off_axis: Item | None = None
 
 
 @dataclass(frozen=True)
 class TimeAxis:
-    """时间轴被怎么动了。"""
+    """时间轴覆盖范围与占用缺口摘要。"""
 
     bucket_ms: int | None = None
     tz_offset_minutes: int = 0
-    #: 实际起止，RFC3339 UTC。⚠ 不是请求的起止：触顶时两者差得很远
+    #: 实际覆盖起止时刻（UTC RFC3339）
     actual_since: str | None = None
     actual_until: str | None = None
-    #: 降采样之后的占用率序列
+    #: 时间桶占用率序列
     occupancy: Sequence[float] = ()
-    #: 缺口与区段各是 `{since, until, …}`
+    #: 缺口与区段明细列表
     gaps: Sequence[Item] = ()
     segments: Sequence[Item] = ()
 
 
 @dataclass(frozen=True)
 class Scale:
-    """一组按项的数是什么口径。界面据它决定要不要按阈值染色。"""
+    """分项指标的度量口径。"""
 
     label: str = ""
     unit: str = ""
-    #: 空串 = 没有公认的好坏线，一律灰
+    #: 评分区间类型标识
     score_kind: str = ""
     baseline: float | None = None
 
 
 @dataclass(frozen=True)
 class Pdp:
-    """一个特征的部分依赖曲线，点是 `[x, y]`。"""
+    """单个特征的部分依赖曲线数据。"""
 
     key: str
     points: Sequence[Sequence[float]] = ()
@@ -202,15 +184,11 @@ class Pdp:
 
 @dataclass(frozen=True)
 class Cloud:
-    """一张散点图：一串 `[x, y]` 点，加上两根轴各叫什么。
-
-    ⚠ 画法跟着 `mode` 走而不是跟着标题走：`pairs` 两轴同尺并自带理想对角线，
-    `residual` 自带一条零线——认标题的话，改一个字整张图的参照物就没了。
-    """
+    """散点图数据与坐标轴标签。"""
 
     key: str
     name: str
-    #: `pairs` = 真值对预测；`residual` = 残差对预测
+    #: 散点图模式标识
     mode: str
     x_label: str
     y_label: str
@@ -219,15 +197,15 @@ class Cloud:
 
 @dataclass(frozen=True)
 class ModelStructure:
-    """模型内部长什么样。六样各自可缺。"""
+    """模型内部结构摘要数据。"""
 
     importances: Sequence[Item] = ()
-    #: 每个特征的训练区间 `{key, low, high}`
+    #: 各特征训练取值区间
     ranges: Sequence[Item] = ()
-    #: 限深代表树 `{depth, nodes}`；深度在造树那一侧限死
+    #: 限深代表树结构
     tree: Item | None = None
     pdp: Sequence[Pdp] = ()
-    #: 逐点摆开的散点图，一张一个 `Cloud`
+    #: 散点图集合
     clouds: Sequence[Cloud] = ()
     loadings: Sequence[Sequence[float]] = ()
     explained: Sequence[float] = ()
@@ -240,12 +218,7 @@ def rows_block(
     funnel: Sequence[Item] = (),
     by_column: Sequence[Item] = (),
 ) -> ReportBlock:
-    """行数变了多少、谁的锅。
-
-    ⚠ `funnel_total` 记的是**截断前**的级数：条数正好等于上限时，光看明细分不出
-    「一共就这么多级」与「后面还有几级没带出来」，而界面上那两句话说的不是一回事。
-    Args: at, counts, funnel（逐级漏斗）, by_column（按列归因）。
-    """
+    """构造行数变更统计报告块。Args: at, counts, funnel, by_column。"""
     payload: dict[str, Any] = {
         "before": counts.before,
         "after": counts.after,
@@ -261,10 +234,7 @@ def rows_block(
 
 
 def columns_block(at: BlockAt, change: ColumnChange) -> ReportBlock:
-    """列去哪了 / 多出来的是谁造的。
-
-    Args: at, change。
-    """
+    """构造列变更统计报告块。Args: at, change。"""
     payload: dict[str, Any] = {
         "added": list(change.added[:MAX_COLUMN_NAMES]),
         "added_total": len(change.added),
@@ -279,10 +249,7 @@ def columns_block(at: BlockAt, change: ColumnChange) -> ReportBlock:
 
 
 def cells_block(at: BlockAt, by_column: Sequence[CellChange]) -> ReportBlock:
-    """默默改了多少个数。
-
-    Args: at, by_column。
-    """
+    """构造单元格修改统计报告块。Args: at, by_column。"""
     payload: dict[str, Any] = {
         "by_column": [
             {
@@ -306,10 +273,8 @@ def fits_block(
     total_rows: int,
     by_column: Sequence[Item] = (),
 ) -> ReportBlock:
-    """学到了什么、能不能核对。
+    """构造拟合参数摘要报告块。
 
-    ⚠ 训练行数与总行数分开记：带拟合的算子只在将来会进训练集的行上学统计量，
-    两个数不一样才是对的。
     Args: at, method, train_rows, total_rows, by_column。
     """
     payload: dict[str, Any] = {
@@ -322,10 +287,7 @@ def fits_block(
 
 
 def bins_block(at: BlockAt, by_column: Sequence[ColumnBins]) -> ReportBlock:
-    """这条线画在哪、分布长什么样。
-
-    Args: at, by_column。
-    """
+    """构造分布分箱报告块。Args: at, by_column。"""
     payload: dict[str, Any] = {
         "by_column": [
             {
@@ -346,10 +308,7 @@ def bins_block(at: BlockAt, by_column: Sequence[ColumnBins]) -> ReportBlock:
 
 
 def axis_block(at: BlockAt, axis: TimeAxis) -> ReportBlock:
-    """时间轴被怎么动了。
-
-    Args: at, axis。
-    """
+    """构造时间轴变更与占用报告块。Args: at, axis。"""
     payload: dict[str, Any] = {
         "bucket_ms": axis.bucket_ms,
         "tz_offset_minutes": axis.tz_offset_minutes,
@@ -365,12 +324,7 @@ def axis_block(at: BlockAt, axis: TimeAxis) -> ReportBlock:
 def breakdown_block(
     at: BlockAt, scale: Scale, items: Sequence[Item]
 ) -> ReportBlock:
-    """按项的一组数。
-
-    ⚠ 列名当指标键塞进扁平的 `metrics` 字典是**键空间冲突**：某列恰好叫 `mape`
-    时，无量纲的数会被印上百分号。按项的数一律走这里。
-    Args: at, scale, items。
-    """
+    """构造分项数值明细报告块。Args: at, scale, items。"""
     payload: dict[str, Any] = {
         "label": scale.label,
         "unit": scale.unit,
@@ -382,10 +336,7 @@ def breakdown_block(
 
 
 def structure_block(at: BlockAt, structure: ModelStructure) -> ReportBlock:
-    """模型内部长什么样。
-
-    Args: at, structure。
-    """
+    """构造模型内部结构报告块。Args: at, structure。"""
     payload: dict[str, Any] = {
         "importances": _items(structure.importances, MAX_IMPORTANCES),
         "ranges": _items(structure.ranges, MAX_RANGES),
@@ -417,15 +368,7 @@ def structure_block(at: BlockAt, structure: ModelStructure) -> ReportBlock:
 def annotated(
     block: ReportBlock, level: NoteLevel, texts: Sequence[str]
 ) -> ReportBlock:
-    """给一块挂上几句同一档的话；一句都没有时原样返回。
-
-    ⚠ 两档合在**同一个** `notes` 键里、逐句带 `level`，不各起一个键：分成两个键
-    时「哪一句必须整条摆出来」这条区分只活在写了第二个键的那两个模块里，其余模块
-    的告警会被一起收进小问号（§11 的 R-24）。
-    ⚠ 挂在块上而不是笼统摆在屏顶：说的是哪一块的事就摆在哪一块的位置（§2-P5）。
-    界面按 `level` 分档摆，故同一档内才有先后，两档之间的先后不作数。
-    Args: block, level, texts。
-    """
+    """为报告块附加指定级别的说明文本。Args: block, level, texts。"""
     kept = [{"level": level, "text": text} for text in texts if text]
     if not kept:
         return block
@@ -436,6 +379,7 @@ def annotated(
 def _block(
     kind: BlockKind, at: BlockAt, payload: dict[str, Any]
 ) -> ReportBlock:
+    """组装基础报告块对象。Args: kind, at, payload。"""
     marked = (
         payload
         if at.is_primary is None
@@ -452,36 +396,22 @@ def _block(
 
 
 def _items(items: Sequence[Item], limit: int) -> list[dict[str, Any]]:
-    """把一串明细截到上限，并各自拷成普通字典。
-
-    Args: items, limit。
-    """
+    """截断明细序列并复制为字典列表。Args: items, limit。"""
     return [dict(item) for item in items[:limit]]
 
 
 def _points(points: Sequence[Sequence[float]], limit: int) -> list[list[float]]:
-    """图上的点截到上限。
-
-    Args: points, limit。
-    """
+    """截断坐标点序列并复制为列表。Args: points, limit。"""
     return [list(point) for point in points[:limit]]
 
 
 def _mapping(item: Item | None) -> dict[str, Any] | None:
-    """可缺的一小包拷成普通字典。
-
-    Args: item。
-    """
+    """将可选映射复制为普通字典。Args: item。"""
     return None if item is None else dict(item)
 
 
 def _tree(tree: Item | None) -> dict[str, Any] | None:
-    """代表树的节点数截到上限。
-
-    ⚠ 深度在**造树那一侧**限死：这里只截节点数，截深度会留下一棵解释不通的
-    半截树（父节点指着已经不在的孩子）。
-    Args: tree。
-    """
+    """将代表树节点列表截断至上限。Args: tree。"""
     if tree is None:
         return None
     kept = dict(tree)

@@ -14,6 +14,7 @@ const props = defineProps<{
 const emit = defineEmits<{ select: [string] }>()
 const root = ref<HTMLElement | null>(null)
 const collapsed = ref(false)
+/** 展开列表并将当前选中的动画条目滚入可视区域。 */
 async function reveal(): Promise<void> {
   collapsed.value = false
   query.value = ''
@@ -28,6 +29,11 @@ watch(() => props.selected, reveal, { flush: 'post' })
 onMounted(reveal)
 defineExpose({ reveal })
 const query = ref('')
+/**
+ * 生成动画条目的配置状态标签。
+ * @param clip 模型动画条目
+ * @param mode 当前动画的控制方式
+ */
 function statusOf(
   clip: ModelAnimationEntry | undefined,
   mode: string | undefined,

@@ -23,42 +23,75 @@ from platform_server.apps.report.services.collect_source import (
 
 
 class _FakeSnapshots:
+    """内存态点位快照读取器桩。"""
+
     def __init__(self, data: Mapping[str, PointReading]) -> None:
+        """保存初始点位读数映射。
+
+        Args: data。
+        """
         self._data = dict(data)
 
     async def read(self, node_keys: Sequence[str]) -> dict[str, PointReading]:
+        """按节点键读取匹配的快照读数。
+
+        Args: node_keys。
+        """
         return {key: self._data[key] for key in node_keys if key in self._data}
 
     async def ping(self) -> bool:
+        """返回快照源健康状态。"""
         return True
 
     async def close(self) -> None:
-        return None
+        """关闭快照读取器桩。"""
+        return None  # noqa: RET501
 
 
 class _FakeOnlineStates:
+    """内存态采集源在线状态查询桩。"""
+
     def __init__(self, online: set[uuid.UUID]) -> None:
+        """记录在线采集源标识集合。
+
+        Args: online。
+        """
         self._online = frozenset(online)
 
     async def online_ids(
         self, source_ids: Sequence[uuid.UUID]
     ) -> frozenset[uuid.UUID]:
+        """筛选传入列表中处于在线状态的采集源标识。
+
+        Args: source_ids。
+        """
         return self._online & frozenset(source_ids)
 
 
 class _FakeHistoryReader:
+    """记录查询语句的归档历史读取器桩。"""
+
     def __init__(self, rows: list[dict[str, object]]) -> None:
+        """保存待返回的归档结果行。
+
+        Args: rows。
+        """
         self._rows = rows
         self.captured: list[tuple[str, dict[str, object]]] = []
 
     async def fetch_all(
         self, sql: str, params: Mapping[str, object]
     ) -> list[dict[str, object]]:
+        """记录查询参数并返回预设历史行。
+
+        Args: sql, params。
+        """
         self.captured.append((sql, dict(params)))
         return self._rows
 
 
 def test_collect_source_schema_validation() -> None:
+    """验证采集来源配置的模式校验与字段编码去重约束。"""
     source = ReportCollectSource(
         code="chiller_live",
         name="冷机实时",
@@ -83,6 +116,7 @@ def test_collect_source_schema_validation() -> None:
 
 @pytest.mark.asyncio
 async def test_fetch_collect_sources_live_marks_offline_stale() -> None:
+    """验证实时采集源离线时结果被标记为陈旧并保留快照值。"""
     sid = uuid.uuid4()
     nk1 = f"{sid}:temp"
     nk2 = f"{sid}:flag"
@@ -144,6 +178,7 @@ async def test_fetch_collect_sources_live_marks_offline_stale() -> None:
 async def test_fetch_collect_sources_archive_builds_bucket_sql_and_rows() -> (
     None
 ):
+    """验证归档采集源按分桶生成查询并正确映射返回行。"""
     sid = uuid.uuid4()
     nk = f"{sid}:power"
     specs = {
@@ -201,6 +236,7 @@ async def test_fetch_collect_sources_archive_builds_bucket_sql_and_rows() -> (
 
 
 def test_archive_sql_covers_raw_and_month_delta() -> None:
+    """验证原始归档查询与月度差值聚合 SQL 的关键子句。"""
     sid = uuid.uuid4()
     since = datetime(2026, 11, 1, tzinfo=UTC)
     until = datetime(2026, 12, 1, tzinfo=UTC)

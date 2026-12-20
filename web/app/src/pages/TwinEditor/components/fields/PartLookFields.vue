@@ -1,11 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 部件的常态外观：透明度、常态色、染色浓度与自发光。
- *
- * ⚠ 常态色留空 = 保留模型自带的材质，不是「染成黑色」。浓度与自发光只在
- * **有色**时才起作用——常态留空、只配状态染色，是「平时原色、异常才变色」的配法。
- * ⚠ 这里配的透明度**会**在编辑视口里生效（与显隐的距离规则不同）：调它就是为了
- * 当场看到里面的设备，等到运行态才生效等于没法配。
+ * @fileoverview 部件常态外观配置组件，支持不透明度、常态色、染色浓度与自发光调整。
  */
 import { DEFAULT_PART_LOOK, type TwinPartLook } from '@dt/twin-config'
 import { DtColorInput, DtSlider } from '@dt/ui'
@@ -15,7 +10,7 @@ const props = defineProps<{ modelValue: TwinPartLook }>()
 
 const emit = defineEmits<{ 'update:modelValue': [TwinPartLook] }>()
 
-/** 常用的几个语义色，省得每次去翻 token 名。 */
+// 常用语义色板
 const SWATCHES = [
   '--accent-primary',
   '--state-success',
@@ -23,19 +18,20 @@ const SWATCHES = [
   '--state-danger',
 ] as const
 
-const UNIT_RANGE = { min: 0, max: 1, step: 0.05 }
-const GLOW_RANGE = { min: 0, max: 3, step: 0.1 }
+const UNIT_RANGE = { min: 0, max: 1, step: 0.05 } // 归一化系数范围
+const GLOW_RANGE = { min: 0, max: 3, step: 0.1 } // 自发光强度范围
 
 const hasColor = computed(() => props.modelValue.color !== '')
 
+/**
+ * 更新部件常态外观配置的局部字段。
+ * @param patch 需要合并的外观配置字段
+ */
 function write(patch: Partial<TwinPartLook>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
-/**
- * 清掉常态色，回到模型原色。
- * ⚠ 浓度与自发光一并复位：留着一个 0 浓度的旧值，下次配色时会「配了色却看不出来」。
- */
+/** 清除常态色并复位染色浓度与自发光。 */
 function clearColor(): void {
   write({
     color: '',

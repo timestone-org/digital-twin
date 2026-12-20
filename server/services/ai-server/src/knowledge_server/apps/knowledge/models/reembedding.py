@@ -1,4 +1,4 @@
-"""整库重嵌任务及其持久审计。"""
+"""定义整库重嵌任务及其持久审计记录的数据模型。"""
 
 import uuid
 from datetime import datetime
@@ -25,7 +25,7 @@ from lib.db import UuidPrimaryKeyMixin
 
 
 class ReembeddingJob(UuidPrimaryKeyMixin, Base):
-    """一份可恢复、可取消的重嵌工作。"""
+    """表示可恢复、可取消的整库重嵌任务记录。"""
 
     __tablename__ = "kb_reembeddings"
 
@@ -96,7 +96,7 @@ class ReembeddingJob(UuidPrimaryKeyMixin, Base):
 
 
 class ReembeddingAudit(UuidPrimaryKeyMixin, Base):
-    """操作历史保留当时的资源身份。"""
+    """表示整库重嵌任务的关键操作审计记录。"""
 
     __tablename__ = "kb_reembedding_audits"
 

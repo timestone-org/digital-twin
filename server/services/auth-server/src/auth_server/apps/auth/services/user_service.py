@@ -1,4 +1,4 @@
-"""用户管理面。每个写路径**最先**跑授权不变式（guards），再动数据。"""
+"""提供用户的查询、创建、更新、启停、删除与密码重置管理能力。"""
 
 import uuid
 from collections.abc import Callable
@@ -38,7 +38,7 @@ from lib.errors import Conflict, NotFound
 from lib.utils.ids import uuid7
 from lib.web import Page, PageParams
 
-TARGET_TYPE = "user"
+TARGET_TYPE = "user"  # 审计目标类型
 SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 
@@ -49,7 +49,7 @@ async def list_users(
     page: PageParams,
     sort: str | None,
 ) -> Page[UserListItemOut]:
-    """用户列表。角色随查询预加载，直权条数一次 GROUP BY 补齐，都不走逐行查询。
+    """分页查询用户列表及其直权数量。
 
     Args: session, filters, page, sort。
     """
@@ -82,7 +82,7 @@ async def list_users(
 
 
 async def get_user(session: AsyncSession, user_id: uuid.UUID) -> UserDetailOut:
-    """用户详情。不存在与无权看见都返回 404。
+    """查询指定用户详情。
 
     Args: session, user_id。
     """
@@ -96,7 +96,7 @@ async def create_user_with_sessions(
     payload: UserCreateIn,
     hasher: BoundedHasher,
 ) -> UserDetailOut:
-    """离线散列初始密码后再开短事务加锁建号，避免 argon2 占用连接池。
+    """在独立会话中创建用户并完成密码散列。
 
     Args: sessions, operation, payload, hasher。
     """
@@ -117,7 +117,7 @@ async def create_user(
     payload: UserCreateIn,
     hasher: BoundedHasher,
 ) -> UserDetailOut:
-    """建号。目标角色的权限集不得超过操作者。
+    """创建用户并校验目标角色权限未超出操作者。
 
     Args: session, operation, payload, hasher。
     """
@@ -137,6 +137,10 @@ async def _persist_created_user(
     payload: UserCreateIn,
     hashed_password: str,
 ) -> UserDetailOut:
+    """校验授权后持久化新建用户并记录审计。
+
+    Args: session, operation, payload, hashed_password。
+    """
     operator = await lock_operator_for_write(
         session, operation.operator.user.id, USER_MANAGE, USER_GRANT
     )
@@ -171,7 +175,7 @@ async def update_user(
     user_id: uuid.UUID,
     payload: UserUpdateIn,
 ) -> UserDetailOut:
-    """改他人资料。
+    """更新指定用户的基础资料。
 
     Args: session, operation, user_id, payload。
     """
@@ -197,7 +201,7 @@ async def delete_user(
     *,
     user_id: uuid.UUID,
 ) -> None:
-    """删号。不可对自己、不可对权限更高者、不可删掉最后一个全权账号。
+    """删除符合安全约束的目标用户。
 
     Args: session, operation, user_id。
     """
@@ -234,7 +238,7 @@ async def set_active(
     user_id: uuid.UUID,
     is_active: bool,
 ) -> UserDetailOut:
-    """启用或停用账号。停用同样受「最后一个全权账号」保护。
+    """启用或停用指定用户账号。
 
     Args: session, operation, user_id, is_active。
     """
@@ -279,7 +283,7 @@ async def reset_password_with_sessions(
     payload: ResetPasswordIn,
     hasher: BoundedHasher,
 ) -> None:
-    """离线散列新密码后再开短事务加锁重置，避免 argon2 占用连接池。
+    """在独立会话中重置指定用户密码。
 
     Args: sessions, operation, user_id, payload, hasher。
     """
@@ -301,7 +305,7 @@ async def reset_password(
     payload: ResetPasswordIn,
     hasher: BoundedHasher,
 ) -> None:
-    """管理员重置他人密码。⚠ 不加「目标不高于自身」就等于可以接管全权账号。
+    """由管理员重置目标用户密码。
 
     Args: session, operation, user_id, payload, hasher。
     """
@@ -321,6 +325,10 @@ async def _persist_password_reset(
     user_id: uuid.UUID,
     hashed_password: str,
 ) -> None:
+    """校验授权后更新目标用户密码并记录审计。
+
+    Args: session, operation, user_id, hashed_password。
+    """
     operator = await lock_operator_for_write(
         session, operation.operator.user.id, USER_MANAGE
     )
@@ -340,6 +348,10 @@ async def _persist_password_reset(
 async def _require_identity(
     session: AsyncSession, user_id: uuid.UUID
 ) -> Identity:
+    """按用户 ID 加载身份视图，不存在时报错。
+
+    Args: session, user_id。
+    """
     user = await user_crud.get_with_role(session, user_id)
     if user is None:
         raise NotFound("用户不存在")
@@ -349,6 +361,10 @@ async def _require_identity(
 def _assert_can_touch(
     operation: Operation, target: Identity, *, action: str
 ) -> None:
+    """校验目标账号权限不高于操作者。
+
+    Args: operation, target, action。
+    """
     guards.assert_target_not_higher(
         operator_codes=operation.operator.codes,
         target_codes=target.codes,
@@ -358,6 +374,10 @@ def _assert_can_touch(
 
 
 def _snapshot(user: User) -> dict[str, object]:
+    """生成用户基础字段的审计快照。
+
+    Args: user。
+    """
     return {
         "username": user.username,
         "email": user.email,
@@ -375,6 +395,10 @@ def _audit(
     user: User,
     before: dict[str, object] | None = None,
 ) -> None:
+    """记录用户管理操作的审计日志。
+
+    Args: session, operation, action, user, before。
+    """
     audit.record(
         session,
         audit.Entry(
@@ -389,11 +413,19 @@ def _audit(
 
 
 async def _insert(session: AsyncSession, user: User) -> None:
+    """将新用户实体加入会话并刷新。
+
+    Args: session, user。
+    """
     session.add(user)
     await _flush(session)
 
 
 async def _flush(session: AsyncSession) -> None:
+    """刷新会话并将数据库完整性冲突转换为业务错误。
+
+    Args: session。
+    """
     try:
         await session.flush()
     except IntegrityError as error:
@@ -403,6 +435,10 @@ async def _flush(session: AsyncSession) -> None:
 
 
 def _is_foreign_key_violation(error: IntegrityError) -> bool:
+    """判断完整性错误是否由外键约束违反引起。
+
+    Args: error。
+    """
     orig = error.orig
     if orig is not None:
         code = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)

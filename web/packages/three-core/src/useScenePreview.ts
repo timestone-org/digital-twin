@@ -1,4 +1,4 @@
-/** @fileoverview 配置预览的节点隔离和临时取景。 */
+/** @fileoverview 配置预览状态管理，支持节点隔离与临时取景聚焦。 */
 import type { TwinConfig, TwinFocusView } from '@dt/twin-config'
 import type { Object3D } from 'three'
 import type { NodeIndex } from './nodeIndex'
@@ -8,11 +8,13 @@ import { PreviewIsolation } from './previewIsolation'
 import type { SceneCore } from './sceneCore'
 import type { SceneCamera } from './useSceneCamera'
 
+/** 场景预览目标及上下文描述。 */
 export interface ScenePreviewTarget {
   target: TwinSceneSelection | null
   context: string
 }
 
+/** 场景预览控制器依赖选项。 */
 interface ScenePreviewOptions {
   core: () => SceneCore | null
   config: () => TwinConfig
@@ -24,18 +26,23 @@ interface ScenePreviewOptions {
   camera: SceneCamera
 }
 
-/** 管理配置预览临时状态。 */
+/**
+ * 管理配置预览的节点隔离与临时取景状态。
+ * @param options 场景核心、模型、配置与相机依赖
+ */
 export function useScenePreview(options: ScenePreviewOptions) {
   const isolation = new PreviewIsolation()
   let previewKey = ''
   const target = targetPreviewOf(options)
 
+  /** 清除预览隔离状态并重置目标聚焦键。 */
   function clear(): void {
     isolation.restore()
     previewKey = ''
     target.clear()
   }
 
+  /** 应用当前预览节点隔离并在目标变化时重新取景。 */
   function applyNodes(): void {
     const root = options.root()
     const core = options.core()
@@ -53,6 +60,10 @@ export function useScenePreview(options: ScenePreviewOptions) {
     previewKey = key
   }
 
+  /**
+   * 重置预览状态并按当前隔离目标和视点重新取景。
+   * @param view 可选的目标取景快照
+   */
   function reset(view: TwinFocusView | null | undefined): void {
     options.camera.flight.cancel()
     clear()
@@ -73,7 +84,10 @@ export function useScenePreview(options: ScenePreviewOptions) {
   }
 }
 
-/** 聚焦配置中的覆盖层对象，位置变化时才重新取景。 */
+/**
+ * 创建覆盖层对象预览聚焦控制器。
+ * @param options 场景预览依赖选项
+ */
 function targetPreviewOf(options: ScenePreviewOptions) {
   let key = ''
   return {

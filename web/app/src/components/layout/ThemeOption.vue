@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 换肤面板里的一块主题瓦片：用这套主题自己的底色、面板与强调色
- * 摆一个微缩界面，比一块纯色更能说明「选了它以后整个应用长什么样」。
- */
+/** @fileoverview 主题选择瓦片，展示单个主题的缩略色彩预览与选中状态。 */
 import { computed } from 'vue'
 import type { ThemeDefinition } from '@dt/tokens'
 import { DtIcon } from '@dt/ui'
@@ -11,10 +8,6 @@ const props = defineProps<{ theme: ThemeDefinition; selected: boolean }>()
 
 defineEmits<{ select: [] }>()
 
-/**
- * 预览用的取色。这里颜色是**数据**（画的就是那套主题），故走内联 style；
- * 瓦片自身的外观仍然只用 @dt/tokens 的变量。
- */
 const previewVars = computed<Record<string, string>>(() => {
   const { surface, border, text, accent } = props.theme.tokens
   return {
@@ -88,7 +81,6 @@ const previewVars = computed<Record<string, string>>(() => {
   padding: 6px;
   border-radius: var(--radius-sm);
   background: var(--pv-base);
-  // 描边取该主题自己的边框色：浅色预设的浅底否则会和面板底融在一起
   box-shadow: inset 0 0 0 1px var(--pv-border);
 }
 

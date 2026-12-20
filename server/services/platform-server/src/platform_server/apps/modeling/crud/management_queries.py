@@ -50,6 +50,7 @@ async def list_instances(
     query: InstanceListQuery,
     anchor: ManagementCursor | None,
 ) -> tuple[list[InstanceRecord], int]:
+    """按条件查询实例列表及总数。Args: session, query, anchor。"""
     statement = records_statement()
     if query.q:
         statement = statement.where(
@@ -94,6 +95,7 @@ async def list_instances(
 async def list_runs(
     session: AsyncSession, query: RunListQuery, anchor: ManagementCursor | None
 ) -> tuple[list[ModelingRun], int]:
+    """按条件查询训练记录列表及总数。Args: session, query, anchor。"""
     statement = select(ModelingRun)
     identity = query.instance_id or query.pipeline_id
     if identity is not None:
@@ -130,6 +132,7 @@ async def list_versions(
     query: VersionListQuery,
     anchor: ManagementCursor | None,
 ) -> tuple[list[ModelVersion], int]:
+    """按条件查询版本列表及总数。Args: session, query, anchor。"""
     versions = identities_statement()
     statement = select(versions.c.id, versions.c.created_at, versions.c.version)
     identity = query.instance_id or query.pipeline_id
@@ -179,6 +182,7 @@ async def list_versions(
 async def instance_ids(
     session: AsyncSession, identities: list[uuid.UUID]
 ) -> set[uuid.UUID]:
+    """筛选存在的实例标识集合。Args: session, identities。"""
     return set(
         await session.scalars(
             select(ModelingInstance.id).where(
@@ -191,6 +195,7 @@ async def instance_ids(
 async def pipeline_labels(
     session: AsyncSession, identities: list[uuid.UUID]
 ) -> dict[uuid.UUID, tuple[str, str]]:
+    """批量获取工作流名称与编码。Args: session, identities。"""
     rows = await session.execute(
         select(
             ModelingPipeline.id, ModelingPipeline.name, ModelingPipeline.code
@@ -205,6 +210,10 @@ async def list_version_deployments(
     query: ManagementListQuery,
     anchor: ManagementCursor | None,
 ) -> list[ModelingDeployment]:
+    """查询指定版本关联的部署列表。
+
+    Args: session, identity, query, anchor。
+    """
     row = ModelingDeployment
     statement = select(row).where(
         (row.model_version_id == identity) | (row.rule_version_id == identity)
@@ -224,6 +233,7 @@ async def list_version_deployments(
 async def published_versions(
     session: AsyncSession, runs: list[uuid.UUID]
 ) -> dict[uuid.UUID, uuid.UUID]:
+    """批量查询训练发布的版本标识。Args: session, runs。"""
     versions = identities_statement()
     rows = await session.execute(
         select(versions.c.run_id, versions.c.id).where(
@@ -238,6 +248,7 @@ async def published_versions(
 async def deployment_counts(
     session: AsyncSession, versions: list[uuid.UUID]
 ) -> dict[uuid.UUID, int]:
+    """批量统计各版本的部署数量。Args: session, versions。"""
     identity = func.coalesce(
         ModelingDeployment.model_version_id, ModelingDeployment.rule_version_id
     )
@@ -252,6 +263,7 @@ async def deployment_counts(
 async def api_key_counts(
     session: AsyncSession, deployments: list[uuid.UUID]
 ) -> dict[uuid.UUID, int]:
+    """批量统计各部署的密钥数量。Args: session, deployments。"""
     row = ModelingApiKey
     rows = await session.execute(
         select(row.deployment_id, func.count())
@@ -264,6 +276,7 @@ async def api_key_counts(
 async def _total[RowT: tuple[object, ...]](
     session: AsyncSession, statement: Select[RowT], query: ManagementListQuery
 ) -> int:
+    """按分页模式计算查询总数。Args: session, statement, query。"""
     if query.pagination == "cursor":
         return 0
     return int(
@@ -283,6 +296,10 @@ def _bounded[RowT: tuple[object, ...]](
         SQLColumnExpression[uuid.UUID],
     ],
 ) -> Select[RowT]:
+    """为查询附加游标或页码分页边界。
+
+    Args: statement, query, anchor, order。
+    """
     moment, identity = order
     if anchor is not None:
         statement = statement.where(
@@ -300,6 +317,10 @@ def _time_bounds[RowT: tuple[object, ...]](
     query: HistoryListQuery,
     moment: SQLColumnExpression[datetime],
 ) -> Select[RowT]:
+    """为查询附加创建时间范围过滤。
+
+    Args: statement, query, moment。
+    """
     if query.created_since is not None:
         statement = statement.where(moment >= query.created_since)
     if query.created_until is not None:
@@ -308,11 +329,7 @@ def _time_bounds[RowT: tuple[object, ...]](
 
 
 def _orders_by_number(query: VersionListQuery) -> bool:
-    """页码分页且限定了一个流程时按版本号排；其余按发布先后。
-
-    ⚠ 版本号是每个流程各自的计数：跨流程按它排，新流程的 v1 会沉到最后一页。
-    Args: query。
-    """
+    """判断版本列表是否按版本号排序。Args: query。"""
     return query.pagination != "cursor" and (
         query.instance_id is not None or query.pipeline_id is not None
     )
@@ -323,6 +340,10 @@ async def _version_rows(
     selected: Subquery,
     query: VersionListQuery,
 ) -> list[ModelVersion]:
+    """按已选版本集合加载完整版本对象。
+
+    Args: session, selected, query。
+    """
     order = (
         selected.c.version
         if _orders_by_number(query)
@@ -348,6 +369,7 @@ async def _version_rows(
 async def list_deployments(
     session: AsyncSession, query: DeploymentListQuery
 ) -> tuple[list[tuple[ModelingDeployment, ModelVersion]], int]:
+    """按条件查询部署及关联版本列表。Args: session, query。"""
     statement = _deployment_statement(query)
     page = query.page_params
     total = 0
@@ -376,6 +398,7 @@ def _deployment_statement(
 ) -> Select[
     tuple[ModelingDeployment, ModelingModelVersion, ModelingRuleVersion]
 ]:
+    """构建部署列表过滤查询。Args: query。"""
     row = ModelingDeployment
     effective = func.coalesce(row.model_version_id, row.rule_version_id)
     statement = (
@@ -407,6 +430,7 @@ def _deployment_statement(
 
 
 def _deployment_search(keyword: str) -> ColumnElement[bool]:
+    """构建部署关键词模糊匹配条件。Args: keyword。"""
     workflows = select(ModelingPipeline.id).where(
         ModelingPipeline.name.icontains(keyword, autoescape=True)
         | ModelingPipeline.code.icontains(keyword, autoescape=True)

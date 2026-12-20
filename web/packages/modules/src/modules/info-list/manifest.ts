@@ -1,11 +1,5 @@
 /**
- * @fileoverview info-list —— 信息列表：一块摆 N 行，每行由「前导列 ｜ 最多三段
- * 左右分列的 line ｜ 尾列」声明式编排，外加一条有值才出的扩展指标行。
- * 参考仓那八个各写一遍的列表类模块收敛成本模块的八套预设，见
- * docs/MODULE_INFO_CARD_DESIGN.md。
- *
- * ⚠ 类型 id 是 `info-list` 而不是 `list`：守「零模块类型字面量」的那道闸按已注册
- * 的 type 逐个 grep 源码，`list` 这种常见词会红在一堆与模块毫不相干的属性上。
+ * @fileoverview 信息列表模块清单，定义配置项、校验逻辑、绑定槽位、预览数据与渲染组件入口。
  */
 import { defineModule } from '../../registry'
 import { scrollConfigFields } from '../../shared/scroll'
@@ -41,6 +35,10 @@ import {
 } from './rows'
 import { valueRulesField } from './rules'
 
+/**
+ * 校验信息列表配置项之间的语义一致性。
+ * @param config 节点配置对象
+ */
 function validateInfoListConfig(config: Record<string, unknown>): string[] {
   const issues: string[] = []
   if (config.alarmOn === 'sub' && config.subSource === 'text') {
@@ -114,8 +112,6 @@ export default defineModule({
       help: '每项对应一个绑定行。删除中间项会使后续绑定索引前移，操作后请复核绑定。',
       itemLabelKey: 'label',
       minItems: 1,
-      // ⚠ 出厂给一项：空列表时模块是一块什么都没有的白板，而属性面板上
-      //   「新增一行」不在最显眼的位置，看着像模块坏了
       default: [{ label: '点位 1', unit: '', precision: 1 }],
       span: 'full',
       itemSchema: [
@@ -136,7 +132,6 @@ export default defineModule({
           span: 'half',
           default: '',
           placeholder: '例如：℃ / kWh / m³/h',
-          // ⚠ 不去首尾空格：「° C」这类带空格是用户显式的排版意图
           help: '保留首尾空格，可用于控制单位与读数的间距。',
         },
         {
@@ -190,8 +185,6 @@ export default defineModule({
           group: '读数与量程',
           label: '量程',
           type: 'object',
-          // ⚠ 三个子键刻意都不给 default：留空 = 不画目标标记、不算完成率。
-          //   给 0 会让「没填」与「真的是 0」在算式里再也分不开
           help: '上下限用于本行的量程占比。例如下限 20、上限 80 时，读数 50 对应 50%。目标值用于副读数选源。',
           fields: [
             {
@@ -507,7 +500,6 @@ export default defineModule({
       label: '读数颜色',
       type: 'color',
       group: '标签与读数',
-      // 命中规则的那一行改用规则自己的颜色，这里是没命中时的颜色
       default: 'var(--accent-secondary)',
       span: 'half',
       help: '设置未命中取值规则时的颜色；规则命中后优先使用规则颜色。',
@@ -825,23 +817,14 @@ export default defineModule({
     {
       key: LIST_SLOT_KEY,
       label: '行读数',
-      // ⚠ 只影响 static 常量那一档的输入控件，不过滤可选点位
       dataType: 'number',
       isArray: true,
-      // 行钉在配置里的行上：行数由配置决定，绑一部分行是常态，空出来的行
-      // 不许让其后整体移位（DASHBOARD_DESIGN §4.2）
       isEntityPinned: true,
-      // ⚠ 一个子槽都不给 isRequired：配了 10 行先接 3 个是常态，
-      //   给了会让整块被判 unbound 并盖上状态浮层，逐行四档白画
       arrayFields: [
         { key: 'value', label: '主读数', dataType: 'number' },
         { key: 'aux', label: '副读数 1 / 判据值', dataType: 'number' },
         { key: 'aux2', label: '副读数 2', dataType: 'number' },
         { key: 'aux3', label: '副读数 3', dataType: 'number' },
-        // ⚠ 刻意不声明 enumMap：求值层的 applyEnumMap 会真的把数值换成映射值，
-        //   而本仓契约把 enumMap 定义成「数值 → 中文文案」。声明了会让
-        //   toDeviceStatus 拿到中文并落到 unknown，全屏徽章集体变灰且不报错。
-        //   不声明时数值原样到达，走 shared/status.ts 的数值旁路
         { key: 'status', label: '设备状态', dataType: 'number' },
         { key: 'name', label: '行名', dataType: 'string' },
         { key: 'text', label: '描述', dataType: 'string' },
@@ -852,16 +835,11 @@ export default defineModule({
       ],
     },
   ],
-  // 十行里坏掉一行不该让另外九行一起被浮层盖住，四档由模块自己逐行交代
   ownsStatusDisplay: true,
-  // 点某一行上抛这一行的联动值（配了联动值的行才抛）
   emitsInteractions: true,
-  // 整块可点由宿主接管；行内点击在模板里 `.stop`，否则同一次点击会被兜底再抛一次
   hostClickable: true,
   bindingRowLabels: (config) =>
     listRowLabels(readListItems(config[LIST_ITEMS_KEY])),
-  // ⚠ 行不是用户在绑点面板上随手加的：行号就是行的文档序。不声明行数的话，
-  //   面板会摆出「新增一行」，加出来的那一行永远喂不到任何东西
   bindingRowCounts: (config) =>
     listRowCounts(readListItems(config[LIST_ITEMS_KEY])),
   preview: {

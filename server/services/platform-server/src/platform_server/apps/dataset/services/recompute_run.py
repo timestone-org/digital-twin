@@ -1,10 +1,4 @@
-"""重算任务本体：一个事务算完 → 提交 → 报脏 → 落终态 → 放锁。
-
-与回填同构（docs/DATASET_DESIGN.md §14.10）：跑在受理 POST 的那个进程里，
-单飞锁与回填共用一把，任务态单独一个键。
-⚠ 不拆批提交：`PREV`、今日窗与 `*_ALL` 依赖整段内存上文，拆开提交会改结果。
-故整趟只有「全写」与「全不写」，也因此没有取消。
-"""
+"""提供台账公式列区间重算任务的执行与生命周期管理。"""
 
 import asyncio
 import contextlib
@@ -49,25 +43,22 @@ from platform_server.apps.dataset.services.sessions import Sessions
 
 _logger = get_logger("platform.dataset.compute")
 
-# 任务态键的前缀。⚠ 与回填的前缀不同，而锁与取消标志的键沿用回填那一份
-RECOMPUTE_STATE_PREFIX = "platform:dataset:recompute:"
-# 整趟的预算（秒）。20 万行上限按每行几毫秒算，留足余量
-RECOMPUTE_BUDGET_S = 1800.0
-# 心跳续锁的间隔（秒）：锁的有效期内至少续三次，丢一次心跳不至于丢锁
-RENEW_EVERY_S = LOCK_TTL_S / 3
+RECOMPUTE_STATE_PREFIX = "platform:dataset:recompute:"  # 任务状态键前缀
+RECOMPUTE_BUDGET_S = 1800.0  # 单次重算总时长预算（秒）
+RENEW_EVERY_S = LOCK_TTL_S / 3  # 执行权续期间隔（秒）
 
-STATUS_RUNNING: RecomputeStatus = "running"
-STATUS_DONE: RecomputeStatus = "done"
-STATUS_FAILED: RecomputeStatus = "failed"
+STATUS_RUNNING: RecomputeStatus = "running"  # 运行中状态
+STATUS_DONE: RecomputeStatus = "done"  # 完成状态
+STATUS_FAILED: RecomputeStatus = "failed"  # 失败状态
 
+# 服务关停导致任务中断时的提示
 _STOPPED_MESSAGE = "重算中断（服务正在关停），本次一行都没写入，重发即可"
-# 出错原文进任务态时的截断长度
-_ERROR_LIMIT = 512
+_ERROR_LIMIT = 512  # 错误信息截断长度
 
 
 @dataclass
 class RecomputeJobState:
-    """一次重算任务对外可见的全部状态。"""
+    """重算任务对外可见的状态记录。"""
 
     table_id: str
     table_code: str
@@ -85,14 +76,14 @@ class RecomputeJobState:
     message: str = ""
 
     def to_payload(self) -> dict[str, Any]:
-        """摊成能进 Redis 的 JSON。时刻一律 RFC3339 UTC。"""
+        """将任务状态转换为可序列化的字典。"""
         return {
             key: format_rfc3339(value) if isinstance(value, datetime) else value
             for key, value in asdict(self).items()
         }
 
     def fail(self, error: str, message: str) -> None:
-        """落成失败态。
+        """将任务标记为失败态并记录错误与提示信息。
 
         Args: error, message。
         """
@@ -103,7 +94,7 @@ class RecomputeJobState:
 
 @dataclass(frozen=True)
 class RecomputeContext:
-    """一次重算要用的协作者。⚠ `token` 一个任务一个，是单飞锁的持有者标识。"""
+    """单次重算任务运行所需的协作者集合。"""
 
     sessions: Sessions
     dirty: DatasetDirtyLog
@@ -114,25 +105,19 @@ class RecomputeContext:
 
 @dataclass
 class RecomputeRunner:
-    """后台重算的起跑口，兼这些任务的强引用。
-
-    ⚠ 强引用挂在实例上：事件循环只持有任务的弱引用，丢了引用的任务可能随时
-    消失，而日志里连一条失败都没有。
-    """
+    """负责启动与管理后台重算任务生命周期的执行器。"""
 
     sessions: Sessions
     dirty: DatasetDirtyLog
-    #: `state_prefix` 是重算那一份的读写口；锁与回填共用
     jobs: BackfillJobs
     timezone: tzinfo
-    #: 本副本的身份，拼进单飞锁的持有者标识
     instance: str
     tasks: dict[uuid.UUID, asyncio.Task[None]] = field(
         default_factory=dict[uuid.UUID, "asyncio.Task[None]"]
     )
 
     def context(self, token: str) -> RecomputeContext:
-        """一个任务的协作者。
+        """构造单次重算任务的执行上下文。
 
         Args: token。
         """
@@ -145,7 +130,7 @@ class RecomputeRunner:
         )
 
     def launch(self, state: RecomputeJobState, *, token: str) -> None:
-        """起一个后台重算。POST 立刻返回，进度走 GET。
+        """异步启动指定台账的后台重算任务。
 
         Args: state, token。
         """
@@ -154,7 +139,7 @@ class RecomputeRunner:
     def _track(
         self, state: RecomputeJobState, work: Coroutine[Any, Any, None]
     ) -> None:
-        """把协程起成任务并攥住引用。
+        """启动并跟踪后台重算任务。
 
         Args: state, work。
         """
@@ -166,10 +151,8 @@ class RecomputeRunner:
         task.add_done_callback(lambda _task: self.tasks.pop(table_id, None))
 
     async def drain(self, timeout_s: float) -> None:
-        """等在跑的重算收摊；超时就取消它们并等终态落下。
+        """等待运行中的重算任务收尾或超时取消。
 
-        ⚠ 取消之后还要再等一次：任务在取消里写终态、放锁，两样都要 Redis，而
-        Redis 排在这一步之后才关。
         Args: timeout_s。
         """
         running = [task for task in self.tasks.values() if not task.done()]
@@ -185,7 +168,7 @@ class RecomputeRunner:
 async def run_recompute(
     context: RecomputeContext, state: RecomputeJobState
 ) -> None:
-    """后台重算协程：全程兜底，绝不把异常漏给事件循环。
+    """执行后台重算任务并完成终态记录与资源释放。
 
     Args: context, state。
     """
@@ -214,7 +197,7 @@ async def run_recompute(
 async def _guarded(
     context: RecomputeContext, state: RecomputeJobState
 ) -> RecomputeOutcome:
-    """边算边续锁；续不上就中止重算，事务随之回滚。
+    """在持有有效执行权期间完成重算任务。
 
     Args: context, state。
     """
@@ -239,7 +222,7 @@ async def _guarded(
 
 
 async def _keep_lock(context: RecomputeContext, table_id: uuid.UUID) -> None:
-    """每隔一段 CAS 续一次锁；续不上就抛。
+    """周期性维持指定台账的重算执行权。
 
     Args: context, table_id。
     """
@@ -254,7 +237,7 @@ async def _keep_lock(context: RecomputeContext, table_id: uuid.UUID) -> None:
 async def _recompute_once(
     context: RecomputeContext, state: RecomputeJobState
 ) -> RecomputeOutcome:
-    """在一个事务里算完整段；报脏挂在提交之后。
+    """执行指定台账与时间范围的一次完整重算。
 
     Args: context, state。
     """
@@ -292,7 +275,7 @@ async def _recompute_once(
 def _record_outcome(
     state: RecomputeJobState, outcome: RecomputeOutcome
 ) -> None:
-    """把算完的战果记进任务态。
+    """将重算结果写入任务状态。
 
     Args: state, outcome。
     """
@@ -305,7 +288,7 @@ def _record_outcome(
 
 
 def finish_message(state: RecomputeJobState) -> str:
-    """终态回执。求值出错与触顶都要说出来。
+    """生成重算任务终态提示文本。
 
     Args: state。
     """
@@ -320,7 +303,7 @@ def finish_message(state: RecomputeJobState) -> str:
 async def _finalize(
     context: RecomputeContext, state: RecomputeJobState
 ) -> None:
-    """写终态。⚠ 静默写：为一条写不进去的进度打断收尾，等于连锁都放不掉。
+    """记录任务完成时间并写入终态。
 
     Args: context, state。
     """
@@ -330,7 +313,7 @@ async def _finalize(
 
 
 async def _release(context: RecomputeContext, table_id: uuid.UUID) -> None:
-    """放锁。放不掉只记一条——锁自己会过期。
+    """释放指定台账的重算执行权。
 
     Args: context, table_id。
     """
@@ -346,16 +329,13 @@ async def _release(context: RecomputeContext, table_id: uuid.UUID) -> None:
 
 
 def _error_text(error: Exception) -> str:
-    """落进任务态的那句话。
+    """将异常转换为可对外展示的任务错误描述。
 
-    ⚠ 只有领域异常给原文：别的异常给类名，免得把 SQL 或内网地址抄进一个要
-    展示给最终用户的字段。
     Args: error。
     """
     if isinstance(error, AppError):
         return error.message
     if isinstance(error, FormulaError):
-        # 公式错误的原文本就是写给写公式的人看的
         return f"公式编译不过：{error}"
     if isinstance(error, TimeoutError):
         return f"超过 {RECOMPUTE_BUDGET_S:g} 秒的预算"

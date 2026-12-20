@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 系统运行参数统一配置页：主从分栏切换模块，表格/卡片查看与弹窗编辑。 */
+/** @fileoverview 系统运行参数统一配置页，支持按业务模块浏览、跨模块检索与编辑运行参数。 */
 import { computed, onUnmounted, ref, watch } from 'vue'
 import type { RuntimeParamItem, RuntimeParamSection } from '@dt/contracts'
 import {
@@ -23,12 +23,14 @@ import ModuleSidebar from './components/ModuleSidebar.vue'
 import ParameterDataView from './components/ParameterDataView.vue'
 import RuntimeParamsDialog from './components/RuntimeParamsDialog.vue'
 
+/** 跨模块运行参数检索命中项。 */
 interface GlobalParamHit {
   section: RuntimeParamSection
   groupLabel: string
   item: RuntimeParamItem
 }
 
+// 主从分栏布局配置
 const PANES = [
   { id: 'groups', label: '业务模块', size: 1, minSize: 220 },
   { id: 'params', label: '参数配置', size: 3, minSize: 320 },
@@ -100,6 +102,7 @@ const globalHits = computed<GlobalParamHit[]>(() => {
   return hits
 })
 
+/** 加载尚未检索过的业务模块运行参数。 */
 async function ensureGlobalIndex(): Promise<void> {
   const missing = groups.value.filter(
     (group) => globalCache.value[group.section] === undefined,
@@ -134,6 +137,10 @@ async function ensureGlobalIndex(): Promise<void> {
   )
 }
 
+/**
+ * 跳转到跨模块检索命中的参数项。
+ * @param hit 命中的参数项信息
+ */
 function jumpToHit(hit: GlobalParamHit): void {
   globalQuery.value = ''
   if (active.value?.section === hit.section) {
@@ -145,6 +152,7 @@ function jumpToHit(hit: GlobalParamHit): void {
   section.value = hit.section
 }
 
+/** 加载当前选中业务模块的运行参数。 */
 async function load(): Promise<void> {
   raced.cancel()
   const selected = active.value
@@ -166,11 +174,19 @@ async function load(): Promise<void> {
   })
 }
 
+/**
+ * 打开运行参数编辑弹窗。
+ * @param key 需要聚焦定位的参数键名
+ */
 function edit(key = ''): void {
   focusKey.value = key
   editing.value = true
 }
 
+/**
+ * 处理编辑弹窗开关状态变化，关闭时刷新参数列表。
+ * @param open 弹窗是否打开
+ */
 function onDialogToggle(open: boolean): void {
   editing.value = open
   if (!open) void load()

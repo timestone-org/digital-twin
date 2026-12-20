@@ -72,21 +72,26 @@ from platform_server.apps.modeling.services.pipeline_transfer import (
 )
 from platform_server.settings import Settings
 
-NOW = datetime(2026, 10, 30, 3, tzinfo=UTC)
-OPERATION = "modeling.create_instance"
+NOW = datetime(2026, 10, 30, 3, tzinfo=UTC)  # 固定测试基准时间
+OPERATION = "modeling.create_instance"  # 测试用建模命令操作名
 
 
 class Receipt(BaseModel):
+    """测试命令回执模型。"""
+
     id: uuid.UUID
 
 
 @dataclass
 class CommittedCommands:
+    """管理独立数据库连接上的测试命令夹具。"""
+
     database: Database
     account: uuid.UUID = field(default_factory=uuid.uuid4)
     pipelines: list[uuid.UUID] = field(default_factory=list)
 
     def gate(self, session: AsyncSession) -> DurableModelingGate:
+        """构造绑定指定会话的持久命令闸门。Args: session。"""
         return DurableModelingGate(
             idempotency=IdempotencyStore(
                 cache=InMemoryCache(), namespace="command-transaction-test"
@@ -107,6 +112,7 @@ class CommittedCommands:
         )
 
     async def create(self, session: AsyncSession) -> Receipt:
+        """写入一条测试流水线并返回回执。Args: session。"""
         identity = uuid.uuid4()
         self.pipelines.append(identity)
         session.add(
@@ -125,6 +131,10 @@ class CommittedCommands:
 async def committed_commands(
     settings: Settings, app_context: AppContext
 ) -> AsyncIterator[CommittedCommands]:
+    """创建并在用例结束后清理独立事务命令夹具。
+
+    Args: settings, app_context。
+    """
     del app_context
     database = Database(
         dsn=settings.dsn(), search_path=settings.postgres_schema
@@ -153,10 +163,12 @@ async def committed_commands(
 
 
 async def _must_not_execute() -> Receipt:
+    """断言原命令不会被重复执行。"""
     raise AssertionError("原命令不得重新执行")
 
 
 def _import_payload(fixture: CommittedCommands) -> PipelineImportIn:
+    """构造测试用流水线导入请求体。Args: fixture。"""
     document = PipelineTransferDocument(
         format_version="1.0",
         pipeline=TransferPipeline(
@@ -186,6 +198,10 @@ def _import_payload(fixture: CommittedCommands) -> PipelineImportIn:
 def _import_gate(
     fixture: CommittedCommands, session: AsyncSession, payload: PipelineImportIn
 ) -> DurableModelingGate:
+    """构造导入命令专用的持久命令闸门。
+
+    Args: fixture, session, payload。
+    """
     return replace(
         fixture.gate(session),
         caller=CallerContext(
@@ -206,6 +222,10 @@ def _import_gate(
 async def _import_action(
     fixture: CommittedCommands, session: AsyncSession, payload: PipelineImportIn
 ) -> PipelineOut:
+    """执行导入流水线并记录待清理标识。
+
+    Args: fixture, session, payload。
+    """
     result = await import_pipeline(
         session, payload, Actor(str(fixture.account), "导入测试")
     )
@@ -214,12 +234,14 @@ async def _import_action(
 
 
 async def _must_not_import() -> PipelineOut:
+    """断言导入命令不会被重复执行。"""
     raise AssertionError("导入命令不得重新执行")
 
 
 async def _import_then_interrupt(
     fixture: CommittedCommands, payload: PipelineImportIn
 ) -> None:
+    """执行导入操作后在提交前触发中断。Args: fixture, payload。"""
     async with fixture.database.session() as session:
         await _import_gate(fixture, session, payload).run_once(
             endpoint="modeling.import_pipeline",
@@ -232,6 +254,10 @@ async def _import_then_interrupt(
 async def test_import_success_and_audit_replay_on_a_new_connection(
     committed_commands: CommittedCommands,
 ) -> None:
+    """验证导入成功及操作审计可在新连接上幂等重放。
+
+    Args: committed_commands。
+    """
     fixture = committed_commands
     payload = _import_payload(fixture)
     async with fixture.database.session() as session:
@@ -266,6 +292,10 @@ async def test_import_success_and_audit_replay_on_a_new_connection(
 async def test_import_outer_rollback_preserves_pending_and_never_reexecutes(
     committed_commands: CommittedCommands,
 ) -> None:
+    """验证导入外层回滚后命令处于待核查且不重复执行。
+
+    Args: committed_commands。
+    """
     fixture = committed_commands
     payload = _import_payload(fixture)
     with pytest.raises(RuntimeError, match="提交前中断"):
@@ -302,6 +332,7 @@ async def test_import_outer_rollback_preserves_pending_and_never_reexecutes(
 
 
 async def _write_then_interrupt(fixture: CommittedCommands) -> None:
+    """写入测试记录后在提交前触发中断。Args: fixture。"""
     async with fixture.database.session() as session:
         await fixture.gate(session).run_once(
             endpoint=OPERATION,
@@ -314,6 +345,10 @@ async def _write_then_interrupt(fixture: CommittedCommands) -> None:
 async def test_success_survives_lost_response_and_new_connection(
     committed_commands: CommittedCommands,
 ) -> None:
+    """验证成功提交的命令可在新连接上重放恢复。
+
+    Args: committed_commands。
+    """
     fixture = committed_commands
     async with fixture.database.session() as session:
         first = await fixture.gate(session).run_once(
@@ -333,6 +368,10 @@ async def test_success_survives_lost_response_and_new_connection(
 async def test_outer_rollback_keeps_unknown_command_without_business_write(
     committed_commands: CommittedCommands,
 ) -> None:
+    """验证外层回滚后命令呈未知状态且无业务数据落库。
+
+    Args: committed_commands。
+    """
     fixture = committed_commands
     with pytest.raises(RuntimeError, match="提交前中断"):
         await _write_then_interrupt(fixture)
@@ -365,14 +404,20 @@ async def test_outer_rollback_keeps_unknown_command_without_business_write(
 async def test_concurrent_duplicate_cannot_run_while_original_is_uncommitted(
     committed_commands: CommittedCommands,
 ) -> None:
+    """验证原命令未提交时并发重复请求被阻塞拒绝。
+
+    Args: committed_commands。
+    """
     fixture = committed_commands
     entered = asyncio.Event()
     release = asyncio.Event()
 
     async def original() -> Receipt:
+        """运行并在业务写入后等待放行的原命令。"""
         async with fixture.database.session() as session:
 
             async def held_action() -> Receipt:
+                """执行写入并挂起等待并发校验结束。"""
                 receipt = await fixture.create(session)
                 entered.set()
                 await release.wait()
@@ -407,6 +452,10 @@ async def test_concurrent_duplicate_cannot_run_while_original_is_uncommitted(
 async def test_dependency_failure_leaves_unknown_command_without_business_data(
     committed_commands: CommittedCommands,
 ) -> None:
+    """验证下游依赖失败后命令呈未知状态且无业务写入。
+
+    Args: committed_commands。
+    """
     fixture = committed_commands
     with pytest.raises(DependencyUnavailable):
         await _write_then_fail_dependency(fixture)
@@ -437,6 +486,10 @@ async def test_private_archive_rejects_stale_missing_and_referenced_resources(
     app_client,
     db_session,
 ) -> None:
+    """验证归档操作拒绝过期版本、不存在或被引用的资源。
+
+    Args: app_client, db_session。
+    """
     identity, versions = await seed_versions(app_client, db_session)
     actor = Actor(user_id=str(uuid.uuid4()), name="归档边界测试")
     instant = datetime(2026, 10, 30, tzinfo=UTC)
@@ -487,6 +540,10 @@ async def test_private_switch_rejects_unservable_and_wrong_task_targets(
     app_client,
     db_session,
 ) -> None:
+    """验证部署切换拒绝不可服务或任务不匹配的目标版本。
+
+    Args: app_client, db_session。
+    """
     identity, versions = await seed_versions(app_client, db_session)
     actor = Actor(user_id=str(uuid.uuid4()), name="切换边界测试")
     created = data_of(
@@ -532,6 +589,10 @@ async def test_private_rule_kind_switch_requires_explicit_contract_confirmation(
     app_client,
     db_session,
 ) -> None:
+    """验证切换规则签名变更的目标版本需要显式确认。
+
+    Args: app_client, db_session。
+    """
     identity, _ = await seed_versions(app_client, db_session)
     rules = await seed_rule_versions(db_session, identity)
     actor = Actor(user_id=str(uuid.uuid4()), name="规则契约测试")
@@ -561,9 +622,11 @@ async def test_private_rule_kind_switch_requires_explicit_contract_confirmation(
 
 
 async def _write_then_fail_dependency(fixture: CommittedCommands) -> None:
+    """执行写入后模拟下游依赖不可用异常。Args: fixture。"""
     async with fixture.database.session() as session:
 
         async def fail_after_write() -> Receipt:
+            """写入测试记录后抛出依赖不可用错误。"""
             await fixture.create(session)
             raise DependencyUnavailable("下游暂时不可用")
 

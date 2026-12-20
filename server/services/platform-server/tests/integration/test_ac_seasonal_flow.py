@@ -1,4 +1,4 @@
-"""季节配置经真实抽取、训练、预测到自动下发的整链契约。"""
+"""验证季节性达标策略在抽取、训练、预测与自动下发全链路的契约。"""
 
 import asyncio
 import threading
@@ -48,6 +48,10 @@ async def seasonal_model(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> SeasonalModel:
+    """构建完成多季节抽取与训练的测试模型。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     return await train_seasons(app_client, db_session, worker_sessions)
 
 
@@ -55,6 +59,10 @@ async def test_historical_labels_and_predictions_use_the_event_season(
     app_client: httpx.AsyncClient,
     seasonal_model: SeasonalModel,
 ) -> None:
+    """验证历史开机标签与预测结果按事件所属季节区分。
+
+    Args: app_client, seasonal_model。
+    """
     model = seasonal_model
     events = (
         await app_client.get(
@@ -97,6 +105,10 @@ async def test_historical_labels_and_predictions_use_the_event_season(
 async def _bind(
     client: httpx.AsyncClient, model: SeasonalModel, nodes: FakeNodeWriter
 ) -> None:
+    """为模型绑定并启用测试下发节点。
+
+    Args: client, model, nodes。
+    """
     instance, region, duration = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     nodes.add(instance, region, data_type="string")
     nodes.add(instance, duration, data_type="double")
@@ -121,6 +133,10 @@ async def test_publish_uses_season_and_rejects_changed_configuration(
     ac_source: FakeAcSource,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证下发按季节计算并在策略变更后将模型标为过期且降级输出。
+
+    Args: app_client, seasonal_model, node_writer, ac_source, monkeypatch。
+    """
     model = seasonal_model
     await _bind(app_client, model, node_writer)
     await _assert_seasonal_publishing(app_client, model, ac_source, monkeypatch)
@@ -158,6 +174,10 @@ async def _assert_seasonal_publishing(
     ac_source: FakeAcSource,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """断言冬季与非冬季下发结果符合季节预期差异。
+
+    Args: app_client, model, ac_source, monkeypatch。
+    """
     values = []
     for month in (1, 7):
         at = datetime(2026, month, 5, 1, 5, tzinfo=UTC)
@@ -193,6 +213,10 @@ async def test_changed_policy_blocks_batch_promotion(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证抽取期间策略变更会阻止批次晋升为当前批次。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     from_context = await bound_room(db_session, "季节重算期间")
     unit = await db_session.scalar(
         select(AcUnit).where(AcUnit.room_id == from_context)
@@ -228,7 +252,10 @@ def _wait_for_policy_update(
     ready: asyncio.Event,
     release: threading.Event,
 ) -> None:
-    """等训练输入已提交给执行器，再让策略修改与真实拟合交错。"""
+    """在训练就绪后通知并阻塞等待策略修改完成。
+
+    Args: loop, ready, release。
+    """
     loop.call_soon_threadsafe(ready.set)
     if not release.wait(timeout=30):
         raise RuntimeError("测试未释放训练")
@@ -239,6 +266,10 @@ async def test_training_preserves_previous_artifact_when_policy_changes(
     db_session: AsyncSession,
     seasonal_model: SeasonalModel,
 ) -> None:
+    """验证训练期间策略变更会判失败并保留原有效模型产物。
+
+    Args: app_client, db_session, seasonal_model。
+    """
     model = seasonal_model
     artifact = await db_session.get(AcModelArtifact, model.model_id)
     assert artifact is not None

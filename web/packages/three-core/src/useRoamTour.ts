@@ -1,4 +1,4 @@
-/** @fileoverview 将漫游时间线接入场景生命周期和大屏跨屏续播。 */
+/** @fileoverview 自动漫游时间线与大屏跨屏续播的生命周期接入。 */
 import {
   DASHBOARD_ROAM_KEY,
   buildRoamSegments,
@@ -18,28 +18,34 @@ import {
 
 import { RoamRunner, type RoamTourDeps } from './roamRunner'
 
-/** 宿主要用到的动作与两个状态。 */
+/** 漫游控制器对外状态与操作接口。 */
 export interface RoamTourController {
-  /** 运行态该不该画播放控件。 */
+  /** 运行态是否显示播放控件。 */
   showControls: ComputedRef<boolean>
   playing: Ref<boolean>
   progress: Ref<{ segmentIndex: number; percent: number }>
-  /** 场景内核装配好之后调一次：装监听、按配置决定要不要开播。 */
+  /** 绑定事件监听并按配置启动漫游。 */
   attach: () => void
-  /** 模型装载完成后才领取跨屏续播。 */
+  /** 通知模型装载完成状态以衔接跨屏续播。 */
   setReady: (ready: boolean) => void
-  /** 每帧推进；宿主把帧钟的时长换成毫秒喂进来。 */
+  /** 按帧耗时（毫秒）推进漫游进度。 */
   advance: (deltaMs: number) => void
   toggle: () => void
   next: () => void
   prev: () => void
-  /** 停在当前位姿上；播放键的「暂停」走这里。 */
+  /** 暂停在当前位姿。 */
   pause: () => void
-  /** 用户手动动了镜头：停播并重新计闲置。⚠ 切视点不叫它，闲置计时会照旧到点开播。 */
+  /** 响应用户手动操作镜头并中断当前播放。 */
   interrupt: () => void
 }
 
-/** 绑定场景播放与其所属大屏的续播状态。 */
+/**
+ * 绑定漫游执行器与大屏跨屏续播状态。
+ * @param deps 漫游运行依赖
+ * @param tour 当前漫游配置
+ * @param segments 漫游航段列表
+ * @param hasTour 是否具备可播放航段
+ */
 function useDashboardRoamRunner(
   deps: RoamTourDeps,
   tour: ComputedRef<TwinRoamTour>,
@@ -75,6 +81,10 @@ function useDashboardRoamRunner(
     port?.setPlaying(owner, null)
   })
 
+  /**
+   * 更新模型就绪状态并衔接跨屏续播状态。
+   * @param loaded 模型是否已完成装载
+   */
   function setReady(loaded: boolean): void {
     if (ready.value === loaded) return
     ready.value = loaded
@@ -86,7 +96,10 @@ function useDashboardRoamRunner(
   return { runner, setReady }
 }
 
-/** 装上自动漫游及其状态。 */
+/**
+ * 创建并管理自动漫游控制器。
+ * @param deps 漫游运行依赖
+ */
 export function useRoamTour(deps: RoamTourDeps): RoamTourController {
   const tour = computed(() => deps.config().roamTour)
   const segments = computed(() =>

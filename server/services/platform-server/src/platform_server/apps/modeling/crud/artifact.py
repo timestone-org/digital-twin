@@ -1,4 +1,4 @@
-"""模型版本产物的数据访问。一个版本至多一份，故只有建与查。"""
+"""模型版本产物的数据访问。"""
 
 import uuid
 
@@ -10,15 +10,16 @@ from platform_server.apps.modeling.models import ModelingModelArtifact
 
 
 class ModelArtifactCrud(CrudBase[ModelingModelArtifact]):
-    """`modeling_model_artifacts` 的数据访问。"""
+    """模型版本产物数据访问。"""
 
     def __init__(self) -> None:
+        """初始化模型产物数据访问对象。"""
         super().__init__(ModelingModelArtifact)
 
     async def get_by_version(
         self, session: AsyncSession, version_id: uuid.UUID
     ) -> ModelingModelArtifact | None:
-        """这个版本的产物；通道 A 的版本给 None。
+        """按版本获取模型产物，不存在时返回 None。
 
         Args: session, version_id。
         """

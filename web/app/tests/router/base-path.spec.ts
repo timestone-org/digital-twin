@@ -8,7 +8,9 @@ afterEach(() => {
   vi.resetModules()
 })
 
+/** 验证应用路由统一挂载在 /ai/ 路径前缀下。 */
 describe('页面路径前缀', () => {
+  /** 验证静态路径及带查询参数与锚点的导航均包含 /ai/ 前缀。 */
   it('所有页面及带参数、查询和锚点的导航均生成 /ai/ 地址', async () => {
     vi.stubEnv('BASE_URL', '/ai/')
     const { router } = await import('@/router')

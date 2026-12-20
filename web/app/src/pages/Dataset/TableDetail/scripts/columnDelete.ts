@@ -1,13 +1,4 @@
-/**
- * @fileoverview 删一列的两段式流程。
- *
- * ⚠ 先发一次不带 `force` 的删除，后端说「还有几列的公式引用着它」时再问一次，
- * 确认词从「删除」变成「仍然删除」，而且第二句话要**点名那几列**
- * （docs/DATASET_DESIGN.md §7.5）。刻意不在点删除之前先查一遍「谁引用了它」：
- * 查完到用户点确认之间，公式可能已经改了。
- * ⚠ 两段拆成模块级函数、只收一份 `deps`：塞回 composable 里会让它涨成一个
- * 谁也不敢动的大函数。
- */
+/** @fileoverview 台账列删除的两段式确认与引用冲突提示流程。 */
 
 import type { Ref } from 'vue'
 import type { DatasetColumn } from '@dt/contracts'
@@ -18,23 +9,21 @@ import * as dataset from '@/api/dataset'
 import { BizError } from '@/api/client'
 import { describeError } from '@/composables/useAsyncList'
 
+/** 删除列流程所需的交互与数据依赖。 */
 export interface ColumnDeleteDeps {
   toast: ReturnType<typeof useToast>
   confirm: ReturnType<typeof useConfirm>
   tableId: () => string
-  /** 现有的列，用来把引用者的列标识翻成人看得懂的名字。 */
+  /** 当前列清单，用于映射显示名称。 */
   columns: Ref<DatasetColumn[]>
   reloadColumns: () => Promise<void>
 }
 
-// 后端把引用者摊成 `columns[列标识]` 的字段路径，见 platform-server 的 _dependent_detail
-const DEPENDENT_FIELD = /^columns\[(.+)]$/
+const DEPENDENT_FIELD = /^columns\[(.+)]$/ // 引用列字段路径匹配规则
 
 /**
- * 后端是不是因为「还被公式引用」拒绝的；是的话回引用它的那几列的列标识。
- * ⚠ 按码分支，不按 message：文案会改、会翻译。而**是谁引用了它**只在信封的
- * `details` 里，message 只说得出一个条数。
- * @param caught 抛出来的东西
+ * 从删除冲突异常中提取引用目标列的列标识列表。
+ * @param caught 捕获的异常对象
  */
 export function referencedKeys(caught: unknown): string[] | null {
   if (
@@ -50,10 +39,9 @@ export function referencedKeys(caught: unknown): string[] | null {
 }
 
 /**
- * 列标识 → 「列名称」。查不到就原样用标识：宁可显示一个不好看的名字，
- * 也不能把「有引用者」说成「没有」。
- * @param columns 现有的列
- * @param keys 引用者的列标识
+ * 将列标识列表格式化为展示名称文本。
+ * @param columns 当前列清单
+ * @param keys 引用列标识列表
  */
 function nameThem(
   columns: readonly DatasetColumn[],
@@ -66,10 +54,10 @@ function nameThem(
 }
 
 /**
- * 问一次。`referenced` 非空即第二段确认。
- * @param deps 吐司、确认框与重取
- * @param column 要删的列
- * @param referenced 引用它的那几列的列标识；`null` 即第一段
+ * 弹出列删除确认对话框。
+ * @param deps 删除流程依赖
+ * @param column 待删除的列
+ * @param referenced 引用该列的列标识列表；为空表示初次确认
  */
 function askRemove(
   deps: ColumnDeleteDeps,
@@ -89,12 +77,20 @@ function askRemove(
   })
 }
 
+/**
+ * 列删除成功后提示用户并刷新列清单。
+ * @param deps 删除流程依赖
+ */
 async function afterRemoved(deps: ColumnDeleteDeps): Promise<void> {
   deps.toast.success('列已删除')
   await deps.reloadColumns()
 }
 
-/** 连引用一起删。到这一步用户已经看过具体后果并确认过了。 */
+/**
+ * 强制删除被公式引用的列。
+ * @param deps 删除流程依赖
+ * @param column 待删除的列
+ */
 async function forceRemove(
   deps: ColumnDeleteDeps,
   column: DatasetColumn,
@@ -109,9 +105,9 @@ async function forceRemove(
 }
 
 /**
- * 删一列，必要时升一级再问一次。
- * @param deps 吐司、确认框与重取
- * @param column 要删的列
+ * 执行列删除流程，存在引用冲突时升级为二次确认。
+ * @param deps 删除流程依赖
+ * @param column 待删除的列
  */
 export async function removeColumn(
   deps: ColumnDeleteDeps,

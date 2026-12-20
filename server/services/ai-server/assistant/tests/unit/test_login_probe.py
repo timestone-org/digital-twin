@@ -1,9 +1,4 @@
-"""要登录的那几路此刻登没登录——问 platform 的内部凭据面（ADR-0041）。
-
-守的是降级方向：「还没登录」如实报未连接（界面据此指向模型管理页），
-而「平台此刻不可达」**仍报已连接**——报未连接的话，平台抖一下会让界面说
-「去登录一次」，而那一次登录同样打不通平台。
-"""
+"""验证登录态探测对已登录、未登录与平台暂不可达的判定契约。"""
 
 import datetime as dt
 from typing import Any
@@ -16,6 +11,7 @@ from llmcore import CodexTokenClient
 
 
 def _body() -> dict[str, Any]:
+    """构造有效的令牌租用成功响应体。"""
     later = dt.datetime.now(dt.UTC) + dt.timedelta(minutes=30)
     return {
         "code": 0,
@@ -30,7 +26,16 @@ def _body() -> dict[str, Any]:
 
 
 def _logins(answer: httpx.Response | Exception) -> PlatformLogins:
+    """构造返回固定响应或抛出指定异常的登录态探测客户端。
+
+    Args: answer。
+    """
+
     def handle(_request: httpx.Request) -> httpx.Response:
+        """按预设返回 HTTP 响应或抛出异常。
+
+        Args: _request。
+        """
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -43,6 +48,7 @@ def _logins(answer: httpx.Response | Exception) -> PlatformLogins:
 
 
 async def test_a_lane_that_leases_a_token_reads_as_connected() -> None:
+    """验证能成功租用令牌的路线判定为已连接。"""
     made = await _logins(httpx.Response(200, json=_body())).status("p1")
     assert made.is_connected is True
 
@@ -58,12 +64,15 @@ async def test_a_lane_that_leases_a_token_reads_as_connected() -> None:
 async def test_a_lane_without_a_usable_login_reads_as_not_connected(
     answer: httpx.Response,
 ) -> None:
+    """验证未登录或需要重连的响应判定为未连接。
+
+    Args: answer。
+    """
     made = await _logins(answer).status("p1")
     assert made.is_connected is False
 
 
-async def test_a_platform_blip_does_not_turn_into_go_log_in_again(
-    # 报未连接的话，界面会说「去登录一次」，而那一次登录同样打不通平台
-) -> None:
+async def test_a_platform_blip_does_not_turn_into_go_log_in_again() -> None:
+    """验证平台连接异常时仍判定为已连接。"""
     made = await _logins(httpx.ConnectError("refused")).status("p1")
     assert made.is_connected is True

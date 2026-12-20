@@ -1,8 +1,4 @@
-"""人工修正面。写、撤与按列批量撤销一律 `dataset:override`。
-
-⚠ 与 `dataset:record:write` 分成两个码是按爆炸半径切的：修正值优先于点位聚合
-值，等同于篡改台账（docs/DATASET_DESIGN.md §9）。
-"""
+"""提供台账记录人工修正的写入、单行撤销与按列批量撤销接口。"""
 
 import uuid
 from typing import Annotated
@@ -50,9 +46,8 @@ async def put_overrides(
     locator: LocatorDep,
     writer: WriteDep,
 ) -> ApiResponse[OverrideWriteOut]:
-    """把一行里若干格改成人工判断的值；采集原值一个字都不动。
+    """写入或清除指定台账记录的人工修正值。
 
-    ⚠ 某一格提交为空 = 撤销那一格的修正，回执的 `cleared` 会点名。
     Args: payload, session, locator, writer。
     """
     saved = await record_overrides.write_overrides(
@@ -72,7 +67,7 @@ async def delete_overrides(
     writer: WriteDep,
     payload: OverrideClearIn | None = None,
 ) -> ApiResponse[OverrideWriteOut]:
-    """撤销修正，这些格回落到原值。请求体可以整个不传，等价于整行全撤。
+    """撤销指定台账记录的人工修正值。
 
     Args: session, locator, writer, payload。
     """
@@ -93,7 +88,7 @@ async def clear_overrides(
     session: SessionDep,
     writer: WriteDep,
 ) -> ApiResponse[OverrideBulkClearOut]:
-    """把某几列在一段时间里的修正整体撤掉，并重算受影响的行。
+    """按时间范围与列批量撤销人工修正值。
 
     Args: table_id, payload, session, writer。
     """
@@ -104,9 +99,8 @@ async def clear_overrides(
 
 
 def _written_message(saved: OverrideWriteOut) -> str:
-    """回执文案：改了几格、撤了几格分开说。
+    """生成人工修正写入结果的提示文案。
 
-    ⚠ 合成一句的话，用户撤掉一格却会看到「已修正 1 格」。
     Args: saved。
     """
     written = len(saved.record.overrides or {})
@@ -117,7 +111,7 @@ def _written_message(saved: OverrideWriteOut) -> str:
 
 
 def _cleared_message(count: int) -> str:
-    """撤销回执的文案。
+    """生成单行人工修正撤销结果的提示文案。
 
     Args: count。
     """
@@ -125,7 +119,7 @@ def _cleared_message(count: int) -> str:
 
 
 def _bulk_message(outcome: OverrideBulkClearOut) -> str:
-    """批量撤销回执的文案。触顶要说出来。
+    """生成批量撤销人工修正结果的提示文案。
 
     Args: outcome。
     """

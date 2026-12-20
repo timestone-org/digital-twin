@@ -1,4 +1,4 @@
-"""空调训练消费者调用建模服务的入口，按冻结运行定位训练版本。"""
+"""提供空调工作流训练的源校验、运行发起与冻结参数读取能力。"""
 
 import uuid
 
@@ -41,12 +41,14 @@ from platform_server.apps.modeling.services.run_service import (
 def is_shutdown_training(
     source: HvacStartupSourceConfig | HvacShutdownSourceConfig,
 ) -> bool:
+    """判断训练源配置是否为停机观测源。Args: source。"""
     return isinstance(source, HvacShutdownSourceConfig)
 
 
 def startup_batch(
     source: HvacStartupSourceConfig | HvacShutdownSourceConfig,
 ) -> uuid.UUID | None:
+    """返回开机训练源关联的预计算批次标识。Args: source。"""
     return (
         source.precomputed_batch_id
         if isinstance(source, HvacStartupSourceConfig)
@@ -55,7 +57,7 @@ def startup_batch(
 
 
 def require_workflow_training(permissions: frozenset[str]) -> None:
-    """校验执行并应用工作流的权限。Args: permissions。"""
+    """校验执行并应用空调工作流训练所需权限。Args: permissions。"""
     if (
         not {"ac:view", MODELING_VIEW, MODELING_RUN, MODELING_PUBLISH}
         <= permissions
@@ -68,7 +70,10 @@ def require_workflow_training(permissions: frozenset[str]) -> None:
 async def training_source(
     session: AsyncSession, pipeline_id: uuid.UUID, room_id: uuid.UUID
 ) -> HvacStartupSourceConfig | HvacShutdownSourceConfig:
-    """锁定并校验房间训练源。Args: session, pipeline_id, room_id。"""
+    """锁定工作流并校验其空调训练源配置。
+
+    Args: session, pipeline_id, room_id。
+    """
     pipeline = await pipeline_crud.lock(session, pipeline_id)
     if pipeline is None:
         raise GraphInvalid("所选训练工作流不存在")
@@ -79,6 +84,7 @@ async def training_source(
 def _source(
     graph: PipelineGraph, room_id: uuid.UUID
 ) -> HvacStartupSourceConfig | HvacShutdownSourceConfig:
+    """从工作流图中提取并校验唯一的空调观测源配置。Args: graph, room_id。"""
     if any(not registry.has(node.operator) for node in graph.nodes):
         raise GraphInvalid("所选工作流包含未注册的算子")
     sources = [
@@ -120,7 +126,7 @@ def _source(
 
 
 def _event_filter(graph: PipelineGraph) -> StartupFilterConfig | None:
-    """仅追溯回归模型训练路径上的开机筛选。"""
+    """提取回归训练路径上的开机筛选配置。Args: graph。"""
     filters = [n for n in graph.nodes if n.operator == EVENT_FILTER]
     if not filters:
         return None
@@ -141,7 +147,7 @@ def _event_filter(graph: PipelineGraph) -> StartupFilterConfig | None:
 async def frozen_event_filter(
     session: AsyncSession, run_id: uuid.UUID
 ) -> StartupFilterConfig | None:
-    """读取采用版本的冻结图，不跟随之后的编辑或重训。"""
+    """读取指定运行冻结快照中的开机筛选配置。Args: session, run_id。"""
     run = await run_crud.get(session, run_id)
     if run is None:
         raise RunNotPublishable("找不到已采用版本的训练记录")
@@ -151,7 +157,10 @@ async def frozen_event_filter(
 async def frozen_batch(
     session: AsyncSession, run_id: uuid.UUID, room_id: uuid.UUID
 ) -> uuid.UUID | None:
-    """读取原派发冻结的批次。Args: session, run_id, room_id。"""
+    """读取指定运行冻结快照中的预计算批次标识。
+
+    Args: session, run_id, room_id。
+    """
     previous = await run_crud.get(session, run_id)
     if previous is None:
         raise RunNotPublishable("本次派发的工作流运行已不存在")
@@ -168,7 +177,10 @@ async def frozen_batch(
 async def start_hvac_run(
     session: AsyncSession, pipeline_id: uuid.UUID, context: RunContext
 ) -> uuid.UUID:
-    """执行选定图并保留结果帧。Args: session, pipeline_id, context。"""
+    """发起保留全量结果帧的工作流训练运行。
+
+    Args: session, pipeline_id, context。
+    """
     run = await start_run(
         session,
         pipeline_id=pipeline_id,
@@ -181,7 +193,7 @@ async def start_hvac_run(
 async def trained_version_id(
     session: AsyncSession, run_id: uuid.UUID
 ) -> uuid.UUID | None:
-    """查询该次运行的产物，终态失败时返回原因。Args: session, run_id。"""
+    """查询工作流运行生成的模型版本标识。Args: session, run_id。"""
     run = await run_crud.get(session, run_id)
     if run is None or run.status in {"failed", "cancelled"}:
         raise RunNotPublishable(

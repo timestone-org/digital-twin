@@ -1,4 +1,4 @@
-"""来源层：对象键的形状、上传那一路的取件、注册表的分派。"""
+"""验证来源层对象键规则、上传取件与注册表分派行为。"""
 
 import uuid
 from typing import Any
@@ -30,8 +30,8 @@ from lib.objectstore import (
     ObjectStoreUnavailable,
 )
 
-BASE = uuid.UUID("00000000-0000-7000-8000-000000000001")
-DOC = uuid.UUID("00000000-0000-7000-8000-000000000002")
+BASE = uuid.UUID("00000000-0000-7000-8000-000000000001")  # 示例知识库标识
+DOC = uuid.UUID("00000000-0000-7000-8000-000000000002")  # 示例文档标识
 
 
 @pytest.mark.parametrize(
@@ -41,8 +41,6 @@ DOC = uuid.UUID("00000000-0000-7000-8000-000000000002")
         ("HANDBOOK.DOCX", ".docx"),
         ("没有后缀", ""),
         ("a.tar.gz", ".gz"),
-        # ⚠ 后缀会拼进对象键，而对象键要拼进 URL：放行任意字符等于让
-        # 用户给的文件名决定我们往哪个键写字节
         ("evil.../../etc", ""),
         ("a.exe1234567890123", ""),
         ("a.", ""),
@@ -51,12 +49,12 @@ DOC = uuid.UUID("00000000-0000-7000-8000-000000000002")
 def test_only_a_safe_suffix_makes_it_into_the_key(
     filename: str, expected: str
 ) -> None:
+    """验证仅安全后缀会进入对象键。Args: filename, expected。"""
     assert suffix_of(filename) == expected
 
 
 def test_keys_carry_the_base_and_document() -> None:
-    """⚠ 两者都在键里的话，「这份字节属于哪个库的哪份文档」不必查库就说得清，
-    而删库时按前缀一把清得干净。"""
+    """验证文档对象键包含知识库与文档标识且位于库前缀下。"""
     key = document_key(BASE, DOC, ".md")
     assert str(BASE) in key
     assert str(DOC) in key
@@ -65,26 +63,28 @@ def test_keys_carry_the_base_and_document() -> None:
 
 
 def test_staging_is_outside_the_final_prefix() -> None:
-    """⚠ 没验过的字节不许有一个本站链接：删库按正式前缀清，
-    暂存件在那之外，所以两者不能互相覆盖。"""
+    """验证暂存对象键位于正式库前缀之外。"""
     assert not staging_key(BASE, DOC, ".md").startswith(base_prefix(BASE))
 
 
 def test_docx_preview_lands_under_the_document_private_prefix() -> None:
+    """验证文档预览对象键位于对应文档私有前缀下。"""
     assert preview_key(BASE, DOC) == f"knowledge/{BASE}/{DOC}/preview.pdf"
 
 
 class _Store:
-    """只实现取件那几步的假存储。"""
+    """模拟对象存储读取与元信息查询的替身。"""
 
     def __init__(
         self, content: bytes | None, content_type: str = "text/plain"
     ) -> None:
+        """初始化预置字节与内容类型。Args: content, content_type。"""
         self._content = content
         self._content_type = content_type
         self.error: Exception | None = None
 
     async def stat(self, key: str) -> ObjectStat | None:
+        """返回预置对象元信息或抛出预置异常。Args: key。"""
         if self.error is not None:
             raise self.error
         if self._content is None:
@@ -97,18 +97,19 @@ class _Store:
         )
 
     async def get_bytes(self, key: str) -> bytes:
+        """返回预置对象字节内容。Args: key。"""
         if self._content is None:
             raise ObjectNotFound(key)
         return self._content
 
 
 def _upload(store: _Store) -> UploadSource:
+    """基于存储替身构建上传来源。Args: store。"""
     return UploadSource(store=store)  # pyright: ignore[reportArgumentType]
 
 
 async def test_fetch_names_the_item_after_the_key() -> None:
-    """⚠ 键的最后一段带着净化过的后缀，而后缀是解析器分派的唯一判据。
-    用文档行上的显示名反而不安全：那是用户给的字符串。"""
+    """验证取件结果以对象键尾段命名并保留内容与类型。"""
     body = "# 标题".encode()
     made = await _upload(_Store(body)).fetch({}, f"knowledge/{BASE}/{DOC}.md")
     assert made.filename == f"{DOC}.md"
@@ -117,13 +118,13 @@ async def test_fetch_names_the_item_after_the_key() -> None:
 
 
 async def test_a_missing_object_is_not_retryable() -> None:
-    """⚠ 与「此刻拿不到」分开：混成一档的话，一份原件被人清了之后
-    会被无限重试。"""
+    """验证对象缺失时会抛出不可重试的文件不存在异常。"""
     with pytest.raises(FileNotFoundError):
         await _upload(_Store(None)).fetch({}, "k")
 
 
 async def test_a_flaky_store_is_retryable() -> None:
+    """验证对象存储临时不可用会转换为可重试来源错误。"""
     store = _Store(b"x")
     store.error = ObjectStoreUnavailable("抖了一下")
     with pytest.raises(SourceUnavailable) as caught:
@@ -132,6 +133,7 @@ async def test_a_flaky_store_is_retryable() -> None:
 
 
 async def test_an_unknown_store_error_is_not_retryable() -> None:
+    """验证未知存储错误转为不可重试错误且不泄漏内部细节。"""
     store = _Store(b"x")
     store.error = ObjectStoreError("private-store-details")
     with pytest.raises(AppError) as caught:
@@ -142,14 +144,14 @@ async def test_an_unknown_store_error_is_not_retryable() -> None:
 
 
 async def test_upload_discovers_nothing_on_purpose() -> None:
-    """⚠ 这一路的条目由用户直传推进来，不是我们拉出来的。给它一个诚实的空
-    实现，好过给上传开一条绕过接口的后门。"""
+    """验证上传来源的发现接口固定返回空页与空游标。"""
     page = await _upload(_Store(b"x")).discover({}, None)
     assert page.items == ()
     assert page.cursor is None
 
 
 def test_the_registry_dispatches_by_kind() -> None:
+    """验证来源注册表按类型正确分派实例。"""
     sources = build_sources(
         SourceDeps(store=_Store(b"x"))  # pyright: ignore[reportArgumentType]
     )
@@ -157,6 +159,7 @@ def test_the_registry_dispatches_by_kind() -> None:
 
 
 def test_an_unknown_kind_raises_by_name() -> None:
+    """验证查询未注册来源类型时按名称报错。"""
     sources = build_sources(
         SourceDeps(store=_Store(b"x"))  # pyright: ignore[reportArgumentType]
     )
@@ -165,8 +168,7 @@ def test_an_unknown_kind_raises_by_name() -> None:
 
 
 def test_duplicate_kinds_are_caught_at_assembly() -> None:
-    """⚠ 重名时后注册的那一路会被前一路遮掉，而遮掉的是哪一个从外面
-    完全看不出来。"""
+    """验证重复注册同一来源类型时会报错。"""
     twin: tuple[KnowledgeSource, ...] = (
         _upload(_Store(b"x")),
         _upload(_Store(b"y")),
@@ -176,7 +178,6 @@ def test_duplicate_kinds_are_caught_at_assembly() -> None:
 
 
 def test_upload_declares_an_empty_config_schema() -> None:
-    """留一个空 schema 而不是不实现，是为了让「这一路要配什么」在界面上
-    有一个统一的问法。"""
+    """验证上传来源声明对象型空配置模式。"""
     schema: dict[str, Any] = dict(_upload(_Store(b"x")).config_schema())
     assert schema["type"] == "object"

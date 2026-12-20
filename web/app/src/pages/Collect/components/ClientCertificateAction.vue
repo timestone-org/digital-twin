@@ -21,6 +21,7 @@ onDeactivated(() => {
   open.value = false
 })
 
+/** 打开客户端证书管理弹窗。 */
 function show(): void {
   open.value = true
 }

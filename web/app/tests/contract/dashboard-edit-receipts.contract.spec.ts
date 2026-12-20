@@ -16,6 +16,7 @@ const spec = JSON.parse(readFileSync(file, 'utf8')) as {
     schemas: Record<string, { properties: Record<string, unknown> }>
   }
 }
+/** 验证结构视图与编辑回执模型的公开字段保持稳定。 */
 it.each([
   [
     'DashboardOutline',

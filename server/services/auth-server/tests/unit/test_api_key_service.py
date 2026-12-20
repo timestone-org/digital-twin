@@ -1,9 +1,4 @@
-"""API 密钥的纯逻辑：明文形状、生成、可用性判定。
-
-⚠ 本文件的第一条守的是一个只在部分密钥上复现的坑：密钥体由 `token_urlsafe`
-生成，字母表里含下划线。解析时不限制切分次数，就会有一部分密钥一直认证失败，
-而失败与否取决于随机字节——从现象反推不到原因。
-"""
+"""验证 API 密钥的解析、生成、可用性判定、缓存降级与吊销提交契约。"""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -31,14 +26,16 @@ from lib.cache import CacheLike
 from lib.db import run_after_commit_hooks
 from lib.testing import FrozenClock, InMemoryCache, UnavailableCache
 
-NOW = datetime(2026, 8, 14, 9, 0, tzinfo=UTC)
-TOUCH_INTERVAL_S = 60
-
-# 与种子账号同参，理由见 conftest
-HASHER = PasswordHasher()
+NOW = datetime(2026, 8, 14, 9, 0, tzinfo=UTC)  # 测试基准当前时间
+TOUCH_INTERVAL_S = 60  # 最近使用时间写入节流间隔秒数
+HASHER = PasswordHasher()  # 测试共用口令散列器
 
 
 def build_service(cache: CacheLike, clock: FrozenClock) -> ApiKeyService:
+    """构造用于单元测试的 API 密钥服务实例。
+
+    Args: cache, clock。
+    """
     return ApiKeyService(
         hasher=BoundedHasher(HASHER, max_concurrency=2, name="test"),
         cache=cache,
@@ -49,12 +46,13 @@ def build_service(cache: CacheLike, clock: FrozenClock) -> ApiKeyService:
 
 
 def test_a_secret_containing_underscores_still_parses_whole() -> None:
+    """验证包含下划线的密钥体能够完整解析。"""
     parsed = parse_api_key(f"{KEY_TAG}_abcd1234_head_middle_tail")
     assert parsed == ("abcd1234", "head_middle_tail")
 
 
 def test_minted_keys_round_trip_through_the_parser() -> None:
-    # 随机字节里迟早会出现下划线，逐个断言一批而不是一枚
+    """验证批量生成的密钥明文均可通过解析器无损还原。"""
     for _ in range(64):
         minted = mint_key()
         assert parse_api_key(minted.plaintext) == (
@@ -64,16 +62,19 @@ def test_minted_keys_round_trip_through_the_parser() -> None:
 
 
 def test_minted_keys_are_never_the_same_twice() -> None:
+    """验证连续生成的 API 密钥明文互不重复。"""
     minted = [mint_key().plaintext for _ in range(32)]
     assert len(set(minted)) == len(minted)
 
 
 def test_a_jwt_is_not_mistaken_for_a_key() -> None:
+    """验证 JWT 字符串不会被误判为 API 密钥。"""
     assert not looks_like_api_key("eyJhbGciOiJIUzI1NiJ9.e30.signature")
     assert looks_like_api_key(mint_key().plaintext)
 
 
 def test_malformed_plaintext_is_rejected_rather_than_guessed() -> None:
+    """验证格式非法的密钥明文会被拒绝解析。"""
     assert parse_api_key("dtk_only-two-parts") is None
     assert parse_api_key("other_abcd1234_secret") is None
     assert parse_api_key(f"{KEY_TAG}__secret") is None
@@ -81,11 +82,13 @@ def test_malformed_plaintext_is_rejected_rather_than_guessed() -> None:
 
 
 def test_a_fresh_key_without_an_expiry_stays_usable() -> None:
+    """验证未设置过期时间的新建密钥保持可用。"""
     key = ApiKey(name="k", prefix="p", hashed_secret="h")
     assert key.is_usable(NOW)
 
 
 def test_an_expired_key_is_not_usable() -> None:
+    """验证已过期的密钥判定为不可用。"""
     key = ApiKey(
         name="k",
         prefix="p",
@@ -97,6 +100,7 @@ def test_an_expired_key_is_not_usable() -> None:
 
 
 def test_a_revoked_key_is_not_usable_even_before_its_expiry() -> None:
+    """验证已吊销的密钥在过期前也判定为不可用。"""
     key = ApiKey(
         name="k",
         prefix="p",
@@ -119,26 +123,26 @@ def minted_row() -> tuple[ApiKey, str]:
 
 
 async def test_the_second_check_of_the_same_key_skips_the_hash() -> None:
+    """验证同一密钥的重复校验命中缓存后跳过散列验证。"""
     cache = InMemoryCache()
     service = build_service(cache, FrozenClock(NOW))
     row, plaintext = minted_row()
     _, secret = parse_api_key(plaintext) or ("", "")
 
     await service._assert_secret(row, secret=secret, raw=plaintext)
-    assert cache.store  # 首次校验把结果记了下来
-    # 换掉散列：命中缓存的那条路根本不该再碰它
+    assert cache.store
     row.hashed_secret = "$argon2id$不是一个能用的散列"
     await service._assert_secret(row, secret=secret, raw=plaintext)
 
 
 async def test_a_wrong_secret_never_reaches_the_cached_verdict() -> None:
+    """验证伪造的密钥体不会误命中已有缓存结果。"""
     cache = InMemoryCache()
     service = build_service(cache, FrozenClock(NOW))
     row, plaintext = minted_row()
     _, secret = parse_api_key(plaintext) or ("", "")
     await service._assert_secret(row, secret=secret, raw=plaintext)
 
-    # 缓存按「明文摘要」比对，伪造的明文摘要不同，只能落到 argon2 上
     with pytest.raises(TokenInvalid):
         await service._assert_secret(row, secret="forged", raw="dtk_x_forged")
 
@@ -146,28 +150,26 @@ async def test_a_wrong_secret_never_reaches_the_cached_verdict() -> None:
 async def test_an_unreachable_cache_degrades_to_hashing_not_to_refusing() -> (
     None
 ):
-    # ⚠ 这一层是性能件。让它 fail-closed 等于 Redis 一抖，第三方系统就全线
-    # 写不进值——而那正是这枚密钥要保障的链路
+    """验证缓存不可用时密钥校验仍正常回退并拒绝错误密钥。"""
     service = build_service(UnavailableCache(), FrozenClock(NOW))
     row, plaintext = minted_row()
     _, secret = parse_api_key(plaintext) or ("", "")
 
     await service._assert_secret(row, secret=secret, raw=plaintext)
 
-    # 缓存挂了不等于放行：错的密钥体照样被 argon2 拦下
     with pytest.raises(TokenInvalid):
         await service._assert_secret(row, secret="forged", raw=plaintext)
 
 
 async def test_an_unreachable_cache_does_not_fail_a_revocation() -> None:
-    # 吊销靠的是 revoked_at 那一列，清缓存只是顺手；让它抛就等于事务回滚，
-    # 表现为「点了吊销、报错、密钥还活着」
+    """验证缓存不可用时清理密钥缓存不会抛出异常。"""
     service = build_service(UnavailableCache(), FrozenClock(NOW))
     cleared = await service._forget(uuid.uuid4())
     assert cleared is None
 
 
 def test_the_used_at_stamp_is_throttled_to_one_write_per_window() -> None:
+    """验证密钥最近使用时间戳在节流窗口内仅更新一次。"""
     clock = FrozenClock(NOW)
     service = build_service(InMemoryCache(), clock)
     row = ApiKey(name="k", prefix="p", hashed_secret="h")
@@ -187,10 +189,18 @@ class _RecordingHasher:
     """记录 verify 调用时的口令、目标散列与会话占用状态。"""
 
     def __init__(self, *, open_sessions: list[int] | None = None) -> None:
+        """初始化记录散列器。
+
+        Args: open_sessions。
+        """
         self.calls: list[tuple[str, str, int]] = []
         self._open_sessions = open_sessions
 
     async def verify(self, raw: str, hashed: str) -> bool:
+        """记录校验参数并返回不匹配结果。
+
+        Args: raw, hashed。
+        """
         held = self._open_sessions[0] if self._open_sessions else 0
         self.calls.append((raw, hashed, held))
         return False
@@ -200,21 +210,30 @@ class _HookableSession:
     """支持 after_commit 钩子记录的最小假会话。"""
 
     def __init__(self) -> None:
+        """初始化假会话的上下文与新增对象集合。"""
         self.info: dict[str, object] = {}
         self.added: list[object] = []
 
     def add(self, item: object) -> None:
+        """记录待写入的对象。
+
+        Args: item。
+        """
         self.added.append(item)
 
     async def flush(self) -> None:
-        return None
+        """模拟异步刷新操作。"""
+        return None  # noqa: RET501
 
 
 @pytest.mark.parametrize("state", ["missing", "revoked", "expired"])
 async def test_missing_or_inactive_prefix_runs_decoy_hash_in_both_paths(
     monkeypatch: pytest.MonkeyPatch, state: str
 ) -> None:
-    """未知、已吊销或已过期前缀均须执行替代散列校验，避免时序侧信道。"""
+    """验证未知、已吊销或已过期前缀在两条校验路径上均执行替代校验。
+
+    Args: monkeypatch, state。
+    """
     open_sessions = [0]
     recorder = _RecordingHasher(open_sessions=open_sessions)
     service = ApiKeyService(
@@ -249,6 +268,7 @@ async def test_missing_or_inactive_prefix_runs_decoy_hash_in_both_paths(
     async def fake_get_by_prefix(
         session: AsyncSession, prefix: str
     ) -> ApiKey | None:
+        """返回预置的密钥行。Args: session, prefix。"""
         del session, prefix
         return row
 
@@ -256,6 +276,7 @@ async def test_missing_or_inactive_prefix_runs_decoy_hash_in_both_paths(
 
     @asynccontextmanager
     async def sessions() -> AsyncIterator[AsyncSession]:
+        """提供假会话并跟踪活跃会话计数。"""
         open_sessions[0] += 1
         try:
             yield cast("AsyncSession", _HookableSession())
@@ -278,7 +299,7 @@ async def test_missing_or_inactive_prefix_runs_decoy_hash_in_both_paths(
 async def test_revoke_defers_cache_delete_until_after_commit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """吊销不得在未提交数据库事务内执行 Redis DELETE，须延后到提交钩子。"""
+    """验证吊销在事务提交后再清理缓存。Args: monkeypatch。"""
     cache = InMemoryCache()
     service = build_service(cache, FrozenClock(NOW))
     key_id = uuid.uuid4()
@@ -324,12 +345,14 @@ async def test_revoke_defers_cache_delete_until_after_commit(
     async def fake_get(
         session: AsyncSession, entity_id: uuid.UUID
     ) -> ApiKey | None:
+        """返回预置的目标密钥行。Args: session, entity_id。"""
         del session, entity_id
         return row
 
     async def fake_load_owner(
         session: AsyncSession, target_id: uuid.UUID
     ) -> Identity | None:
+        """返回预置的密钥所有者身份。Args: session, target_id。"""
         del session, target_id
         return owner
 
@@ -345,8 +368,6 @@ async def test_revoke_defers_cache_delete_until_after_commit(
         session, Operation(operator=operator), key_id=key_id
     )
     assert result.revoked_at == NOW
-    # 事务尚未提交，缓存条目不得提前删除
     assert await cache.get_json(cache_key) == "cached-digest"
-    # 提交后执行钩子才清理缓存
     await run_after_commit_hooks(session)
     assert await cache.get_json(cache_key) is None

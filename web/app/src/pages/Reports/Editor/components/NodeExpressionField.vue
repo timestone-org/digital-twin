@@ -43,6 +43,7 @@ const templates = computed(() => {
       ]
 })
 
+/** 将指标占位符或片段追加到当前表达式。 @param text 待追加文本 */
 function append(text: string): void {
   const current = props.modelValue
   emit(

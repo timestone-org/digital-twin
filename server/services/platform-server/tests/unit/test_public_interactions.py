@@ -1,9 +1,4 @@
-"""公开面的联动规则改写。
-
-⚠ 守两件事：内部大屏 id 一个字都不出门（ADR-0014），以及**跳不到的规则整条
-不下发**——留着规则，源控件仍摆出可点击外观、点下去什么也不发生，正是本仓
-一路在躲的那种「点了没反应」（DASHBOARD_NAV_DESIGN §4）。
-"""
+"""公开联动规则改写契约测试：仅下发可达跳转并剔除内部标识。"""
 
 import json
 import uuid
@@ -14,12 +9,16 @@ from platform_server.apps.dashboard.services.public_interactions import (
     public_chrome,
 )
 
-TARGET = uuid.UUID("0198f0c0-0000-7000-8000-0000000000c2")
-OTHER = uuid.UUID("0198f0c0-0000-7000-8000-0000000000c3")
-TOKENS = {TARGET: "tok-target"}
+TARGET = uuid.UUID("0198f0c0-0000-7000-8000-0000000000c2")  # 目标大屏标识
+OTHER = uuid.UUID("0198f0c0-0000-7000-8000-0000000000c3")  # 不可达大屏标识
+TOKENS = {TARGET: "tok-target"}  # 可达目标令牌映射
 
 
 def _rule(action: dict[str, Any], rule_id: str = "r-1") -> dict[str, Any]:
+    """构造单条联动规则。
+
+    Args: action, rule_id。
+    """
     return {
         "id": rule_id,
         "source": {"nodeId": "n-1", "event": "click"},
@@ -28,33 +27,39 @@ def _rule(action: dict[str, Any], rule_id: str = "r-1") -> dict[str, Any]:
 
 
 def _chrome(*rules: dict[str, Any]) -> dict[str, Any]:
+    """构造携带联动规则的 chrome 字典。
+
+    Args: rules。
+    """
     return {"card": {"radius": 8}, "interactions": list(rules)}
 
 
 def test_a_navigate_target_becomes_the_targets_token() -> None:
+    """验证跳转目标标识被改写为对应令牌并保留源信息。"""
     chrome = _chrome(_rule({"type": "navigate", "target": str(TARGET)}))
 
     rules = public_chrome(chrome, tokens=TOKENS)["interactions"]
 
     assert rules[0]["action"]["target"] == "tok-target"
-    # 规则的其余部分原样：源控件与事件名是渲染要用的
     assert rules[0]["source"] == {"nodeId": "n-1", "event": "click"}
 
 
 def test_an_unpublished_target_takes_the_whole_rule_away() -> None:
+    """验证未发布跳转目标会导致整条规则被移除。"""
     chrome = _chrome(_rule({"type": "navigate", "target": str(OTHER)}))
 
     assert "interactions" not in public_chrome(chrome, tokens=TOKENS)
 
 
 def test_an_empty_target_takes_the_rule_away_too() -> None:
-    # 空串是「还没挑目标」，在公开面上与「跳不到」是同一件事
+    """验证空跳转目标会导致整条规则被移除。"""
     chrome = _chrome(_rule({"type": "navigate", "target": ""}))
 
     assert "interactions" not in public_chrome(chrome, tokens=TOKENS)
 
 
 def test_value_routes_keep_only_the_reachable_ones() -> None:
+    """验证按值跳转仅保留可达路由项并改写为令牌。"""
     chrome = _chrome(
         _rule(
             {
@@ -75,6 +80,7 @@ def test_value_routes_keep_only_the_reachable_ones() -> None:
 
 
 def test_value_routes_with_nothing_reachable_take_the_rule_away() -> None:
+    """验证无可达路由项的按值跳转规则会被整体移除。"""
     chrome = _chrome(
         _rule(
             {
@@ -88,8 +94,7 @@ def test_value_routes_with_nothing_reachable_take_the_rule_away() -> None:
 
 
 def test_in_screen_actions_pass_through_untouched() -> None:
-    # ⚠ 显隐/互斥/弹窗都在本屏内改易失态，与公开态无关。丢掉它们会让公开页
-    # 与登录态的联动行为悄悄不一致
+    """验证本屏内交互动作在公开改写后原样保留。"""
     chrome = _chrome(
         _rule({"type": "show", "targets": ["n-2"]}, rule_id="r-show"),
         _rule({"type": "openModal", "target": "n-3"}, rule_id="r-modal"),
@@ -101,7 +106,7 @@ def test_in_screen_actions_pass_through_untouched() -> None:
 
 
 def test_a_rule_without_an_action_is_left_alone() -> None:
-    # JSONB 是无类型的：认不出的形状原样透传，由前端那条解析丢弃
+    """验证缺少动作字段的规则被原样透传。"""
     chrome = _chrome({"id": "r-broken", "source": {"nodeId": "n-1"}})
 
     rules = public_chrome(chrome, tokens={})["interactions"]
@@ -110,16 +115,19 @@ def test_a_rule_without_an_action_is_left_alone() -> None:
 
 
 def test_a_malformed_interactions_bag_is_simply_dropped() -> None:
+    """验证非列表形状的联动集合会被丢弃。"""
     assert public_chrome({"interactions": "坏形状"}, tokens={}) == {}
 
 
 def test_the_rest_of_the_chrome_bag_is_untouched() -> None:
+    """验证联动字段以外的 chrome 属性保持不变。"""
     chrome = {"card": {"radius": 8}, "editor": {"grid": 8}}
 
     assert public_chrome(chrome, tokens={}) == chrome
 
 
 def test_no_internal_identifier_survives_the_rewrite() -> None:
+    """验证改写输出中不再包含任何内部大屏标识。"""
     chrome = _chrome(
         _rule({"type": "navigate", "target": str(TARGET)}, rule_id="r-1"),
         _rule({"type": "navigate", "target": str(OTHER)}, rule_id="r-2"),
@@ -132,6 +140,7 @@ def test_no_internal_identifier_survives_the_rewrite() -> None:
 
 
 def test_the_targets_are_collected_for_the_lookup() -> None:
+    """验证跳转目标收集覆盖直接跳转与按值路由。"""
     chrome = _chrome(
         _rule({"type": "navigate", "target": str(TARGET)}, rule_id="r-1"),
         _rule(
@@ -148,7 +157,7 @@ def test_the_targets_are_collected_for_the_lookup() -> None:
 
 
 def test_a_handle_that_is_not_an_identifier_is_ignored() -> None:
-    # 脏规则不该让整段改写失败
+    """验证非 UUID 格式的跳转目标会被安全忽略。"""
     chrome = _chrome(_rule({"type": "navigate", "target": "不是 uuid"}))
 
     assert navigate_target_ids(chrome) == set()

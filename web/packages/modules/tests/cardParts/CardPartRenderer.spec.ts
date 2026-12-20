@@ -1,9 +1,5 @@
 /**
- * @fileoverview 契约：部件装配点的三条失败边界。
- *
- * **守的是「加了部件但没反应」这一类静默故障**：档没登记、chunk 没加载出来、
- * 部件自己渲染抛错——三条都必须画出占位并说清是哪一种，且**只影响这一个部件**，
- * 不牵连同格的其它部件。
+ * @fileoverview 验证卡片部件渲染器在未登记、加载失败与渲染异常时的占位降级与切换恢复行为。
  */
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -17,6 +13,7 @@ import {
 } from '../../src/cardParts/registry'
 import type { CardCellView, CardPartMeta } from '../../src/cardParts/types'
 
+// 示例卡片单元格视图数据
 const CELL: CardCellView = {
   label: '出口温度',
   color: '',
@@ -32,12 +29,13 @@ const CELL: CardCellView = {
   },
 }
 
+// 示例卡片部件元信息
 const META: CardPartMeta = {
   slots: { value: { state: 'ok' } },
   hasSlots: true,
 }
 
-/** 一个把收到的 props 原样吐出来的部件，用来验三件套确实喂对了。 */
+/** 原样输出传入配置的测试探针部件。 */
 const Probe = defineComponent({
   props: {
     part: { type: Object, required: true },
@@ -48,6 +46,11 @@ const Probe = defineComponent({
     h('i', { 'data-test': 'probe' }, JSON.stringify(props.part)),
 })
 
+/**
+ * 注册指定类型与加载器的测试卡片部件。
+ * @param kind 部件类型标识
+ * @param component 异步组件加载函数
+ */
 function register(
   kind: string,
   component: () => Promise<{ default: unknown }>,
@@ -66,6 +69,11 @@ function register(
   )
 }
 
+/**
+ * 挂载指定类型与行配置的卡片部件渲染器。
+ * @param kind 部件类型标识
+ * @param row 部件行配置覆盖项
+ */
 function mountPart(kind: string, row: Record<string, unknown> = {}) {
   return mount(CardPartRenderer, {
     props: { kind, row: { kind, ...row }, cell: CELL, meta: META },
@@ -74,7 +82,9 @@ function mountPart(kind: string, row: Record<string, unknown> = {}) {
 
 afterEach(__resetCardParts)
 
+/** 正常渲染路径下的属性传递契约。 */
 describe('画得出来的时候', () => {
+  /** 验证渲染器向部件透传三项核心属性并移除配置前缀。 */
   it('三件套喂给部件，且配置已去前缀', async () => {
     register('meter', () => Promise.resolve({ default: Probe }))
     const wrapper = mountPart('meter', { 'meter-color': '#f00', 'x-y': 1 })
@@ -84,8 +94,9 @@ describe('画得出来的时候', () => {
   })
 })
 
+/** 未登记、加载失败与渲染抛错时的降级占位契约。 */
 describe('三条失败边界', () => {
-  // ⚠ 静默留白就是「我加了部件但没反应」
+  /** 验证部件类型未登记时渲染包含类型名的占位提示。 */
   it('档没登记时画占位并说是哪一档', async () => {
     const wrapper = mountPart('meter')
     await flushPromises()
@@ -94,6 +105,7 @@ describe('三条失败边界', () => {
     expect(wrapper.find('[data-test="probe"]').exists()).toBe(false)
   })
 
+  /** 验证异步模块加载失败时渲染可区分的失败占位。 */
   it('chunk 加载失败时画占位，且与「没这档」分得开', async () => {
     register('meter', () => Promise.reject(new Error('boom')))
     const wrapper = mountPart('meter')
@@ -104,6 +116,7 @@ describe('三条失败边界', () => {
     expect(wrapper.text()).toContain('没加载出来')
   })
 
+  /** 验证部件自身渲染抛出异常时就地降级为错误占位。 */
   it('部件自己渲染抛错时就地拦下，画占位', async () => {
     const Boom = defineComponent({
       setup: () => () => {
@@ -118,7 +131,7 @@ describe('三条失败边界', () => {
     expect(wrapper.text()).toContain('渲染失败')
   })
 
-  // ⚠ 一帧坏数据不该让这一件永远停在占位上：数据好了要自己恢复
+  /** 验证渲染异常后更新为有效数据时能够自动恢复渲染。 */
   it('渲染抛错后换了读数，部件重新画出来', async () => {
     const Picky = defineComponent({
       props: {
@@ -152,11 +165,7 @@ describe('三条失败边界', () => {
     expect(wrapper.find('[data-test="probe"]').text()).toBe('7')
   })
 
-  /**
-   * ⚠ 契约允许 `Promise.resolve({ default: C })`（第三方部件不走 `import()` 时就是它）。
-   * 装配点不自己剥 `default` 的话，Vue 会把整个 `{ default: C }` 当组件，
-   * 表现是这一格**既不渲染也不占位**——一块什么都不说的空白。
-   */
+  /** 验证加载器返回带 default 字段的对象时能够正常解析并渲染部件。 */
   it('加载器回的是 { default } 时也剥得开', async () => {
     register('meter', () => Promise.resolve({ default: Probe }))
     const wrapper = mountPart('meter')
@@ -166,7 +175,9 @@ describe('三条失败边界', () => {
   })
 })
 
+/** 切换部件类型与卸载场景下的状态隔离契约。 */
 describe('换档', () => {
+  /** 验证切换至有效部件类型后清除前一类型的失败占位状态。 */
   it('上一档的失败痕迹不留给下一档', async () => {
     register('good', () => Promise.resolve({ default: Probe }))
     const wrapper = mountPart('bad')
@@ -179,6 +190,7 @@ describe('换档', () => {
     expect(wrapper.find('[data-test="probe"]').exists()).toBe(true)
   })
 
+  /** 验证快速切换后旧部件的迟到加载失败不会覆盖当前有效部件。 */
   it('快速切档后，旧部件异步加载的迟到失败不会覆盖新部件', async () => {
     const rejections: Array<(reason?: unknown) => void> = []
     let attempts = 0
@@ -207,6 +219,7 @@ describe('换档', () => {
     wrapper.unmount()
   })
 
+  /** 验证组件卸载后在途加载失败不会再触发重试请求。 */
   it('卸载后，在途部件加载失败不会继续触发重试', async () => {
     let rejectPending: ((reason?: unknown) => void) | undefined
     let attempts = 0

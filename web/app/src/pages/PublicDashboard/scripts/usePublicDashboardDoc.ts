@@ -1,10 +1,5 @@
 /**
- * @fileoverview 公开大屏的文档加载：按公开令牌匿名取一张屏，带竞态防护。
- *
- * ⚠ 换屏（联动跳转）会在同一个组件实例里换令牌，所以「后发的请求先回」是常态。
- * 竞态防护走 `useRacedFetch`，不手搓——手搓一份就会漏路径，而漏了不报错。
- * ⚠ 重新加载时**不清空已有文档**：清了的话墙上每跳一次先白一下，而这一页是
- * 拿去投到墙上的（`DashboardView` 同口径）。
+ * @fileoverview 公开大屏文档加载状态管理，支持按令牌匿名获取、竞态防护与发布状态复核。
  */
 
 import type { PublicDashboardPayload } from '@dt/contracts'
@@ -18,20 +13,26 @@ import {
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
+/** 附加公开令牌后的大屏发布文档。 */
 type PublishedDocument = PublicDashboardPayload & { publicToken: string }
 
+/** 公开大屏文档加载状态与操作接口。 */
 export interface PublicDashboardDoc {
   dashboard: Ref<PublishedDocument | null>
   loading: Ref<boolean>
   error: Ref<string | null>
-  /** 按令牌加载；被更晚的一次加载顶掉时什么都不写。 */
+  /** 按公开令牌加载文档。 */
   load: (publicToken: string) => Promise<void>
-  /** 复核公开状态，明确撤回时返回 true。 */
+  /** 复核公开大屏是否仍处于发布状态。 */
   recheck: (publicToken: string) => Promise<boolean>
-  /** 卸载时掐掉在途请求。 */
+  /** 取消在途文档请求。 */
   dispose: () => void
 }
 
+/**
+ * 判断异常是否表示公开大屏未发布或已撤回。
+ * @param caught 捕获到的异常对象
+ */
 function isUnpublished(caught: unknown): boolean {
   return (
     caught instanceof BizError &&
@@ -40,7 +41,7 @@ function isUnpublished(caught: unknown): boolean {
   )
 }
 
-/** 装一份公开大屏的加载状态。须在 setup 内调用（只为拿到响应式引用）。 */
+/** 创建公开大屏文档加载状态与控制方法。 */
 export function usePublicDashboardDoc(): PublicDashboardDoc {
   const dashboard = shallowRef<PublishedDocument | null>(null)
   const loading = ref(false)
@@ -48,6 +49,10 @@ export function usePublicDashboardDoc(): PublicDashboardDoc {
   const raced = useRacedFetch()
   let isChecking = false
 
+  /**
+   * 按公开令牌加载大屏文档。
+   * @param publicToken 公开令牌
+   */
   async function load(publicToken: string): Promise<void> {
     if (publicToken === '') return
     isChecking = false
@@ -58,11 +63,7 @@ export function usePublicDashboardDoc(): PublicDashboardDoc {
         dashboard.value = { ...payload, publicToken }
       },
       fail: (caught) => {
-        // 令牌查不到与已撤回是同一个 404，文案不区分——区分等于告诉持链接
-        // 的人「这张屏确实存在过」
         error.value = describeError(caught)
-        // ⚠ 取不到就把画面撤掉：链接被撤回之后还留着上一屏，那就成了
-        // 「看起来在跑、实际已经没人授权看它」
         dashboard.value = null
       },
       settled: () => {
@@ -71,6 +72,10 @@ export function usePublicDashboardDoc(): PublicDashboardDoc {
     })
   }
 
+  /**
+   * 复核公开大屏发布状态并在确认撤回时清空当前文档。
+   * @param publicToken 公开令牌
+   */
   async function recheck(publicToken: string): Promise<boolean> {
     if (publicToken === '' || loading.value || isChecking) return false
     isChecking = true

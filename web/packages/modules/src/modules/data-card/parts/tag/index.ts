@@ -1,7 +1,5 @@
 /**
- * @fileoverview 短标签部件：一段逐件配的静态短文字，如「1#」「A 区」。
- * ⚠ 它**不读槽**：标签是配置不是数据。要跟着点位变的文字用状态徽标部件接 `state` 槽，
- * 别在这里塞第二条取数路。
+ * @fileoverview 短标签部件清单，用于在数据卡片中展示固定静态文本。
  */
 import { defineCardPart } from '../../../../cardParts/define'
 

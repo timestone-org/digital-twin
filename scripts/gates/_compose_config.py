@@ -6,11 +6,12 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+# Compose 变量插值名称与余量匹配规则
 COMPOSE_VARIABLE_NAME = re.compile(r"^([A-Z][A-Z0-9_]*)(.*)$", re.S)
-ANCHOR = re.compile(r"^x-[a-z0-9-]+:\s*&([a-z0-9-]+)\s*$")
-SERVICE = re.compile(r"^  ([a-z0-9-]+):\s*$")
-ENVIRONMENT_KEY = re.compile(r"^([A-Z][A-Z0-9_]*):\s*(.*)$")
-MERGE_ANCHOR = re.compile(r"\*([a-z0-9-]+)")
+ANCHOR = re.compile(r"^x-[a-z0-9-]+:\s*&([a-z0-9-]+)\s*$")  # 顶层 YAML 锚点
+SERVICE = re.compile(r"^  ([a-z0-9-]+):\s*$")  # 服务定义头
+ENVIRONMENT_KEY = re.compile(r"^([A-Z][A-Z0-9_]*):\s*(.*)$")  # 环境变量键
+MERGE_ANCHOR = re.compile(r"\*([a-z0-9-]+)")  # 锚点合并引用
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class Interpolation:
 
 
 def _interpolation_end(text: str, start: int) -> int:
+    """定位从指定起点开始的变量插值结束位置。Args: text, start。"""
     depth = 1
     cursor = start + 2
     while cursor < len(text):
@@ -40,6 +42,7 @@ def _interpolation_end(text: str, start: int) -> int:
 
 
 def _interpolation_spans(text: str) -> Iterator[Interpolation]:
+    """产出文本顶层的未转义变量插值。Args: text。"""
     cursor = 0
     while (start := text.find("${", cursor)) != -1:
         end = _interpolation_end(text, start)
@@ -53,12 +56,14 @@ def _interpolation_spans(text: str) -> Iterator[Interpolation]:
 
 
 def interpolations(text: str) -> Iterator[Interpolation]:
+    """产出文本中全部变量插值（含嵌套回退）。Args: text。"""
     for item in _interpolation_spans(text):
         yield item
         yield from interpolations(item.fallback)
 
 
 def _canonical_fallback(text: str) -> str:
+    """将回退文本中的嵌套插值规范化为语义形态。Args: text。"""
     pieces: list[str] = []
     cursor = 0
     for item in _interpolation_spans(text):
@@ -70,10 +75,7 @@ def _canonical_fallback(text: str) -> str:
 
 
 def fallback_shape(raw: str | None) -> str:
-    """把 `${K:?说明}` 归一成语义形态——提示文案不同不算回退链分叉。
-
-    Args: raw。
-    """
+    """将插值回退表达式归一为语义形态。Args: raw。"""
     if not raw:
         return "直取"
     if raw.startswith(":?"):
@@ -87,6 +89,10 @@ def fallback_shape(raw: str | None) -> str:
 def _mapping_entries(
     lines: list[str], start: int, indent: int
 ) -> dict[str, str]:
+    """读取指定缩进层级下的环境变量与合并指令映射。
+
+    Args: lines, start, indent。
+    """
     entries: dict[str, str] = {}
     for line in lines[start:]:
         if not line.strip() or line.lstrip().startswith("#"):
@@ -108,6 +114,7 @@ def _mapping_entries(
 def _raw_environments(
     text: str,
 ) -> tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]]:
+    """提取 Compose 文本中的顶层锚点与各服务原始环境映射。Args: text。"""
     anchors: dict[str, dict[str, str]] = {}
     environments: dict[str, dict[str, str]] = {}
     lines = text.splitlines()
@@ -129,6 +136,7 @@ def _resolved_environment(
     anchors: dict[str, dict[str, str]],
     visited: frozenset[str] = frozenset(),
 ) -> dict[str, str]:
+    """展开锚点继承并返回最终环境变量映射。Args: entries, anchors, visited。"""
     inherited: dict[str, str] = {}
     names = MERGE_ANCHOR.findall(entries.get("<<", ""))
     for name in reversed(names):
@@ -145,6 +153,7 @@ def _resolved_environment(
 
 
 def compose_environments(text: str) -> dict[str, dict[str, str]]:
+    """解析 Compose 文本并返回各服务展开后的环境变量映射。Args: text。"""
     anchors, environments = _raw_environments(text)
     return {
         service: _resolved_environment(entries, anchors)

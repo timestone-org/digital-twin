@@ -1,9 +1,4 @@
-"""跑算子的进程池，以及它的超时与换池。
-
-⚠ 用子进程是为了**资源隔离**，不是沙箱：不可信代码根本不进来
-（docs/MODELING_DESIGN.md §9.3）。收益是 sklearn / numpy 的内存不在事件循环
-那个进程里累积，且 BLAS 线程不与消费循环抢核——线程池救不了 GIL。
-"""
+"""提供算子计算执行的进程隔离调度与超时回收能力。"""
 
 import asyncio
 from collections.abc import Callable
@@ -30,12 +25,7 @@ class _WorkerSlot:
 
 
 class NodePool:
-    """算子用的进程池，支持多槽并发，超时或子进程故障后仅换掉故障槽。
-
-    ⚠ `ProcessPoolExecutor` 没有公开的「杀掉在跑任务」的口：cancel 只对还没
-    开跑的生效，`shutdown(cancel_futures=True)` 也一样。超时被掐断的算子会
-    继续在子进程里烧 CPU。每个槽持有一份单工池，超时时只杀该槽不连累同池任务。
-    """
+    """管理算子计算执行槽并负责超时或故障槽位的独立回收。"""
 
     def __init__(
         self,
@@ -43,6 +33,7 @@ class NodePool:
         *,
         max_workers: int = 1,
     ) -> None:
+        """初始化算子计算执行池。Args: factory, max_workers。"""
         self._factory = factory or (lambda: ProcessPoolExecutor(max_workers=1))
         self._size = max(1, max_workers)
         self._slots: list[_WorkerSlot] = [
@@ -55,9 +46,8 @@ class NodePool:
     async def run[Result](
         self, job: Callable[[], Result], *, timeout_s: float | None = None
     ) -> Result:
-        """在独立执行槽运行纯计算，回收超时、被取消或发生故障的子进程。
+        """在独立执行槽运行计算任务并在超时或故障时回收槽位。
 
-        ⚠ 时限在拿到槽之后才起算，排队不算这一步超时。
         Args: job, timeout_s。
         """
         slot = await self._available.get()
@@ -75,7 +65,6 @@ class NodePool:
             self._recycle_slot(slot)
             raise
         except OSError as error:
-            # Windows ctypes 可把原生访问冲突作为普通异常送回，进程仍存活。
             if str(error).startswith("exception: access violation "):
                 self._recycle_slot(slot)
                 _logger.warning(
@@ -93,45 +82,39 @@ class NodePool:
         return self._slots[0].executor
 
     def recycle(self) -> None:
-        """杀掉旧池里的全部子进程并换新池。"""
+        """回收并重建全部执行槽。"""
         for slot in self._slots:
             self._recycle_slot(slot)
 
     def shutdown(self) -> None:
-        """进程收摊时释放全部槽。"""
+        """释放全部执行槽资源。"""
         for slot in self._slots:
             self._terminate(slot.executor)
 
     def _recycle_slot(self, slot: _WorkerSlot) -> None:
+        """重建指定执行槽并终止旧执行器。Args: slot。"""
         old = slot.executor
         slot.executor = self._factory()
         self._terminate(old)
 
     @staticmethod
     def _terminate(executor: Executor) -> None:
-        # ⚠ 先拍成列表再遍历：池坏掉时管理线程正在清这本字典，边清边遍历会抛
-        # 「dictionary changed size」，而这一句正跑在异常出口上
+        """终止执行器关联的工作进程并关闭执行器。Args: executor。"""
         for process in list(getattr(executor, "_processes", {}).values()):
             process.kill()
         executor.shutdown(wait=False, cancel_futures=True)
 
 
 class PooledRunner:
-    """把算子交给进程池跑，并给它一个时限。
-
-    ⚠ 掐断的只是**等待**，算子还在子进程里烧：所以超时后必须换槽，否则该槽
-    被僵尸任务占着，下一个节点永远排不上。
-    """
+    """按统一时限提交单个算子计算任务。"""
 
     def __init__(self, pool: NodePool, *, timeout_s: float) -> None:
+        """初始化算子任务运行器。Args: pool, timeout_s。"""
         self._pool = pool
         self._timeout_s = timeout_s
 
     async def run(self, payload: NodePayload) -> NodeResult:
-        """跑一个算子；超时抛 `TimeoutError` 并换槽。
-
-        Args: payload。
-        """
+        """执行单个算子载荷并返回计算结果。Args: payload。"""
         return await self._pool.run(
             partial(run_node_payload, payload), timeout_s=self._timeout_s
         )

@@ -33,16 +33,17 @@ from platform_server.apps.report.services.typography import (
     set_font_size,
 )
 
+# WordprocessingML 命名空间
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-_EMU_PER_PX = 9525
-_DATA_IMAGE = re.compile(
+_EMU_PER_PX = 9525  # 像素到 EMU 换算系数
+_DATA_IMAGE = re.compile(  # 受控 data URI 图片匹配模式
     r"^data:image/(png|jpeg|jpg|gif|webp);base64,([A-Za-z0-9+/=\s]+)$",
     re.IGNORECASE,
 )
 
 
 def content_width_emu(document: WordDocument) -> int:
-    """计算当前文档第一节正文可用宽度（EMU）。Args: document。"""
+    """计算当前文档正文可用宽度（EMU）。Args: document。"""
     section = document.sections[0]
     return max(
         int(Cm(5)),
@@ -53,7 +54,7 @@ def content_width_emu(document: WordDocument) -> int:
 
 
 def resolve_image_bytes(src: str, images: Mapping[str, bytes]) -> bytes | None:
-    """从对象存储或受控 data URI 读取图片字节。Args: src, images。"""
+    """从预取图片或受控数据地址读取并校验图片字节。Args: src, images。"""
     asset_key = extract_asset_key(src)
     if asset_key is not None and asset_key in images:
         return images[asset_key]
@@ -74,6 +75,10 @@ def resolve_image_bytes(src: str, images: Mapping[str, bytes]) -> bytes | None:
 def _target_width_emu(
     payload: bytes, width_attr: object, max_width_emu: int
 ) -> int:
+    """按宽度属性与上限计算目标图片宽度。
+
+    Args: payload, width_attr, max_width_emu。
+    """
     if isinstance(width_attr, (int, float)) and not isinstance(
         width_attr, bool
     ):
@@ -127,7 +132,7 @@ def add_image_paragraph(
 
 
 def add_horizontal_rule(paragraph: Paragraph) -> None:
-    """通过段落底边框写入标准水平分割线。Args: paragraph。"""
+    """在段落中写入水平分割线。Args: paragraph。"""
     paragraph.paragraph_format.space_before = Pt(4)
     paragraph.paragraph_format.space_after = Pt(8)
     append_property(
@@ -141,7 +146,7 @@ def add_horizontal_rule(paragraph: Paragraph) -> None:
 
 
 def style_blockquote(paragraph: Paragraph) -> None:
-    """为引用块段落添加左侧强调线、浅灰底纹与缩进。Args: paragraph。"""
+    """为段落应用引用块样式。Args: paragraph。"""
     paragraph.paragraph_format.left_indent = Cm(0.6)
     paragraph.paragraph_format.space_before = Pt(3)
     paragraph.paragraph_format.space_after = Pt(6)
@@ -163,7 +168,7 @@ def style_blockquote(paragraph: Paragraph) -> None:
 
 
 def write_code_block(paragraph: Paragraph, node: DocumentNode) -> None:
-    """输出保留换行的等宽浅灰代码块，不丢弃代码正文。Args: paragraph, node。"""
+    """向段落写入保留换行的代码块内容。Args: paragraph, node。"""
     text = "".join(
         child.text or "" for child in node.content if child.type == "text"
     ) or (node.text or "")
@@ -198,6 +203,7 @@ def write_code_block(paragraph: Paragraph, node: DocumentNode) -> None:
 
 
 def _apply_run_shading(run: Run, hex_color: str | None) -> None:
+    """为文本片段应用底纹颜色。Args: run, hex_color。"""
     if not hex_color:
         return
     append_property(
@@ -210,6 +216,7 @@ def _apply_run_shading(run: Run, hex_color: str | None) -> None:
 
 
 def _apply_text_style_extras(run: Run, mark: DocumentMark) -> None:
+    """为文本片段应用扩展文字样式。Args: run, mark。"""
     bg = mark.attrs.get("backgroundColor")
     if isinstance(bg, str):
         _apply_run_shading(run, normalize_text_color(bg))
@@ -228,7 +235,7 @@ def _apply_text_style_extras(run: Run, mark: DocumentMark) -> None:
 
 
 def apply_extra_marks(run: Run, mark: DocumentMark) -> None:
-    """应用高亮、行内代码、链接视觉及字间距标记。Args: run, mark。"""
+    """应用高亮、代码、链接与文字扩展标记。Args: run, mark。"""
     if mark.type == "highlight":
         color = mark.attrs.get("color")
         hex_color = (
@@ -247,7 +254,7 @@ def apply_extra_marks(run: Run, mark: DocumentMark) -> None:
 
 
 def inline_special_text(node: DocumentNode) -> str | None:
-    """将 datetime/tag/optionBox 行内节点折算为文本。Args: node。"""
+    """将特殊行内节点转换为显示文本。Args: node。"""
     if node.type == "datetime":
         raw = node.attrs.get("text") or node.attrs.get("date")
         return str(raw) if raw is not None else ""

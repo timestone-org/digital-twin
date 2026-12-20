@@ -1,4 +1,4 @@
-"""文档的出入参。"""
+"""文档相关的请求与响应模型及状态校验。"""
 
 import uuid
 from datetime import datetime
@@ -13,7 +13,7 @@ from knowledge_server.apps.knowledge.models.document import (
 
 
 class UploadTicketIn(BaseModel):
-    """申请直传凭证的入参。"""
+    """申请直传凭证的请求参数。"""
 
     filename: str = Field(min_length=1, max_length=TITLE_MAX_LENGTH)
     content_type: str = Field(default="", max_length=128)
@@ -21,12 +21,7 @@ class UploadTicketIn(BaseModel):
 
 
 class UploadTicketOut(BaseModel):
-    """一张把键、类型与大小都钉死的直传表单。
-
-    ⚠ `fields` 必须**原样按序**写进 multipart 表单，且文件字段排在最后：
-    S3 的 POST 语义是「文件之后的字段一律忽略」，把 key 或签名排到文件后面，
-    存储端读到的是一份缺字段的表单，报出来的是含糊的 403。
-    """
+    """直传表单凭证响应，调用方需按序提交字段并将文件置于末尾。"""
 
     document_id: uuid.UUID
     url: str
@@ -36,14 +31,14 @@ class UploadTicketOut(BaseModel):
 
 
 class RegisterDocumentIn(BaseModel):
-    """确认直传完成、登记成一份文档。"""
+    """确认直传完成并登记文档的请求参数。"""
 
     document_id: uuid.UUID
     filename: str = Field(min_length=1, max_length=TITLE_MAX_LENGTH)
 
 
 class DocumentOut(BaseModel):
-    """一份文档的样子。"""
+    """文档详情响应模型。"""
 
     id: uuid.UUID
     base_id: uuid.UUID
@@ -51,30 +46,16 @@ class DocumentOut(BaseModel):
     title: str
     media_type: str
     byte_size: int
-    # 摄取状态机走到哪了。闭合集合，与数据库 CHECK 同源
-    status: str
-    # 失败原因，一句人话。⚠ 不含表名、SQL、内网地址——它会原样上界面
-    failure_reason: str
+    status: str  # 文档处理状态
+    failure_reason: str  # 面向用户的失败原因说明
     chunk_count: int
-    # 有没有可看可下的原件。⚠ 不让前端拿「有没有 media_type」去推：上传那一路
-    # 登记时把 media_type 留成空串，推出来的结论会是「一份原件都没有」，
-    # 而表现是预览入口整列不出现，且任何一处都不报错
-    has_raw: bool
+    has_raw: bool  # 是否存在可预览或下载的原件
     created_at: datetime
     ready_at: datetime | None
 
 
 def checked_status(given: str) -> str:
-    """认不出的状态当场拒，不当成「不筛」。
-
-    ⚠ 当成不筛的表现是「筛了跟没筛一样」，而用户会以为这个库里所有文档
-    都是这个状态。
-
-    ⚠ 抛的是领域异常而不是裸 `ValueError`：它是 query 参数，不经 pydantic 的
-    请求体校验，裸 `ValueError` 会一路冒到未捕获处理器变成 500。
-
-    Args: given（空串即不筛）。
-    """
+    """校验文档状态取值是否有效，空串表示不筛选。Args: given。"""
     if given and given not in STATUSES:
         raise UnknownDocumentStatus(f"没有叫 {given} 的文档状态")
     return given

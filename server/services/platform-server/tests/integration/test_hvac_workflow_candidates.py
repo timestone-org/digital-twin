@@ -70,6 +70,10 @@ async def _add_stale_versions(session: AsyncSession, pooled: str) -> None:
 async def test_candidates_retain_older_versions_without_individual_lookups(
     app_context: AppContext, sign: SignHeaders
 ) -> None:
+    """验证候选接口保留旧兼容版本并单次批量查询返回冻结指标。
+
+    Args: app_context, sign。
+    """
     author = sign(
         [AC_MANAGE, AC_VIEW, MODELING_PUBLISH, MODELING_VIEW, "modeling:run"]
     )
@@ -81,6 +85,10 @@ async def test_candidates_retain_older_versions_without_individual_lookups(
     def record(
         _conn: object, _cursor: object, statement: str, *_rest: object
     ) -> None:
+        """记录针对模型版本表的查询语句。
+
+        Args: _conn, _cursor, statement, _rest。
+        """
         if "FROM platform.modeling_model_versions" in statement:
             statements.append(statement)
 

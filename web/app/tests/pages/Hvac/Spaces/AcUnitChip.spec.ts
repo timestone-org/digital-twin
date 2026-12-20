@@ -1,4 +1,6 @@
-/** @fileoverview 空间配置空调芯片：可勾选时显式展示复选框，只读时展示设备图标。 */
+/**
+ * @fileoverview 空间配置空调芯片的显示与交互测试。
+ */
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AcUnit } from '@dt/contracts'
@@ -7,6 +9,7 @@ import AcUnitChip from '@/pages/Hvac/Spaces/components/AcUnitChip.vue'
 
 enableAutoUnmount(afterEach)
 
+// 测试用空调机组样例
 const UNIT: AcUnit = {
   id: 'u-1',
   serial: 'AC-01',
@@ -17,7 +20,9 @@ const UNIT: AcUnit = {
   updated_at: '2026-01-01T00:00:00.000Z',
 }
 
+/** 空调芯片组件测试。 */
 describe('AcUnitChip', () => {
+  /** 验证可选状态下展示复选框并触发切换事件。 */
   it('可批量改派时展示显式复选框并在选中态高亮，点击触发 toggle', async () => {
     const wrapper = mount(AcUnitChip, {
       props: { unit: UNIT, isSelected: false, isSelectable: true },
@@ -34,6 +39,7 @@ describe('AcUnitChip', () => {
     expect(wrapper.get('button').attributes('aria-pressed')).toBe('true')
   })
 
+  /** 验证只读状态下隐藏复选框并禁用按钮。 */
   it('只读不可选时不渲染复选框并禁用按钮', () => {
     const wrapper = mount(AcUnitChip, {
       props: { unit: UNIT, isSelected: false, isSelectable: false },

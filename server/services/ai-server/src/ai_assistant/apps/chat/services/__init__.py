@@ -1,4 +1,4 @@
-"""领域服务：技能装配、回合编排、工具分发。"""
+"""会话领域服务导出。"""
 
 from ai_assistant.apps.chat.services.skills import skill_catalog
 

@@ -1,8 +1,11 @@
-/** @fileoverview 从 Vue Router 的浏览器历史读取当前页的站内来路。 */
+/** @fileoverview 读取当前路由对应的上一条站内页面路径。 */
 import { computed } from 'vue'
 import type { Router } from 'vue-router'
 
-/** 随路由更新读取上一条历史，直达页面时返回 null。 */
+/**
+ * 返回当前路由的上一条有效站内路径；直达页面时为空。
+ * @param router 路由实例
+ */
 export function usePreviousPage(router: Router) {
   return computed(() => {
     const current = router?.currentRoute?.value.fullPath

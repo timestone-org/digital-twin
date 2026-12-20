@@ -1,4 +1,4 @@
-"""大屏管理面：元数据、加载与自检。节点树的写入见 node/binding/layout。"""
+"""提供大屏元数据的查询、增删改与完整性自检服务。"""
 
 import uuid
 
@@ -57,7 +57,7 @@ async def list_dashboards(
     page: PageParams,
     sort: str | None,
 ) -> Page[DashboardSummaryOut]:
-    """大屏列表。不带节点树——列表页拉整棵树是纯浪费。
+    """分页查询大屏摘要列表。
 
     Args: session, project_id, keyword, page, sort。
     """
@@ -91,7 +91,7 @@ async def list_dashboards(
 async def get_dashboard(
     session: AsyncSession, dashboard_id: uuid.UUID
 ) -> DashboardOut:
-    """加载一张大屏，运行时与编辑器共用同一份。
+    """加载指定大屏的完整数据与节点树。
 
     Args: session, dashboard_id。
     """
@@ -102,7 +102,7 @@ async def get_dashboard(
 async def create_dashboard(
     session: AsyncSession, *, payload: DashboardCreateIn
 ) -> DashboardOut:
-    """建大屏。项目不存在即 404。
+    """在指定项目下创建大屏。
 
     Args: session, payload。
     """
@@ -132,7 +132,7 @@ async def update_dashboard(
     dashboard_id: uuid.UUID,
     payload: DashboardUpdateIn,
 ) -> DashboardOut:
-    """改大屏元数据。节点树不走这里。
+    """更新大屏元数据并推进版本号。
 
     Args: session, dashboard_id, payload。
     """
@@ -153,7 +153,7 @@ async def update_dashboard(
 async def delete_dashboard(
     session: AsyncSession, *, dashboard_id: uuid.UUID
 ) -> None:
-    """删大屏，节点与绑定随级联外键一起走。
+    """删除指定大屏及其关联数据。
 
     Args: session, dashboard_id。
     """
@@ -170,7 +170,7 @@ async def validate_dashboard(
     dashboard_id: uuid.UUID,
     context: ValidationContext,
 ) -> ValidationReportOut:
-    """自检：把已落库的状态过一遍同一套校验，列出全部悬空引用。
+    """校验指定大屏当前状态的节点与绑定完整性。
 
     Args: session, dashboard_id, context。
     """
@@ -196,7 +196,7 @@ async def validate_dashboard(
 async def require_dashboard(
     session: AsyncSession, dashboard_id: uuid.UUID
 ) -> Dashboard:
-    """取大屏，取不到即 404。本模块内其它 service 也用它。
+    """按标识获取大屏，不存在时抛出未找到错误。
 
     Args: session, dashboard_id。
     """
@@ -209,12 +209,8 @@ async def require_dashboard(
 async def locked_dashboard(
     session: AsyncSession, dashboard_id: uuid.UUID
 ) -> Dashboard:
-    """取大屏并锁到本事务结束，取不到即 404。
+    """获取大屏并在事务内加锁，冲突或超时时抛出版本冲突。
 
-    ⚠ 推进 `row_version` 的写路径一律走它：版本号是 Python 侧读后加一，不锁的
-    话两个事务都能通过版本断言、都写成同一个新版本，后到者静默盖掉先到者。
-    ⚠ 排队等锁吃的是语句预算：默认 2s 的 `statement_timeout` 先于 3s 的
-    `lock_timeout` 到期，等不到锁时多半是 57014，两种都按冲突答。
     Args: session, dashboard_id。
     """
     try:
@@ -231,7 +227,7 @@ async def locked_dashboard(
 
 
 def require_version(dashboard: Dashboard, expected_version: int) -> None:
-    """版本断言。不符即 409，不再是无条件覆盖。
+    """校验大屏当前版本号是否与期望值一致。
 
     Args: dashboard, expected_version。
     """
@@ -240,7 +236,7 @@ def require_version(dashboard: Dashboard, expected_version: int) -> None:
 
 
 def bump_version(dashboard: Dashboard) -> None:
-    """任何一次结构变更都推进行版本，`expected_version` 才有意义。
+    """将大屏行版本号递增。
 
     Args: dashboard。
     """
@@ -250,7 +246,7 @@ def bump_version(dashboard: Dashboard) -> None:
 async def present_dashboard(
     session: AsyncSession, dashboard: Dashboard
 ) -> DashboardOut:
-    """把一张大屏连同它的节点树装成对外形态。
+    """组装大屏及其节点绑定的对外响应。
 
     Args: session, dashboard。
     """

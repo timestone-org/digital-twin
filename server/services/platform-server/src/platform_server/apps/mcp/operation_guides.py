@@ -1,6 +1,6 @@
 """为含自由 JSON 字段、前置查询或多步流程的操作附带精准调用指引。"""
 
-_GUIDE_ENTRIES: dict[str, dict[str, object]] = {
+_GUIDE_ENTRIES: dict[str, dict[str, object]] = {  # 领域调用指引条目
     "collection_source": {
         "topic": "collection",
         "usage": (
@@ -147,7 +147,7 @@ _GUIDE_ENTRIES: dict[str, dict[str, object]] = {
     },
 }
 
-_OP_TO_GUIDE: dict[str, str] = {
+_OP_TO_GUIDE: dict[str, str] = {  # 操作名到指引条目的映射
     "collection.create_source": "collection_source",
     "collection.update_source": "collection_source",
     "collection.create_points": "collection_points",

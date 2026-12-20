@@ -1,4 +1,4 @@
-"""素材库的服务面。跨功能模块只走这里，不许深链到内部文件。"""
+"""导出素材库对外服务接口与相关类型。"""
 
 from platform_server.apps.assets.services.asset_service import (
     UPLOAD_TTL_S,

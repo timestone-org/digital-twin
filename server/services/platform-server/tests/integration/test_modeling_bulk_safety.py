@@ -34,6 +34,10 @@ async def test_workflow_deletion_preserves_unfinished_training(
     run_status: str,
     publication_status: str | None,
 ) -> None:
+    """验证存在未完成训练或发布时拒绝删除工作流。
+
+    Args: app_client, db_session, run_status, publication_status。
+    """
     pipeline = await create_pipeline(
         app_client, "delete-unfinished", linear_graph("unused-data")
     )
@@ -59,6 +63,10 @@ async def test_workflow_deletion_preserves_unfinished_training(
 async def test_training_user_can_disable_automatic_publication_schedule(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证训练权限用户可停用自动发布计划但不能重新启用。
+
+    Args: app_client, sign。
+    """
     pipeline = await create_pipeline(
         app_client, "disable-auto-publication", linear_graph("unused-data")
     )

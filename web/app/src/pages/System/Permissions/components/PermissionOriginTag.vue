@@ -1,13 +1,9 @@
 <script setup lang="ts">
-/**
- * @fileoverview 权限码的来历标记：内置 / 自建，表格与卡片共用。
- * ⚠ 非内置也要渲染出来：自建码不被任何端点或路由规则消费，等于装饰品，
- * 这一页的稀有情况恰好就是那个需要被看见的情况。
- */
+/** @fileoverview 权限码来历标记，区分内置与自建权限。 */
 import { computed } from 'vue'
 import { DtTag } from '@dt/ui'
 
-/** 两种来历的文案与提示。 */
+// 权限码来历文案与提示映射
 const ORIGIN = {
   builtin: {
     label: '内置',

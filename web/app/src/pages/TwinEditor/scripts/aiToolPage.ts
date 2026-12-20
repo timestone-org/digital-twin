@@ -1,8 +1,13 @@
 /** @fileoverview 孪生工具列表的过滤、分页与续查元数据。 */
 import type { AssistantToolCall } from '@dt/contracts'
 
-const MAX_ITEMS = 20
+const MAX_ITEMS = 20 // 单页最多返回的条目数
 
+/**
+ * 按关键字过滤条目并返回指定页的数据及分页元数据。
+ * @param items 待过滤与分页的条目列表
+ * @param call 工具调用请求
+ */
 export function pageItems<T extends { id: string; name: string }>(
   items: readonly T[],
   call: AssistantToolCall,
@@ -32,6 +37,13 @@ export function pageItems<T extends { id: string; name: string }>(
   }
 }
 
+/**
+ * 读取并校验正整数参数，缺省时使用默认值。
+ * @param call 工具调用请求
+ * @param key 参数名称
+ * @param fallback 缺失时的默认值
+ * @param maximum 允许的最大值
+ */
 function integerArg(
   call: AssistantToolCall,
   key: string,

@@ -1,6 +1,11 @@
-/** @fileoverview 层级图 useHierarchyProjects 的生命周期装配。 */
+/** @fileoverview 层级图项目列表与版本操作的组合式装配。 */
 import { Controller, createState } from './hierarchyProjectsState'
 import type { useHierarchySaving } from './useHierarchySaving'
+
+/**
+ * 装配层级图项目列表、新建删除与版本历史操作能力。
+ * @param saving 层级图保存状态实例
+ */
 export function useHierarchyProjects(
   saving: ReturnType<typeof useHierarchySaving>,
 ) {

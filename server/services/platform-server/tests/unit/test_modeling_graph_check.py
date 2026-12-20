@@ -1,4 +1,4 @@
-"""图校验的用例。每条规则一个用例，且每条都断言报错是**中文人话**。"""
+"""流水线图校验规则与中文错误提示测试。"""
 
 from platform_server.apps.modeling.schemas.graph import (
     GraphEdge,
@@ -10,51 +10,40 @@ from unit.modeling_fakes import linear_graph, node
 
 
 def messages(graph: PipelineGraph) -> list[str]:
-    """把问题折成一串文案，便于断言。
-
-    Args: graph。
-    """
+    """返回图校验产生的错误文案列表。Args: graph。"""
     return [issue.message for issue in check_graph(graph)]
 
 
 def test_the_minimal_pipeline_is_valid() -> None:
-    """五类算子各一个的最小闭环必须一条问题都没有。"""
+    """验证最小闭环流水线通过图校验。"""
     assert check_graph(linear_graph()) == []
 
 
 def test_an_empty_pipeline_says_so() -> None:
-    """空流水线给一句能照着做的话，不是「校验失败」。"""
+    """验证空流水线返回引导性的中文校验提示。"""
     assert messages(PipelineGraph()) == ["流水线是空的，先拖一个取数算子进来"]
 
 
 def test_an_unknown_operator_is_rejected() -> None:
-    """图里出现注册表不认识的算子码即拒。"""
+    """验证未知算子码被拒绝并输出中文提示。"""
     graph = PipelineGraph(nodes=[node("x", "custom_code")])
     assert messages(graph) == ["不认识的算子「custom_code」"]
 
 
 def test_missing_required_config_is_reported_in_chinese() -> None:
-    """必填参数缺失报的是「是必填的」，不是 pydantic 的英文。
-
-    ⚠ 点名的是**标题**而不是键名：界面上那一栏写的是「目标列」，报的要是
-    `target_column`，用户在参数面板上找不到是哪一项。
-    """
+    """验证必填参数缺失时报错使用中文参数标题。"""
     graph = PipelineGraph(nodes=[node("p", "split_dataset")])
     assert "参数「目标列」是必填的" in messages(graph)
 
 
 def test_a_source_with_no_table_picked_is_caught_at_save_time() -> None:
-    """取数节点没选台账在保存期就报，不必等运行到那一步才报「台账不存在」。
-
-    ⚠ 空串是合法的 `str`：不加长度下限的话这一整张图校验全绿，跑起来却整次失败、
-    下游全部 skipped，而报错只有「台账不存在」四个字。
-    """
+    """验证源节点未选择数据台账时在图校验阶段报错。"""
     graph = PipelineGraph(nodes=[node("s", "ledger_source", table_code="")])
     assert "参数「数据台账」不能留空" in messages(graph)
 
 
 def test_an_unknown_config_key_is_rejected() -> None:
-    """多带一个参数就拒——不然客户端会以为那个拼错的键生效了。"""
+    """验证未知配置参数键被拒绝。"""
     graph = PipelineGraph(
         nodes=[node("p", "split_dataset", target_column="能耗", nope=1)]
     )
@@ -62,7 +51,7 @@ def test_an_unknown_config_key_is_rejected() -> None:
 
 
 def test_out_of_range_config_is_reported() -> None:
-    """越界的数值参数当场报。"""
+    """验证越界的数值配置参数报错。"""
     graph = PipelineGraph(
         nodes=[node("p", "split_dataset", target_column="能耗", test_ratio=9.0)]
     )
@@ -70,7 +59,7 @@ def test_out_of_range_config_is_reported() -> None:
 
 
 def test_contract_mismatch_is_rejected() -> None:
-    """两端契约不等即不许连线。"""
+    """验证端口契约不匹配的连线被拒绝。"""
     graph = linear_graph()
     graph.edges.append(
         GraphEdge(
@@ -87,7 +76,7 @@ def test_contract_mismatch_is_rejected() -> None:
 
 
 def test_an_unknown_port_is_rejected() -> None:
-    """接在不存在的端口上即拒——参考实现要等运行到那一步才炸。"""
+    """验证连接到不存在端口的连线被拒绝。"""
     graph = linear_graph()
     graph.edges[0] = GraphEdge(
         id="e1",
@@ -100,7 +89,7 @@ def test_an_unknown_port_is_rejected() -> None:
 
 
 def test_two_edges_into_one_input_are_rejected() -> None:
-    """一个输入口只能接一条线。"""
+    """验证同一输入端口接入多条连线被拒绝。"""
     graph = linear_graph()
     graph.edges.append(
         GraphEdge(
@@ -115,14 +104,14 @@ def test_two_edges_into_one_input_are_rejected() -> None:
 
 
 def test_a_missing_wire_on_a_required_port_is_reported() -> None:
-    """必填入口没接线要说清楚是哪个口。"""
+    """验证必填输入端口未连线时报告缺失入口。"""
     graph = linear_graph()
     graph.edges = [edge for edge in graph.edges if edge.id != "e5"]
     assert "入口「测试集」还没接线" in messages(graph)
 
 
 def test_a_cycle_is_rejected() -> None:
-    """图里不许有环。两个节点互相喂对方，各自的入口都只接了一条线。"""
+    """验证流水线存在环路时被拒绝。"""
     graph = PipelineGraph(
         nodes=[node("a", "fill_missing"), node("b", "fill_missing")],
         edges=[
@@ -146,14 +135,14 @@ def test_a_cycle_is_rejected() -> None:
 
 
 def test_an_isolated_node_is_reported() -> None:
-    """一根线都没有的节点要被点名。"""
+    """验证未连线的孤立节点被报告。"""
     graph = linear_graph()
     graph.nodes.append(node("lonely", "fill_missing"))
     assert "这个节点没有连进流水线" in messages(graph)
 
 
 def test_a_column_typo_is_caught_at_save_time() -> None:
-    """列名打错在**保存期**就报，不必等运行时取完数才知道。"""
+    """验证下游引用不存在的列名时在图校验阶段报错。"""
     graph = linear_graph()
     graph.nodes[1].config = {"columns": ["没有这一列"]}
     assert (
@@ -163,11 +152,7 @@ def test_a_column_typo_is_caught_at_save_time() -> None:
 
 
 def test_a_narrowed_source_names_the_downstream_parameter() -> None:
-    """取数把列选窄之后，抱怨要落在**下游那个参数**上并说出上游还剩哪几列。
-
-    ⚠ 这条对应一次真实投诉：报错只说「上游没有列 F1」时，用户读成「取数必须把
-    列选全」，于是每次都全选——而真相是下游还留着窄之前勾的那一列。
-    """
+    """验证上游缩减列后报错指出下游参数及上游可用列。"""
     graph = linear_graph()
     graph.nodes[0].config["columns"] = ["负荷", "能耗"]
     graph.nodes[1].config = {"columns": ["温度", "负荷"]}
@@ -177,7 +162,7 @@ def test_a_narrowed_source_names_the_downstream_parameter() -> None:
 
 
 def test_a_narrowed_source_alone_is_valid() -> None:
-    """只在取数里挑几列、下游不点名列，是完全合法的一张图。"""
+    """验证仅缩减源节点输出列而下游未显式指定列时校验通过。"""
     graph = linear_graph()
     graph.nodes[0].config["columns"] = ["负荷", "能耗"]
     graph.nodes[3].config = {"target_column": "能耗"}
@@ -185,7 +170,7 @@ def test_a_narrowed_source_alone_is_valid() -> None:
 
 
 def test_column_checks_are_skipped_when_the_source_lists_no_columns() -> None:
-    """取数没有显式列清单时列集合静态未知，这一项跳过——宁可漏报也不误报。"""
+    """验证源节点未指定列清单时跳过静态列名校验。"""
     graph = linear_graph()
     graph.nodes[0].config = {"table_code": "energy_h"}
     graph.nodes[1].config = {"columns": ["运行期才知道有没有"]}
@@ -193,7 +178,7 @@ def test_column_checks_are_skipped_when_the_source_lists_no_columns() -> None:
 
 
 def test_two_splits_downstream_of_a_fitting_operator_are_rejected() -> None:
-    """带拟合的算子下游有两个切分时，说不清按哪一个防泄漏。"""
+    """验证拟合算子下游存在多个切分节点时被拒绝。"""
     graph = linear_graph()
     graph.nodes.append(node("p2", "split_dataset", target_column="能耗"))
     graph.edges.append(
@@ -209,14 +194,14 @@ def test_two_splits_downstream_of_a_fitting_operator_are_rejected() -> None:
 
 
 def test_an_empty_identifier_list_is_reported_in_chinese() -> None:
-    """取数标识一个没选，报的是中文而不是 pydantic 的 too_short 英文。"""
+    """验证取数标识列表为空时输出中文错误提示。"""
     graph = PipelineGraph(nodes=[node("b", "bdm_source", identifiers=[])])
     found = [text for text in messages(graph) if "取数标识" in text]
     assert found == ["参数「取数标识」至少要选一项"]
 
 
 def test_an_unknown_operator_wired_to_a_node_is_reported_not_raised() -> None:
-    """接了线的未知算子照样列成一条问题，而不是在查端口时抛出去变成 500。"""
+    """验证连线的未知算子以校验问题返回而不抛异常。"""
     graph = PipelineGraph(
         nodes=[node("x", "nope"), node("t", "time_feature")],
         edges=[
@@ -233,7 +218,7 @@ def test_an_unknown_operator_wired_to_a_node_is_reported_not_raised() -> None:
 
 
 def test_the_check_result_survives_an_unknown_operator() -> None:
-    """对外的校验结果也不因未知算子抛错：它还要顺带推算逐节点的列。"""
+    """验证对外校验结果接口面对未知算子仍返回无效结果。"""
     graph = PipelineGraph(
         nodes=[node("x", "nope"), node("t", "time_feature")],
         edges=[

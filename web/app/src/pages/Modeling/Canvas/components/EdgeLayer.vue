@@ -1,16 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 画布上所有边的那一层 SVG，外加正在拉的那条橡皮筋。
- *
- * ⚠ 这一层必须 `pointer-events: none`，只给线本身开：整片 SVG 铺在节点上面，
- * 不关掉的话节点全点不中，而表象是「卡片突然没反应了」。
- * ⚠ 线要有一条**加粗的透明命中带**：2px 的曲线用鼠标几乎点不中，而点不中就
- * 选不中，选不中就删不掉。
- * ⚠ SVG 的宽高是模板上的 1×1 常量，线全靠 `overflow: visible` 画在视口外：它挂在
- * `.dt-ml-canvas__world` 里，那是个只装 absolute 子元素的变换容器，自己 0×0，
- * 百分比取到的还是 0；而外层 `<svg>` 宽或高为 0 时浏览器**整个不绘制**它，
- * 表象是「连线看不见」而单测（happy-dom 不做布局）照常全绿。
- */
+/** @fileoverview 绘制画布上的连线、观察连线、待连接预览线及删除入口，并派发连线交互事件。 */
 import { computed } from 'vue'
 
 import type { DrawnEdge } from '../scripts/edgeCurve'
@@ -32,6 +21,11 @@ const emit = defineEmits<{
 
 const selected = computed(() => new Set(props.selectedIds))
 
+/**
+ * 阻止默认菜单并向外派发连线右键菜单事件。
+ * @param id 连线标识
+ * @param event 鼠标事件
+ */
 function onMenu(id: string, event: MouseEvent): void {
   event.preventDefault()
   emit('menu', id, { x: event.clientX, y: event.clientY })
@@ -94,10 +88,7 @@ function onMenu(id: string, event: MouseEvent): void {
   position: absolute;
   top: 0;
   left: 0;
-  // ⚠ 见文件头：尺寸是模板上的 1×1，这里不能再写百分比；线与命中带都在视口外，
-  // 全靠 overflow 放出来
   overflow: visible;
-  // ⚠ 见文件头：这一层不能吃掉落在节点上的指针事件
   pointer-events: none;
 
   &__line {
@@ -117,7 +108,6 @@ function onMenu(id: string, event: MouseEvent): void {
     }
   }
 
-  // 看不见的加粗命中带；线本身细，靠它才点得中
   &__hit {
     fill: none;
     stroke: transparent;

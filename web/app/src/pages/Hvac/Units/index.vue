@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 空调台账：全场空调的建档、改名、改房间与检索。
- *
- * 这一页是一台一台的明细；「谁跟谁在同一个房间」看「空间配置」页。
- * ⚠ 建档必须先有车间与房间——空调不允许处于没有归属的中间态，后端
- * `room_id` NOT NULL。空间本身在「空间配置」页维护，这里只选不建。
- */
+/** @fileoverview 空调台账页面，提供空调建档、编辑、删除、空间筛选与数据达标配置入口。 */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { AcUnit, DtDataColumn } from '@dt/contracts'
@@ -37,6 +31,7 @@ import AcUnitFormDialog from './components/AcUnitFormDialog.vue'
 import AcUnitRowActions from './components/AcUnitRowActions.vue'
 import UnitFilters from './components/UnitFilters.vue'
 
+// 台账表格列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'serial', label: '序号', width: '8rem', card: 'title' },
   { key: 'name', label: '名称', width: '14rem', card: 'meta' },
@@ -51,13 +46,13 @@ const COLUMNS: readonly DtDataColumn[] = [
   },
 ]
 
+// 无数据时展示的空态文案
 const BLANK_EMPTY = {
   title: '暂无空调',
   hint: '请先在「空间配置」中创建车间和房间，再登记空调。',
 }
 
-// 边打字边发请求会把一次输入变成七八次查询，而结果只有最后一次有用
-const SEARCH_DEBOUNCE_MS = 300
+const SEARCH_DEBOUNCE_MS = 300 // 搜索输入防抖毫秒数
 
 const toast = useToast()
 const confirm = useConfirm()
@@ -126,8 +121,6 @@ const list = useAsyncList<AcUnit>((query) =>
   }),
 )
 
-// ⚠ 定时器必须在卸载时清掉：页面切走后它照样会到点触发，对着已卸载的组件
-// 写状态，而这既不报错也不显形，只是偶发地多发一次上一页的请求。
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 watch(keyword, () => {
   clearTimeout(searchTimer)
@@ -139,16 +132,12 @@ onUnmounted(() => {
   clearTimeout(searchTimer)
 })
 
-// ⚠ 换车间那一刻房间还是上一个车间的：先拿它去筛新车间必然是空，紧接着选择器
-// 把房间作废又会再取一次。等房间被作废时那一次取数就够了
 watch([workshopId, roomId], () => {
   const room = rooms.value.find((item) => item.id === roomId.value)
   if (roomId.value !== '' && room?.workshop.id !== workshopId.value) return
   void list.reloadFromFirstPage()
 })
 
-// ⚠ 筛出来是空的不等于台账是空的：合成一种的话，选了个没空调的房间，
-// 界面会去劝人「先建车间」，而车间早就建好了（见 utils/listEmpty）
 const emptyState = computed(() =>
   listEmptyState({
     isFiltered:
@@ -168,6 +157,7 @@ const emptyState = computed(() =>
   }),
 )
 
+/** 根据空间准备进度打开建档弹窗或跳转空间配置。 */
 function startSetup(): void {
   if (setupStep.value === 'unit') {
     openCreate()
@@ -178,6 +168,7 @@ function startSetup(): void {
     query: { onboard: 'unit', workshop: workshopId.value || undefined },
   })
 }
+/** 加载空间列表并处理携带位置参数的建档引导。 */
 async function loadLocations(): Promise<void> {
   await loadWorkshops()
   locationsReady.value = true
@@ -193,22 +184,35 @@ async function loadLocations(): Promise<void> {
   openCreate()
   void router.replace({ path: '/hvac/units' })
 }
+/** 打开新建空调弹窗。 */
 function openCreate(): void {
   editing.value = null
   isFormOpen.value = true
 }
 
+/**
+ * 打开编辑空调弹窗。
+ * @param unit 待编辑的空调
+ */
 function openEdit(unit: AcUnit): void {
   editing.value = unit
   isFormOpen.value = true
 }
 
+/**
+ * 打开空调数据与达标配置弹窗。
+ * @param unit 待配置的空调
+ */
 function openData(unit: AcUnit): void {
   linked.cancel()
   configuring.value = unit
   isDataOpen.value = true
 }
 
+/**
+ * 切换数据与达标配置弹窗的显隐状态。
+ * @param open 是否打开弹窗
+ */
 function setDataOpen(open: boolean): void {
   isDataOpen.value = open
   if (!open && selectedLink.value) {
@@ -216,11 +220,19 @@ function setDataOpen(open: boolean): void {
   }
 }
 
+/**
+ * 提示写操作成功并刷新台账列表。
+ * @param message 成功提示文案
+ */
 async function afterWrite(message: string): Promise<void> {
   toast.success(message)
   await list.reload()
 }
 
+/**
+ * 确认后删除指定空调并刷新台账。
+ * @param unit 待删除的空调
+ */
 async function removeUnit(unit: AcUnit): Promise<void> {
   const confirmed = await confirm.ask({
     title: '删除空调',
@@ -268,7 +280,6 @@ onMounted(() => {
       </PermGuard>
     </template>
 
-    <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
     <div class="flex h-full min-h-0 flex-col gap-4">
       <DtNotice v-if="pickerError" intent="danger">{{ pickerError }}</DtNotice>
       <PageWarning

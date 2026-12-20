@@ -1,32 +1,22 @@
 <script setup lang="ts">
-/**
- * @fileoverview 热行**有符号**误差（p50 − 实际）的分布。
- *
- * ⚠ 有符号而不是绝对值：偏差方向是行动信息。系统性低估（预测比实际短）会让人
- * 按不足的提前量开机，比「误差大」更要命；绝对值直方图把这件事抹平了。
- */
+/** @fileoverview 展示非零达标时长样本的有符号预测误差分布与中位偏差提示。 */
 import { computed } from 'vue'
 import type { ModelPrediction } from '@dt/contracts'
 
 import { signedError } from '@/features/hvac/modelView'
 
-// 画布逻辑尺寸；箱号范围 [-EDGE, EDGE]，两端各自吸收尾巴
-const WIDTH = 320
-const HEIGHT = 176
-const PAD_X = 8
-const PAD_BOTTOM = 22
-const EDGE = 5
-// 中位偏差小于它就当没有系统偏差
-const NEUTRAL_BIAS = 0.1
+const WIDTH = 320 // 图表逻辑宽度
+const HEIGHT = 176 // 图表逻辑高度
+const PAD_X = 8 // 图表水平内边距
+const PAD_BOTTOM = 22 // 图表底部坐标轴预留高度
+const EDGE = 5 // 单侧分箱数量上限
+const NEUTRAL_BIAS = 0.1 // 视为无系统偏差的中位误差阈值
 
 const props = defineProps<{
-  /** 热行（实际 > 0）的折外预测。 */
   rows: readonly ModelPrediction[]
-  /** 热行 MAE，决定箱宽；为 null 时这块整个不画。 */
   hotMae: number | null
 }>()
 
-/** 箱宽：半个 MAE，最少 1 分钟。 */
 const binWidth = computed(() => Math.max(1, Math.ceil((props.hotMae ?? 1) / 2)))
 
 const bins = computed(() => {
@@ -74,16 +64,25 @@ const biasText = computed(() => {
 
 const edgeLabel = computed(() => (EDGE - 0.5) * binWidth.value)
 
+/** 生成对称的分箱索引序列。 */
 function range(): number[] {
   return Array.from({ length: EDGE * 2 + 1 }, (_, at) => at - EDGE)
 }
 
-/** 低估（预测比实际短）标警示色，高估淡一档。 */
+/**
+ * 获取指定分箱索引对应的填充样式类。
+ * @param index 分箱索引
+ */
 function paintOf(index: number): string {
   if (index < 0) return 'fill-state-warning'
   return index === 0 ? 'fill-accent-primary' : 'fill-accent-primary/50'
 }
 
+/**
+ * 生成指定分箱的误差区间提示文本。
+ * @param index 分箱索引
+ * @param width 分箱宽度
+ */
 function labelOf(index: number, width: number): string {
   if (index === -EDGE) return `误差 ≤ −${(EDGE - 0.5) * width} 分钟`
   if (index === EDGE) return `误差 ≥ +${(EDGE - 0.5) * width} 分钟`
@@ -102,7 +101,6 @@ function labelOf(index: number, width: number): string {
       当前组合暂无需要等待达标的样本，无法展示误差分布。
     </p>
     <template v-else>
-      <!-- preserveAspectRatio 取 meet 不取 none：none 会把条压变形；xMin 让图贴着标题靠左 -->
       <svg
         :viewBox="`0 0 ${WIDTH} ${HEIGHT}`"
         preserveAspectRatio="xMinYMid meet"

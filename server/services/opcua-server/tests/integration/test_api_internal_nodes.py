@@ -1,9 +1,4 @@
-"""内部批量面的语义：服务级密钥、逐项回执、实例级失败整条失败。
-
-⚠ 这一组守的是「一项失败不牵连其余项」。调用方一拍要写 1+N 个点位，
-其中一个被人删了却让另外 N 个也写不进去的话，现场读到的是一整批陈旧值，
-而日志里只有一条「写失败」。
-"""
+"""验证内部批量节点接口的鉴权、逐项回执及实例级失败契约。"""
 
 from collections.abc import Callable
 from typing import Any
@@ -17,26 +12,28 @@ from opcua_server.settings import API_PREFIX, INTERNAL_PREFIX, Settings
 
 pytestmark = pytest.mark.requires_postgres
 
-INSTANCES = f"{API_PREFIX}/instances"
-RESOLVE = f"{INTERNAL_PREFIX}/opcua/nodes:resolve"
-WRITE = f"{INTERNAL_PREFIX}/opcua/nodes:write"
-OK = 200
-CREATED = 201
-BAD_REQUEST = 400
-UNAUTHORIZED = 401
-NOT_FOUND = 404
-CONFLICT = 409
+INSTANCES = f"{API_PREFIX}/instances"  # 实例管理接口路径
+RESOLVE = f"{INTERNAL_PREFIX}/opcua/nodes:resolve"  # 内部节点解析路径
+WRITE = f"{INTERNAL_PREFIX}/opcua/nodes:write"  # 内部批量写入路径
+OK = 200  # 成功状态码
+CREATED = 201  # 创建成功状态码
+BAD_REQUEST = 400  # 参数错误状态码
+UNAUTHORIZED = 401  # 未授权状态码
+NOT_FOUND = 404  # 资源不存在状态码
+CONFLICT = 409  # 状态冲突状态码
 
 Headers = Callable[..., dict[str, str]]
 
 
 def _service_headers(settings: Settings) -> dict[str, str]:
+    """构造携带服务级密钥的请求头。Args: settings。"""
     return {"X-Service-Key": settings.edge_service_key.get_secret_value()}
 
 
 async def _instance(
     client: httpx.AsyncClient, headers: Headers, *, name: str
 ) -> str:
+    """创建用于内部接口测试的实例。Args: client, headers, name。"""
     response = await client.post(
         INSTANCES,
         json={
@@ -57,12 +54,15 @@ async def _node(
     instance_id: str,
     **overrides: Any,
 ) -> dict[str, Any]:
+    """在指定实例下创建测试节点。
+
+    Args: client, headers, instance_id, overrides。
+    """
     body: dict[str, Any] = {
         "identifier": "Recommend",
         "browse_name": "Recommend",
         "data_type": "string",
         "initial_value": "",
-        # CurrentRead | CurrentWrite
         "access_level": 3,
     }
     body.update(overrides)
@@ -78,6 +78,7 @@ async def _node(
 async def _start(
     client: httpx.AsyncClient, headers: Headers, instance_id: str
 ) -> None:
+    """启动指定测试实例。Args: client, headers, instance_id。"""
     started = await client.post(
         f"{INSTANCES}/{instance_id}:start", headers=headers(PERM_OPERATE)
     )
@@ -88,7 +89,7 @@ async def _start(
 async def test_internal_endpoints_reject_a_caller_without_the_service_key(
     client: httpx.AsyncClient,
 ) -> None:
-    """没有服务级密钥一律拒绝——fail-closed，不是放行。"""
+    """验证缺少服务级密钥的内部调用被拒绝。Args: client。"""
     response = await client.post(
         RESOLVE, json={"instance_id": str(uuid4()), "ids": [str(uuid4())]}
     )
@@ -99,7 +100,7 @@ async def test_internal_endpoints_reject_a_caller_without_the_service_key(
 async def test_internal_endpoints_reject_a_wrong_service_key(
     client: httpx.AsyncClient,
 ) -> None:
-    """密钥不符与缺失同等对待。"""
+    """验证携带错误服务级密钥的内部调用被拒绝。Args: client。"""
     response = await client.post(
         RESOLVE,
         json={"instance_id": str(uuid4()), "ids": [str(uuid4())]},
@@ -112,7 +113,10 @@ async def test_internal_endpoints_reject_a_wrong_service_key(
 async def test_resolve_reports_data_type_and_writability(
     client: httpx.AsyncClient, sign_headers: Headers, settings: Settings
 ) -> None:
-    """解析回的是绑定时要校验的那几件事：类型、NodeId、可不可写。"""
+    """验证节点解析接口返回类型、标识与可写属性。
+
+    Args: client, sign_headers, settings。
+    """
     instance_id = await _instance(client, sign_headers, name="resolve-host")
     node = await _node(client, sign_headers, instance_id)
     response = await client.post(
@@ -132,10 +136,9 @@ async def test_resolve_reports_data_type_and_writability(
 async def test_resolve_reports_a_missing_node_instead_of_failing(
     client: httpx.AsyncClient, sign_headers: Headers, settings: Settings
 ) -> None:
-    """问一个已经不在的节点是正常问答，不是 404。
+    """验证解析请求中缺失的节点按顺序逐项标记未找到。
 
-    ⚠ 做成 404 的话，批量里一个失效的绑定会毁掉整次问询，页面于是既说不出
-    哪一个失效了，也显示不出其余几个是好的。
+    Args: client, sign_headers, settings。
     """
     instance_id = await _instance(client, sign_headers, name="gone-host")
     node = await _node(client, sign_headers, instance_id)
@@ -147,7 +150,6 @@ async def test_resolve_reports_a_missing_node_instead_of_failing(
     )
     assert response.status_code == OK, response.text
     items = response.json()["data"]["items"]
-    # ⚠ 顺序必须与入参一致：调用方按下标对齐才说得清哪一个失效
     assert [item["id"] for item in items] == [node["id"], gone]
     assert [item["is_found"] for item in items] == [True, False]
 
@@ -156,7 +158,7 @@ async def test_resolve_reports_a_missing_node_instead_of_failing(
 async def test_resolve_rejects_an_unknown_instance(
     client: httpx.AsyncClient, settings: Settings
 ) -> None:
-    """实例不存在是整条失败：那时没有任何一项答得出来。"""
+    """验证解析不存在实例时返回未找到错误。Args: client, settings。"""
     response = await client.post(
         RESOLVE,
         json={"instance_id": str(uuid4()), "ids": [str(uuid4())]},
@@ -169,7 +171,10 @@ async def test_resolve_rejects_an_unknown_instance(
 async def test_batch_write_lands_every_item(
     client: httpx.AsyncClient, sign_headers: Headers, settings: Settings
 ) -> None:
-    """一次批量把区域推荐与组合时长一起写进去。"""
+    """验证批量写入接口能同时更新多个节点值。
+
+    Args: client, sign_headers, settings。
+    """
     instance_id = await _instance(client, sign_headers, name="write-host")
     text_node = await _node(client, sign_headers, instance_id)
     number_node = await _node(
@@ -203,10 +208,9 @@ async def test_batch_write_lands_every_item(
 async def test_batch_write_keeps_going_past_a_failing_item(
     client: httpx.AsyncClient, sign_headers: Headers, settings: Settings
 ) -> None:
-    """一项失败不牵连其余项，且失败项必带原因。
+    """验证批量写入中单项缺失不阻塞其余项写入并返回原因。
 
-    ⚠ 这是内部面存在的理由。公开面一个节点写不进就整条失败，用在发布循环上
-    就是「一个点位被删掉 → 全房间的点位一起停在旧值」。
+    Args: client, sign_headers, settings。
     """
     instance_id = await _instance(client, sign_headers, name="partial-host")
     good = await _node(client, sign_headers, instance_id)
@@ -235,7 +239,10 @@ async def test_batch_write_keeps_going_past_a_failing_item(
 async def test_batch_write_reports_a_type_mismatch_on_that_item_only(
     client: httpx.AsyncClient, sign_headers: Headers, settings: Settings
 ) -> None:
-    """类型不符是这一项的失败，不是整批的失败。"""
+    """验证批量写入中类型不符仅标记当前项失败。
+
+    Args: client, sign_headers, settings。
+    """
     instance_id = await _instance(client, sign_headers, name="mismatch-host")
     number_node = await _node(
         client,
@@ -270,7 +277,10 @@ async def test_batch_write_reports_a_type_mismatch_on_that_item_only(
 async def test_batch_write_fails_whole_when_the_instance_is_stopped(
     client: httpx.AsyncClient, sign_headers: Headers, settings: Settings
 ) -> None:
-    """实例没在跑是整条失败：那时没有任何一项能成。"""
+    """验证目标实例停止时整批写入返回冲突错误。
+
+    Args: client, sign_headers, settings。
+    """
     instance_id = await _instance(client, sign_headers, name="stopped-host")
     node = await _node(client, sign_headers, instance_id)
     response = await client.post(
@@ -288,7 +298,10 @@ async def test_batch_write_fails_whole_when_the_instance_is_stopped(
 async def test_batch_write_replays_the_same_idempotency_key(
     client: httpx.AsyncClient, sign_headers: Headers, settings: Settings
 ) -> None:
-    """同一个幂等键重放，回的是首次结果而不是再写一遍。"""
+    """验证同一实例重复使用幂等键时重放首次结果。
+
+    Args: client, sign_headers, settings。
+    """
     instance_id = await _instance(client, sign_headers, name="idem-host")
     node = await _node(client, sign_headers, instance_id)
     await _start(client, sign_headers, instance_id)
@@ -315,7 +328,10 @@ async def test_batch_write_replays_the_same_idempotency_key(
 async def test_batch_write_isolates_same_idempotency_key_across_instances(
     client: httpx.AsyncClient, sign_headers: Headers, settings: Settings
 ) -> None:
-    """同一幂等键用于另一个实例时必须正常写入，不返回前一个实例的结果。"""
+    """验证不同实例复用同一幂等键时互不干扰。
+
+    Args: client, sign_headers, settings。
+    """
     first_id = await _instance(client, sign_headers, name="idem-inst-a")
     second_id = await _instance(client, sign_headers, name="idem-inst-b")
     node_a = await _node(client, sign_headers, first_id)
@@ -351,7 +367,7 @@ async def test_batch_write_isolates_same_idempotency_key_across_instances(
 async def test_batch_rejects_an_empty_item_list(
     client: httpx.AsyncClient, settings: Settings
 ) -> None:
-    """空批量是调用方的错，不是一次「什么都没写成功」。"""
+    """验证空批量写入请求返回参数错误。Args: client, settings。"""
     response = await client.post(
         WRITE,
         json={"instance_id": str(uuid4()), "items": []},

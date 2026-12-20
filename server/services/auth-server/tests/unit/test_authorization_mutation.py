@@ -1,4 +1,4 @@
-"""授权写路径以事务锁后的账号状态和有效权限为准。"""
+"""验证授权写路径在事务锁后的账号状态、权限复核与冲突映射契约。"""
 
 import uuid
 from unittest.mock import AsyncMock
@@ -35,6 +35,10 @@ async def test_write_rechecks_account_state_under_the_lock(
     is_missing: bool,
     expected: type[Exception],
 ) -> None:
+    """验证锁内复核会在账号停用或缺失时拒绝写入。
+
+    Args: monkeypatch, is_missing, expected。
+    """
     user_id = uuid.uuid4()
     user = None if is_missing else User(id=user_id, is_active=False)
     acquire = AsyncMock(return_value=True)
@@ -54,6 +58,10 @@ async def test_write_rechecks_account_state_under_the_lock(
 async def test_write_requires_all_permissions_on_the_reloaded_operator(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证锁内重读的操作者需具备全部所需权限。
+
+    Args: monkeypatch。
+    """
     user = User(id=uuid.uuid4(), is_active=True)
     current = Identity(
         user,
@@ -79,7 +87,10 @@ async def test_write_requires_all_permissions_on_the_reloaded_operator(
 
 
 def _route_has_serialized_lock(route_dependant: object) -> bool:
-    """递归检查路由依赖树中是否包含 require_serialized_operation。"""
+    """判断路由依赖树中是否包含写路径串行锁依赖。
+
+    Args: route_dependant。
+    """
     stack = [route_dependant]
     while stack:
         current = stack.pop()
@@ -111,7 +122,10 @@ def _route_has_serialized_lock(route_dependant: object) -> bool:
 def test_authorization_write_routes_serialize_under_mutation_lock(
     router_name: str, endpoint_name: str
 ) -> None:
-    """所有非密码哈希前置的授权写端点都必须挂事务串行锁依赖。"""
+    """验证授权写端点均受事务串行锁保护。
+
+    Args: router_name, endpoint_name。
+    """
     routers = {
         "roles": roles.router,
         "users": users.router,
@@ -128,7 +142,7 @@ def test_authorization_write_routes_serialize_under_mutation_lock(
 
 
 def test_read_route_does_not_claim_serialized_lock() -> None:
-    """只读端点不得挂事务串行锁，防止误标掩盖写端点的锁缺失。"""
+    """验证只读端点未声明事务串行锁依赖。"""
     matches = [
         route
         for route in roles.router.routes
@@ -142,7 +156,10 @@ def test_read_route_does_not_claim_serialized_lock() -> None:
 async def test_delete_role_maps_fk_integrity_error_to_conflict(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """并发下角色外键限制冲突必须转成 409 Conflict 而非 500。"""
+    """验证删除角色触发外键冲突时映射为冲突异常。
+
+    Args: monkeypatch。
+    """
     role = Role(id=uuid.uuid4(), name="custom", is_builtin=False)
     operator = Identity(
         User(id=uuid.uuid4(), is_active=True),
@@ -167,9 +184,11 @@ async def test_delete_role_maps_fk_integrity_error_to_conflict(
 
 
 async def test_user_flush_maps_fk_error_to_not_found_instead_of_409() -> None:
-    """角色被并发删除时的外键冲突必须返回 404，而非误报用户名/邮箱占用。"""
+    """验证用户写入遇到外键冲突时返回资源不存在而非占用冲突。"""
 
     class FakePgFkError(Exception):
+        """模拟数据库外键违规异常。"""
+
         sqlstate = "23503"
 
     session = AsyncMock(spec=AsyncSession)

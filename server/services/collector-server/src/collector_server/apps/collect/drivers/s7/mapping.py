@@ -1,15 +1,11 @@
-"""西门子 S7 原始字节与协议无关 Python 值之间的解码映射（大端序）。
-
-未来扩展写值时，可在本模块对称增补 `encode_value(point, value) -> bytes`
-并复用相同的类型宽度与边界定义，无需修改上层会话与命令总线。
-"""
+"""提供西门子 S7 原始字节与 Python 值之间的解码映射。"""
 
 import math
 import struct
 
 from collector_server.apps.collect.drivers.s7.address import S7Point
 
-_SCALAR_FORMATS: dict[str, str] = {
+_SCALAR_FORMATS: dict[str, str] = {  # 标量类型到大端解包格式的映射
     "int8": ">b",
     "uint8": ">B",
     "int16": ">h",
@@ -50,6 +46,10 @@ def decode_value(
 def _decode_s7_string(
     raw: bytes | bytearray, start: int, declared_len: int
 ) -> str:
+    """按长度头与 UTF-8 规则解码 S7 字符串字节。
+
+    Args: raw, start, declared_len。
+    """
     max_len = raw[start]
     actual_len = raw[start + 1]
     if actual_len > declared_len or (max_len > 0 and actual_len > max_len):
@@ -64,6 +64,10 @@ def _decode_s7_string(
 def _decode_char_array(
     raw: bytes | bytearray, start: int, declared_len: int
 ) -> str:
+    """去除尾部空字节并按 UTF-8 解码 S7 字符数组。
+
+    Args: raw, start, declared_len。
+    """
     payload = bytes(raw[start : start + declared_len]).rstrip(b"\x00")
     try:
         return payload.decode("utf-8")

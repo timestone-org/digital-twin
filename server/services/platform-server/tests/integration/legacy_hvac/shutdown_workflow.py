@@ -1,4 +1,4 @@
-"""停机工作流只在历史观测支持的范围内调整提前量。"""
+"""提供结合历史基线与当前推理结果的提前关机分析能力。"""
 
 import math
 import uuid
@@ -31,7 +31,10 @@ async def analyze(
     query: ShutdownQuery,
     inference: WorkflowInference,
 ) -> ShutdownAnalysis:
-    """取出分析版本并在历史经验建议内采用其停机后达标估计。"""
+    """结合历史建议与停机工作流推理结果返回最终提前关机建议。
+
+    Args: sessions, reader, model_id, query, inference。
+    """
     baseline = await for_model(sessions, reader, model_id, query)
     if baseline.status != "recommended" or baseline.advance_minutes is None:
         return baseline
@@ -69,7 +72,10 @@ async def _live_estimate(
     advance_minutes: int,
     inference: WorkflowInference,
 ) -> tuple[float, uuid.UUID] | None:
-    """用能够确认的运行组合与实测读数计算停机后的保持时间。"""
+    """根据当前可确认的运行组合与读数估算停机后的保持时长。
+
+    Args: reader, targets, query, advance_minutes, inference。
+    """
     try:
         live = await fetch_live(reader, targets.configuration.units)
     except AppError:

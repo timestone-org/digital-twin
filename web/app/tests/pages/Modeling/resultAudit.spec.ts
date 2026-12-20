@@ -1,9 +1,13 @@
-/** @fileoverview 结果摘要的业务列隔离、模型状态与评估派发回归。 */
+/** @fileoverview 验证结果摘要的业务列隔离、模型状态提示、评估派发及全量导出边界。 */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import ResultView from '@/pages/Modeling/Canvas/components/ResultView.vue'
 
+/**
+ * 构造示例列统计元数据。
+ * @param key 列标识与显示名
+ */
 function column(key: string) {
   return {
     key,
@@ -20,7 +24,9 @@ function column(key: string) {
   }
 }
 
+/** 结果表格列键与内置索引标识隔离。 */
 describe('结果数据列与显示键隔离', () => {
+  /** 验证名为 index 与 id 的业务列不会覆盖内置索引与行标识。 */
   it('名为 index 和 id 的业务列不覆盖时间索引与行身份', () => {
     const wrapper = mount(ResultView, {
       props: {
@@ -47,7 +53,9 @@ describe('结果数据列与显示键隔离', () => {
   })
 })
 
+/** 模型拟合状态与可发布状态一致性。 */
 describe('模型生成与发布状态', () => {
+  /** 验证拟合参数为空的模型不提示为可上线状态。 */
   it('空拟合结果不能同时声称模型可以上线', () => {
     const wrapper = mount(ResultView, {
       props: {
@@ -70,7 +78,9 @@ describe('模型生成与发布状态', () => {
   })
 })
 
+/** 评估视图按算子类型分派的展示契约。 */
 describe('评估结果按算子身份派发', () => {
+  /** 验证异常检测指标渲染为统计列表而非特征重要性。 */
   it('异常检测概况显示样本数与比例，不误当特征重要性', () => {
     const wrapper = mount(ResultView, {
       props: {
@@ -90,6 +100,7 @@ describe('评估结果按算子身份派发', () => {
     expect(wrapper.find('.dt-ml-importance').exists()).toBe(false)
   })
 
+  /** 验证对称混淆矩阵优先采用已配置的正类标签。 */
   it('对称矩阵优先使用已保存的正类配置，不反查成无法识别', () => {
     const wrapper = mount(ResultView, {
       props: {
@@ -113,6 +124,7 @@ describe('评估结果按算子身份派发', () => {
     expect(wrapper.text()).not.toContain('认不出哪一类是正类')
   })
 
+  /** 验证特征重要性中的 mape 列保持原始列名与无量纲数值。 */
   it('重要性列恰好名为 mape 时仍保留列名和无量纲的数值', () => {
     const wrapper = mount(ResultView, {
       props: {
@@ -133,6 +145,7 @@ describe('评估结果按算子身份派发', () => {
   })
 })
 
+/** 构造行预览被截断的示例表格载荷。 */
 function truncatedFrame() {
   return {
     frame: {
@@ -148,7 +161,9 @@ function truncatedFrame() {
   }
 }
 
+/** 摘要截断与全量结果导出的边界提示。 */
 describe('摘要与全量结果的边界', () => {
+  /** 验证预览达到上限时提示摘要上限而非说明缺失。 */
   it('预览预算削减不误报为讲解块丢失', () => {
     const wrapper = mount(ResultView, {
       props: {
@@ -172,6 +187,7 @@ describe('摘要与全量结果的边界', () => {
     expect(wrapper.text()).not.toContain('部分说明未保存')
   })
 
+  /** 验证未保留全量结果时提示启用保留选项。 */
   it('未留全量的末端结果不把用户指向不存在的下游', () => {
     const wrapper = mount(ResultView, { props: { payload: truncatedFrame() } })
     expect(wrapper.text()).toContain('本次运行未保留完整结果')
@@ -179,6 +195,7 @@ describe('摘要与全量结果的边界', () => {
     expect(wrapper.text()).not.toContain('完整结果在下游算子里')
   })
 
+  /** 验证已有导出产物时直接展示全量下载按钮。 */
   it('已有导出文件时直接提示下载，不要求重新运行', () => {
     const wrapper = mount(ResultView, {
       props: {

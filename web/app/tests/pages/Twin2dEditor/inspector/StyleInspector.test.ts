@@ -1,15 +1,5 @@
 /**
- * @fileoverview 契约：样式检查器把一份节点样式的整体面摆全，改动只以整份新配置
- * 往上抛；内置样式在面上说清「改一项 = 在本图里落一份覆盖」，而「恢复内置」删的是
- * 那条覆盖，**不是**把预置数据写进文档。
- *
- * ⚠ 写死内置数据的话，预置库将来升级就再也修不到这张图，而用户以为自己已经恢复了。
- * ⚠ 「恢复内置」只该出现在覆盖那一档：自建样式删掉就没了，两档摆同一个按钮会让
- * 用户以为自建的也恢复得回来。
- * ⚠ 端口 usage 只数**用这份样式的节点**上挂着的连线：按全图数的话，「改这个 id
- * 安不安全」这句话就是错的。
- * ⚠ 文本与表格逐键写回一律走合并撤销，合并键带上样式 id：不带的话改完 A 接着改 B，
- * 两笔并进同一帧，撤销一次把两份样式一起退回去。
+ * @fileoverview 节点样式检查器契约测试，覆盖来源提示、恢复内置、整体字段、端口槽位与图元变体插槽。
  */
 import { TWIN_2D_BUILTIN_NODE_STYLES, normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Twin2dConfig, Twin2dNodeStyle } from '@dt/twin2d'
@@ -26,14 +16,13 @@ function throwMissing(): never {
   throw new Error('预置库是空的')
 }
 
-/** 一份内置样式：预置库里有它，文档里默认没有。 */
+// 预置内置样式夹具
 const BUILTIN: Twin2dNodeStyle =
   TWIN_2D_BUILTIN_NODE_STYLES[0] ?? throwMissing()
 
-/** 自建那一份：预置库里没有这个 id。 */
-const OWN_ID = 'mine'
+const OWN_ID = 'mine' // 自定义样式标识
 
-/** 一份挂着连线的配置：只有 n1 用这份样式，n2 / n3 用的是别的。 */
+// 仅 n1 引用目标样式的连线用量配置夹具
 const USAGE_CONFIG: Twin2dConfig = normalizeTwin2dConfig({
   styles: [{ id: OWN_ID, ports: [{ id: 'p1' }, { id: 'p2' }] }],
   nodes: [
@@ -77,14 +66,15 @@ function mountInspector(config: Twin2dConfig, id: string) {
   })
 }
 
+/** 样式检查器挂载包装类型。 */
 type Wrapper = ReturnType<typeof mountInspector>
 
-/** 内置那一档：文档里一份样式都没有。 */
+/** 挂载未覆盖的内置样式检查器。 */
 function mountBuiltin() {
   return mountInspector(normalizeTwin2dConfig({}), BUILTIN.id)
 }
 
-/** 覆盖那一档：文档里压着一份同 id 的。 */
+/** 挂载已覆盖内置样式的检查器。 */
 function mountOverride() {
   const config = normalizeTwin2dConfig({
     styles: [{ ...BUILTIN, name: '改过的' }],
@@ -92,7 +82,7 @@ function mountOverride() {
   return mountInspector(config, BUILTIN.id)
 }
 
-/** 自建那一档的配置：预置库里没有这个 id。 */
+/** 构造自定义样式测试配置。 */
 function ownConfig(): Twin2dConfig {
   return normalizeTwin2dConfig({
     styles: [
@@ -108,17 +98,25 @@ function ownConfig(): Twin2dConfig {
   })
 }
 
-/** 自建那一档。 */
+/** 挂载自定义样式检查器。 */
 function mountOwn() {
   return mountInspector(ownConfig(), OWN_ID)
 }
 
+/**
+ * 获取最后一次 change 事件提交的配置。
+ * @param wrapper 挂好的面板
+ */
 function lastChange(wrapper: Wrapper): Twin2dConfig {
   const events = wrapper.emitted('change')
   if (!events?.length) throw new Error('没有抛出改动')
   return events[events.length - 1]?.[0] as Twin2dConfig
 }
 
+/**
+ * 获取最后一次 merge 事件提交的配置与合并键。
+ * @param wrapper 挂好的面板
+ */
 function lastMerge(wrapper: Wrapper): { config: Twin2dConfig; key: string } {
   const events = wrapper.emitted('merge')
   if (!events?.length) throw new Error('没有抛出合并改动')
@@ -126,15 +124,19 @@ function lastMerge(wrapper: Wrapper): { config: Twin2dConfig; key: string } {
   return { config: frame[0] as Twin2dConfig, key: frame[1] as string }
 }
 
-/** 最后一帧合并里那份样式。 */
+/**
+ * 获取最后一次合并提交中的目标样式。
+ * @param wrapper 挂好的面板
+ * @param id 样式标识
+ */
 function mergedStyle(wrapper: Wrapper, id: string): Twin2dNodeStyle {
   return styleIn(lastMerge(wrapper).config, id)
 }
 
 /**
- * 按 `data-test` 取那一个下拉。
+ * 按 data-test 查找下拉控件实例。
  * @param wrapper 挂好的面板
- * @param test 那一格的 data-test
+ * @param test 目标下拉的 data-test
  */
 function selectBy(wrapper: Wrapper, test: string) {
   const found = wrapper
@@ -145,10 +147,10 @@ function selectBy(wrapper: Wrapper, test: string) {
 }
 
 /**
- * 数字框：改文本再落定，走的是控件自己的解析与夹取。
+ * 向数字框填入文本并提交变更。
  * @param wrapper 挂好的面板
- * @param test 那一格的 data-test
- * @param text 敲进去的文本
+ * @param test 目标输入框的 data-test
+ * @param text 输入文本
  */
 async function typeNumber(
   wrapper: Wrapper,
@@ -160,7 +162,9 @@ async function typeNumber(
   await input.trigger('change')
 }
 
+/** 验证样式来源提示、节点计数与恢复内置行为。 */
 describe('来路', () => {
+  /** 验证身份行显示样式标识与引用节点数。 */
   it('身份行摆出样式 id 与还有几个节点在用', () => {
     const wrapper = mountBuiltin()
 
@@ -168,7 +172,7 @@ describe('来路', () => {
     expect(wrapper.get('[data-test="style-id"]').text()).toContain('0 个节点')
   })
 
-  // ⚠ 不说这句的话，用户以为自己改的是预置库，而那份覆盖只在这张图里生效
+  /** 验证内置样式提示修改后生成局部覆盖。 */
   it('内置那一份在面上说清「改一项就落一份覆盖」', () => {
     const wrapper = mountBuiltin()
 
@@ -177,12 +181,14 @@ describe('来路', () => {
     )
   })
 
+  /** 验证未覆盖内置样式不展示恢复内置按钮。 */
   it('内置那一份还没被覆盖过，所以不给「恢复内置」', () => {
     expect(mountBuiltin().find('[data-test="style-restore"]').exists()).toBe(
       false,
     )
   })
 
+  /** 验证覆盖态内置样式展示恢复按钮与生效范围说明。 */
   it('覆盖那一份给「恢复内置」，并说清改动只在这张图里生效', () => {
     const wrapper = mountOverride()
 
@@ -192,7 +198,7 @@ describe('来路', () => {
     )
   })
 
-  // ⚠ 自建的删掉就没了，摆同一个按钮会让用户以为它也恢复得回来
+  /** 验证自定义样式不展示恢复内置按钮。 */
   it('自建那一份不给「恢复内置」', () => {
     const wrapper = mountOwn()
 
@@ -202,7 +208,7 @@ describe('来路', () => {
     )
   })
 
-  // ⚠ 写死内置数据的话，预置库将来升级就再也修不到这张图
+  /** 验证恢复内置移除覆盖记录并回退至内置定义。 */
   it('「恢复内置」删掉的是本图那条覆盖，不是把预置数据写进文档', async () => {
     const wrapper = mountOverride()
 
@@ -214,7 +220,9 @@ describe('来路', () => {
   })
 })
 
+/** 验证样式名称、分类、尺寸、默认状态与强调色编辑。 */
 describe('整体字段', () => {
+  /** 验证修改样式名称携带样式标识合并键。 */
   it('改名走合并撤销，合并键带着样式 id', async () => {
     const wrapper = mountOwn()
 
@@ -224,6 +232,7 @@ describe('整体字段', () => {
     expect(lastMerge(wrapper).key).toBe(`style:${OWN_ID}:name`)
   })
 
+  /** 验证可编辑分栏名称并提示仅用于分组。 */
   it('调色板分栏改得动，并写着它不参与渲染', async () => {
     const wrapper = mountOwn()
 
@@ -233,6 +242,7 @@ describe('整体字段', () => {
     expect(wrapper.text()).toContain('仅用于调色板分组')
   })
 
+  /** 验证修改默认尺寸单轴时保留另一轴数值。 */
   it('缺省尺寸两轴各改各的，另一轴原样带着', async () => {
     const wrapper = mountOwn()
 
@@ -242,7 +252,7 @@ describe('整体字段', () => {
     expect(lastMerge(wrapper).key).toBe(`style:${OWN_ID}:size`)
   })
 
-  // ⚠ 数字框每次失焦都回抛一次当前值，不比一遍就白记一帧撤销
+  /** 验证尺寸未变化时不触发合并事件。 */
   it('尺寸没变时一帧都不记', async () => {
     const wrapper = mountOwn()
 
@@ -251,6 +261,7 @@ describe('整体字段', () => {
     expect(wrapper.emitted('merge')).toBeUndefined()
   })
 
+  /** 验证切换默认状态提交单步变更。 */
   it('缺省状态换得了档', () => {
     const wrapper = mountOwn()
 
@@ -259,6 +270,7 @@ describe('整体字段', () => {
     expect(lastChange(wrapper).styles[0]?.defaultStatus).toBe('hidden')
   })
 
+  /** 验证忽略无效默认状态值。 */
   it('缺省状态认不出的取值一个字都不写回', () => {
     const wrapper = mountOwn()
 
@@ -267,6 +279,7 @@ describe('整体字段', () => {
     expect(wrapper.emitted('change')).toBeUndefined()
   })
 
+  /** 验证修改强调色通过合并事件写回。 */
   it('强调色经取色控件落到样式上', () => {
     const wrapper = mountOwn()
 
@@ -276,6 +289,7 @@ describe('整体字段', () => {
     expect(lastMerge(wrapper).key).toBe(`style:${OWN_ID}:accent`)
   })
 
+  /** 验证取色控件失焦触发合并段结束。 */
   it('取色控件收手时这一段连续输入到此为止', async () => {
     const wrapper = mountOwn()
 
@@ -285,6 +299,7 @@ describe('整体字段', () => {
     expect(wrapper.emitted('endMerge')?.length).toBeGreaterThan(0)
   })
 
+  /** 验证编辑操作不原地修改入参配置。 */
   it('改动一个字都不落在入参那份配置上', async () => {
     const config = ownConfig()
     const wrapper = mountInspector(config, OWN_ID)
@@ -295,7 +310,9 @@ describe('整体字段', () => {
   })
 })
 
+/** 验证样式端口与槽位列表编辑及连线引用计数。 */
 describe('端口与槽位', () => {
+  /** 验证端口列表变更通过合并通道整体提交。 */
   it('端口表整份换，走合并撤销', async () => {
     const wrapper = mountOwn()
 
@@ -305,6 +322,7 @@ describe('端口与槽位', () => {
     expect(lastMerge(wrapper).key).toBe(`style:${OWN_ID}:ports`)
   })
 
+  /** 验证槽位列表变更通过合并通道整体提交。 */
   it('槽位表整份换，走合并撤销', async () => {
     const wrapper = mountOwn()
 
@@ -314,7 +332,7 @@ describe('端口与槽位', () => {
     expect(lastMerge(wrapper).key).toBe(`style:${OWN_ID}:slots`)
   })
 
-  // ⚠ 按全图数的话，别的样式上的同名引脚会被算进来，那句「安不安全」就是错的
+  /** 验证端口连线引用数仅统计使用当前样式的节点。 */
   it('引脚上挂着几条线只数用这份样式的节点', () => {
     const wrapper = mountInspector(USAGE_CONFIG, OWN_ID)
 
@@ -326,6 +344,7 @@ describe('端口与槽位', () => {
     )
   })
 
+  /** 验证无引用端口明确显示零引用提示。 */
   it('一条线都没挂的引脚也报得出 0，不落回那句通用提示', () => {
     const wrapper = mountOwn()
 
@@ -335,7 +354,9 @@ describe('端口与槽位', () => {
   })
 })
 
+/** 验证图元树交互及图元、变体插槽渲染。 */
 describe('图元树与变体', () => {
+  /** 验证图元树变更后的新配置原样向上抛出。 */
   it('图元树摆得出来，树上改出来的整份配置原样往上抛', async () => {
     const wrapper = mountOwn()
 
@@ -345,6 +366,7 @@ describe('图元树与变体', () => {
     expect(styleIn(lastChange(wrapper), OWN_ID).prims).toHaveLength(0)
   })
 
+  /** 验证图元树选中事件转发为 pickPrim。 */
   it('图元树上选中的那一枚抛成 pickPrim，画布照它高亮', async () => {
     const wrapper = mountOwn()
 
@@ -353,6 +375,7 @@ describe('图元树与变体', () => {
     expect(wrapper.emitted('pickPrim')).toEqual([['shell']])
   })
 
+  /** 验证当前选中图元标识透传至图元树高亮态。 */
   it('选中的那一枚原样喂给图元树，树上那一行跟着标出来', () => {
     const config = ownConfig()
     const wrapper = mount(StyleInspector, {
@@ -368,6 +391,7 @@ describe('图元树与变体', () => {
     ).toBe('true')
   })
 
+  /** 验证变体插槽未提供时显示占位提示。 */
   it('变体那一段没接上时给一行占位，不装成空表', () => {
     const wrapper = mountOwn()
 
@@ -376,6 +400,7 @@ describe('图元树与变体', () => {
     )
   })
 
+  /** 验证支持通过 prim 插槽注入图元字段面板。 */
   it('图元字段面由装配层塞进图元树底下', () => {
     const config = ownConfig()
     const wrapper = mount(StyleInspector, {
@@ -390,6 +415,7 @@ describe('图元树与变体', () => {
     expect(wrapper.find('[data-test="prim-slot"]').exists()).toBe(true)
   })
 
+  /** 验证支持通过 variants 插槽注入变体面板并隐藏占位提示。 */
   it('变体那一段可以由装配层塞进来', () => {
     const config = normalizeTwin2dConfig({ styles: [{ id: OWN_ID }] })
     const wrapper = mount(StyleInspector, {

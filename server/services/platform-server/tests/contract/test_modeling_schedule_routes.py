@@ -26,6 +26,7 @@ from platform_server.apps.modeling.services.pipeline_service import Actor
 def test_schedule_and_template_workflow_routes_have_expected_permissions() -> (
     None
 ):
+    """验证定时训练与模板工作流路由绑定预期权限。"""
     app = FastAPI()
     app.include_router(modeling_schedules.router)
     app.include_router(modeling_templates.router)
@@ -61,6 +62,7 @@ def test_schedule_and_template_workflow_routes_have_expected_permissions() -> (
 async def test_template_delete_returns_idempotent_success_or_reference_conflict(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证模板删除满足幂等成功与引用冲突契约。Args: monkeypatch。"""
     available = ModelingTemplate(
         id=uuid.uuid4(), code="energy", name="能耗", version=1
     )

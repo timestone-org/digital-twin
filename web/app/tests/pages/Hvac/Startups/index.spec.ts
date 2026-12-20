@@ -1,9 +1,5 @@
 /**
- * @fileoverview 开机事件页的行为契约：只列装了空调的房间、重算提醒与进度、
- * 排除保留不消失、游标翻页、三条取数路径各自防竞态。
- *
- * ⚠ 重算期间必须继续显示上一批次的完整数据（§5）：半份数据看起来是完整的，
- * 没有任何迹象说明它只抽到一半。
+ * @fileoverview 开机事件页的筛选、批次管理、排除操作、翻页与曲线下钻测试。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -30,10 +26,11 @@ vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
-const STAMP = '2026-08-12T02:00:00.000Z'
-const SOURCE_START = '2023-01-01T00:00:00.000Z'
-const SOURCE_END = '2026-08-01T00:00:00.000Z'
+const STAMP = '2026-08-12T02:00:00.000Z' // 测试用固定时间戳
+const SOURCE_START = '2023-01-01T00:00:00.000Z' // 测试用数据源起始时间
+const SOURCE_END = '2026-08-01T00:00:00.000Z' // 测试用数据源结束时间
 
+/** 构造车间测试数据。 */
 function workshop(): Workshop {
   return {
     id: 'w1',
@@ -45,6 +42,12 @@ function workshop(): Workshop {
   }
 }
 
+/**
+ * 构造房间测试数据。
+ * @param id 房间标识
+ * @param name 房间名称
+ * @param units 房间内空调数量
+ */
 function room(id: string, name: string, units: number): Room {
   return {
     id,
@@ -56,10 +59,18 @@ function room(id: string, name: string, units: number): Room {
   }
 }
 
+/**
+ * 构造常规分页响应测试数据。
+ * @param items 当前页数据项列表
+ */
 function page<TItem>(items: TItem[]): Page<TItem> {
   return { items, page: 1, size: 200, total: items.length }
 }
 
+/**
+ * 构造开机事件测试数据。
+ * @param over 需要覆盖的事件字段
+ */
 function episode(over: Partial<StartupEpisode> = {}): StartupEpisode {
   return {
     started_at: STAMP,
@@ -75,6 +86,11 @@ function episode(over: Partial<StartupEpisode> = {}): StartupEpisode {
   }
 }
 
+/**
+ * 构造游标分页响应测试数据。
+ * @param items 当前页开机事件列表
+ * @param next 下一页游标值
+ */
 function cursor(
   items: StartupEpisode[],
   next: string | null = null,
@@ -82,6 +98,10 @@ function cursor(
   return { items, next, has_more: next !== null }
 }
 
+/**
+ * 构造开机事件批次测试数据。
+ * @param over 需要覆盖的批次字段
+ */
 function batch(over: Partial<StartupBatch> = {}): StartupBatch {
   return {
     id: 'b1',
@@ -101,6 +121,10 @@ function batch(over: Partial<StartupBatch> = {}): StartupBatch {
   }
 }
 
+/**
+ * 构造房间批次汇总响应测试数据。
+ * @param over 需要覆盖的汇总字段
+ */
 function batches(over: Partial<StartupBatches> = {}): StartupBatches {
   return {
     items: [batch()],
@@ -113,6 +137,7 @@ function batches(over: Partial<StartupBatches> = {}): StartupBatches {
   }
 }
 
+// 测试用重算入队响应数据
 const REBUILT = {
   batch_id: 'b2',
   status: 'running',
@@ -122,7 +147,7 @@ const REBUILT = {
   is_clamped: false,
 } as const
 
-/** 手动结算的 promise，用来把两次取数的返回顺序倒过来。 */
+/** 创建可手动控制完成时机的延迟 Promise。 */
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   let settle: ((value: T) => void) | null = null
   const promise = new Promise<T>((done) => {
@@ -131,6 +156,10 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   return { promise, resolve: (value) => settle?.(value) }
 }
 
+/**
+ * 按按钮文本或无障碍名称查找按钮元素。
+ * @param name 按钮文本或无障碍名称
+ */
 function buttonByName(name: string): HTMLButtonElement | undefined {
   return [...document.querySelectorAll('button')].find(
     (node) =>
@@ -139,6 +168,10 @@ function buttonByName(name: string): HTMLButtonElement | undefined {
   )
 }
 
+/**
+ * 点击指定名称的按钮并等待界面更新。
+ * @param name 按钮文本或无障碍名称
+ */
 async function click(name: string): Promise<void> {
   const target = buttonByName(name)
   if (target === undefined) throw new Error(`找不到叫「${name}」的按钮`)
@@ -146,6 +179,7 @@ async function click(name: string): Promise<void> {
   await flushPromises()
 }
 
+/** 构造包含两组运行组合覆盖度的测试数据。 */
 function twoCombinations(): StartupBatches {
   return batches({
     coverage: [
@@ -155,7 +189,10 @@ function twoCombinations(): StartupBatches {
   })
 }
 
-/** 点左栏「组合覆盖」里的某一条。 */
+/**
+ * 在组合覆盖度侧栏中选中指定组合条目。
+ * @param label 目标组合文本关键字
+ */
 async function pickCombination(label: string): Promise<void> {
   const row = [
     ...document.querySelectorAll('[aria-label="组合覆盖"] li > button'),
@@ -165,7 +202,10 @@ async function pickCombination(label: string): Promise<void> {
   await flushPromises()
 }
 
-/** 某个下拉当前显示的取值。 */
+/**
+ * 读取指定标签对应下拉选择器的当前显示文本。
+ * @param field 表单项标签前缀
+ */
 function selectValue(field: string): string {
   const id = [...document.querySelectorAll('label')]
     .find((node) => node.textContent?.trim().startsWith(field))
@@ -178,6 +218,10 @@ function selectValue(field: string): string {
   )
 }
 
+/**
+ * 展开指定标签对应的下拉选择器。
+ * @param field 表单项标签前缀
+ */
 async function openSelect(field: string): Promise<void> {
   const trigger = [...document.querySelectorAll('label')]
     .find((node) => node.textContent?.trim().startsWith(field))
@@ -188,7 +232,11 @@ async function openSelect(field: string): Promise<void> {
   await flushPromises()
 }
 
-/** 在某个下拉里点一项。 */
+/**
+ * 在指定下拉选择器中选择目标选项。
+ * @param field 表单项标签前缀
+ * @param label 目标选项文案
+ */
 async function pick(field: string, label: string): Promise<void> {
   await openSelect(field)
   const option = [...document.querySelectorAll('[role="option"]')].find(
@@ -198,7 +246,11 @@ async function pick(field: string, label: string): Promise<void> {
   await flushPromises()
 }
 
-/** 填抽取区间。⚠ TZ 钉成 UTC，本地时与 UTC 同值，断言才能写成字面量。 */
+/**
+ * 填写抽取起止时间输入框并等待界面更新。
+ * @param from 起始时间字符串
+ * @param to 结束时间字符串
+ */
 async function fillRange(from: string, to: string): Promise<void> {
   for (const [label, value] of [
     ['抽取起始', from],
@@ -217,12 +269,16 @@ async function fillRange(from: string, to: string): Promise<void> {
   await flushPromises()
 }
 
+/** 选择默认车间与房间筛选条件。 */
 async function selectRoom(): Promise<void> {
   await pick('车间', '东车间')
   await pick('房间', '注塑房')
 }
 
-/** ⚠ 页面进得来只要 ac:view，但三个写端点要 ac:manage，用例得说清是哪一档。 */
+/**
+ * 设置当前登录用户的权限集合。
+ * @param codes 权限编码列表
+ */
 function signIn(codes: string[]): void {
   const auth = useAuthStore()
   auth.user = {
@@ -248,8 +304,6 @@ beforeEach(() => {
   setActivePinia(createPinia())
   signIn(['ac:view', 'ac:manage'])
   document.body.innerHTML = ''
-  // ⚠ toast 队列是模块级单例：只清 DOM 不清队列的话，上一条用例弹过的提示
-  // 会随下一次挂载 DtToastHost 原样重现，断言「没提示过成功」必然假红/假绿
   useToast().clear()
   vi.spyOn(hvac, 'listWorkshops').mockResolvedValue(page([workshop()]))
   vi.spyOn(hvac, 'listRooms').mockResolvedValue(
@@ -268,10 +322,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-// ⚠ 折线图打桩：DtLineChart 会动态 import 真 echarts，而 happy-dom 拿不到
-// canvas 2d 上下文。图表自身由 @dt/ui 的用例守，这里只关心页面怎么编排。
+// 图表组件测试桩
 const STUBS = { DtLineChart: { template: '<div data-test="chart" />' } }
 
+/** 挂载开机事件页并等待初始加载完成。 */
 async function open() {
   const wrapper = mount(StartupsPage, {
     attachTo: document.body,
@@ -281,7 +335,9 @@ async function open() {
   return wrapper
 }
 
+/** 车间与房间筛选联动测试。 */
 describe('房间筛选', () => {
+  /** 验证全部车间状态下可直接按房间查询开机事件。 */
   it('车间为全部时可以直接选择房间查看开机事件', async () => {
     await open()
     expect(selectValue('车间')).toBe('全部')
@@ -289,6 +345,7 @@ describe('房间筛选', () => {
     expect(vi.mocked(hvac.listStartupEpisodes).mock.calls[0]?.[0]).toBe('r1')
   })
 
+  /** 验证车间列表截断时仍支持在全部范围选择房间并提示。 */
   it('车间列表未取全时仍可在全部范围选房间并查看事件', async () => {
     vi.mocked(hvac.listWorkshops).mockResolvedValue({
       ...page([workshop()]),
@@ -300,6 +357,7 @@ describe('房间筛选', () => {
     expect(wrapper.text()).toContain('25 分钟')
   })
 
+  /** 验证全部车间模式下可区分同名房间并正确切换。 */
   it('切回全部后能按车间区分同名房间，选到下一页的房间', async () => {
     const west = { id: 'w2', name: '西车间' }
     vi.mocked(hvac.listWorkshops).mockResolvedValue(
@@ -327,6 +385,7 @@ describe('房间筛选', () => {
     ).toEqual(['r1', 'r1', 'r9', 'r1'])
   })
 
+  /** 验证切换车间后迟到的全量房间列表不会覆盖当前选项。 */
   it('从全部切到指定车间后，迟到的全量房间列表不会覆盖当前选项', async () => {
     const slow = deferred<Page<Room>>()
     vi.mocked(hvac.listRooms).mockReturnValueOnce(slow.promise)
@@ -338,12 +397,14 @@ describe('房间筛选', () => {
     expect(vi.mocked(hvac.listStartupEpisodes).mock.calls[0]?.[0]).toBe('r1')
   })
 
+  /** 验证车间列表加载失败时显示错误提示。 */
   it('车间取不回来时说出原因，而不是给一串空下拉', async () => {
     vi.mocked(hvac.listWorkshops).mockRejectedValue(new Error('boom'))
     const wrapper = await open()
     expect(wrapper.text()).toContain('请求失败')
   })
 
+  /** 验证存在含空调房间时自动选中首间并加载批次与事件。 */
   it('有装了空调的房间时，首次打开自动选中第一个房间并加载批次与事件', async () => {
     const wrapper = await open()
     expect(selectValue('房间')).toBe('注塑房')
@@ -354,6 +415,7 @@ describe('房间筛选', () => {
     expect(wrapper.text()).toContain('25 分钟')
   })
 
+  /** 验证无含空调房间时展示房间级概念提示且不请求批次。 */
   it('没有装了空调的房间时先说清开机事件是房间级的', async () => {
     vi.mocked(hvac.listRooms).mockResolvedValue(page([room('r2', '空房', 0)]))
     const wrapper = await open()
@@ -361,6 +423,7 @@ describe('房间筛选', () => {
     expect(hvac.getStartupBatches).not.toHaveBeenCalled()
   })
 
+  /** 验证全部车间模式下房间下拉仅列出装有空调的房间。 */
   it('全部车间只列装了空调的房间', async () => {
     await open()
     await openSelect('房间')
@@ -370,6 +433,7 @@ describe('房间筛选', () => {
     expect(options).toEqual(['注塑房'])
   })
 
+  /** 验证选定房间后按房间标识拉取批次与开机事件。 */
   it('选定房间后按房间取批次与事件', async () => {
     await open()
     await selectRoom()
@@ -380,7 +444,9 @@ describe('房间筛选', () => {
   })
 })
 
+/** 批次状态展示与重算抽取测试。 */
 describe('批次状态', () => {
+  /** 验证批次过期时在头部提示旧规则并提供重新抽取入口。 */
   it('指纹不符时说清屏幕上这份是按旧规则算的', async () => {
     vi.mocked(hvac.getStartupBatches).mockResolvedValue(
       batches({ is_stale: true }),
@@ -392,6 +458,7 @@ describe('批次状态', () => {
     expect(buttonByName('重新抽取')).toBeDefined()
   })
 
+  /** 验证无历史批次时显示尚未抽取提示。 */
   it('没算过的房间说「还没抽取过」，不是「该重算了」', async () => {
     vi.mocked(hvac.getStartupBatches).mockResolvedValue(
       batches({ current: null, is_stale: false }),
@@ -402,9 +469,8 @@ describe('批次状态', () => {
     expect(wrapper.text()).not.toContain('旧规则')
   })
 
+  /** 验证无历史批次时仍展示开始抽取入口。 */
   it('没算过的房间也给得出抽取入口，否则第一次永远开不了头', async () => {
-    // ⚠ 这颗键与「有没有批次」无关：只长在「已经算过」那条分支里的话，
-    // 没抽取过的房间就无从开始，而那正是最需要它的时候
     vi.mocked(hvac.getStartupBatches).mockResolvedValue(
       batches({ current: null, is_stale: false }),
     )
@@ -413,6 +479,7 @@ describe('批次状态', () => {
     expect(buttonByName('开始抽取')).toBeDefined()
   })
 
+  /** 验证重算进行中展示分片进度并保留上一批次事件列表。 */
   it('重算中显示分片进度，同时仍然展示上一批次的事件', async () => {
     vi.mocked(hvac.getStartupBatches).mockResolvedValue(
       batches({
@@ -426,6 +493,7 @@ describe('批次状态', () => {
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
   })
 
+  /** 验证存在未匹配人工排除时显示相应数量提示。 */
   it('对不上事件的人工排除要数出来——人的判断在悄悄流失', async () => {
     vi.mocked(hvac.getStartupBatches).mockResolvedValue(
       batches({ current: batch({ unmatched_exclusion_count: 4 }) }),
@@ -435,6 +503,7 @@ describe('批次状态', () => {
     expect(wrapper.text()).toContain('4 条人工排除')
   })
 
+  /** 验证重新抽取提交用户在界面填写的时间区间。 */
   it('抽取用界面上填的区间，不再复用上一批次那个被钉死的窗口', async () => {
     vi.stubEnv('TZ', 'UTC')
     const rebuild = vi
@@ -454,6 +523,7 @@ describe('批次状态', () => {
     })
   })
 
+  /** 验证无历史批次的房间可按指定区间发起首次抽取。 */
   it('还没抽取过的房间也能发起第一次抽取', async () => {
     vi.stubEnv('TZ', 'UTC')
     vi.mocked(hvac.getStartupBatches).mockResolvedValue(
@@ -476,6 +546,7 @@ describe('批次状态', () => {
     })
   })
 
+  /** 验证抽取前弹出分片跨度确认且取消时不发起请求。 */
   it('抽取前要确认，说清这次跨多大；点取消就什么都不发', async () => {
     vi.stubEnv('TZ', 'UTC')
     const rebuild = vi.spyOn(hvac, 'rebuildStartupBatches')
@@ -490,6 +561,7 @@ describe('批次状态', () => {
     expect(rebuild).not.toHaveBeenCalled()
   })
 
+  /** 验证区间留空时提交空载荷以代表全部历史。 */
   it('不填区间就是全部历史：一个 window 字段都不发，也不发上一批次那个', async () => {
     const rebuild = vi
       .spyOn(hvac, 'rebuildStartupBatches')
@@ -504,6 +576,7 @@ describe('批次状态', () => {
     expect(rebuild).toHaveBeenCalledWith('r1', {})
   })
 
+  /** 验证仅填写单端时间时仅传递该端字段。 */
   it('只填一端时另一端不发，交给后端按数据源算', async () => {
     vi.stubEnv('TZ', 'UTC')
     const rebuild = vi
@@ -522,6 +595,7 @@ describe('批次状态', () => {
     })
   })
 
+  /** 验证抽取入队失败时展示错误信息且不提示已排队。 */
   it('入队失败时说出原因，不谎报「已排队」', async () => {
     vi.spyOn(hvac, 'rebuildStartupBatches').mockRejectedValue(new Error('boom'))
     mount(DtConfirmHost)
@@ -535,6 +609,7 @@ describe('批次状态', () => {
     expect(document.body.textContent).not.toContain('已排队抽取')
   })
 
+  /** 验证抽取区间被收窄时向用户明确提示。 */
   it('区间被数据源实际范围夹过时要说出来，不能让人以为抽全了', async () => {
     vi.stubEnv('TZ', 'UTC')
     vi.spyOn(hvac, 'rebuildStartupBatches').mockResolvedValue({
@@ -551,6 +626,7 @@ describe('批次状态', () => {
     expect(document.body.textContent).toContain('收窄')
   })
 
+  /** 验证上一批次失败时提示结果可能不完整。 */
   it('上一次抽取失败时说清屏幕上的数据可能不完整', async () => {
     vi.mocked(hvac.getStartupBatches).mockResolvedValue(
       batches({ current: batch({ status: 'failed' }) }),
@@ -560,6 +636,7 @@ describe('批次状态', () => {
     expect(wrapper.text()).toContain('可能不完整')
   })
 
+  /** 验证缺少数据源绑定时提供配置引导并禁用抽取。 */
   it('房间没绑数据源时给去处，而不是一个填了就报错的空 picker', async () => {
     vi.mocked(hvac.getStartupBatches).mockResolvedValue(
       batches({
@@ -580,6 +657,7 @@ describe('批次状态', () => {
     expect(buttonByName('重新抽取')?.disabled).toBe(true)
   })
 
+  /** 验证状态条展示数据源可用范围与当前模式文案。 */
   it('可用区间说给用户听，「全部历史」到底是多长才有着落', async () => {
     const wrapper = await open()
     await selectRoom()
@@ -588,7 +666,9 @@ describe('批次状态', () => {
   })
 })
 
+/** 组合覆盖度与事件筛选联动测试。 */
 describe('组合覆盖度', () => {
+  /** 验证展示各组合可用事件数量并标记低样本组合。 */
   it('列出每个组合攒了多少可用事件', async () => {
     vi.mocked(hvac.getStartupBatches).mockResolvedValue(
       batches({
@@ -601,11 +681,11 @@ describe('组合覆盖度', () => {
     const wrapper = await open()
     await selectRoom()
     expect(wrapper.text()).toContain('42 条')
-    // 条数少的照样列出来，且标出来提醒别拿它训练
     expect(wrapper.text()).toContain('3 条')
     expect(wrapper.text()).toContain('样本太少')
   })
 
+  /** 验证点击侧栏组合项同步更新事件筛选与工具条下拉显示。 */
   it('点左栏一条就把事件筛到它，走的还是工具条那个筛选器', async () => {
     vi.mocked(hvac.getStartupBatches).mockResolvedValue(twoCombinations())
     await open()
@@ -613,10 +693,10 @@ describe('组合覆盖度', () => {
     await pickCombination('K02、K03')
     const last = vi.mocked(hvac.listStartupEpisodes).mock.calls.at(-1)
     expect(last?.[1]?.running_set).toBe('K02,K03')
-    // ⚠ 同一个筛选器：工具条那个下拉必须跟着显示同一条，不能各记各的
     expect(selectValue('运行组合')).toBe('K02、K03（3）')
   })
 
+  /** 验证再次点击已选组合项清除组合筛选条件。 */
   it('再点一次选中的那条就回到全部组合', async () => {
     vi.mocked(hvac.getStartupBatches).mockResolvedValue(twoCombinations())
     await open()
@@ -629,7 +709,9 @@ describe('组合覆盖度', () => {
   })
 })
 
+/** 页面左右分栏与内部滚动布局测试。 */
 describe('左右分栏', () => {
+  /** 验证组合栏与事件栏分别使用独立可滚动分栏容器。 */
   it('组合在左、事件在右，两栏各自在自己那格里滚', async () => {
     const wrapper = await open()
     await selectRoom()
@@ -644,16 +726,15 @@ describe('左右分栏', () => {
       true,
     )
     expect(split.find('[role="separator"]').exists()).toBe(true)
-    // 左栏自己滚
     expect(wrapper.find('[aria-label="组合覆盖"] ul').classes()).toEqual(
       expect.arrayContaining(['overflow-y-auto', 'min-h-0']),
     )
-    // 右栏的表体由 DtDataView 内部滚，这里锁住它拿得到有界高度
     expect(wrapper.find('.dt-data-view').classes()).toEqual(
       expect.arrayContaining(['min-h-0', 'flex-1']),
     )
   })
 
+  /** 验证页面根容器撑满可用高度以避免整页外溢滚动。 */
   it('页面根节点吃满高度，滚动不外溢到整页', async () => {
     const wrapper = await open()
     const root = wrapper
@@ -665,7 +746,9 @@ describe('左右分栏', () => {
   })
 })
 
+/** 开机事件列表展示与筛选测试。 */
 describe('事件列表', () => {
+  /** 验证行内图标操作按钮在聚焦时呈现对应提示文案。 */
   it('曲线和排除操作显示图标，键盘聚焦时说明操作含义', async () => {
     vi.mocked(hvac.listStartupEpisodes).mockResolvedValue(
       cursor([
@@ -694,6 +777,7 @@ describe('事件列表', () => {
     }
   })
 
+  /** 验证零分钟达标时长正确显示为 0 分钟。 */
   it('达标时长 0 显示成 0 分钟，不是空也不是破折号', async () => {
     vi.mocked(hvac.listStartupEpisodes).mockResolvedValue(
       cursor([episode({ duration_minutes: 0, complied_at: STAMP })]),
@@ -703,6 +787,7 @@ describe('事件列表', () => {
     expect(wrapper.text()).toContain('0 分钟')
   })
 
+  /** 验证不可用结局的事件默认仍展示于列表中。 */
   it('不可用的结局默认也列出来——丢弃原因说明数据为什么少', async () => {
     vi.mocked(hvac.listStartupEpisodes).mockResolvedValue(
       cursor([
@@ -718,6 +803,7 @@ describe('事件列表', () => {
     expect(wrapper.text()).toContain('超时未达标')
   })
 
+  /** 验证已排除事件保留在列表中并展示排除标识和原因。 */
   it('被排除的事件留在列表里并标出原因，不会消失', async () => {
     vi.mocked(hvac.listStartupEpisodes).mockResolvedValue(
       cursor([episode({ is_excluded: true, exclusion_reason: '现场检修' })]),
@@ -729,6 +815,7 @@ describe('事件列表', () => {
     expect(wrapper.text()).toContain('现场检修')
   })
 
+  /** 验证切换结果筛选条件后携带对应参数重新加载。 */
   it('换筛选会带上参数重取', async () => {
     await open()
     await selectRoom()
@@ -737,6 +824,7 @@ describe('事件列表', () => {
     expect(last?.[1]?.outcome).toBe('usable')
   })
 
+  /** 验证列表请求按单页容量分页拉取。 */
   it('只取一页，不把整段历史一次性拉下来', async () => {
     await open()
     await selectRoom()
@@ -746,7 +834,9 @@ describe('事件列表', () => {
   })
 })
 
+/** 开机事件游标翻页与页大小切换测试。 */
 describe('翻页', () => {
+  /** 验证游标翻页、回跳已访问页及调整每页条数行为。 */
   it('通用分页器能按游标选页、跳回已访问页，改每页条数只重取一次首页', async () => {
     const list = vi.mocked(hvac.listStartupEpisodes)
     list
@@ -782,6 +872,7 @@ describe('翻页', () => {
     expect(pager.get('[aria-current="page"]').text()).toBe('1')
   })
 
+  /** 验证翻至下一页时传递游标并替换当前页内容。 */
   it('下一页把游标原样带回，并**替换**当前页——DOM 里始终只有一页', async () => {
     vi.mocked(hvac.listStartupEpisodes)
       .mockResolvedValueOnce(cursor([episode()], 'CURSOR-1'))
@@ -797,6 +888,7 @@ describe('翻页', () => {
     expect(wrapper.text()).toContain('第 2 页')
   })
 
+  /** 验证返回上一页时回到首页且不附带游标参数。 */
   it('翻过去再翻回来，回到第一页那几条', async () => {
     vi.mocked(hvac.listStartupEpisodes)
       .mockResolvedValueOnce(cursor([episode()], 'CURSOR-1'))
@@ -815,7 +907,6 @@ describe('翻页', () => {
     await click('下一页')
     expect(wrapper.text()).toContain('88 分钟')
     await click('上一页')
-    // 第一页不带 after，不是拿某个自己算出来的游标去猜
     expect(
       vi.mocked(hvac.listStartupEpisodes).mock.calls[2]?.[1]?.after,
     ).toBeUndefined()
@@ -824,12 +915,14 @@ describe('翻页', () => {
     expect(wrapper.text()).toContain('第 1 页')
   })
 
+  /** 验证处于首页时点击上一页不会重复发起请求。 */
   it('第一页上翻不出「上一页」的请求', async () => {
     await open()
     await click('上一页')
     expect(hvac.listStartupEpisodes).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证切换筛选条件时重置游标并从首页重新加载。 */
   it('换筛选把游标栈清空，重新从第一页取——不会翻进上一串结果的中间', async () => {
     vi.mocked(hvac.listStartupEpisodes)
       .mockResolvedValueOnce(cursor([episode()], 'CURSOR-1'))
@@ -844,6 +937,7 @@ describe('翻页', () => {
     expect(wrapper.text()).toContain('第 1 页')
   })
 
+  /** 验证切换房间时重置游标并从首页加载新房间事件。 */
   it('换房间同样从第一页起，不接着上一个房间的游标翻', async () => {
     vi.mocked(hvac.listRooms).mockResolvedValue(
       page([room('r1', '注塑房', 2), room('r3', '装配房', 4)]),
@@ -861,7 +955,9 @@ describe('翻页', () => {
   })
 })
 
+/** 人工排除与撤销排除操作测试。 */
 describe('人工排除', () => {
+  /** 验证只读权限下隐藏写操作入口但保留查看曲线入口。 */
   it('只读账号看不到写入口——那三个端点要 ac:manage', async () => {
     setActivePinia(createPinia())
     signIn(['ac:view'])
@@ -869,10 +965,10 @@ describe('人工排除', () => {
     await selectRoom()
     expect(buttonByName('排除')).toBeUndefined()
     expect(buttonByName('重新抽取')).toBeUndefined()
-    // 看曲线是读操作，只读账号照样进得去
     expect(buttonByName('曲线')).toBeDefined()
   })
 
+  /** 验证填写原因提交人工排除并携带对应参数。 */
   it('排除要填原因，提交后重取列表', async () => {
     const put = vi.spyOn(hvac, 'putStartupExclusion').mockResolvedValue({
       started_at: STAMP,
@@ -893,6 +989,7 @@ describe('人工排除', () => {
     expect(put).toHaveBeenCalledWith('r1', STAMP, '现场检修')
   })
 
+  /** 验证非首页执行排除后仍停留在当前页刷新。 */
   it('在第二页上排除后留在第二页，不把人甩回第一页', async () => {
     vi.mocked(hvac.listStartupEpisodes)
       .mockResolvedValueOnce(cursor([episode()], 'CURSOR-1'))
@@ -915,13 +1012,13 @@ describe('人工排除', () => {
     box.dispatchEvent(new Event('input', { bubbles: true }))
     await flushPromises()
     await click('确认排除')
-    // 重取的是第二页那个游标，不是回到第一页
     expect(
       vi.mocked(hvac.listStartupEpisodes).mock.calls.at(-1)?.[1]?.after,
     ).toBe('CURSOR-1')
     expect(wrapper.text()).toContain('第 2 页')
   })
 
+  /** 验证排除失败时在弹窗内展示失败提示。 */
   it('排除失败时把原因显示在弹窗里，不静默关掉', async () => {
     vi.spyOn(hvac, 'putStartupExclusion').mockRejectedValue(new Error('boom'))
     await open()
@@ -936,6 +1033,7 @@ describe('人工排除', () => {
     expect(document.body.textContent).toContain('请求失败')
   })
 
+  /** 验证确认后调用撤销排除接口并刷新列表。 */
   it('确认后才真的撤销，并重取列表', async () => {
     vi.mocked(hvac.listStartupEpisodes).mockResolvedValue(
       cursor([episode({ is_excluded: true, exclusion_reason: '检修' })]),
@@ -953,6 +1051,7 @@ describe('人工排除', () => {
     expect(remove).toHaveBeenCalledWith('r1', STAMP)
   })
 
+  /** 验证撤销排除失败时提示错误并保留已排除状态。 */
   it('撤销失败时提示出来，列表不假装已经撤销了', async () => {
     vi.mocked(hvac.listStartupEpisodes).mockResolvedValue(
       cursor([episode({ is_excluded: true, exclusion_reason: '检修' })]),
@@ -971,6 +1070,7 @@ describe('人工排除', () => {
     expect(wrapper.text()).toContain('已排除')
   })
 
+  /** 验证取消撤销排除确认时不发起撤销请求。 */
   it('撤销排除要先二次确认，点掉就什么都不做', async () => {
     vi.mocked(hvac.listStartupEpisodes).mockResolvedValue(
       cursor([episode({ is_excluded: true, exclusion_reason: '检修' })]),
@@ -986,7 +1086,9 @@ describe('人工排除', () => {
   })
 })
 
+/** 开机事件曲线下钻弹窗测试。 */
 describe('下钻曲线', () => {
+  /** 验证打开曲线弹窗时按运行组合中的对应机组查询采样。 */
   it('点「曲线」按运行组合里那台取起始前后的采样', async () => {
     vi.mocked(hvac.listAcUnits).mockResolvedValue(
       page([
@@ -1011,17 +1113,19 @@ describe('下钻曲线', () => {
     expect(vi.mocked(samples).mock.calls[0]?.[0]).toBe('a1')
   })
 
+  /** 验证运行组合无匹配台账机组时展示无法绘制曲线提示。 */
   it('运行组合里没有台账认得的空调时说清画不出来，而不是给一张空图', async () => {
     vi.mocked(hvac.listAcUnits).mockResolvedValue(page([]))
     await open()
     await selectRoom()
     await click('曲线')
-    // 弹窗 teleport 到 body 上，wrapper.text() 看不到它
     expect(document.body.textContent).toContain('无法绘制曲线')
   })
 })
 
+/** 并发请求竞态防护测试。 */
 describe('竞态', () => {
+  /** 验证迟到的旧事件列表响应不会覆盖最新结果。 */
   it('连着换两个房间时，先发起那次的事件不许盖掉后一次的', async () => {
     const slow = deferred<CursorPage<StartupEpisode>>()
     const fast = deferred<CursorPage<StartupEpisode>>()
@@ -1040,6 +1144,7 @@ describe('竞态', () => {
     expect(wrapper.text()).not.toContain('11 分钟')
   })
 
+  /** 验证迟到的旧批次响应不会覆盖新房间的批次状态。 */
   it('批次那条也各算各的序号，慢的一次不许盖掉新房间的批次', async () => {
     vi.mocked(hvac.listRooms).mockResolvedValue(
       page([room('r1', '注塑房', 2), room('r3', '装配房', 4)]),
@@ -1062,13 +1167,16 @@ describe('竞态', () => {
   })
 })
 
+/** 房间切换与运行中轮询行为测试。 */
 describe('换房间与轮询', () => {
+  /** 配置两个可选房间的模拟响应。 */
   function twoRooms(): void {
     vi.mocked(hvac.listRooms).mockResolvedValue(
       page([room('r1', '注塑房', 2), room('r3', '装配房', 4)]),
     )
   }
 
+  /** 验证切换房间时清除上一房间的运行组合筛选。 */
   it('⚠ 换房间清掉上一个房间的运行组合筛选', async () => {
     twoRooms()
     vi.mocked(hvac.getStartupBatches).mockResolvedValue(twoCombinations())
@@ -1081,6 +1189,7 @@ describe('换房间与轮询', () => {
     expect(last?.[1]?.running_set).toBeUndefined()
   })
 
+  /** 验证切换车间导致房间暂空时不会以空房间标识请求事件。 */
   it('⚠ 带着组合筛选换车间、房间被作废时，不拿空房间去取事件', async () => {
     vi.mocked(hvac.listWorkshops).mockResolvedValue(
       page([workshop(), { ...workshop(), id: 'w2', name: '西车间' }]),
@@ -1104,6 +1213,7 @@ describe('换房间与轮询', () => {
     expect(rooms).not.toContain('')
   })
 
+  /** 验证换房间后批次加载失败时不残留上一房间的批次与覆盖度。 */
   it('⚠ 换房间后批次取数失败，不再摆着上一个房间的批次与覆盖度', async () => {
     twoRooms()
     vi.mocked(hvac.getStartupBatches)
@@ -1115,12 +1225,12 @@ describe('换房间与轮询', () => {
     expect(wrapper.text()).toContain('555 条事件')
     await pick('房间', '装配房')
     expect(wrapper.text()).not.toContain('555 条事件')
-    // 断言落在左栏条目上：整页文本里混着顶栏的时钟，数字随便撞
     expect(
       document.querySelectorAll('[aria-label="组合覆盖"] li > button'),
     ).toHaveLength(0)
   })
 
+  /** 验证抽取运行中定期轮询并在完成后刷新事件且停止轮询。 */
   it('⚠ 抽取进行中定时回读进度，跑完后刷新事件且不再轮询', async () => {
     vi.useFakeTimers()
     try {
@@ -1150,6 +1260,7 @@ describe('换房间与轮询', () => {
     }
   })
 
+  /** 验证批次加载中不提前显示未抽取空状态文案。 */
   it('批次还在取时不抢先说「还没有抽取过」', async () => {
     const slow = deferred<StartupBatches>()
     vi.mocked(hvac.getStartupBatches).mockReturnValue(slow.promise)
@@ -1161,6 +1272,7 @@ describe('换房间与轮询', () => {
     await flushPromises()
   })
 
+  /** 验证批次加载失败时提供重试操作并可恢复。 */
   it('批次取数失败给一个重试', async () => {
     vi.mocked(hvac.getStartupBatches)
       .mockRejectedValueOnce(new Error('boom'))
@@ -1171,7 +1283,9 @@ describe('换房间与轮询', () => {
   })
 })
 
+/** 下钻曲线单次请求与目录容错测试。 */
 describe('下钻曲线只取一次', () => {
+  /** 验证打开曲线仅发起一次采样数据请求。 */
   it('⚠ 点「曲线」只发一次采样请求', async () => {
     vi.mocked(hvac.listAcUnits).mockResolvedValue(
       page([
@@ -1195,6 +1309,7 @@ describe('下钻曲线只取一次', () => {
     expect(samples).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证指标目录加载失败时页面仍可正常渲染。 */
   it('指标目录取不到不抛未处理的拒绝', async () => {
     vi.mocked(hvac.listAcDatasets).mockRejectedValue(new Error('boom'))
     const wrapper = await open()

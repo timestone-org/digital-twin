@@ -6,6 +6,7 @@ from typing import Any, cast
 def _choices(
     schema: dict[str, Any], defs: dict[str, Any]
 ) -> list[dict[str, Any]]:
+    """展开模式定义中的引用与联合变体。Args: schema, defs。"""
     if ref := schema.get("$ref"):
         return _choices(defs[ref.split("/")[-1]], defs)
     choices: list[dict[str, Any]] = schema.get("anyOf", schema.get("allOf", []))
@@ -17,6 +18,7 @@ def _choices(
 
 
 def field_schema(schema: dict[str, Any], path: str) -> dict[str, Any] | None:
+    """按字段路径提取子模式及其依赖定义。Args: schema, path。"""
     defs = schema["$defs"]
     found = [schema]
     for part in path.replace("[]", ".[]").split("."):

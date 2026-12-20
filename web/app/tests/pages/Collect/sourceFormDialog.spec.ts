@@ -1,11 +1,4 @@
-/**
- * @fileoverview 数据源表单的行为契约。
- *
- * ⚠ 三条口径最要紧：
- * 1. 安全模式/安全策略写进 `options_json` 的两个固定键，且不覆盖其余连接参数。
- * 2. 口令三态：不填=不带字段、填了=改、勾清空=显式 null。
- * 3. 编辑态不许改编码——它是身份，改了历史断成两段。
- */
+/** @fileoverview 数据源配置表单的新建、编辑、安全选项、口令管理与误关保护测试。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
@@ -33,6 +26,7 @@ const clientCertificate = {
   can_replace: true,
 }
 
+/** 构造测试用 OPC UA 数据源对象。 */
 function source(): CollectSource {
   return {
     id: 's1',
@@ -66,6 +60,11 @@ function source(): CollectSource {
   }
 }
 
+/**
+ * 挂载数据源表单弹窗并等待异步初始化完成。
+ * @param target 待编辑数据源，为 null 时表示新建
+ * @param fixedProtocol 固定使用的采集协议
+ */
 async function render(
   target: CollectSource | null,
   fixedProtocol: CollectProtocol = target?.protocol ?? 'opcua',
@@ -79,6 +78,12 @@ async function render(
   return wrapper
 }
 
+/**
+ * 根据占位符文本定位输入框并填入值。
+ * @param wrapper 已挂载的组件包装器
+ * @param placeholder 输入框占位符片段
+ * @param value 待填入的文本值
+ */
 async function fill(
   wrapper: VueWrapper,
   placeholder: string,
@@ -92,6 +97,11 @@ async function fill(
   await input.setValue(value)
 }
 
+/**
+ * 点击指定文案的按钮提交或触发操作。
+ * @param wrapper 已挂载的组件包装器
+ * @param label 目标按钮文本
+ */
 async function submit(wrapper: VueWrapper, label: string): Promise<void> {
   const button = wrapper.findAll('button').find((one) => one.text() === label)
   if (button === undefined) throw new Error(`没有按钮「${label}」`)
@@ -99,12 +109,20 @@ async function submit(wrapper: VueWrapper, label: string): Promise<void> {
   await flushPromises()
 }
 
+/**
+ * 提取弹窗派发的创建事件载荷。
+ * @param wrapper 已挂载的组件包装器
+ */
 function createdPayload(wrapper: VueWrapper): CollectSourceCreateInput {
   const emitted = wrapper.emitted('create')
   if (emitted === undefined) throw new Error('没有抛出 create')
   return emitted[0]?.[0] as CollectSourceCreateInput
 }
 
+/**
+ * 提取弹窗派发的更新事件载荷。
+ * @param wrapper 已挂载的组件包装器
+ */
 function updatedPayload(wrapper: VueWrapper): CollectSourceUpdateInput {
   const emitted = wrapper.emitted('update')
   if (emitted === undefined) throw new Error('没有抛出 update')
@@ -124,7 +142,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证新建数据源表单的协议固定、参数校验与默认配置行为。 */
 describe('新建', () => {
+  /** 验证新建 OPC UA 数据源固定协议并写入安全选项，未填可选项省略。 */
   it('固定 opcua 协议，安全两键并进 options_json', async () => {
     const wrapper = await render(null)
     await fill(wrapper, '1号生产线', '二号线')
@@ -140,11 +160,11 @@ describe('新建', () => {
       security_mode: 'None',
       security_policy: 'None',
     })
-    // 没填的可选项不带字段，而不是发一个空串
     expect(payload.credential).toBeUndefined()
     expect(payload.username).toBeUndefined()
   })
 
+  /** 验证编码非法时阻止表单提交并显示校验提示。 */
   it('⚠ 编码不合法时拦下来，不发一个后端注定 422 的请求', async () => {
     const wrapper = await render(null)
     await fill(wrapper, '1号生产线', '二号线')
@@ -156,6 +176,7 @@ describe('新建', () => {
     expect(wrapper.text()).toContain('编码只能用')
   })
 
+  /** 验证新建 Modbus TCP 数据源默认为只读轮询且初始停用。 */
   it('Modbus TCP 默认只读轮询且先以停用状态保存', async () => {
     const wrapper = await render(null, 'modbus_tcp')
     await fill(wrapper, 'Modbus 网关', '二号线 PLC')
@@ -175,6 +196,7 @@ describe('新建', () => {
   })
 })
 
+/** 验证非法 Modbus 连接参数键名在提交前被拦截提示。 */
 it('Modbus 连接参数写错键名时提交前拦下，不等采集侧离线才发现', async () => {
   const wrapper = await render({
     ...source(),
@@ -191,7 +213,9 @@ it('Modbus 连接参数写错键名时提交前拦下，不等采集侧离线才
   expect(wrapper.text()).toContain('max_requests_per_cycle')
 })
 
+/** 验证编辑数据源时的字段回填、编码只读与口令更新语义。 */
 describe('编辑', () => {
+  /** 验证编辑态回填并保留其余连接参数且禁用编码修改。 */
   it('回填安全两键与其余连接参数各归各位，编码只读', async () => {
     const wrapper = await render(source())
     const code = wrapper
@@ -201,7 +225,6 @@ describe('编辑', () => {
 
     await submit(wrapper, '保存')
     const payload = updatedPayload(wrapper)
-    // ⚠ 其余连接参数（cert_path）不许被安全两键的写入顶掉
     expect(payload.options_json).toEqual({
       security_mode: 'None',
       security_policy: 'None',
@@ -209,13 +232,12 @@ describe('编辑', () => {
     })
     expect(payload.username).toBe('operator')
     expect(payload.description).toBe('车间主 PLC')
-    // 没动口令就不带 credential 字段
     expect('credential' in payload).toBe(false)
   })
 
+  /** 验证勾选清空密码时显式提交 null。 */
   it('⚠ 勾「清空密码」发显式 null——与「不动」必须分得开', async () => {
     const wrapper = await render(source())
-    // 「清空密码」是表单里唯一带可见 label 的开关（启用开关走 aria-label）
     const clear = wrapper
       .findAll('[role="switch"]')
       .find((one) => one.attributes('aria-label') === undefined)
@@ -226,6 +248,7 @@ describe('编辑', () => {
     expect(updatedPayload(wrapper).credential).toBeNull()
   })
 
+  /** 验证填写新口令时随更新载荷一并提交。 */
   it('填了新口令就带上它', async () => {
     const wrapper = await render(source())
     await fill(wrapper, '留空表示不修改', 'new-secret')
@@ -235,6 +258,7 @@ describe('编辑', () => {
   })
 })
 
+/** 验证清空轮询周期时阻止提交并给出提示。 */
 it('清空轮询周期提交时拦下，不发一个缺字段的请求', async () => {
   const wrapper = await render({ ...source(), read_mode: 'poll' })
   const poll = wrapper
@@ -247,7 +271,9 @@ it('清空轮询周期提交时拦下，不发一个缺字段的请求', async (
   expect(wrapper.text()).toContain('请填写轮询周期')
 })
 
+/** 验证弹窗遮罩点击的未保存修改保护行为。 */
 describe('误关保护', () => {
+  /** 验证表单未修改时点击遮罩可正常关闭弹窗。 */
   it('还没动过时点外面照常关得掉', async () => {
     const wrapper = await render(null)
 
@@ -256,6 +282,7 @@ describe('误关保护', () => {
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([false])
   })
 
+  /** 验证表单已填写内容时点击遮罩会拦截关闭并提示。 */
   it('⚠ 填过之后点外面不关：这一屏十几个字段，误触一次就全没了', async () => {
     const wrapper = await render(null)
 
@@ -267,6 +294,7 @@ describe('误关保护', () => {
   })
 })
 
+/** 验证已有不兼容安全配置不会被静默降级或直接提交。 */
 it('已有安全配置不可静默降级或继续提交', async () => {
   const wrapper = await render({
     ...source(),
@@ -277,6 +305,7 @@ it('已有安全配置不可静默降级或继续提交', async () => {
   expect(wrapper.text()).toContain('安全模式和策略须同时为 None')
 })
 
+/** 验证加密数据源要求填写可信指纹并以匿名方式清除原有凭据。 */
 it('加密数据源要求可信指纹，匿名保存并清除原有凭据', async () => {
   const wrapper = await render({
     ...source(),
@@ -311,6 +340,7 @@ it('加密数据源要求可信指纹，匿名保存并清除原有凭据', asyn
   })
 })
 
+/** 验证缺少客户端证书时引导创建并保留表单等待确认服务端证书。 */
 it('缺客户端证书时引导手动创建，保留原有表单并等待服务端证书确认', async () => {
   vi.mocked(collectApi.readOpcuaClientCertificate).mockResolvedValue(null)
   const issue = vi
@@ -358,6 +388,7 @@ it('缺客户端证书时引导手动创建，保留原有表单并等待服务�
   }
 })
 
+/** 验证读取客户端证书失败时仅允许重试且缺证时禁止启用加密源。 */
 it('读取失败时仅允许重读，客户端证书缺失时已有服务端指纹也不可启用', async () => {
   const read = vi.mocked(collectApi.readOpcuaClientCertificate)
   read.mockRejectedValue(new BizError(51101, '采集器离线', 503, 'trace'))
@@ -382,6 +413,7 @@ it('读取失败时仅允许重读，客户端证书缺失时已有服务端指�
   expect(updatedPayload(wrapper).is_enabled).toBe(false)
 })
 
+/** 验证客户端证书过期时按支持能力提示换证入口并阻止保存。 */
 it.each([true, false])(
   '客户端证书过期时提示对应的换证入口，允许在线更换为 %s',
   async (canReplace) => {
@@ -408,6 +440,7 @@ it.each([true, false])(
   },
 )
 
+/** 验证更换端点后会清空已有服务端证书指纹。 */
 it('更换端点后清除原有指纹，避免把已确认的证书写入新端点', async () => {
   const wrapper = await render({
     ...source(),
@@ -424,6 +457,7 @@ it('更换端点后清除原有指纹，避免把已确认的证书写入新端�
   expect(wrapper.text()).toContain('请填写服务端证书的 SHA-256 指纹')
 })
 
+/** 验证更换端点时会取消旧证书发现请求且忽略晚到结果。 */
 it('换端点时取消旧证书请求，晚到的旧指纹不能覆盖预览', async () => {
   const oldCertificate = {
     sha256: 'a'.repeat(64),

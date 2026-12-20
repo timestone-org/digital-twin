@@ -72,6 +72,7 @@ const dirty = useFormDirty(
 
 /** 是否点过「应用」：点之前不提前亮红。 */
 const isSubmitted = ref(false)
+// 纸张规格下拉选项
 const PAPER_OPTIONS = [
   { value: 'A4', label: 'A4（21 × 29.7 cm）' },
   { value: 'A3', label: 'A3（29.7 × 42 cm）' },
@@ -112,6 +113,7 @@ const wmRotateError = computed(() =>
     : '',
 )
 
+/** 计算指定方向页边距的校验提示。 @param key 边距方向键 */
 function marginError(key: (typeof sides)[number]['key']): string {
   return isSubmitted.value ? boundedError(margins.value[key], MARGIN_RANGE) : ''
 }
@@ -123,6 +125,7 @@ const sides = [
   { key: 'right', label: '右' },
 ] as const
 
+/** 从页面配置回填水印表单字段。 */
 function hydrateWatermarkFromPage(): void {
   const wm = props.page.watermark
   watermark.value = wm?.text ?? ''
@@ -130,6 +133,7 @@ function hydrateWatermarkFromPage(): void {
   watermarkRotation.value = String(wm?.rotation ?? -45)
 }
 
+/** 从当前页面配置回填整份表单。 */
 function hydrateFormFromPage(): void {
   const page = props.page
   isSubmitted.value = false
@@ -155,6 +159,7 @@ watch(
   },
 )
 
+/** 将四周边距重置为页面配置值。 */
 function resetMargins(): void {
   for (const side of sides) {
     margins.value[side.key] = String(
@@ -164,24 +169,29 @@ function resetMargins(): void {
   }
 }
 
+/** 设置纸张排版方向。 @param value 方向取值 */
 function setOrientation(value: string): void {
   orientation.value = value === 'landscape' ? 'landscape' : 'portrait'
 }
 
+/** 向页眉末尾追加动态字段占位符。 @param token 占位符文本 */
 function appendHeaderToken(token: string): void {
   header.value = header.value ? `${header.value} ${token}` : token
 }
 
+/** 向页脚末尾追加动态字段占位符。 @param token 占位符文本 */
 function appendFooterToken(token: string): void {
   footer.value = footer.value ? `${footer.value} ${token}` : token
 }
 
+/** 解析并校验四周边距数值。 */
 function parsedMargins(): {
   top: number
   bottom: number
   left: number
   right: number
 } | null {
+  /** 解析指定方向的边距数值。 @param key 边距方向键 */
   const margin = (key: (typeof sides)[number]['key']) =>
     boundedNumber(margins.value[key], MARGIN_RANGE)
   const top = margin('top')
@@ -193,14 +203,16 @@ function parsedMargins(): {
   return { top, bottom, left, right }
 }
 
-const VALID_PAPERS = new Set(['A4', 'A3', 'Letter', 'Legal', 'custom'])
+const VALID_PAPERS = new Set(['A4', 'A3', 'Letter', 'Legal', 'custom']) // 允许的纸张规格集合
 
+/** 将当前纸张输入收敛为受支持的规格。 */
 function resolvePaperChoice(): 'A4' | 'A3' | 'Letter' | 'Legal' | 'custom' {
   return VALID_PAPERS.has(size.value)
     ? (size.value as 'A4' | 'A3' | 'Letter' | 'Legal' | 'custom')
     : 'A4'
 }
 
+/** 解析并校验水印参数。 */
 function parseWatermarkInput(): {
   text: string
   fontSize: number
@@ -214,6 +226,7 @@ function parseWatermarkInput(): {
   return { text: trimmed, fontSize: wmSize, rotation: wmRot }
 }
 
+/** 解析并校验自定义纸张宽高。 */
 function parseCustomDimensions(): { width: number; height: number } | null {
   if (size.value !== 'custom') return { width: 21, height: 29.7 }
   const customW = boundedNumber(widthCm.value, PAPER_WIDTH_RANGE)
@@ -222,6 +235,7 @@ function parseCustomDimensions(): { width: number; height: number } | null {
   return { width: customW, height: customH }
 }
 
+/** 校验并提交页面与版式配置。 */
 function save(): void {
   isSubmitted.value = true
   layoutError.value = ''

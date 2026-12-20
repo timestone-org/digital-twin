@@ -1,38 +1,44 @@
-/**
- * @fileoverview 守自动滚动视口：溢出才滚、滚起来才复制第二份内容，
- * ⚠ 「减少动态」必须退回**原生滚动**而不是只停动画——视口是 overflow:hidden，
- * 光停动画会让折叠线以下的条目再也看不到，那是数据被静默截断。
- * 另守卸载清理：大屏一开就是几天，漏一个 Observer 就持续累积一份。
- */
+/** @fileoverview 验证自动滚动视口组件的滚动判定、减少动态回退、无缝副本、尺寸重测与卸载清理契约。 */
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 
 import ScrollList from '../../src/shared/ScrollList.vue'
 
-// 桩住 ResizeObserver 是为了拿到量高回调的把手（happy-dom 自带一份，但不会真的布局）
+/** 触发尺寸重新测量的回调占位函数。 */
 let remeasure: () => void = () => undefined
 let disconnectCount = 0
 
+/** 可手动触发尺寸变化回调的 ResizeObserver 测试桩。 */
 class ObserverStub {
+  /**
+   * 构造尺寸观察器测试桩并记录回调。
+   * @param callback 尺寸变化回调
+   */
   constructor(callback: () => void) {
     remeasure = callback
   }
 
+  /** 开始观察目标元素。 */
   observe(): void {
     return undefined
   }
 
+  /** 停止观察目标元素。 */
   unobserve(): void {
     return undefined
   }
 
+  /** 断开观察并累计断开次数。 */
   disconnect(): void {
     disconnectCount += 1
   }
 }
 
-/** 桩住「减少动态」偏好，并留下改主意的口子。 */
+/**
+ * 模拟系统减少动态媒体查询并提供状态切换控制。
+ * @param matches 初始减少动态偏好
+ */
 function stubMotion(matches: boolean) {
   const listeners = new Set<(event: { matches: boolean }) => void>()
   const addEventListener = vi.fn(
@@ -52,13 +58,17 @@ function stubMotion(matches: boolean) {
   }))
   return {
     removeEventListener,
+    /**
+     * 向已注册监听器广播新的减少动态偏好。
+     * @param next 新的匹配状态
+     */
     change(next: boolean) {
       for (const listener of listeners) listener({ matches: next })
     },
   }
 }
 
-/** 可控帧：手动放帧才跑回调，方便断言「连发只保留最后一帧」。 */
+/** 模拟可手动推进的动画帧调度器。 */
 function stubFrames() {
   const frames = new Map<number, FrameRequestCallback>()
   let nextId = 0
@@ -74,6 +84,7 @@ function stubFrames() {
   return {
     cancel,
     pending: () => frames.size,
+    /** 执行并清空当前全部待处理动画帧。 */
     flush() {
       const callbacks = [...frames.values()]
       frames.clear()
@@ -82,8 +93,8 @@ function stubFrames() {
   }
 }
 
+/** 滚动视口测试场景参数。 */
 interface Scene {
-  /** 一份内容的高度。 */
   contentPx: number
   viewportPx: number
   itemCount?: number
@@ -91,6 +102,10 @@ interface Scene {
   secondsPerItem?: number
 }
 
+/**
+ * 按指定场景挂载自动滚动视口并触发一次尺寸测量。
+ * @param scene 视口与内容高度场景参数
+ */
 async function render(scene: Scene) {
   vi.stubGlobal('ResizeObserver', ObserverStub)
   const wrapper = mount(ScrollList, {
@@ -125,6 +140,10 @@ async function render(scene: Scene) {
   return wrapper
 }
 
+/**
+ * 判断滚动轨道当前是否处于自动滚动状态。
+ * @param wrapper 组件包装器
+ */
 function isRolling(wrapper: VueWrapper): boolean {
   return wrapper
     .get('.dt-scrolllist__track')
@@ -137,7 +156,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** 验证自动滚动启停条件。 */
 describe('滚不滚', () => {
+  /** 验证内容溢出且开启自动滚动时启动滚动。 */
   it('溢出且开着自动滚动就滚起来', async () => {
     stubMotion(false)
     const wrapper = await render({ contentPx: 300, viewportPx: 200 })
@@ -149,6 +170,7 @@ describe('滚不滚', () => {
     wrapper.unmount()
   })
 
+  /** 验证内容未溢出时退回原生滚动模式。 */
   it('不溢出就退回原生滚动条', async () => {
     stubMotion(false)
     const wrapper = await render({ contentPx: 100, viewportPx: 200 })
@@ -160,6 +182,7 @@ describe('滚不滚', () => {
     wrapper.unmount()
   })
 
+  /** 验证内容仅超出一个像素时不触发滚动。 */
   it('只差一像素不算溢出', async () => {
     stubMotion(false)
     const wrapper = await render({ contentPx: 201, viewportPx: 200 })
@@ -168,6 +191,7 @@ describe('滚不滚', () => {
     wrapper.unmount()
   })
 
+  /** 验证关闭自动滚动时即使溢出也不启动滚动。 */
   it('关了自动滚动就算溢出也不滚', async () => {
     stubMotion(false)
     const wrapper = await render({
@@ -180,6 +204,7 @@ describe('滚不滚', () => {
     wrapper.unmount()
   })
 
+  /** 验证条目数为零时不启动滚动。 */
   it('一个条目都没有时不滚', async () => {
     stubMotion(false)
     const wrapper = await render({
@@ -193,7 +218,9 @@ describe('滚不滚', () => {
   })
 })
 
+/** 验证减少动态偏好下的滚动行为。 */
 describe('减少动态', () => {
+  /** 验证挂载时偏好减少动态则直接进入原生滚动模式。 */
   it('挂载时就开着偏好，直接退回原生滚动而不是停在原地', async () => {
     stubMotion(true)
     const wrapper = await render({ contentPx: 800, viewportPx: 200 })
@@ -205,6 +232,7 @@ describe('减少动态', () => {
     wrapper.unmount()
   })
 
+  /** 验证运行期开启减少动态偏好时切换为原生滚动模式。 */
   it('运行期改了偏好也跟着退回原生滚动', async () => {
     const motion = stubMotion(false)
     const wrapper = await render({ contentPx: 800, viewportPx: 200 })
@@ -221,7 +249,9 @@ describe('减少动态', () => {
   })
 })
 
+/** 验证滚动状态下的副本渲染与动画样式。 */
 describe('滚起来之后', () => {
+  /** 验证滚动时渲染隐藏于读屏的无缝副本且不重复聚焦。 */
   it('复制第二份内容做无缝衔接，副本读屏跳过', async () => {
     stubMotion(false)
     const wrapper = await render({ contentPx: 300, viewportPx: 200 })
@@ -235,6 +265,7 @@ describe('滚起来之后', () => {
     wrapper.unmount()
   })
 
+  /** 验证未滚动时仅渲染一份内容。 */
   it('不滚时只有一份内容', async () => {
     stubMotion(false)
     const wrapper = await render({ contentPx: 100, viewportPx: 200 })
@@ -243,6 +274,7 @@ describe('滚起来之后', () => {
     wrapper.unmount()
   })
 
+  /** 验证滚动位移与动画时长按内容高度和条目数计算。 */
   it('位移一份内容的高度，时长按每项秒数算', async () => {
     stubMotion(false)
     const wrapper = await render({
@@ -257,6 +289,7 @@ describe('滚起来之后', () => {
     wrapper.unmount()
   })
 
+  /** 验证条目较少时动画时长不低于 4 秒下限。 */
   it('条目少时按下限 4 秒，不至于一闪而过', async () => {
     stubMotion(false)
     const wrapper = await render({
@@ -271,6 +304,7 @@ describe('滚起来之后', () => {
     wrapper.unmount()
   })
 
+  /** 验证未滚动时不输出动画内联样式。 */
   it('不滚时不写内联样式', async () => {
     stubMotion(false)
     const wrapper = await render({ contentPx: 100, viewportPx: 200 })
@@ -282,7 +316,9 @@ describe('滚起来之后', () => {
   })
 })
 
+/** 验证条目数变更时的帧调度与重测行为。 */
 describe('条目数变化', () => {
+  /** 验证条目数变化后延后到下一帧再重新测量。 */
   it('等下一帧再量，这一帧的 DOM 还是上一批', async () => {
     stubMotion(false)
     const frames = stubFrames()
@@ -303,6 +339,7 @@ describe('条目数变化', () => {
     wrapper.unmount()
   })
 
+  /** 验证连续变更条目数时合并为最后一次待执行测量帧。 */
   it('连着变只保留最后一帧', async () => {
     stubMotion(false)
     const frames = stubFrames()
@@ -317,7 +354,9 @@ describe('条目数变化', () => {
   })
 })
 
+/** 验证组件卸载时的资源清理行为。 */
 describe('卸载清理', () => {
+  /** 验证卸载时断开观察器并移除媒体查询监听。 */
   it('Observer 与偏好监听都摘掉', async () => {
     const motion = stubMotion(false)
     const wrapper = await render({ contentPx: 300, viewportPx: 200 })
@@ -328,6 +367,7 @@ describe('卸载清理', () => {
     expect(motion.removeEventListener).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证卸载时取消尚未执行的测量帧。 */
   it('挂起的量高帧一并取消', async () => {
     stubMotion(false)
     const frames = stubFrames()
@@ -339,6 +379,7 @@ describe('卸载清理', () => {
     expect(frames.pending()).toBe(0)
   })
 
+  /** 验证无待执行帧时卸载不调用取消方法。 */
   it('没有挂起的帧时不多此一举', async () => {
     stubMotion(false)
     const frames = stubFrames()

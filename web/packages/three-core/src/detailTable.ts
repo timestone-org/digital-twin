@@ -1,6 +1,10 @@
-/** @fileoverview 将已绑定的详情字段装入大屏表格；行内数值、单位和状态仍由信息牌渲染器刷新。 */
+/** @fileoverview 将已绑定的详情字段装入测点表格，保留字段节点的实时刷新能力。 */
 import type { PanelFieldView } from './panelCard'
 
+/**
+ * 构建展示部件测点及实时值的表格元素。
+ * @param fields 已绑定的面板字段视图列表
+ */
 export function buildDetailTable(
   fields: readonly PanelFieldView[],
 ): HTMLTableElement {

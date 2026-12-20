@@ -1,10 +1,4 @@
-/**
- * @fileoverview 「引用守卫」两级删除的状态机：普通删除 409 时升级为强制删除。
- *
- * 数据源与点位共用：一级 confirm(false)；后端因被引用拒绝（409）时把冲突文案
- * 连同强删后果写进 `conflict`，弹窗随之进入二级；confirm(true) 显式跳过守卫。
- * ⚠ 其它错误照常 toast，不进入二级——把网络错误当成引用冲突，会诱导用户强删。
- */
+/** @fileoverview 管理带引用冲突确认的两级删除流程状态。 */
 import type { FieldError } from '@dt/contracts'
 import { ref, type Ref } from 'vue'
 import { useToast } from '@dt/ui'
@@ -12,26 +6,25 @@ import { useToast } from '@dt/ui'
 import { BizError } from '@/api/client'
 import { describeError } from '@/composables/useAsyncList'
 
-// ⚠ 目标不约束成 `{ id, name }`：本文件一个字段都不读它，只是原样转交给
-// `remove` / `conflictText`。约束住就等于「批量删除的目标必须假装成一条记录」
+/** 两级删除流程对外暴露的状态与操作接口。 */
 export interface ForceDelete<TargetT> {
   open: Ref<boolean>
   target: Ref<TargetT | null>
   busy: Ref<boolean>
   conflict: Ref<string | null>
   details: Ref<readonly FieldError[]>
-  /** 打开一级确认。 */
+  /** 打开一级删除确认。 */
   ask: (next: TargetT) => void
-  /** 弹窗的 confirm 回调：force 为二级强删。 */
+  /** 提交删除确认；force 为 true 时执行强制删除。 */
   confirm: (force: boolean) => Promise<void>
 }
 
 /**
- * 造一个两级删除流程。
- * @param remove 真正的删除调用
- * @param conflictText 409 时的二级文案（要把强删后果说出来）
- * @param done 删除成功后的收尾（刷新列表等）
- * @param successText 成功提示；批量删要把删掉几个说出来
+ * 创建两级删除流程。
+ * @param remove 执行删除的异步回调
+ * @param conflictText 生成引用冲突提示文案的回调
+ * @param done 删除成功后的收尾回调
+ * @param successText 生成删除成功提示文案的回调
  */
 export function useForceDelete<TargetT>(
   remove: (target: TargetT, force: boolean) => Promise<void>,
@@ -46,6 +39,10 @@ export function useForceDelete<TargetT>(
   const conflict = ref<string | null>(null)
   const details = ref<readonly FieldError[]>([])
 
+  /**
+   * 打开一级删除确认。
+   * @param next 待删除目标
+   */
   function ask(next: TargetT): void {
     target.value = next
     conflict.value = null
@@ -53,6 +50,10 @@ export function useForceDelete<TargetT>(
     open.value = true
   }
 
+  /**
+   * 提交删除请求，发生引用冲突时进入二级确认。
+   * @param force 是否强制删除
+   */
   async function confirm(force: boolean): Promise<void> {
     const current = target.value
     if (current === null) return

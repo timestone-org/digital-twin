@@ -1,14 +1,14 @@
 <script setup lang="ts">
-/**
- * @fileoverview 灵枢核心图标的 SVG 本体图层：悬浮星芒冠、曲面舱体、
- * 光学面窗、发光双瞳与数字孪生环绕轨道。defs 与动效编排在 AiCoreIcon 中。
- */
+/** @fileoverview 助手核心图标的矢量图层，包含星芒顶冠、舱体、面窗、双瞳表情与环绕轨道。 */
 const props = defineProps<{
-  /** 父件 defs 的 id 前缀（每份实例一个，防同屏串引用）。 */
+  /** 图标实例的唯一标识前缀。 */
   uid: string
 }>()
 
-/** 指向父件 defs 的 url(#…) 引用。 */
+/**
+ * 生成图标内部渐变或滤镜的引用地址。
+ * @param name 资源名称
+ */
 function u(name: string): string {
   return `url(#${props.uid}-${name})`
 }
@@ -16,7 +16,6 @@ function u(name: string): string {
 
 <template>
   <g class="bot" :filter="u('shadow')">
-    <!-- 后景轨道丝带 -->
     <g class="orbit-back">
       <path
         d="M24 148 C48 82 208 66 232 118"
@@ -27,7 +26,6 @@ function u(name: string): string {
       />
     </g>
 
-    <!-- 悬浮星芒顶冠 -->
     <g class="beacon">
       <circle
         class="signal-ring"
@@ -46,7 +44,6 @@ function u(name: string): string {
       />
     </g>
 
-    <!-- 侧翼传感翼片与曲面舱体 -->
     <g class="shell">
       <rect
         x="33"
@@ -88,7 +85,6 @@ function u(name: string): string {
       />
     </g>
 
-    <!-- 深邃光学面窗与扫光 -->
     <g class="visor">
       <rect
         x="64"
@@ -128,7 +124,6 @@ function u(name: string): string {
       </g>
     </g>
 
-    <!-- 光学双瞳与状态微表情 -->
     <g class="eyes" :filter="u('eyeGlow')">
       <g class="pupils">
         <rect
@@ -199,7 +194,6 @@ function u(name: string): string {
       />
     </g>
 
-    <!-- 前景环绕轨道与数字星点 -->
     <g class="orbit-front">
       <path
         class="orbit-arc"

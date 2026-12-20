@@ -1,7 +1,4 @@
-"""ORM → 对外模型的转换。**ORM 模型绝不直接返给 HTTP 层。**
-
-放在 service 边界而不是 api 层：转换要读权限集合，那是业务知识。
-"""
+"""提供认证领域实体到对外响应模型的转换能力。"""
 
 from datetime import datetime
 from typing import cast
@@ -29,7 +26,7 @@ from auth_server.apps.auth.services.identity import Identity
 
 
 def to_role_ref(role: Role) -> RoleRef:
-    """角色的引用形态。
+    """将角色实体转换为引用模型。
 
     Args: role。
     """
@@ -42,7 +39,7 @@ def to_role_ref(role: Role) -> RoleRef:
 
 
 def to_user_out(user: User) -> UserOut:
-    """用户列表项。调用方需保证 `user.role` 已预加载。
+    """将用户实体转换为对外用户模型。
 
     Args: user。
     """
@@ -62,7 +59,7 @@ def to_user_out(user: User) -> UserOut:
 
 
 def to_user_list_item(user: User, *, direct_count: int) -> UserListItemOut:
-    """用户列表项。调用方需保证 `user.role` 已预加载。
+    """将用户实体转换为列表项模型。
 
     Args: user, direct_count。
     """
@@ -75,7 +72,7 @@ def to_user_list_item(user: User, *, direct_count: int) -> UserListItemOut:
 
 
 def to_user_detail(identity: Identity) -> UserDetailOut:
-    """用户详情：角色权限与直权分开返回。
+    """将身份视图转换为用户详情模型。
 
     Args: identity。
     """
@@ -92,7 +89,7 @@ def to_user_detail(identity: Identity) -> UserDetailOut:
 def to_role_out(
     role: Role, *, codes: frozenset[str], user_count: int
 ) -> RoleOut:
-    """角色详情。
+    """将角色实体及其统计信息转换为角色详情模型。
 
     Args: role, codes, user_count。
     """
@@ -109,7 +106,7 @@ def to_role_out(
 
 
 def to_permission_out(permission: Permission) -> PermissionOut:
-    """权限码。
+    """将权限实体转换为对外权限模型。
 
     Args: permission。
     """
@@ -117,9 +114,9 @@ def to_permission_out(permission: Permission) -> PermissionOut:
 
 
 def to_api_key_out(key: ApiKey, *, now: datetime) -> ApiKeyOut:
-    """API 密钥的元信息。⚠ 明文不在这里，也不在任何读面。
+    """将 API 密钥实体转换为不含明文的元信息模型。
 
-    Args: key, now（算 `is_active` 要一个此刻）。
+    Args: key, now。
     """
     return ApiKeyOut(
         id=key.id,
@@ -135,13 +132,12 @@ def to_api_key_out(key: ApiKey, *, now: datetime) -> ApiKeyOut:
 
 
 def to_route_rule_out(rule: RouteRule) -> RouteRuleOut:
-    """路由规则。
+    """将路由规则实体转换为对外规则模型。
 
     Args: rule。
     """
     return RouteRuleOut(
         id=rule.id,
-        # 取值由表上的 CHECK 约束保证，比类型检查器知道得多
         http_method=cast(HttpMethod, rule.http_method),
         match_mode=cast(MatchMode, rule.match_mode),
         path_pattern=rule.path_pattern,

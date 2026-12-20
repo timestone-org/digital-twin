@@ -34,6 +34,7 @@ pytestmark = pytest.mark.requires_postgres
 async def materials(
     db_stack: DbStack, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[tuple[uuid.UUID, HitOut], tuple[uuid.UUID, HitOut]]:
+    """准备双库检索测试数据并替换检索服务。Args: db_stack, monkeypatch。"""
     async with db_stack.sessions() as session:
         first = await _seeded_chunk(session)
         second = await _seeded_chunk(session)
@@ -71,6 +72,10 @@ async def materials(
         base_id: uuid.UUID,
         _body: SearchIn,
     ) -> SearchOut:
+        """返回预置的检索命中结果。
+
+        Args: _session, _strategies, base_id, _body。
+        """
         return SearchOut(
             hits=[hits[base_id]],
             strategy="hybrid",
@@ -84,16 +89,19 @@ async def materials(
 
 
 def _search(case: str, base_id: uuid.UUID) -> AIMessage:
+    """构造指定知识库的检索工具调用消息。Args: case, base_id。"""
     return asks("kb.search", case, base_id=str(base_id), query="出口温度")
 
 
 def _read(case: str, hit: HitOut) -> AIMessage:
+    """构造指定命中块的读取工具调用消息。Args: case, hit。"""
     return asks("kb.read_chunk", case, chunk_id=str(hit.chunk_id))
 
 
 def _citations(
     events: list[tuple[str, dict[str, Any]]],
 ) -> list[dict[str, Any]]:
+    """从事件流中提取引用列表。Args: events。"""
     return next(
         (body["items"] for event, body in events if event == "citations"), []
     )
@@ -103,6 +111,7 @@ async def test_followup_projects_history_and_registers_the_old_block_again(
     db_stack: DbStack,
     materials: tuple[tuple[uuid.UUID, HitOut], tuple[uuid.UUID, HitOut]],
 ) -> None:
+    """验证追问规范化历史角标并重新登记历史来源。Args: db_stack, materials。"""
     (old_base, old), (new_base, new) = materials
     model = ScriptedChat(
         script=[
@@ -155,6 +164,7 @@ async def test_a_narrowed_scope_cannot_register_the_historical_block(
     db_stack: DbStack,
     materials: tuple[tuple[uuid.UUID, HitOut], tuple[uuid.UUID, HitOut]],
 ) -> None:
+    """验证收窄范围后无法再次登记范围外历史来源。Args: db_stack, materials。"""
     (old_base, old), (new_base, new) = materials
     model = ScriptedChat(
         script=[
@@ -195,6 +205,10 @@ async def test_a_caller_without_use_permission_cannot_reopen_an_old_source(
     sign: HeaderFactory,
     materials: tuple[tuple[uuid.UUID, HitOut], tuple[uuid.UUID, HitOut]],
 ) -> None:
+    """验证缺乏使用权限的调用方无法推进会话复用旧来源。
+
+    Args: db_stack, sign, materials。
+    """
     (old_base, old), _ = materials
     model = ScriptedChat(
         script=[

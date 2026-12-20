@@ -1,13 +1,4 @@
-"""路由规则表 —— 权限判定的闸 1。
-
-匹配语义：按 `priority` 降序逐条 `fnmatch`，**首条命中即终局**
-（命中但权限不足不会继续找更宽松的规则）。`*` 跨斜杠匹配，
-「前缀兜底 + 差异规则」两层结构依赖这一点。
-
-⚠ `permission_codes` 是码字面量数组而非外键：闸 1 在每个受保护请求
-都要跑，join 不划算。目录一致性由种子自检与契约测试锁，
-见 tests/contract。
-"""
+"""定义路由与权限码映射规则的数据模型。"""
 
 from sqlalchemy import (
     ARRAY,
@@ -24,8 +15,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from auth_server.apps.auth.models.base import Base
 from lib.db import TimestampMixin, UuidPrimaryKeyMixin
 
-MATCH_MODES = ("all", "any")
-HTTP_METHODS = (
+MATCH_MODES = ("all", "any")  # 权限码匹配模式
+HTTP_METHODS = (  # 支持的 HTTP 方法
     "GET",
     "POST",
     "PUT",
@@ -38,13 +29,12 @@ HTTP_METHODS = (
 
 
 class RouteRule(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一条「路径 × 方法 → 权限码」的判定规则。"""
+    """表示一条请求路径、方法与权限码的匹配规则。"""
 
     __tablename__ = "auth_route_rules"
 
     path_pattern: Mapped[str] = mapped_column(Text, nullable=False)
     http_method: Mapped[str] = mapped_column(Text, nullable=False)
-    # 空数组 = 任意已登录用户放行（不是匿名放行）
     permission_codes: Mapped[list[str]] = mapped_column(
         ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")
     )

@@ -1,12 +1,8 @@
-"""空调台账的增删改查、序号唯一性与批量改派，打真实 Postgres。
-
-⚠ 批量改派要么整批成功要么整批拒绝：静默跳过找不到的那几台，会让空间配置页
-显示「已改派」而现场根本没动。
-"""
+"""验证空调台账的增删改查、序号唯一性与批量改派契约。"""
 
 import httpx
 
-PREFIX = "/api/v1/platform"
+PREFIX = "/api/v1/platform"  # 平台接口前缀
 
 
 async def build_room(client: httpx.AsyncClient, label: str) -> str:
@@ -47,6 +43,10 @@ async def add_unit(
 async def test_creating_an_ac_unit_expands_its_whole_location(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证创建空调机组时返回完整房间与车间位置信息。
+
+    Args: app_client。
+    """
     room = await build_room(app_client, "建档")
     response = await app_client.post(
         f"{PREFIX}/ac-units",
@@ -64,10 +64,13 @@ async def test_creating_an_ac_unit_expands_its_whole_location(
 async def test_serial_is_unique_across_the_whole_plant(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证空调序号在全局范围内唯一。
+
+    Args: app_client。
+    """
     first = await build_room(app_client, "重号甲")
     second = await build_room(app_client, "重号乙")
     await add_unit(app_client, room_id=first, serial="AC-DUP-1", name="甲机")
-    # 换个车间换个房间也不行：序号是全场唯一的设备编号
     duplicate = await app_client.post(
         f"{PREFIX}/ac-units",
         json={"serial": "AC-DUP-1", "name": "乙机", "room_id": second},
@@ -79,6 +82,10 @@ async def test_serial_is_unique_across_the_whole_plant(
 async def test_creating_an_ac_unit_in_a_missing_room_is_404(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证在不存在的房间下创建空调机组返回 404。
+
+    Args: app_client。
+    """
     response = await app_client.post(
         f"{PREFIX}/ac-units",
         json={
@@ -94,6 +101,10 @@ async def test_creating_an_ac_unit_in_a_missing_room_is_404(
 async def test_units_can_be_filtered_by_room(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证空调列表支持按房间过滤。
+
+    Args: app_client。
+    """
     mine = await build_room(app_client, "筛甲")
     other = await build_room(app_client, "筛乙")
     await add_unit(app_client, room_id=mine, serial="AC-F-1", name="甲机")
@@ -109,6 +120,10 @@ async def test_units_can_be_filtered_by_room(
 async def test_units_can_be_filtered_by_workshop(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证空调列表支持按车间过滤。
+
+    Args: app_client。
+    """
     room = await build_room(app_client, "整车间筛")
     await add_unit(app_client, room_id=room, serial="AC-W-1", name="机一")
     detail = await app_client.get(f"{PREFIX}/ac-units", params={"q": "AC-W-1"})
@@ -123,6 +138,10 @@ async def test_units_can_be_filtered_by_workshop(
 async def test_search_matches_both_serial_and_name(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证搜索关键字同时匹配空调序号和名称。
+
+    Args: app_client。
+    """
     room = await build_room(app_client, "搜索")
     await add_unit(app_client, room_id=room, serial="AC-S-9", name="窗边机")
     by_serial = await app_client.get(
@@ -136,6 +155,10 @@ async def test_search_matches_both_serial_and_name(
 async def test_relocating_moves_only_the_units_that_changed_room(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证批量改派仅移动实际变更房间的机组。
+
+    Args: app_client。
+    """
     source = await build_room(app_client, "改派前")
     target = await build_room(app_client, "改派后")
     moving = await add_unit(
@@ -159,6 +182,10 @@ async def test_relocating_moves_only_the_units_that_changed_room(
 async def test_relocating_rejects_the_whole_batch_when_one_id_is_unknown(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证批量改派包含未知机组时整批拒绝且保持原位置。
+
+    Args: app_client。
+    """
     source = await build_room(app_client, "整批甲")
     target = await build_room(app_client, "整批乙")
     known = await add_unit(
@@ -180,6 +207,10 @@ async def test_relocating_rejects_the_whole_batch_when_one_id_is_unknown(
 async def test_relocating_into_a_missing_room_is_404(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证批量改派到不存在的房间时返回 404。
+
+    Args: app_client。
+    """
     room = await build_room(app_client, "无处改派")
     unit = await add_unit(app_client, room_id=room, serial="AC-N-1", name="机")
     response = await app_client.post(
@@ -196,6 +227,10 @@ async def test_relocating_into_a_missing_room_is_404(
 async def test_a_room_holding_units_cannot_be_deleted(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证包含空调机组的房间不允许删除。
+
+    Args: app_client。
+    """
     room = await build_room(app_client, "占用")
     await add_unit(app_client, room_id=room, serial="AC-H-1", name="占位机")
     blocked = await app_client.delete(f"{PREFIX}/rooms/{room}")
@@ -206,6 +241,10 @@ async def test_a_room_holding_units_cannot_be_deleted(
 async def test_updating_an_ac_unit_can_change_its_room(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证更新空调机组可同时修改名称与所属房间。
+
+    Args: app_client。
+    """
     source = await build_room(app_client, "单台改派前")
     target = await build_room(app_client, "单台改派后")
     unit = await add_unit(
@@ -223,6 +262,10 @@ async def test_updating_an_ac_unit_can_change_its_room(
 async def test_deleting_an_ac_unit_removes_it(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证删除空调机组后无法再读取到该记录。
+
+    Args: app_client。
+    """
     room = await build_room(app_client, "删除")
     unit = await add_unit(
         app_client, room_id=room, serial="AC-D-1", name="待删机"
@@ -236,6 +279,10 @@ async def test_deleting_an_ac_unit_removes_it(
 async def test_units_are_listed_in_serial_order_by_default(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证空调列表默认按序号升序排列。
+
+    Args: app_client。
+    """
     room = await build_room(app_client, "排序")
     await add_unit(app_client, room_id=room, serial="AC-Z-2", name="后一台")
     await add_unit(app_client, room_id=room, serial="AC-Z-1", name="前一台")
@@ -249,7 +296,10 @@ async def test_units_are_listed_in_serial_order_by_default(
 async def test_an_underscore_in_a_search_matches_literally(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 设备编号常带 `_`：不转义的话搜 `K_1` 会连 `KA1` 一起命中。"""
+    """验证搜索关键字中的下划线按字面值匹配。
+
+    Args: app_client。
+    """
     room = await build_room(app_client, "通配")
     await add_unit(app_client, room_id=room, serial="K_1", name="甲")
     await add_unit(app_client, room_id=room, serial="KA1", name="乙")

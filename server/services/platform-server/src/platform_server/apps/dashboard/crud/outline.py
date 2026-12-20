@@ -1,4 +1,4 @@
-"""一次快照读取版本和结构列，图片和绑定载荷不出数据库。"""
+"""提供大屏版本与节点结构摘要的读取能力。"""
 
 from uuid import UUID
 
@@ -21,6 +21,10 @@ from platform_server.apps.dashboard.schemas.outline import (
 async def read_outline(
     session: AsyncSession, dashboard_id: UUID
 ) -> DashboardOutline:
+    """读取指定大屏的版本信息与节点结构摘要。
+
+    Args: session, dashboard_id。
+    """
     node = DashboardNode
     count = (
         select(func.count(DashboardBinding.id))

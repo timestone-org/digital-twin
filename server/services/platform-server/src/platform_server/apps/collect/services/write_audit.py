@@ -1,4 +1,4 @@
-"""写值的意图与结算分别提交，两者之间没有数据库事务。"""
+"""提供现场写值操作意图记录与结果结算的审计能力。"""
 
 import uuid
 from dataclasses import dataclass
@@ -21,7 +21,7 @@ type Settlement = Literal[
 
 @dataclass(frozen=True)
 class WriteIntent:
-    """已提交的现场写值意图。"""
+    """已登记的现场写值意图记录。"""
 
     id: uuid.UUID
     actor: AuditActor
@@ -35,7 +35,7 @@ async def begin(
     point_id: uuid.UUID,
     source_id: uuid.UUID,
 ) -> WriteIntent:
-    """先提交写值意图。Args: session, actor, point_id, source_id。"""
+    """记录并提交现场写值意图。Args: session, actor, point_id, source_id。"""
     intent = WriteIntent(uuid7(), actor, point_id, source_id)
     session.add(_event(intent, "write_intent"))
     try:
@@ -58,7 +58,10 @@ async def settle(
     *,
     outcome_code: int | None = None,
 ) -> bool:
-    """独立追加设备结算。Args: session, intent, kind, outcome_code。"""
+    """记录并提交现场写值结算结果。
+
+    Args: session, intent, kind, outcome_code。
+    """
     session.add(_event(intent, kind, outcome_code))
     try:
         await session.commit()
@@ -78,6 +81,7 @@ def _event(
     kind: Settlement | Literal["write_intent"],
     outcome_code: int | None = None,
 ) -> CollectAuditEvent:
+    """构造写值审计事件记录对象。Args: intent, kind, outcome_code。"""
     is_intent = kind == "write_intent"
     return CollectAuditEvent(
         id=intent.id if is_intent else uuid7(),

@@ -1,4 +1,4 @@
-"""HTTP 路由。业务不写在这里，路由函数只做取参 → 调 service → 包封。"""
+"""模型供应商相关的 HTTP 路由汇总。"""
 
 from fastapi import APIRouter
 
@@ -10,7 +10,7 @@ from ai_server.apps.llm_providers.api import (
     llm_purposes,
 )
 
-ROUTERS: tuple[APIRouter, ...] = (
+ROUTERS: tuple[APIRouter, ...] = (  # 模块对外暴露的路由集合
     llm_provider_kinds.router,
     llm_providers.router,
     llm_credentials.router,

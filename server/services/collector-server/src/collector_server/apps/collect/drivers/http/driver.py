@@ -1,4 +1,4 @@
-"""HTTP JSON 轮询驱动，每轮请求一次并解析多个点位（ADR-0057）。"""
+"""提供 HTTP JSON 只读轮询采集驱动（ADR-0057）。"""
 
 import asyncio
 import time
@@ -45,7 +45,7 @@ from collector_server.clock import utc_now_ms
 from collectwire import DEFAULT_BROWSE_LIMIT
 from collectwire.http import HttpOptions, validate_http_pointer
 
-CAPABILITIES = DriverCapabilities(
+CAPABILITIES = DriverCapabilities(  # HTTP 驱动能力声明
     is_subscribe_supported=False,
     is_browse_supported=False,
     is_write_supported=False,
@@ -55,7 +55,7 @@ CAPABILITIES = DriverCapabilities(
 
 
 class HttpDriver:
-    """每源一个异步客户端，读数逐位对齐、错误逐点隔离。"""
+    """提供单数据源 HTTP JSON 轮询采集驱动。"""
 
     def __init__(
         self,
@@ -65,6 +65,10 @@ class HttpDriver:
         clock_ms: Callable[[], int] = utc_now_ms,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        """初始化 HTTP 驱动实例与认证配置。
+
+        Args: connection, transport, clock_ms, clock。
+        """
         self._connection = connection
         self._config_error: HttpConfigurationInvalid | None = None
         self._authentication: HttpAuthentication | None = None
@@ -91,9 +95,14 @@ class HttpDriver:
 
     @property
     def capabilities(self) -> DriverCapabilities:
+        """返回 HTTP 驱动支持的协议能力。"""
         return CAPABILITIES
 
     def load_points(self, points: Sequence[PointSpec]) -> int:
+        """校验并登记待采集的 HTTP 点位配置。
+
+        Args: points。
+        """
         if self._config_error is not None:
             raise self._config_error
         accepted: dict[str, PointSpec] = {}
@@ -107,6 +116,7 @@ class HttpDriver:
         return len(accepted)
 
     async def connect(self) -> None:
+        """校验目标授权并建立 HTTP 采集会话。"""
         self._check_revocation()
         if self._config_error is not None:
             raise self._config_error
@@ -124,13 +134,13 @@ class HttpDriver:
                 "Accept": "application/json",
                 "Accept-Encoding": "identity",
             },
-            # ⚠ IP 池键不能区分原域名，须逐请求校验证书（ADR-0057）。
             limits=httpx.Limits(max_connections=1, max_keepalive_connections=0),
             event_hooks={"response": [bound_response]},
         )
         self._last_error = None
 
     async def disconnect(self) -> None:
+        """关闭 HTTP 会话并清除认证状态。"""
         client, self._client = self._client, None
         if self._authentication is not None:
             self._authentication.clear()
@@ -138,6 +148,7 @@ class HttpDriver:
             await client.aclose()
 
     def revoke(self) -> None:
+        """作废当前采集租约并取消在途请求。"""
         self._is_revoked = True
         if self._authentication is not None:
             self._authentication.clear()
@@ -145,13 +156,17 @@ class HttpDriver:
             task.cancel()
 
     async def healthcheck(self) -> None:
+        """检查当前 HTTP 会话健康状态。"""
         self._connected_client()
         if self._last_error is not None:
             raise self._last_error
 
     async def read_many(self, point_codes: Sequence[str]) -> list[Sample]:
+        """读取一批点位并按输入顺序返回采样结果。
+
+        Args: point_codes。
+        """
         if not point_codes:
-            # ⚠ 命令总线用空点位列表测试连接，必须实际向上游探测且传播失败。
             await self._read_document()
             self._last_error = None
             return []
@@ -186,6 +201,7 @@ class HttpDriver:
         ]
 
     async def _read_document(self) -> JsonValue:
+        """执行受租约控制的单次 JSON 文档读取。"""
         self._check_revocation()
         task = asyncio.create_task(self._request_document())
         self._requests.add(task)
@@ -202,6 +218,7 @@ class HttpDriver:
             self._requests.discard(task)
 
     async def _request_document(self) -> JsonValue:
+        """在总超时预算内串行请求 JSON 文档。"""
         try:
             async with asyncio.timeout(self._options.timeout_s):
                 async with self._single_flight:
@@ -210,6 +227,7 @@ class HttpDriver:
             raise HttpRequestFailed("HTTP 请求超过总超时预算") from error
 
     async def _limited_read(self) -> JsonValue:
+        """在请求限流下发送 HTTP 请求并解析响应。"""
         limiter = self._connection.request_limiter
         if limiter is not None:
             await limiter.acquire()
@@ -245,12 +263,14 @@ class HttpDriver:
                 limiter.release()
 
     def _connected_client(self) -> httpx.AsyncClient:
+        """返回已连接且未被作废的 HTTP 客户端。"""
         self._check_revocation()
         if self._client is None or self._client.is_closed:
             raise DriverNotConnected("HTTP 会话尚未连接")
         return self._client
 
     def _check_revocation(self) -> None:
+        """校验当前采集租约是否已被作废。"""
         if self._is_revoked:
             raise DriverNotConnected("采集租约已经失效")
 
@@ -258,6 +278,10 @@ class HttpDriver:
     def _sample(
         document: JsonValue, point: PointSpec | None, now: int
     ) -> Sample:
+        """从 JSON 文档提取单个点位采样结果。
+
+        Args: document, point, now。
+        """
         if point is None:
             return None, now, "bad"
         try:
@@ -271,18 +295,34 @@ class HttpDriver:
     async def subscribe(
         self, points: Sequence[PointSpec], on_value: ValueSink
     ) -> SubscribeResult:
+        """声明 HTTP 驱动不支持点位订阅。
+
+        Args: points, on_value。
+        """
         del points, on_value
         raise BrowseNotSupported("HTTP 采集使用轮询")
 
     async def unsubscribe(self, point_codes: Sequence[str]) -> int:
+        """退订指定点位并返回零。
+
+        Args: point_codes。
+        """
         del point_codes
         return 0
 
     async def write(self, point_code: str, value: object) -> None:
+        """声明 HTTP 驱动不支持写值下发。
+
+        Args: point_code, value。
+        """
         del point_code, value
         raise WriteNotSupported("HTTP 采集驱动只读")
 
     async def browse(self, parent: str | None) -> list[BrowseItem]:
+        """声明 HTTP 驱动不支持地址空间浏览。
+
+        Args: parent。
+        """
         del parent
         raise BrowseNotSupported("HTTP 请通过样例 JSON 配置点位路径")
 
@@ -293,13 +333,25 @@ class HttpDriver:
         limit: int = DEFAULT_BROWSE_LIMIT,
         continuation_token: str | None = None,
     ) -> BrowsePage:
+        """声明 HTTP 驱动不支持分页浏览地址空间。
+
+        Args: parent, limit, continuation_token。
+        """
         del parent, limit, continuation_token
         raise BrowseNotSupported("本协议没有地址空间")
 
     async def release_browse(self, continuation_token: str) -> None:
+        """释放浏览游标的无操作占位方法。
+
+        Args: continuation_token。
+        """
         del continuation_token
 
     def classify_error(self, error: BaseException) -> ErrorCategory:
+        """将 HTTP 驱动异常归类为错误类别。
+
+        Args: error。
+        """
         if isinstance(error, HttpAuthenticationRejected):
             return "auth"
         if isinstance(

@@ -24,6 +24,7 @@ pytestmark = pytest.mark.requires_postgres
 async def test_additional_required_argument_preserves_the_saved_column(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证新增必填参数被拒时保留既有列及计算结果。Args: app_client。"""
     fx = await create_formula(app_client)
     table = await a_table_using(app_client, "@净值({进水}, {出水})")
     reply = await app_client.patch(
@@ -46,6 +47,7 @@ async def test_additional_required_argument_preserves_the_saved_column(
 async def test_change_validates_nested_library_call_without_any_table(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证修改被其他库公式嵌套调用的公式时会被拦截。Args: app_client。"""
     fx = await create_formula(app_client)
     await create_formula(
         app_client,
@@ -69,6 +71,7 @@ async def test_change_validates_nested_library_call_without_any_table(
 async def test_edit_updates_cross_table_dependencies_for_every_caller(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证编辑公式后同步更新调用方的跨表引用关系。Args: app_client。"""
     first = await create_table(app_client, code="old_ref")
     second = await create_table(app_client, code="new_ref")
     for ref in (first, second):
@@ -100,6 +103,7 @@ async def test_edit_updates_cross_table_dependencies_for_every_caller(
 async def test_new_missing_table_reference_preserves_the_previous_definition(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证新增不存在的表引用被拒时保留原公式定义。Args: app_client。"""
     fx = await create_formula(app_client)
     await a_table_using(app_client, "@净值({进水}, {出水})")
     reply = await app_client.patch(
@@ -118,6 +122,10 @@ async def test_restoring_a_preset_checks_callers_of_its_custom_signature(
     app_client: httpx.AsyncClient,
     db_session: AsyncSession,
 ) -> None:
+    """验证恢复预置公式时校验调用方参数兼容性。
+
+    Args: app_client, db_session。
+    """
     preset = await a_stored_preset(db_session)
     url = formula_url(str(preset.id))
     edited = await app_client.patch(
@@ -139,6 +147,7 @@ async def test_restoring_a_preset_checks_callers_of_its_custom_signature(
 async def test_rejects_a_new_same_row_cycle_but_allows_the_prior_row_dependency(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证拦截新增同行循环依赖并允许前序行依赖。Args: app_client。"""
     fx = await create_formula(
         app_client,
         code="previous",
@@ -167,6 +176,7 @@ async def test_rejects_a_new_same_row_cycle_but_allows_the_prior_row_dependency(
 async def test_incompatible_change_can_be_replaced_with_a_valid_edit(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证兼容修改生效后仅影响新记录的计算结果。Args: app_client。"""
     fx = await create_formula(app_client)
     table = await a_table_using(app_client, "@净值({进水},{出水})")
     old_row = await create_record(
@@ -193,6 +203,7 @@ async def test_incompatible_change_can_be_replaced_with_a_valid_edit(
 async def test_disabling_a_formula_used_by_another_definition_is_a_conflict(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证停用被其他公式引用的公式返回冲突。Args: app_client。"""
     fx = await create_formula(app_client)
     await create_formula(
         app_client,
@@ -218,6 +229,10 @@ async def test_disabling_a_formula_used_by_another_definition_is_a_conflict(
 async def test_new_foreign_column_must_exist_in_the_referenced_definition(
     app_client: httpx.AsyncClient, formula: str
 ) -> None:
+    """验证新增跨表引用列必须存在于目标台账定义中。
+
+    Args: app_client, formula。
+    """
     source = await create_table(app_client, code="readings")
     await create_column(app_client, source["id"], key="v", name="存在的列")
     fx = await create_formula(app_client)
@@ -236,6 +251,7 @@ async def test_new_foreign_column_must_exist_in_the_referenced_definition(
 async def test_a_compatible_edit_preserves_an_existing_historical_key(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证兼容编辑允许保留既有的历史引用列键。Args: app_client。"""
     source = await create_table(app_client, code="readings")
     old = await create_column(
         app_client, source["id"], key="legacy", name="历史读数"

@@ -20,7 +20,7 @@ from platform_server.apps.hvac.models.base import Base
 
 
 class AcTrainingSchedule(Base):
-    """规则与待训身份通过同一个业务事务推进。"""
+    """记录空调模型的定时训练调度规则与最近一次评估对比结果。"""
 
     __tablename__ = "hvac_ac_training_schedules"
 

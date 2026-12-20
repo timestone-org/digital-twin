@@ -65,6 +65,7 @@ class TextTransformConfig(OperatorConfig):
 
     @model_validator(mode="after")
     def replacement_has_needle(self) -> Self:
+        """校验替换操作指定了非空查找文本。"""
         if self.method == "replace" and not self.find:
             raise ValueError("替换操作必须填写非空的查找文本")
         return self
@@ -72,15 +73,18 @@ class TextTransformConfig(OperatorConfig):
 
 @register_operator
 class TextTransform(FrameOperator):
-    CODE = "text_transform"
-    NAME = "文本处理"
-    DESCRIPTION = "清理、转换和替换文本；字符长度可转成数值特征"
-    CATEGORY = "preprocess"
-    ICON = "list-checks"
-    CONFIG_MODEL = TextTransformConfig
-    ENABLED_IN_SERVING = True
+    """对文本列执行固定清理、转换、替换或长度提取。"""
+
+    CODE = "text_transform"  # 算子标识
+    NAME = "文本处理"  # 算子名称
+    DESCRIPTION = "清理、转换和替换文本；字符长度可转成数值特征"  # 算子说明
+    CATEGORY = "preprocess"  # 算子分类
+    ICON = "list-checks"  # 算子图标
+    CONFIG_MODEL = TextTransformConfig  # 配置模型
+    ENABLED_IN_SERVING = True  # 推理期可用
 
     def transform(self, inputs: dict[str, object]) -> Frame:
+        """对选定文本列执行配置的文本操作。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         config = TextTransformConfig.model_validate(self.config.model_dump())
         targets = self.target_keys(frame)
@@ -118,6 +122,7 @@ class TextTransform(FrameOperator):
 
 
 def _text_value(value: CellValue, config: TextTransformConfig) -> CellValue:
+    """对单个单元格执行配置的文本操作。Args: value, config。"""
     if value is None:
         return None
     if not isinstance(value, str):
@@ -182,15 +187,19 @@ class NumericTransformConfig(OperatorConfig):
 
 @register_operator
 class NumericTransform(FrameOperator):
-    CODE = "numeric_transform"
-    NAME = "数值变换"
+    """对数值列执行固定数学函数变换。"""
+
+    CODE = "numeric_transform"  # 算子标识
+    NAME = "数值变换"  # 算子名称
+    # 算子说明
     DESCRIPTION = "使用固定数学函数变换数值，空值不参与计算，定义域错误显式处理"
-    CATEGORY = "feature"
-    ICON = "ruler"
-    CONFIG_MODEL = NumericTransformConfig
-    ENABLED_IN_SERVING = True
+    CATEGORY = "feature"  # 算子分类
+    ICON = "ruler"  # 算子图标
+    CONFIG_MODEL = NumericTransformConfig  # 配置模型
+    ENABLED_IN_SERVING = True  # 推理期可用
 
     def transform(self, inputs: dict[str, object]) -> Frame:
+        """对选定数值列执行配置的数学变换。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         config = NumericTransformConfig.model_validate(self.config.model_dump())
         for key in self.numeric_columns(frame, config.columns):
@@ -217,6 +226,7 @@ class NumericTransform(FrameOperator):
 def _numeric_value(
     value: float | None, config: NumericTransformConfig
 ) -> float | None:
+    """对单个数值执行配置的数学变换。Args: value, config。"""
     if value is None:
         return None
     operations: dict[str, Callable[[float], float]] = {
@@ -260,15 +270,18 @@ class ReplaceValuesConfig(OperatorConfig):
 
 @register_operator
 class ReplaceValues(FrameOperator):
-    CODE = "replace_values"
-    NAME = "数值替换"
-    DESCRIPTION = "精确替换选定数值，空值仅在明确开启填充时修改"
-    CATEGORY = "preprocess"
-    ICON = "list-checks"
-    CONFIG_MODEL = ReplaceValuesConfig
-    ENABLED_IN_SERVING = True
+    """按精确匹配替换数值列中的指定取值。"""
+
+    CODE = "replace_values"  # 算子标识
+    NAME = "数值替换"  # 算子名称
+    DESCRIPTION = "精确替换选定数值，空值仅在明确开启填充时修改"  # 算子说明
+    CATEGORY = "preprocess"  # 算子分类
+    ICON = "list-checks"  # 算子图标
+    CONFIG_MODEL = ReplaceValuesConfig  # 配置模型
+    ENABLED_IN_SERVING = True  # 推理期可用
 
     def transform(self, inputs: dict[str, object]) -> Frame:
+        """对选定数值列执行精确值替换。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         config = ReplaceValuesConfig.model_validate(self.config.model_dump())
         for key in self.numeric_columns(frame, config.columns):

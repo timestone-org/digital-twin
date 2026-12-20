@@ -1,10 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview DtPageState —— 取数三态（加载中 / 出错 / 空）的统一渲染。
- *
- * ⚠ 三态必须都有。各页自己写的结果一定是「有的页没有空态」——空列表和
- * 还没加载完在界面上长得一模一样，用户分不清是没数据还是卡住了。
- * 出错态必须带重试入口，否则唯一的恢复手段是刷新整页。
+ * @fileoverview 数据加载三态（加载中、出错可重试、空数据）统一展示组件。
  */
 import DtButton from '../DtButton/DtButton.vue'
 import DtEmpty from '../DtEmpty/DtEmpty.vue'

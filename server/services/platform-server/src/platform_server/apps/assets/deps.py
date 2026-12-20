@@ -1,8 +1,4 @@
-"""素材面自己的依赖注入件。
-
-组合根、事务与闸 2 是服务级公共件，在 `platform_server.deps` 里，本模块只把
-它们转手给路由，另外给出素材面自己要的对象存储客户端。
-"""
+"""提供素材业务域的 FastAPI 依赖注入项。"""
 
 from dataclasses import dataclass
 from typing import Annotated
@@ -40,12 +36,7 @@ __all__ = [
 
 @dataclass(frozen=True)
 class CompressDispatcher:
-    """投压缩任务用的那只手。
-
-    ⚠ 请求事务要到依赖退出时才提交，而 `BackgroundTasks` 跑在响应里，比提交
-    早。提交前投出去的话，worker 读到的还是旧库：素材行不存在就当成已删，
-    各档还是 `ready` 就全部跳过，而消息已被确认，那几档永远停在 `pending`。
-    """
+    """模型压缩任务派发器。"""
 
     stream: StreamLike
     target: StreamGroup
@@ -53,14 +44,14 @@ class CompressDispatcher:
     def after_commit(
         self, session: AsyncSession, message: CompressMessage
     ) -> None:
-        """登记一次提交后的压缩投递。
+        """登记事务提交后的压缩任务派发。
 
-        Args: session（持有这次写的请求事务）, message。
+        Args: session, message。
         """
         after_commit(session, lambda: self.dispatch(message))
 
     async def dispatch(self, message: CompressMessage) -> None:
-        """立刻投递。只给事务已经提交的调用方用。
+        """立即派发一次模型压缩任务。
 
         Args: message。
         """
@@ -73,7 +64,7 @@ def get_compress_dispatcher(
     container: Annotated[Container, Depends(get_container)],
     stream: Annotated[StreamLike, Depends(get_stream)],
 ) -> CompressDispatcher:
-    """装出投压缩任务用的那只手。测试用 `dependency_overrides` 换成假件。
+    """构建模型压缩任务派发器依赖。
 
     Args: container, stream。
     """
@@ -91,19 +82,19 @@ def get_compress_dispatcher(
 def get_asset_sessions(
     container: Annotated[Container, Depends(get_container)],
 ) -> Sessions:
-    """模型替换的短事务入口。Args: container。"""
+    """获取模型替换使用的会话工厂。Args: container。"""
     return container.database
 
 
 def get_asset_public_base(
     container: Annotated[Container, Depends(get_container)],
 ) -> str:
-    """浏览器可访问的对象存储前缀。Args: container。"""
+    """获取浏览器可访问的对象存储地址前缀。Args: container。"""
     return container.settings.objectstore_public_base
 
 
 def get_effect_plugin_esm_enabled(
     container: Annotated[Container, Depends(get_container)],
 ) -> bool:
-    """当前部署是否允许 ESM 脚本类特效插件。Args: container。"""
+    """获取是否启用 ESM 脚本类特效插件的配置。Args: container。"""
     return container.settings.effect_plugin_esm_enabled

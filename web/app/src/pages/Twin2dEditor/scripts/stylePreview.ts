@@ -1,14 +1,6 @@
 /**
- * @fileoverview 样式预览的纯算料：一个临时预览节点、一袋示例读数，以及缩略框里那层
- * 等比缩放盒。样式面的常驻预览与新建向导共用这一份。
- *
- * ⚠ 示例读数经 `twin2dValues` 缝出来，不在这里另拼一张槽键表：派生槽求值与「同键以
- *   样式那一份为准」全仓只有那一份口径，另拼一张会让预览里的派生槽与墙上不是同一个
- *   数，而两处单看都对（§10.1、§14.2）。
- * ⚠ 造出来的节点与配置都是**临时**的，一个字都不写回文档：内置样式的编辑是文档里落一
- *   份同 id 的覆盖（§13.4），预览这一层要是也 materialize 一份就成了第二条落地路径。
- * ⚠ 一帧预览回的是**0 或 1 个** shot：归一化把这份种子丢掉时给空表，那一格整个不画。
- *   在这里补一份手写的缺省节点会让预览与真拖下去的节点长得不一样，且这一步零报错。
+ * @fileoverview 节点样式预览的数据构造与缩略框等比缩放计算，
+ * 供样式预览面板和新建向导复用。
  */
 import {
   TWIN_2D_NODE_BINDING_KEY,
@@ -31,16 +23,13 @@ import type {
 } from '@dt/twin2d'
 import type { CSSProperties } from 'vue'
 
-/** 预览节点的 id；一份预览只有一个节点，重号无从谈起。 */
-export const TWIN_2D_PREVIEW_NODE_ID = 'preview'
+export const TWIN_2D_PREVIEW_NODE_ID = 'preview' // 预览临时节点 ID
 
-/** 示例读数缺省值。 */
-export const TWIN_2D_PREVIEW_SAMPLE = 42
+export const TWIN_2D_PREVIEW_SAMPLE = 42 // 默认示例数值读数
 
-/** 布尔槽的示例读数：`enumMap` 的真值档按 1 查表。 */
-const BOOLEAN_SAMPLE = 1
+const BOOLEAN_SAMPLE = 1 // 布尔槽位示例读数
 
-/** 交互态五档在面上叫什么。 */
+// 交互态中文显示标签
 export const TWIN_2D_PREVIEW_STATE_LABELS: Readonly<
   Record<Twin2dState, string>
 > = {
@@ -51,7 +40,7 @@ export const TWIN_2D_PREVIEW_STATE_LABELS: Readonly<
   flipped: '镜像',
 }
 
-/** 状态四档在面上叫什么。 */
+// 节点状态中文显示标签
 export const TWIN_2D_PREVIEW_STATUS_LABELS: Readonly<
   Record<Twin2dStatus, string>
 > = {
@@ -61,35 +50,33 @@ export const TWIN_2D_PREVIEW_STATUS_LABELS: Readonly<
   alarm: '报警',
 }
 
-/** 一帧预览要摆的那些开关。 */
+/** 单帧样式预览选项。 */
 export interface Twin2dPreviewOptions {
-  /** 覆盖尺寸；null = 跟样式自己的 `size` 走。 */
+  /** 预览覆盖尺寸，为 null 时使用样式默认尺寸。 */
   size: Twin2dNodeSize | null
-  /** 镜像位：`flipped` 变体要看得见效果，节点自己也得真的翻过来。 */
+  /** 是否以镜像状态预览。 */
   flipped: boolean
-  /** 数值槽的示例读数；null = 每个槽位都出自己的占位符。 */
+  /** 数值槽位的默认示例读数，为 null 时不填充示例值。 */
   sample: number | null
-  /** 按槽键单独指定的模拟值（可为 null 表示刻意模拟空值），未列出时回落全局 `sample`。 */
+  /** 按槽键单独指定的模拟值映射。 */
   slotOverrides?: Readonly<Record<string, unknown>>
 }
 
-/** 一帧预览：临时节点、它占的盒，以及喂给渲染件的那两路读数。 */
+/** 单帧预览输出数据。 */
 export interface Twin2dPreviewShot {
   node: Twin2dNode
-  /** 节点在画布坐标里占的宽高，缩放盒按它算。 */
+  /** 节点在画布坐标中的宽高。 */
   size: Twin2dNodeSize
-  /** 变体的 `slot` / `has` 两档与派生槽读它。 */
+  /** 当前预览节点的槽位值集合。 */
   slots: Twin2dSlotValues
-  /** 按槽键取口径与读数，与 `Twin2dNodeBox` 上那一项同型。 */
+  /** 按槽键读取槽位口径与读数的函数。 */
   readSlot: (key: string) => Twin2dSlotRead | null
 }
 
 /**
- * 一个槽位未单独覆盖时的默认示例读数；`sample` 为 null 时一律无值，于是出占位符。
- * ⚠ 有 `enumMap` 的槽必须喂表里**头一个键**：喂一个不在表里的数，映射查不到就退回
- * 数字直出，于是配了词表的槽在预览里显示的是裸数字，看着像词表没生效。
- * @param slot 槽位定义；查不到定义时按无值算
- * @param sample 数值槽的示例读数
+ * 计算槽位未单独覆盖时的默认示例读数。
+ * @param slot 槽位定义
+ * @param sample 默认示例数值
  */
 export function defaultSlotSimValue(
   slot: Twin2dSlot | undefined,
@@ -105,10 +92,10 @@ export function defaultSlotSimValue(
 }
 
 /**
- * 结合单槽覆盖后的模拟读数；显式写入 `null` 可单独模拟某槽缺失。
+ * 计算结合单槽覆盖配置后的槽位模拟读数。
  * @param slot 槽位定义
- * @param sample 全局数值示例
- * @param overrides 按槽键覆盖表
+ * @param sample 默认示例数值
+ * @param overrides 按槽键覆盖值映射
  */
 function sampleOf(
   slot: Twin2dSlot | undefined,
@@ -123,9 +110,9 @@ function sampleOf(
 }
 
 /**
- * 预览节点的种子：位姿归零，宽高给 0 就跟样式的 `size` 走。
- * @param style 当下生效的那一份样式
- * @param options 这一帧的开关
+ * 构造临时预览节点的初始配置。
+ * @param style 目标节点样式
+ * @param options 预览选项
  */
 function nodeSeed(
   style: Twin2dNodeStyle,
@@ -141,12 +128,11 @@ function nodeSeed(
 }
 
 /**
- * 把示例读数摆成 `nodeValues` 那个数组槽的样子。
- * ⚠ 按行自己的 `index` 落位，不靠「过滤完就是 0..n-1」这条巧合：行序一变，每一行都
- * 会有值、每一层都不报错，但全都接错了槽位（同 `bindingValues.ts` 的文件头）。
- * @param config 临时配置，已归一化
- * @param defs 槽键到槽位定义
- * @param sample 数值槽的示例读数
+ * 构造预览节点绑定所需的模拟读数行列表。
+ * @param config 临时预览配置
+ * @param defs 槽键到槽位定义的映射
+ * @param sample 默认示例数值
+ * @param overrides 按槽键覆盖值映射
  */
 function nodeValueRows(
   config: Twin2dConfig,
@@ -165,9 +151,9 @@ function nodeValueRows(
 }
 
 /**
- * 算一帧预览；归一化把种子丢掉时给空表。
- * @param style 当下生效的那一份样式（文档 ∪ 预置库，调用方解析好）
- * @param options 这一帧的开关
+ * 生成指定样式与选项对应的预览数据列表。
+ * @param style 目标节点样式
+ * @param options 预览选项
  */
 export function twin2dPreviewShots(
   style: Twin2dNodeStyle,
@@ -195,12 +181,10 @@ export function twin2dPreviewShots(
 }
 
 /**
- * 缩略框里那层缩放盒：按框等比缩，居中摆。
- * ⚠ `translate` 必须排在 `scale` 左边——CSS 的变换列表从右往左作用，排右边时那半格
- * 位移会跟着一起缩，缩得越狠偏得越多。
- * @param box 缩略框的边长（CSS 像素）
- * @param size 节点在画布坐标里占的宽高
- * @param maxZoom 最多放大几倍；接线点只有 6×6，按框铺满会糊成一大块
+ * 计算节点在缩略预览框中居中且等比缩放的样式属性。
+ * @param box 缩略框宽高
+ * @param size 节点原始宽高
+ * @param maxZoom 最大允许放大倍率
  */
 export function twin2dPreviewFit(
   box: Twin2dNodeSize,

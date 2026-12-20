@@ -1,32 +1,42 @@
-/** @fileoverview 按飞行时长拟合球坐标 Hermite 曲线，供整条漫游时间线采样。 */
+/** @fileoverview 按飞行时长拟合漫游平滑曲线，供整条漫游时间线采样。 */
 import type { TwinPose } from './roamPose'
 import type { Vec3 } from './types'
 
+/** 漫游曲线中的单段起止位姿与时长定义。 */
 export interface RoamSplineSegment {
   from: TwinPose
   to: TwinPose
-  /** 飞行时长 ms。 */
+  /** 飞行时长（毫秒）。 */
   flyMs: number
-  /** 到站后的停留时长 ms。 */
+  /** 到站后的停留时长（毫秒）。 */
   holdMs: number
 }
 
+/** 单维度三次多项式系数。 */
 type Cubic = readonly [number, number, number, number]
+/** 三维向量的三次多项式系数。 */
 type CubicVec3 = readonly [Cubic, Cubic, Cubic]
+/** 前段、当前段与后段的时长三元组。 */
 type Durations = readonly [number, number, number]
 
+/** 球坐标形式表示的相机位姿。 */
 interface OrbitPose {
   orbit: Vec3
   target: Vec3
   fov: number
 }
 
+/** 单段相机位姿的三次曲线系数集合。 */
 interface PoseCurve {
   orbit: CubicVec3
   target: CubicVec3
   fov: Cubic
 }
 
+/**
+ * 将相机笛卡尔位姿转换为球坐标表示。
+ * @param pose 相机位姿
+ */
 function orbitOf(pose: TwinPose): OrbitPose {
   const x = pose.position[0] - pose.target[0]
   const y = pose.position[1] - pose.target[1]
@@ -42,11 +52,22 @@ function orbitOf(pose: TwinPose): OrbitPose {
   }
 }
 
+/**
+ * 计算两个角度之间的最短有向差值。
+ * @param from 起始角度（弧度）
+ * @param to 目标角度（弧度）
+ */
 function angleDelta(from: number, to: number): number {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from))
 }
 
-/** 同向割线的调和平均限制过冲，拐点或停留处的切线归零。 */
+/**
+ * 计算受约束的节点切线速度以抑制过冲。
+ * @param before 前段增量
+ * @param after 后段增量
+ * @param leftMs 前段时长（毫秒）
+ * @param rightMs 后段时长（毫秒）
+ */
 function velocity(
   before: number,
   after: number,
@@ -59,6 +80,13 @@ function velocity(
   return 2 / (1 / left + 1 / right)
 }
 
+/**
+ * 计算节点处的加权中心切线速度。
+ * @param before 前段增量
+ * @param after 后段增量
+ * @param leftMs 前段时长（毫秒）
+ * @param rightMs 后段时长（毫秒）
+ */
 function centeredVelocity(
   before: number,
   after: number,
@@ -69,6 +97,12 @@ function centeredVelocity(
   return (before + after) / (leftMs + rightMs)
 }
 
+/**
+ * 拟合单个标量通道的三次曲线系数。
+ * @param values 连续四个关键点的标量值
+ * @param durations 对应三段的时长（毫秒）
+ * @param tangent 节点切线速度计算函数
+ */
 function cubicOf(
   values: readonly [number, number, number, number],
   durations: Durations,
@@ -82,10 +116,21 @@ function cubicOf(
   return [from, start, 3 * delta - 2 * start - end, -2 * delta + start + end]
 }
 
+/**
+ * 判断两个三维向量是否逐分量相等。
+ * @param left 左向量
+ * @param right 右向量
+ */
 function sameVector(left: Vec3, right: Vec3): boolean {
   return left[0] === right[0] && left[1] === right[1] && left[2] === right[2]
 }
 
+/**
+ * 拟合三维向量通道的三次曲线系数。
+ * @param values 连续四个关键点的向量值
+ * @param durations 对应三段的时长（毫秒）
+ * @param tangent 节点切线速度计算函数
+ */
 function vectorCurve(
   values: readonly [Vec3, Vec3, Vec3, Vec3],
   durations: Durations,
@@ -104,6 +149,12 @@ function vectorCurve(
   ]
 }
 
+/**
+ * 构建单个漫游段对应的相机位姿曲线。
+ * @param segment 当前漫游段
+ * @param previous 前一漫游段
+ * @param next 后一漫游段
+ */
 function curveOf(
   segment: RoamSplineSegment,
   previous?: RoamSplineSegment,
@@ -113,7 +164,6 @@ function curveOf(
   const to = orbitOf(segment.to)
   const before = orbitOf(previous?.from ?? segment.from)
   const after = orbitOf(next?.to ?? segment.to)
-  // ⚠ 方位角必须逐段展开，否则跨 ±π 时会绕远路，循环接缝也会反转。
   before.orbit[0] = from.orbit[0] - angleDelta(before.orbit[0], from.orbit[0])
   to.orbit[0] = from.orbit[0] + angleDelta(from.orbit[0], to.orbit[0])
   after.orbit[0] = to.orbit[0] + angleDelta(to.orbit[0], after.orbit[0])
@@ -136,18 +186,33 @@ function curveOf(
   }
 }
 
+/**
+ * 在指定进度处采样标量三次曲线。
+ * @param cubic 三次曲线系数
+ * @param t 段内进度
+ */
 function sample(cubic: Cubic, t: number): number {
   return cubic[0] + t * (cubic[1] + t * (cubic[2] + t * cubic[3]))
 }
 
+/**
+ * 在指定进度处采样三维向量三次曲线。
+ * @param curve 三维三次曲线系数
+ * @param t 段内进度
+ */
 function sampleVector(curve: CubicVec3, t: number): Vec3 {
   return [sample(curve[0], t), sample(curve[1], t), sample(curve[2], t)]
 }
 
-/** 预计算段系数；每帧只采样当前段，不重新拟合整条路径。 */
+/** 漫游轨迹的平滑曲线采样器。 */
 export class RoamSpline {
   private readonly curves: readonly PoseCurve[]
 
+  /**
+   * 依据漫游段序列与循环开关预建曲线。
+   * @param segments 漫游段列表
+   * @param loop 是否闭环循环
+   */
   constructor(segments: readonly RoamSplineSegment[], loop: boolean) {
     this.curves = segments.map((segment, index) =>
       curveOf(
@@ -159,6 +224,12 @@ export class RoamSpline {
     )
   }
 
+  /**
+   * 按段下标与段内进度采样相机位姿。
+   * @param index 当前段下标
+   * @param progress 段内归一化进度
+   * @param segment 当前漫游段
+   */
   pose(index: number, progress: number, segment: RoamSplineSegment): TwinPose {
     const curve = this.curves[index]
     if (curve === undefined || progress <= 0) return segment.from

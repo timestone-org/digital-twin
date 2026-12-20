@@ -6,6 +6,7 @@ import { ANIMATION_OPERATORS } from './animationTypes'
 import { TWIN_PART_EFFECT_MODES, TWIN_PART_EFFECT_PATTERNS } from './types'
 import type { TwinPart, TwinPartEffect } from './types'
 
+// 默认部件状态效果配置
 export const DEFAULT_PART_EFFECT: Readonly<TwinPartEffect> = Object.freeze({
   enabled: true,
   mode: 'point',
@@ -18,16 +19,23 @@ export const DEFAULT_PART_EFFECT: Readonly<TwinPartEffect> = Object.freeze({
   periodMs: 1600,
 })
 
-export const MIN_PART_EFFECT_PERIOD_MS = 600
-export const MAX_PART_EFFECT_PERIOD_MS = 10000
-const MAX_EFFECT_GLOW = 3
+export const MIN_PART_EFFECT_PERIOD_MS = 600 // 状态效果最小周期（毫秒）
+export const MAX_PART_EFFECT_PERIOD_MS = 10000 // 状态效果最大周期（毫秒）
+const MAX_EFFECT_GLOW = 3 // 状态效果发光强度上限
 
+/**
+ * 归一化状态效果颜色规格；空串表示无颜色。
+ * @param raw 原始颜色规格
+ */
 function effectColor(raw: unknown): string {
   if (typeof raw === 'string' && raw.trim() === '') return ''
   return normalizeColorSpec(raw) ?? DEFAULT_PART_EFFECT.color
 }
 
-/** 没有配置时返回null，开关关闭时保留整份规则。 */
+/**
+ * 归一化部件状态效果配置；未配置时返回 null。
+ * @param raw 原始效果配置
+ */
 export function normalizePartEffect(raw: unknown): TwinPartEffect | null {
   if (!isRecord(raw)) return null
   return {
@@ -56,14 +64,21 @@ export function normalizePartEffect(raw: unknown): TwinPartEffect | null {
   }
 }
 
-/** 规则存在就保留绑定行，不随enabled或触发方式过滤。 */
+/**
+ * 筛选配置了状态效果规则的部件列表。
+ * @param parts 归一化后的部件列表
+ */
 export function effectParts(parts: readonly TwinPart[]): TwinPart[] {
   return parts.filter(
     (part) => part.effect !== undefined && part.effect !== null,
   )
 }
 
-/** 条件不满足或没有有效数据时不启用效果。 */
+/**
+ * 判断部件状态效果在当前读数下是否处于激活状态。
+ * @param effect 状态效果配置
+ * @param value 实时读数
+ */
 export function partEffectActive(
   effect: TwinPartEffect | null | undefined,
   value: unknown,
@@ -72,7 +87,11 @@ export function partEffectActive(
   return effect.mode === 'always' || animationCondition(effect, value) === true
 }
 
-/** 从亮相开始的周期强度，低谷回到原来的外观。 */
+/**
+ * 计算状态效果在指定已过时长下的周期强度。
+ * @param effect 状态效果配置
+ * @param elapsedMs 自效果激活起的毫秒数
+ */
 export function partEffectIntensity(
   effect: TwinPartEffect,
   elapsedMs: number,

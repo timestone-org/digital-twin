@@ -1,4 +1,4 @@
-"""当前用户权限内的点位混合搜索；模型故障明确退回关键词。"""
+"""提供当前用户权限内的点位混合搜索能力，语义能力不可用时退回关键词搜索。"""
 
 import uuid
 from dataclasses import dataclass
@@ -26,7 +26,7 @@ _logger = get_logger("platform.collect.search")
 
 @dataclass(frozen=True)
 class PointSearch:
-    """平台搜索所需的短事务与嵌入档读取面。"""
+    """提供点位混合搜索与关键词降级查询能力。"""
 
     database: PointSessions
     ai: AiClient | None
@@ -34,7 +34,7 @@ class PointSearch:
     async def search(
         self, query: str, source_id: uuid.UUID | None, limit: int
     ) -> PointMatchesOut:
-        """查候选并说明是否退化。Args: query, source_id, limit。"""
+        """检索匹配点位并返回模式与说明。Args: query, source_id, limit。"""
         signature, probe, note = await self._prepare_probe(query)
         parameters: point_semantic.PointSearchParameters = {
             "query": query,
@@ -60,6 +60,7 @@ class PointSearch:
     async def _prepare_probe(
         self, query: str
     ) -> tuple[str | None, list[float] | None, str | None]:
+        """准备查询所需的语义向量与状态说明。Args: query。"""
         try:
             profile = await load_profile(self.ai)
         except Exception as error:
@@ -81,6 +82,7 @@ class PointSearch:
     async def _probe_for_profile(
         self, profile: PointEmbeddingProfile, query: str
     ) -> tuple[str | None, list[float] | None, str | None]:
+        """按当前嵌入配置生成查询向量或降级说明。Args: profile, query。"""
         async with self.database.session() as session:
             runtime = await resolve_runtime_state(
                 session, profile, should_bootstrap=False
@@ -110,6 +112,7 @@ class PointSearch:
     async def _search(
         self, parameters: point_semantic.PointSearchParameters
     ) -> tuple[list[dict[str, object]], int, bool]:
+        """执行点位检索并在超时时退回关键词模式。Args: parameters。"""
         try:
             rows, pending = await self._query(parameters)
             return rows, pending, False
@@ -120,12 +123,12 @@ class PointSearch:
             "point_search_query_timed_out",
             "语义检索超时，转为关键词检索",
         )
-        # ⚠ 失败事务已退出并回滚；降级必须使用新会话。
         rows, pending = await self._query({**parameters, "probe": None})
         return rows, pending, True
 
     async def _query(
         self, parameters: point_semantic.PointSearchParameters
     ) -> tuple[list[dict[str, object]], int]:
+        """执行单次点位检索查询。Args: parameters。"""
         async with self.database.session() as session:
             return await point_semantic.search(session, parameters)

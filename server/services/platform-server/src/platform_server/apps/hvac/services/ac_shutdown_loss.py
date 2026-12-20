@@ -1,4 +1,4 @@
-"""房间全停到首次失标的试算与实时发布。"""
+"""房间全停到首次失标的停机试算与实时预测服务。"""
 
 import math
 import uuid
@@ -35,7 +35,7 @@ from platform_server.apps.hvac.services.ac_workflow import (
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.apps.hvac.startup_assessment import has_limits
 
-_MAX_LOSS_MINUTES = 14 * 24 * 60
+_MAX_LOSS_MINUTES = 14 * 24 * 60  # 失标预测时长上限（分钟）
 
 
 def _predicted(
@@ -45,6 +45,7 @@ def _predicted(
     count: int = 0,
     version_id: uuid.UUID | None = None,
 ) -> ShutdownLossPredictOut:
+    """构造已预测状态的停机失标输出。Args: at, minutes, count, version_id。"""
     return ShutdownLossPredictOut(
         status="predicted",
         shutdown_at=at,
@@ -58,9 +59,7 @@ def _predicted(
 def _configuration_issue(
     config: RoomConfiguration, at: datetime
 ) -> ShutdownLossPredictOut | None:
-    """核对同房绑定和有效范围。
-
-    Args: config, at。"""
+    """校验房间机组绑定与合规范围配置。Args: config, at。"""
     if not config.units or len(config.units) != len(config.members):
         return ShutdownLossPredictOut(
             status="incomplete_sources", shutdown_at=at
@@ -78,9 +77,10 @@ async def _estimate(
     conditions: StartConditions,
     inference: WorkflowInference,
 ) -> ShutdownLossPredictOut | None:
-    """核对同房间起始状态并使用同目标的冻结版本。
+    """基于目标模型与起始工况估计失标时长。
 
-    Args: targets, conditions, inference。"""
+    Args: targets, conditions, inference。
+    """
     config, at = targets.configuration, conditions.started_at
     target = targets.for_group(
         "hvac_shutdown_loss", list(conditions.running_set)
@@ -115,9 +115,10 @@ async def _with_live_trend(
     sampled_at: datetime,
     conditions: StartConditions,
 ) -> StartConditions:
-    """需要时读取训练同口径的五分钟趋势。
+    """按需为推理工况补充关机前变化趋势。
 
-    Args: reader, targets, sampled_at, conditions。"""
+    Args: reader, targets, sampled_at, conditions。
+    """
     age = conditions.started_at - sampled_at
     if age > timedelta(minutes=1) or not targets.needs_loss_trend(
         conditions.running_set
@@ -137,9 +138,10 @@ async def predict_live(
     reader: AcSourceReader,
     inference: WorkflowInference | None,
 ) -> float | None:
-    """只用发布器已取得的同步实测和绑定版本。
+    """基于同步实测读数预测当前停机失标时长。
 
-    Args: sessions, model_id, live, reader, inference。"""
+    Args: sessions, model_id, live, reader, inference。
+    """
     snapshot = ShutdownSnapshot.from_live(live)
     if snapshot is None or inference is None:
         return None
@@ -170,9 +172,7 @@ async def _conditions_for_trial(
     payload: ShutdownLossPredictIn,
     end: datetime,
 ) -> StartConditions | None:
-    """读取指定时刻之前的实际工况，或采用单帧假设。
-
-    Args: reader, targets, payload, end。"""
+    """构造试算所需的起始工况。Args: reader, targets, payload, end。"""
     group = tuple(payload.running_set)
     at = payload.at or end
     if at > end and payload.readings is None:
@@ -207,9 +207,10 @@ async def predict(
     payload: ShutdownLossPredictIn,
     inference: WorkflowInference,
 ) -> ShutdownLossPredictOut:
-    """使用给定工况或关机时刻前的实测估计首次越界。
+    """执行房间停机失标时长试算。
 
-    Args: sessions, reader, model_id, payload, inference。"""
+    Args: sessions, reader, model_id, payload, inference。
+    """
     async with sessions.session() as session:
         targets = await shutdown_trial_targets(
             session, model_id, reader.timezone

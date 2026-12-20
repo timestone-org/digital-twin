@@ -1,14 +1,14 @@
-"""不含查询参数的页面路径与技能映射。"""
+"""提供页面路径规范化及技能路径匹配规则编译能力。"""
 
 import re
 from dataclasses import dataclass
 
-MAX_PAGE_PATH_CHARS = 2048
-FIRST_PRINTABLE_CODE = 32
+MAX_PAGE_PATH_CHARS = 2048  # 页面路径最大字符数
+FIRST_PRINTABLE_CODE = 32  # 允许出现的最小可打印字符编码
 
 
 def page_path(given: object, *, prefix: str = "") -> str | None:
-    """只接受应用内路径并去掉部署前缀。Args: given。"""
+    """校验并规范化应用内页面路径。Args: given, prefix。"""
     if not isinstance(given, str) or not given.startswith("/"):
         return None
     path = given.split("?", 1)[0].split("#", 1)[0]
@@ -25,12 +25,14 @@ def page_path(given: object, *, prefix: str = "") -> str | None:
 
 @dataclass(frozen=True)
 class RouteBinding:
+    """表示页面路径模式与目标技能集合的绑定关系。"""
+
     pattern: re.Pattern[str]
     names: tuple[str, ...]
 
 
 def compile_path(path: str, *, prefix: str = "") -> re.Pattern[str]:
-    """路径支持 :参数、单段 * 与末尾 **。Args: path。"""
+    """将技能映射路径编译为匹配规则。Args: path, prefix。"""
     normalized = page_path(path, prefix=prefix)
     if normalized is None or "?" in path or "#" in path:
         raise ValueError(f"技能映射路径无效：{path}")

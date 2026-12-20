@@ -1,10 +1,13 @@
-/** @fileoverview 从 Word 原生图表缓存读取生成时数据，不重新查询台账。 */
+/** @fileoverview 读取文档内嵌图表数据，不重新查询业务数据。 */
 import type { ReportSchemas } from '@dt/contracts'
 
-export const CHART_NS = 'http://schemas.openxmlformats.org/drawingml/2006/chart'
-const DRAWING_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main'
+export const CHART_NS = 'http://schemas.openxmlformats.org/drawingml/2006/chart' // 图表命名空间
+const DRAWING_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main' // 绘图命名空间
 
-/** 解析受支持的 Word XML。@param xml 压缩包内的 XML */
+/**
+ * 解析文档 XML 文本并校验格式合法性。
+ * @param xml 文档压缩包内的 XML 文本
+ */
 export function parseWordXml(xml: string): XMLDocument {
   const document = new DOMParser().parseFromString(xml, 'application/xml')
   if (document.getElementsByTagName('parsererror').length)
@@ -12,7 +15,12 @@ export function parseWordXml(xml: string): XMLDocument {
   return document
 }
 
-/** 按 XML 命名空间及大小写匹配子孙元素。@param parent 根 @param namespace 命名空间 @param name 本地名 */
+/**
+ * 按命名空间与本地名筛选后代元素。
+ * @param parent 查找根节点
+ * @param namespace 目标命名空间
+ * @param name 元素本地名
+ */
 export function wordElements(
   parent: Document | Element,
   namespace: string,
@@ -23,10 +31,19 @@ export function wordElements(
   )
 }
 
+/**
+ * 查找指定名称的首个图表命名空间后代元素。
+ * @param parent 查找根节点
+ * @param name 元素本地名
+ */
 function first(parent: Element | undefined, name: string): Element | undefined {
   return parent ? wordElements(parent, CHART_NS, name)[0] : undefined
 }
 
+/**
+ * 读取图表缓存节点中的数值序列。
+ * @param parent 缓存父节点
+ */
 function cachedValues(parent: Element | undefined): (string | null)[] {
   if (!parent) return []
   const count = cacheCount(parent)
@@ -38,6 +55,10 @@ function cachedValues(parent: Element | undefined): (string | null)[] {
   return values
 }
 
+/**
+ * 读取并校验图表缓存数据点数量。
+ * @param parent 缓存父节点
+ */
 function cacheCount(parent: Element): number {
   const count = Number(first(parent, 'ptCount')?.getAttribute('val') ?? 0)
   if (!Number.isSafeInteger(count) || count < 0 || count > 20_000)
@@ -45,6 +66,11 @@ function cacheCount(parent: Element): number {
   return count
 }
 
+/**
+ * 解析并校验数据点索引是否位于有效范围内。
+ * @param point 数据点元素
+ * @param count 缓存总数量
+ */
 function pointIndex(point: Element, count: number): number | null {
   const index = Number(point.getAttribute('idx'))
   return Number.isSafeInteger(index) && index >= 0 && index < count
@@ -52,7 +78,10 @@ function pointIndex(point: Element, count: number): number | null {
     : null
 }
 
-/** 折线、柱图与饼图直接消费 Word 内嵌的缓存。@param xml 图表 XML */
+/**
+ * 解析内嵌折线图、柱状图或饼图的图表数据。
+ * @param xml 图表 XML 文本
+ */
 export function readWordChart(xml: string): ReportSchemas['NodeValue'] {
   const document = parseWordXml(xml)
   const root = document.documentElement

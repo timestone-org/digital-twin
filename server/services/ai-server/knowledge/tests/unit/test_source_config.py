@@ -1,4 +1,4 @@
-"""来源配置与界面描述遵守同一套关闭对象的校验。"""
+"""验证来源配置校验规则与对外配置模式一致性。"""
 
 from collections.abc import Mapping
 from typing import cast
@@ -39,6 +39,7 @@ from lib.objectstore import ObjectStore
 def test_valid_configurations_preserve_supported_source_choices(
     kind: str, config: dict[str, object]
 ) -> None:
+    """验证合法来源配置保留支持的选项字段。Args: kind, config。"""
     validate_source_config(kind, config)
     models = {"platform": PlatformSourceConfig, "upload": UploadSourceConfig}
     assert (
@@ -65,6 +66,7 @@ def test_valid_configurations_preserve_supported_source_choices(
 def test_invalid_configs_produce_the_public_validation_error(
     kind: str, config: dict[str, object]
 ) -> None:
+    """验证非法来源配置抛出不可重试的校验错误。Args: kind, config。"""
     with pytest.raises(ValidationFailed) as caught:
         validate_source_config(kind, config)
     assert caught.value.http_status == 400
@@ -72,6 +74,7 @@ def test_invalid_configs_produce_the_public_validation_error(
 
 
 async def test_platform_schema_matches_validation_properties() -> None:
+    """验证平台来源对外配置模式与校验模型一致。"""
     async with httpx.AsyncClient(base_url="http://unused") as client:
         advertised = PlatformSource(client, {}).config_schema()
     validated = PlatformSourceConfig.model_json_schema()
@@ -93,7 +96,7 @@ async def test_platform_schema_matches_validation_properties() -> None:
 
 
 def test_upload_schema_rejects_unknown_fields() -> None:
-    # 配置描述不访问对象存储。
+    """验证上传来源配置模式拒绝未知字段。"""
     advertised = UploadSource(cast(ObjectStore, None)).config_schema()
     validated = UploadSourceConfig.model_json_schema()
     assert advertised["properties"] == validated["properties"] == {}

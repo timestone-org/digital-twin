@@ -1,10 +1,5 @@
 /**
- * @fileoverview 知识库对话页的行为契约。
- *
- * ⚠ 最要紧的三条：没有对话时发第一句要**自动建一个**（进来就想问的人不该先找
- * 「新建」按钮）；切对话要回放它的历史且慢回来的那次不许盖后选的；出错把后端
- * 那句原话摆出来。另守语音输入的接线：接了才有麦克风键，说出来的话进草稿、
- * 发出去的就是它。
+ * @fileoverview 知识库对话页的会话管理、消息收发、标题栏与语音输入测试。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -50,17 +45,23 @@ vi.mock('@/features/speech/pcmCapture', () => ({
   },
 }))
 
+/** 事件监听器回调类型。 */
 type Listener = (event: unknown) => void
 
-/** 记下每次构造与发送的假 WebSocket（同 useSpeechInput 那份用例）。 */
+/** 记录构造与发送数据的模拟 WebSocket 实现。 */
 class FakeSocket {
   static instances: FakeSocket[] = []
-  static readonly OPEN = 1
+  static readonly OPEN = 1 // 连接已打开状态
 
   readyState = FakeSocket.OPEN
   sent: (string | ArrayBuffer)[] = []
   private listeners = new Map<string, Listener[]>()
 
+  /**
+   * 构造模拟连接实例并登记到实例列表。
+   * @param url 连接地址
+   * @param protocols 子协议列表
+   */
   constructor(
     readonly url: string,
     readonly protocols: string[],
@@ -68,31 +69,54 @@ class FakeSocket {
     FakeSocket.instances.push(this)
   }
 
+  /**
+   * 注册指定事件类型的监听回调。
+   * @param type 事件类型
+   * @param handler 监听回调函数
+   */
   addEventListener(type: string, handler: Listener): void {
     const bucket = this.listeners.get(type) ?? []
     bucket.push(handler)
     this.listeners.set(type, bucket)
   }
 
+  /**
+   * 记录发送的消息载荷。
+   * @param data 待发送文本或二进制数据
+   */
   send(data: string | ArrayBuffer): void {
     this.sent.push(data)
   }
 
+  /** 关闭模拟连接并触发关闭事件。 */
   close(): void {
     this.emit('close', { code: 1000 })
   }
 
+  /**
+   * 触发指定事件类型的全部监听回调。
+   * @param type 事件类型
+   * @param event 事件对象
+   */
   emit(type: string, event: unknown = {}): void {
     for (const handler of this.listeners.get(type) ?? []) handler(event)
   }
 }
 
+/**
+ * 向最新建立的模拟语音连接推送一条消息。
+ * @param body 消息载荷对象
+ */
 function hear(body: unknown): void {
   const socket = FakeSocket.instances.at(-1)
   if (socket === undefined) throw new Error('还没有建立过语音连接')
   socket.emit('message', { data: JSON.stringify(body) })
 }
 
+/**
+ * 构造示例知识库能力配置。
+ * @param isAsrEnabled 是否启用语音识别
+ */
 function capabilityOf(isAsrEnabled: boolean): KnowledgeCapability {
   return {
     isEmbeddingEnabled: true,
@@ -123,6 +147,11 @@ vi.mock('@dt/ui', async () => {
   return { ...actual, useConfirm: () => ({ ask: confirmSpy }) }
 })
 
+/**
+ * 构造示例对话会话对象。
+ * @param id 会话标识
+ * @param title 会话标题
+ */
 function sessionOf(id: string, title = ''): KnowledgeChatSession {
   return {
     id,
@@ -137,6 +166,11 @@ function sessionOf(id: string, title = ''): KnowledgeChatSession {
   }
 }
 
+/**
+ * 构造包含单条用户消息的会话详情对象。
+ * @param id 会话标识
+ * @param said 用户消息内容
+ */
 function detailOf(id: string, said: string): KnowledgeChatSessionDetail {
   return {
     ...sessionOf(id),
@@ -156,15 +190,25 @@ function detailOf(id: string, said: string): KnowledgeChatSessionDetail {
   }
 }
 
+/**
+ * 序列化一条 SSE 事件帧文本。
+ * @param name 事件名称
+ * @param body 事件数据对象
+ */
 function frame(name: string, body: unknown): string {
   return `event: ${name}\ndata: ${JSON.stringify(body)}\n\n`
 }
 
+/**
+ * 生成仅包含完成帧的异步回复流。
+ * @param text 回复文本
+ */
 async function* reply(text: string): AsyncGenerator<string> {
   await Promise.resolve()
   yield frame('turn.done', { reply: text })
 }
 
+/** 设置当前测试环境为已登录用户。 */
 function signIn(): void {
   const auth = useAuthStore()
   auth.user = {
@@ -195,6 +239,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 挂载知识库对话页面并等待初始异步请求完成。 */
 async function render() {
   signIn()
   const wrapper = mount(KnowledgeChatPage)
@@ -202,7 +247,9 @@ async function render() {
   return wrapper
 }
 
+/** 首屏布局与初始展示相关测试。 */
 describe('首屏', () => {
+  /** 验证对话列表与内容区接入可调整布局并保存尺寸。 */
   it('对话列表与内容区接入可调整布局并保存各自尺寸', async () => {
     const wrapper = await render()
     const layout = wrapper.getComponent(DtResizableLayout)
@@ -218,6 +265,7 @@ describe('首屏', () => {
     )
   })
 
+  /** 验证首屏展示会话列表且不自动选中任意会话。 */
   it('列出对话，不自动选中任何一个', async () => {
     const wrapper = await render()
 
@@ -226,6 +274,7 @@ describe('首屏', () => {
     expect(wrapper.text()).toContain('可检索知识库资料或查询实时数据')
   })
 
+  /** 验证无标题会话展示默认占位名称。 */
   it('没标题的对话显示建立时刻而不是空白', async () => {
     api.listSessions.mockResolvedValue([sessionOf('s2')])
 
@@ -234,9 +283,8 @@ describe('首屏', () => {
     expect(wrapper.text()).toContain('未命名')
   })
 
+  /** 验证收到自动命名事件后就地更新会话标题而不重新拉取列表。 */
   it('服务端自动起名之后就地改清单那一行，不重拉清单', async () => {
-    // ⚠ 不重拉：重拉会把此刻的滚动位置与选中态一起抖一下，而 `session_titled`
-    // 那一帧带的信息已经够改那一行了
     api.listSessions.mockResolvedValue([])
     api.createSession.mockResolvedValue(sessionOf('s9'))
     api.readSession.mockResolvedValue({ ...sessionOf('s9'), messages: [] })
@@ -256,9 +304,8 @@ describe('首屏', () => {
     expect(api.listSessions.mock.calls).toHaveLength(listed)
   })
 
+  /** 验证自动命名事件携带空标题时保持列表原有显示。 */
   it('自动起名那一帧标题是空的就不动清单', async () => {
-    // ⚠ 空标题要挡在页面之外：清单那一行会被改成空白，而它本来显示的是
-    // 「未命名 · 建立时刻」，比空白有用
     api.listSessions.mockResolvedValue([])
     api.createSession.mockResolvedValue(sessionOf('s9'))
     api.readSession.mockResolvedValue({ ...sessionOf('s9'), messages: [] })
@@ -276,6 +323,7 @@ describe('首屏', () => {
     expect(wrapper.text()).toContain('未命名')
   })
 
+  /** 验证会话列表为空时展示空态引导提示。 */
   it('一个对话都没有时空态说清第一句怎么发', async () => {
     api.listSessions.mockResolvedValue([])
 
@@ -286,7 +334,9 @@ describe('首屏', () => {
   })
 })
 
+/** 左栏加载状态相关测试。 */
 describe('左栏加载态', () => {
+  /** 验证会话列表加载期间不展示暂无对话提示。 */
   it('清单还在取时不闪「还没有对话」', async () => {
     api.listSessions.mockReturnValue(new Promise(() => undefined))
     const wrapper = await render()
@@ -294,7 +344,9 @@ describe('左栏加载态', () => {
   })
 })
 
+/** 切换会话相关测试。 */
 describe('切对话', () => {
+  /** 验证点击会话项后加载并回放其历史消息。 */
   it('点一个就回放它的历史', async () => {
     const wrapper = await render()
 
@@ -305,6 +357,7 @@ describe('切对话', () => {
     expect(wrapper.text()).toContain('早先问过')
   })
 
+  /** 验证重复点击当前已选会话不会重新请求历史。 */
   it('再点一下已选中的那条不重放、不打断正在跑的回合', async () => {
     const wrapper = await render()
 
@@ -316,12 +369,13 @@ describe('切对话', () => {
     expect(api.readSession).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证迟到的旧会话详情不会覆盖后选择的会话内容。 */
   it('慢回来的那一次不许盖后选的', async () => {
-    // ⚠ 不防的话，时间线上是上一个对话的历史而标题是这一个的
     api.listSessions.mockResolvedValue([
       sessionOf('s1', '甲'),
       sessionOf('s2', '乙'),
     ])
+    /** 释放首个会话详情请求。 */
     let releaseFirst: (value: KnowledgeChatSessionDetail) => void = () =>
       undefined
     api.readSession
@@ -345,7 +399,9 @@ describe('切对话', () => {
   })
 })
 
+/** 发送消息与新建会话相关测试。 */
 describe('发一句', () => {
+  /** 验证从历史会话切回新对话时不提前创建空会话。 */
   it('从历史会话回到新对话不创建空记录', async () => {
     const wrapper = await render()
     await wrapper.get('button[title="锅炉那几台"]').trigger('click')
@@ -365,6 +421,7 @@ describe('发一句', () => {
     ).toHaveLength(1)
   })
 
+  /** 验证首轮失败时不加入会话列表并在重发时复用同一会话。 */
   it('首轮失败不加入列表，再次发送复用同一会话', async () => {
     api.listSessions.mockResolvedValue([])
     api.createSession.mockResolvedValue(sessionOf('s9'))
@@ -387,9 +444,11 @@ describe('发一句', () => {
     expect(wrapper.getComponent(ChatSessionList).text()).toContain('未命名')
   })
 
+  /** 验证首轮请求途中返回新对话后忽略迟到的完成事件。 */
   it('首轮过程中回到新对话，迟到的完成事件不能添加记录', async () => {
     api.listSessions.mockResolvedValue([])
     api.createSession.mockResolvedValue(sessionOf('s9'))
+    /** 结束模拟的首轮流式响应。 */
     let finish: () => void = () => undefined
     const done = new Promise<void>((resolve) => {
       finish = resolve
@@ -416,6 +475,7 @@ describe('发一句', () => {
     expect(wrapper.text()).not.toContain('迟到')
   })
 
+  /** 验证重复点击新对话保持草稿内容且不创建记录。 */
   it('重复点击新对话只保持空白草稿，不创建记录', async () => {
     api.listSessions.mockResolvedValue([])
     api.createSession.mockResolvedValue(sessionOf('s9'))
@@ -434,9 +494,11 @@ describe('发一句', () => {
     expect(wrapper.get('textarea').element.value).toBe('尚未发送的问题')
   })
 
+  /** 验证首轮完成后才加入会话列表并保留期间收到的标题。 */
   it('首轮完成才加入列表，之前收到的标题也保留下来', async () => {
     api.listSessions.mockResolvedValue([])
     api.createSession.mockResolvedValue(sessionOf('s9'))
+    /** 结束模拟的首轮流式响应。 */
     let finish: () => void = () => undefined
     const done = new Promise<void>((resolve) => {
       finish = resolve
@@ -463,7 +525,9 @@ describe('发一句', () => {
     expect(api.readSession).not.toHaveBeenCalled()
   })
 
+  /** 验证创建会话期间切换至旧会话后不会发送迟到的首条消息。 */
   it('创建请求返回前切到旧会话，不发送迟到的首句', async () => {
+    /** 解析模拟的创建会话请求。 */
     let finish: (session: KnowledgeChatSession) => void = () => undefined
     api.createSession.mockImplementation(
       () =>
@@ -483,6 +547,7 @@ describe('发一句', () => {
     expect(wrapper.text()).toContain('早先问过')
   })
 
+  /** 验证无会话时发送消息会自动创建会话再提交问题。 */
   it('没有对话时先自动建一个再发', async () => {
     api.listSessions.mockResolvedValue([])
     api.createSession.mockResolvedValue(sessionOf('s9'))
@@ -498,13 +563,13 @@ describe('发一句', () => {
     expect(wrapper.text()).toContain('上限 65 ℃')
   })
 
+  /** 验证输入法组合态下按 Enter 不发送消息，普通 Enter 正常发送。 */
   it('普通 Enter 发送，IME 选字中的 Enter 不发送', async () => {
     api.listSessions.mockResolvedValue([])
     api.createSession.mockResolvedValue(sessionOf('s9'))
     api.readSession.mockResolvedValue({ ...sessionOf('s9'), messages: [] })
     const wrapper = await render()
 
-    // ⚠ 选字那一下也是 Enter：不认 isComposing 就会把半截拼音发出去
     await wrapper.find('textarea').setValue('shang xian')
     await wrapper
       .find('textarea')
@@ -518,6 +583,7 @@ describe('发一句', () => {
     expect(api.advanceTurn).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证临时推理强度仅对下一次提问生效。 */
   it('首次提问使用临时强度，下一次回到模型默认', async () => {
     api.listSessions.mockResolvedValue([])
     api.createSession.mockResolvedValue(sessionOf('s9'))
@@ -541,6 +607,7 @@ describe('发一句', () => {
     )
   })
 
+  /** 验证发送请求时声明客户端支持的工具且不附带工作面字段。 */
   it('信封里自报反问和采集工具，没有工作面', async () => {
     api.listSessions.mockResolvedValue([])
     api.createSession.mockResolvedValue(sessionOf('s9'))
@@ -561,6 +628,7 @@ describe('发一句', () => {
     expect(body).not.toHaveProperty('surface_kind')
   })
 
+  /** 验证点击空态推荐问题直接发起提问。 */
   it('空态的开场句点了直接发出去', async () => {
     api.listSessions.mockResolvedValue([])
     api.createSession.mockResolvedValue(sessionOf('s9'))
@@ -577,7 +645,9 @@ describe('发一句', () => {
   })
 })
 
+/** 会话管理操作相关测试。 */
 describe('管理对话', () => {
+  /** 验证创建、归档与删除分别调用对应接口。 */
   it('建、改名、归档、删各打各的端点', async () => {
     api.createSession.mockResolvedValue(sessionOf('s9'))
     api.readSession.mockResolvedValue({ ...sessionOf('s9'), messages: [] })
@@ -601,15 +671,14 @@ describe('管理对话', () => {
     await flushPromises()
     expect(api.createSession).toHaveBeenCalledTimes(1)
 
-    // ⚠ vi.resetAllMocks 会把确认桩清成 undefined，要「确定」的用例每条自己置位
     confirmSpy.mockResolvedValue(true)
     await wrapper.find('button[aria-label="删除"]').trigger('click')
     await flushPromises()
     expect(api.deleteSession).toHaveBeenCalledWith('s9')
   })
 
+  /** 验证删除会话前需二次确认且取消时不调用删除接口。 */
   it('删除要二次确认，取消就不打接口', async () => {
-    // ⚠ 问答记录跟着一起没，没有确认框的话误点一下就全没了
     api.deleteSession.mockResolvedValue(undefined)
     confirmSpy.mockResolvedValue(false)
     const wrapper = await render()
@@ -622,6 +691,7 @@ describe('管理对话', () => {
     expect(wrapper.text()).toContain('锅炉那几台')
   })
 
+  /** 验证创建会话失败时展示服务端返回的原始错误信息。 */
   it('后端的那句原话原样摆出来', async () => {
     api.createSession.mockRejectedValue(new Error('这套部署没有接对话档'))
     const wrapper = await render()
@@ -634,7 +704,9 @@ describe('管理对话', () => {
   })
 })
 
+/** 面板标题栏与操作状态相关测试。 */
 describe('面板标题栏', () => {
+  /** 验证标题栏随会话选中状态显示新对话或会话标题。 */
   it('没选中时写「新对话」，选中后写它的名字', async () => {
     const wrapper = await render()
     expect(wrapper.find('.chat-panel__where').text()).toBe('新对话')
@@ -645,7 +717,9 @@ describe('面板标题栏', () => {
     expect(wrapper.find('.chat-panel__where').text()).toBe('锅炉那几台')
   })
 
+  /** 验证回复生成期间展示回答中状态并在完成后移除。 */
   it('回合跑着时标出「回答中」，答完就撤', async () => {
+    /** 释放模拟的回答流。 */
     let release: () => void = () => undefined
     api.advanceTurn.mockImplementation(async function* () {
       await new Promise<void>((resolve) => {
@@ -672,11 +746,13 @@ describe('面板标题栏', () => {
     expect(wrapper.find('.chat-panel__working').exists()).toBe(false)
   })
 
+  /** 验证点击顶栏新对话后重置为空白草稿并在下次提问时新建会话。 */
   it('答完一轮点顶栏「新对话」就回到空白草稿、不再接着旧会话', async () => {
     api.listSessions.mockResolvedValue([])
     api.createSession.mockResolvedValue(sessionOf('s9'))
     api.readSession.mockResolvedValue({ ...sessionOf('s9'), messages: [] })
     const wrapper = await render()
+    /** 查找顶栏新对话按钮。 */
     const newChat = () =>
       wrapper.findAll('button').find((one) => one.text() === '新对话')
 
@@ -690,7 +766,6 @@ describe('面板标题栏', () => {
 
     expect(wrapper.text()).not.toContain('上限 65 ℃')
     expect(wrapper.text()).toContain('可检索知识库资料或查询实时数据')
-    // 下一句开一个新会话，而不是带着 s9 的上下文接着问
     api.createSession.mockResolvedValue(sessionOf('s10'))
     await wrapper.find('textarea').setValue('再问一句')
     await wrapper.find('button[aria-label="发送"]').trigger('click')
@@ -698,6 +773,7 @@ describe('面板标题栏', () => {
     expect(api.createSession).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证切换至已归档筛选页签时按归档参数拉取会话。 */
   it('切到「已归档」页签时按 isArchived=true 拉取归档会话', async () => {
     const wrapper = await render()
     api.listSessions.mockResolvedValueOnce([
@@ -715,7 +791,9 @@ describe('面板标题栏', () => {
   })
 })
 
+/** 语音输入接线与交互相关测试。 */
 describe('语音输入', () => {
+  /** 验证启用语音识别能力时显示麦克风按钮。 */
   it('接了语音识别才有麦克风键', async () => {
     knowledgeApi.readCapability.mockResolvedValue(capabilityOf(true))
     const wrapper = await render()
@@ -725,6 +803,7 @@ describe('语音输入', () => {
     )
   })
 
+  /** 验证未启用语音识别能力时隐藏麦克风按钮。 */
   it('没接就没有那枚键', async () => {
     const wrapper = await render()
 
@@ -733,6 +812,7 @@ describe('语音输入', () => {
     )
   })
 
+  /** 验证能力接口失败时隐藏语音入口且不影响正常对话。 */
   it('能力接口挂了不挡对话：没有键、也不报错', async () => {
     knowledgeApi.readCapability.mockRejectedValue(new Error('后端没起'))
     const wrapper = await render()
@@ -747,6 +827,7 @@ describe('语音输入', () => {
     expect(wrapper.text()).toContain('锅炉那几台')
   })
 
+  /** 验证能力配置返回的实时卡片上限透传至对话面板。 */
   it('能力接口返回的实时卡片上限会传给对话面板并按上限激活最新卡片', async () => {
     knowledgeApi.readCapability.mockResolvedValue({
       ...capabilityOf(false),
@@ -757,6 +838,7 @@ describe('语音输入', () => {
     expect(panel.props('liveCardLimit')).toBe(2)
   })
 
+  /** 验证语音转写结果写入草稿并在发送时作为提问文本提交。 */
   it('点麦克风说一句，转写进草稿，发出去的就是它', async () => {
     knowledgeApi.readCapability.mockResolvedValue(capabilityOf(true))
     api.listSessions.mockResolvedValue([])

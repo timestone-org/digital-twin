@@ -1,11 +1,11 @@
-"""SQL LIKE/ILIKE 模式字面量转义，避免用户输入中的通配符被解释。"""
+"""提供 LIKE/ILIKE 模式字面量的通配符转义能力。"""
 
-LIKE_ESCAPE = "\\"
-_WILDCARDS = frozenset({"%", "_"})
+LIKE_ESCAPE = "\\"  # 默认 LIKE 转义符
+_WILDCARDS = frozenset({"%", "_"})  # 通配符集合
 
 
 def escape_like(text: str, *, escape: str = LIKE_ESCAPE) -> str:
-    """转义 LIKE/ILIKE 字面量中的转义符与通配符（%、_）。
+    """转义 LIKE/ILIKE 字面量中的转义符与通配符。
 
     Args: text, escape。
     """

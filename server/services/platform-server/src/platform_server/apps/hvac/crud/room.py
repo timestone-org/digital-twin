@@ -1,4 +1,4 @@
-"""房间数据访问。"""
+"""提供房间记录及关联统计的数据访问能力。"""
 
 import uuid
 from dataclasses import dataclass
@@ -16,16 +16,13 @@ from platform_server.apps.hvac.models import (
     Workshop,
 )
 
-SORTABLE = {"name": Room.name, "created_at": Room.created_at}
-DEFAULT_ORDER = (Room.name.asc(),)
+SORTABLE = {"name": Room.name, "created_at": Room.created_at}  # 可排序字段
+DEFAULT_ORDER = (Room.name.asc(),)  # 默认按名称升序
 
 
 @dataclass(frozen=True)
 class RoomLocation:
-    """一个房间连同它所在车间的名字。
-
-    列表页要显示「哪个车间的哪个房间」，逐行回查就是 N+1，故一次批量取回。
-    """
+    """表示房间及其所属车间的名称信息。"""
 
     room_id: uuid.UUID
     room_name: str
@@ -34,9 +31,10 @@ class RoomLocation:
 
 
 class RoomCrud(CrudBase[Room]):
-    """`hvac_rooms` 的数据访问。"""
+    """提供房间记录的数据访问能力。"""
 
     def __init__(self) -> None:
+        """初始化房间数据访问对象。"""
         super().__init__(Room)
 
     async def lock_configuration(
@@ -46,9 +44,10 @@ class RoomCrud(CrudBase[Room]):
         *,
         should_share: bool = False,
     ) -> None:
-        """按固定顺序锁定房间配置边界。
+        """按固定顺序锁定指定房间的配置边界。
 
-        Args: session, room_ids, should_share。"""
+        Args: session, room_ids, should_share。
+        """
         if room_ids:
             await session.execute(
                 select(Room.id)
@@ -60,7 +59,7 @@ class RoomCrud(CrudBase[Room]):
     async def has_history(
         self, session: AsyncSession, room_id: uuid.UUID
     ) -> bool:
-        """房间是否还挂着模型、抽取批次或剔除记录。
+        """判断房间是否关联模型、抽取批次或排除记录。
 
         Args: session, room_id。
         """
@@ -77,7 +76,7 @@ class RoomCrud(CrudBase[Room]):
     async def locations(
         self, session: AsyncSession, room_ids: frozenset[uuid.UUID]
     ) -> dict[uuid.UUID, RoomLocation]:
-        """批量取一组房间的「车间 + 房间」名字。
+        """批量查询指定房间的车间与房间名称信息。
 
         Args: session, room_ids。
         """
@@ -101,7 +100,7 @@ class RoomCrud(CrudBase[Room]):
     async def ac_unit_counts(
         self, session: AsyncSession, room_ids: frozenset[uuid.UUID]
     ) -> dict[uuid.UUID, int]:
-        """批量取每个房间里的空调台数。
+        """批量统计每个房间内的空调机组数量。
 
         Args: session, room_ids。
         """
@@ -120,7 +119,7 @@ class RoomCrud(CrudBase[Room]):
     async def count_by_workshop(
         self, session: AsyncSession, workshop_id: uuid.UUID
     ) -> int:
-        """某个车间下的房间数。删车间前的守卫用它。
+        """统计指定车间下的房间数量。
 
         Args: session, workshop_id。
         """
@@ -135,7 +134,7 @@ class RoomCrud(CrudBase[Room]):
     def build_query(
         *, workshop_id: uuid.UUID | None, keyword: str | None
     ) -> Select[tuple[Room]]:
-        """按车间与关键字构造列表查询。
+        """按车间与关键字构造房间列表查询条件。
 
         Args: workshop_id, keyword。
         """

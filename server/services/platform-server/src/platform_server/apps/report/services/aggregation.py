@@ -1,4 +1,4 @@
-"""报告标量聚合及输出格式化，保留十进制精度。"""
+"""报告标量聚合与输出格式化。"""
 
 from collections.abc import Sequence
 from decimal import Decimal, InvalidOperation
@@ -7,11 +7,12 @@ from typing import Literal
 from platform_server.apps.report.schemas.common import Aggregation
 from platform_server.apps.report.schemas.preview import MetricValue
 
-# 与 report api_source 保持一致，封堵超大科学计数法定点展开导致的 OOM/Overflow
+# 十进制指数绝对值上限。
 MAX_DECIMAL_EXPONENT = 100
 
 
 def _within_exponent(number: Decimal) -> bool:
+    """判断十进制数是否有限且在指数范围内。Args: number。"""
     return number.is_finite() and (
         number.is_zero() or abs(number.adjusted()) <= MAX_DECIMAL_EXPONENT
     )
@@ -31,13 +32,13 @@ def decimal_value(value: object) -> Decimal | None:
 
 
 def _plain_decimal(number: Decimal) -> str:
-    """定点十进制文本，消除科学计数法与负零。Args: number。"""
+    """返回不含科学计数法与负零的定点文本。Args: number。"""
     clean = Decimal(0) if number.is_zero() else number
     return format(clean, "f")
 
 
 def wire_value(value: object) -> str | bool | None:
-    """数值以 string 输出，未知值保持为空。Args: value。"""
+    """将值转换为接口输出表示，未知值保持为空。Args: value。"""
     if value is None or isinstance(value, bool):
         return value
     if isinstance(value, (int, float, Decimal)):
@@ -47,7 +48,7 @@ def wire_value(value: object) -> str | bool | None:
 
 
 def aggregate(values: Sequence[object], mode: Aggregation) -> object:
-    """归并一列，缺失不补零。Args: values, mode。"""
+    """按模式归并一列取值，缺失值不补零。Args: values, mode。"""
     present = [value for value in values if value is not None]
     if mode == "count":
         return len(present)
@@ -70,6 +71,7 @@ def aggregate(values: Sequence[object], mode: Aggregation) -> object:
 def _aggregate_numbers(
     numbers: list[Decimal], mode: Aggregation
 ) -> Decimal | None:
+    """对数值序列执行指定的聚合运算。Args: numbers, mode。"""
     try:
         if mode == "delta":
             result = numbers[-1] - numbers[0] if len(numbers) > 1 else None
@@ -88,7 +90,7 @@ def _aggregate_numbers(
 
 
 def format_number(value: object, precision: int = 2, unit: str = "") -> str:
-    """格式化文档数字，缺失显示占位。Args: value, precision, unit。"""
+    """格式化文档数字，缺失时显示占位符。Args: value, precision, unit。"""
     if value is None:
         return "—"
     number = decimal_value(value)
@@ -97,7 +99,7 @@ def format_number(value: object, precision: int = 2, unit: str = "") -> str:
 
 
 def _fixed(number: Decimal, precision: int) -> str:
-    """定点写法，舍入成零时不留负号。Args: number, precision。"""
+    """按指定小数位格式化定点文本。Args: number, precision。"""
     text = f"{number:.{max(0, min(12, precision))}f}"
     return text.removeprefix("-") if Decimal(text).is_zero() else text
 
@@ -105,7 +107,7 @@ def _fixed(number: Decimal, precision: int) -> str:
 def format_value(
     value: object, kind: str, precision: int | None = 2, unit: str = ""
 ) -> str:
-    """按类型格式化值。Args: value, kind, precision, unit。"""
+    """按值类型格式化展示文本。Args: value, kind, precision, unit。"""
     if value is None:
         return "—"
     if kind == "number":
@@ -114,13 +116,13 @@ def format_value(
             text = str(value) if number is None else _plain_decimal(number)
             return f"{text}{unit}"
         return format_number(value, precision, unit)
-    # 台账允许改列类型，历史文本与数值保留原值。
     if kind == "boolean" or (kind == "bool" and isinstance(value, bool)):
         return "true" if value is True else "false"
     return str(value)
 
 
 def value_kind(value: object) -> Literal["number", "text", "boolean", "empty"]:
+    """识别值的输出类别。Args: value。"""
     if value is None:
         return "empty"
     if isinstance(value, bool):
@@ -131,7 +133,7 @@ def value_kind(value: object) -> Literal["number", "text", "boolean", "empty"]:
 
 
 def formula_values(metrics: Sequence[MetricValue]) -> dict[str, object]:
-    """恢复序列化前的数值类别并保持 Decimal 精度。Args: metrics。"""
+    """将指标列表转换为供公式求值的字典。Args: metrics。"""
     values: dict[str, object] = {}
     for metric in metrics:
         number = decimal_value(metric.value)

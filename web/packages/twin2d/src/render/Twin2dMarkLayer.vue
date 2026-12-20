@@ -1,11 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 标注层：一档 `zOrder` 的标注画进一层 `<svg>`，形状逐条交给
- * `Twin2dMarkShape`。舞台把它挂两次——`below` 那层在连线之下、`above` 那层在节点之上，
- * 与编辑器的标注层逐层对齐。口径见 docs/MODULE_TWIN_2D_DESIGN.md §7.10（#74）。
- *
- * ⚠ 本层不吃指针（`twin2d.scss` 的 `.t2-marks`）：吃了的话铺满整块画布的图框会把底下
- * 的节点全部挡掉，而界面上看不出任何异常。
+ * @fileoverview 标注层组件，在单个 SVG 层内按文档序渲染指定层级的标注集合。
  */
 import { computed } from 'vue'
 
@@ -13,8 +8,7 @@ import { posDim } from '../sanitize'
 import Twin2dMarkShape from './Twin2dMarkShape.vue'
 import type { Twin2dMark } from '../types'
 
-/** viewBox 的除零护栏：`0 0 0 0` 会让整层什么都不画 */
-const MIN_CANVAS = 1
+const MIN_CANVAS = 1 // 画布 viewBox 最小尺寸
 
 const props = defineProps<{
   /** 这一层要画的标注，文档序即绘制序。 */

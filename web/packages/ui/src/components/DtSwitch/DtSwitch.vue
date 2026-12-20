@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtSwitch —— 开关（v-model:boolean）。
- * ⚠ 它表示的是「立刻生效的开/关」，不是待提交的选项——后者用 DtCheckbox。
- */
+/** @fileoverview 布尔开关组件。 */
 import { DT_CONTROL_DEFAULT_SIZE } from '@dt/contracts'
 import type { DtSize } from '@dt/contracts'
 
@@ -12,7 +9,7 @@ const props = withDefaults(
     label?: string | undefined
     size?: DtSize | undefined
     disabled?: boolean | undefined
-    /** 无可见 label 时的可访问名称；两者都不给，读屏只会读出「switch」。 */
+    /** 无可见标签时供读屏使用的名称。 */
     ariaLabel?: string | undefined
   }>(),
   { size: DT_CONTROL_DEFAULT_SIZE, disabled: false },
@@ -20,7 +17,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
-// ⚠ 原生 disabled 只挡用户点击，程序派发的 click 照样会走到这里
+/** 切换开关状态。 */
 function toggle(): void {
   if (props.disabled) return
   emit('update:modelValue', !props.modelValue)
@@ -49,8 +46,6 @@ function toggle(): void {
 @use 'sass:map';
 @use '../../styles/control' as ctl;
 
-// 轨道几何是开关自己的一套，不套控件主轴高度：开关是贴在标签旁的小挂件，
-// 撑到 32/40/48 会把每一行表单都拉高一截。字号仍取控件轴，免得差半档。
 $tracks: (
   sm: (
     width: 28px,
@@ -68,7 +63,6 @@ $tracks: (
     thumb: 20px,
   ),
 );
-// 滑块与轨道内壁的留白
 $inset: 2px;
 
 .dt-switch {
@@ -88,7 +82,6 @@ $inset: 2px;
     opacity: 0.5;
   }
 
-  // 焦点环画在轨道上而不是根节点：根还包着文字，环会框住一整行
   &:focus-visible {
     outline: none;
   }
@@ -158,7 +151,6 @@ $inset: 2px;
     }
   }
 
-  // 打开位：贴右内壁。左右留白要减掉两侧 1px 描边，否则滑块会压在描边上
   .dt-switch--#{$size}.dt-switch--on .dt-switch__thumb {
     left: $width - $thumb - $inset - 2px;
   }

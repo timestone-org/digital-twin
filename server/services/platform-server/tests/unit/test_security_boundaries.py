@@ -88,6 +88,10 @@ async def test_api_request_rejects_path_prefix_escape() -> None:
     called: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        """记录被调用的请求地址并返回模拟响应。
+
+        Args: request。
+        """
         called.append(str(request.url))
         return httpx.Response(200, json={"v": "leaked"})
 
@@ -99,7 +103,7 @@ async def test_api_request_rejects_path_prefix_escape() -> None:
 async def test_record_write_requires_dataset_override_for_point_cols(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """缺少 dataset:override 时 POST/PATCH 不得改写点位修正值。"""
+    """缺少修正权限时拒绝改写点位修正值。Args: monkeypatch。"""
     tid = uuid.uuid4()
     ts = datetime(2026, 8, 23, 10, 0, tzinfo=UTC)
     rid = collected_row_id(tid, ts)
@@ -228,7 +232,7 @@ def test_decimal_exponent_is_bounded() -> None:
     ],
 )
 def test_graph_node_id_and_keys_reject_injection(bad_id: str) -> None:
-    """非法节点 ID 在模型、对象键和下载响应头三层均被拦阻。"""
+    """非法节点标识在模型、对象键与下载头均被拦阻。Args: bad_id。"""
     with pytest.raises(ValidationError):
         GraphNode(id=bad_id, operator="ledger_source")
     with pytest.raises(ValueError, match="标识"):
@@ -240,7 +244,7 @@ def test_graph_node_id_and_keys_reject_injection(bad_id: str) -> None:
 def test_download_header_sanitizes_unsafe_filename(
     tmp_path: Path,
 ) -> None:
-    """残留特殊字符也不得触发 Content-Disposition 注入或 500。"""
+    """下载响应头清理非法字符以防注入。Args: tmp_path。"""
     csv_path = tmp_path / "frame.csv"
     csv_path.write_text("a\n1\n", encoding="utf-8")
     stream = frame_export.DownloadStream(

@@ -1,25 +1,32 @@
 /**
- * @fileoverview 编辑器快捷键清单，帮助面板的单一真源。集中在此而不写死在
- * 弹窗模板里，是为了让「修饰键随平台变形」可被单测钉住。
+ * @fileoverview 编辑器快捷键帮助清单定义，提供按平台区分修饰键展示名的完整快捷键分组数据。
  */
 
-/** 修饰键显示名：Mac 系用 ⌘，其余平台用 Ctrl。按 platform 串判定，不碰 DOM。 */
+/**
+ * 根据平台标识返回主修饰键展示名。
+ * @param platform 运行平台标识字符串
+ */
 export function modLabel(platform: string): string {
   return /mac|iphone|ipad|ipod/i.test(platform) ? '⌘' : 'Ctrl'
 }
 
+/** 单条快捷键帮助项。 */
 export interface ShortcutItem {
-  /** 按平台替换过修饰键的组合展示串。 */
+  /** 按平台替换过修饰键的组合展示文本。 */
   keys: string
   desc: string
 }
 
+/** 快捷键帮助分组。 */
 export interface ShortcutGroup {
   title: string
   items: ShortcutItem[]
 }
 
-/** 文件、编辑与层序三组。 */
+/**
+ * 生成文件、编辑与层序三组快捷键说明。
+ * @param mod 平台修饰键展示名
+ */
 function editingGroups(mod: string): ShortcutGroup[] {
   return [
     {
@@ -51,7 +58,10 @@ function editingGroups(mod: string): ShortcutGroup[] {
   ]
 }
 
-/** 选择、画布与缩放三组。 */
+/**
+ * 生成选择、画布与缩放三组快捷键说明。
+ * @param mod 平台修饰键展示名
+ */
 function viewGroups(mod: string): ShortcutGroup[] {
   return [
     {
@@ -93,7 +103,10 @@ function viewGroups(mod: string): ShortcutGroup[] {
   ]
 }
 
-/** 全量手势清单；`mod` 由 `modLabel` 决定。 */
+/**
+ * 返回全部快捷键帮助分组清单。
+ * @param mod 平台修饰键展示名
+ */
 export function shortcutGroups(mod: string): ShortcutGroup[] {
   return [...editingGroups(mod), ...viewGroups(mod)]
 }

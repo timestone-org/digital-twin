@@ -1,12 +1,4 @@
-"""全服务共用的依赖注入件：组合根、事务、闸 2、幂等键。
-
-放在服务根而不是某个功能模块下：它们与任何一个业务无关，而住在业务模块里会
-让别的模块为了拿一件基础设施去 import 一个跟自己毫无关系的功能模块。
-功能模块自己的上下文留在各自的 `apps/<feature>/deps.py`。
-
-闸 2 的算法与 FastAPI 装配都在 `lib.web.authdeps`——它零项目名词，且
-`opcua-server` 用的是同一份。
-"""
+"""全服务共用的依赖注入入口。"""
 
 from collections.abc import AsyncIterator
 from typing import Annotated
@@ -41,13 +33,9 @@ __all__ = [
 
 
 def get_container(request: Request) -> Container:
-    """取组合根。
-
-    Args: request。
-    """
+    """获取当前应用的依赖容器。Args: request。"""
     container = request.app.state.container
-    # pragma 理由：装配失败时进程根本起不来，这条分支没有可达的测试路径
-    if not isinstance(container, Container):  # pragma: no cover
+    if not isinstance(container, Container):  # pragma: no cover  # 不可达分支
         raise RuntimeError("应用未装配 container")
     return container
 
@@ -55,10 +43,7 @@ def get_container(request: Request) -> Container:
 async def _request_transaction(
     container: Annotated[Container, Depends(get_container)],
 ) -> AsyncIterator[AsyncSession]:
-    """一个请求一个事务：正常出块提交，异常回滚。
-
-    Args: container。
-    """
+    """为单次请求提供数据库事务会话。Args: container。"""
     async with container.database.session() as session:
         yield session
 
@@ -68,45 +53,39 @@ async def get_session(
         AsyncSession, Depends(_request_transaction, scope="function")
     ],
 ) -> AsyncSession:
-    """在响应发送前完成请求事务。Args: session。"""
+    """返回当前请求绑定的数据库会话。Args: session。"""
     return session
 
 
 def get_object_store(
     container: Annotated[Container, Depends(get_container)],
 ) -> ObjectStore:
-    """取对象存储客户端。进程内共用一个，构造在组合根。
-
-    ⚠ 放在服务级而不是各功能模块各写一份：`dependency_overrides` 按**函数对象**
-    换，各写一份的话用例只换得掉其中一个，而另一个会在用例里真去连对象存储。
-    Args: container。
-    """
+    """获取对象存储客户端。Args: container。"""
     return container.object_store
 
 
 def get_stream(
     container: Annotated[Container, Depends(get_container)],
 ) -> StreamLike:
-    """取进程共用的队列连接。Args: container。"""
+    """获取作业流客户端。Args: container。"""
     return container.stream
 
 
 def get_idempotency_key(
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> str | None:
-    """取幂等键；空白或非法值一律拒绝。
-
-    Args: idempotency_key。
-    """
+    """读取并校验请求幂等键。Args: idempotency_key。"""
     return normalize_idempotency_key(idempotency_key)
 
 
 def _signing_secret_of(request: Request) -> str:
+    """提取边缘身份签名密钥。Args: request。"""
     settings = get_container(request).settings
     return settings.edge_signing_secret.get_secret_value()
 
 
 def _service_key_of(request: Request) -> str:
+    """提取内部服务间通信密钥。Args: request。"""
     return get_container(request).settings.edge_service_key.get_secret_value()
 
 

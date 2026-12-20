@@ -8,12 +8,16 @@ from integration import test_llm_providers_api as api
 from integration.catalog_support import AppContext
 
 llm_context = api.llm_context
-PATH = "/internal/v1/ai/point-embeddings"
+PATH = "/internal/v1/ai/point-embeddings"  # 内部点位嵌入接口路径
 
 
 async def test_catalog_rotation_invalidates_inflight_point_batches(
     llm_context: AppContext, settings: Settings
 ) -> None:
+    """验证模型目录变更会使在途点位嵌入批次签名失效。
+
+    Args: llm_context, settings。
+    """
     client = llm_context.client
     app = llm_context.app
     app.state.catalog_container = replace(
@@ -68,6 +72,10 @@ async def test_catalog_rotation_invalidates_inflight_point_batches(
 async def test_provider_is_visible_through_the_local_catalog(
     llm_context: AppContext,
 ) -> None:
+    """验证分配后的模型供应商可通过本地目录解析。
+
+    Args: llm_context。
+    """
     client = llm_context.client
     provider = await api._create(client)
     assigned = await client.put(

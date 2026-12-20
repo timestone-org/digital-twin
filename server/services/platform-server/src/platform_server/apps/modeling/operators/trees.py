@@ -1,12 +1,4 @@
-"""树模型：随机森林与梯度提升回归。**通道 B** 的第一批算子。
-
-⚠ 它们的拟合参数是一堆对象，纯 JSON 表达不出来——所以 `fitted` 是空的，真东西
-在**二进制产物**里（docs/MODELING_PLATFORM_DESIGN.md D9）。
-⚠ 正因为 `fitted` 空着，发布那一侧「该带参数的一步空着就不许上线」那道闸必须
-认得出通道 B——判据是 `SERVING_CHANNEL`，不是「fitted 有没有东西」。
-⚠ 树模型对量纲**不敏感**，不必接标准化；但它也**不外推**——训练区间之外一律给
-边界值，而那个数看着完全正常。模型签名上的训练区间因此对它格外重要。
-"""
+"""提供随机森林与梯度提升树回归算子。"""
 
 from typing import Any, Literal, cast
 
@@ -44,16 +36,14 @@ from platform_server.apps.modeling.operators.treereport import (
     tree_blocks,
 )
 
-# 树的棵数与深度的上下限。⚠ 必须封顶：一千棵树的产物有几百 MB，而它要跨进程
-# 回传、进对象存储、再在每个 API 副本上反序列化一次
-MAX_TREES = 500
-MAX_DEPTH = 40
+MAX_TREES = 500  # 决策树数量上限
+MAX_DEPTH = 40  # 单棵树最大深度上限
 
 type TreeShape = Literal["forest", "gbdt"]
 
 
 class TreeRegressorConfig(OperatorConfig):
-    """树回归的参数。"""
+    """树回归的配置参数。"""
 
     shape: TreeShape = Field(
         default="forest",
@@ -85,20 +75,20 @@ class TreeRegressorConfig(OperatorConfig):
 
 @register_operator
 class TreeRegressor(OperatorBase):
-    """树集成回归。拟合结果走二进制产物（通道 B）。"""
+    """执行随机森林或梯度提升回归训练与预测。"""
 
-    CODE = "tree_regressor"
-    MODEL_TASK = TASK_REGRESSION
-    NAME = "树回归"
-    DESCRIPTION = "随机森林 / 梯度提升回归；对量纲不敏感，但不会外推"
-    CATEGORY = "model"
-    ICON = "network"
-    CONFIG_MODEL = TreeRegressorConfig
-    INPUTS = (
+    CODE = "tree_regressor"  # 算子标识
+    MODEL_TASK = TASK_REGRESSION  # 建模任务类型
+    NAME = "树回归"  # 算子名称
+    DESCRIPTION = "随机森林 / 梯度提升回归；对量纲不敏感，但不会外推"  # 说明
+    CATEGORY = "model"  # 算子分类
+    ICON = "network"  # 算子图标
+    CONFIG_MODEL = TreeRegressorConfig  # 配置模型
+    INPUTS = (  # 输入端口
         PortSpec(name="train", contract=CONTRACT_FRAME, label="训练集"),
         PortSpec(name="test", contract=CONTRACT_FRAME, label="测试集"),
     )
-    OUTPUTS = (
+    OUTPUTS = (  # 输出端口
         PortSpec(name="model", contract=CONTRACT_MODEL, label="模型"),
         PortSpec(
             name="scored",
@@ -107,10 +97,11 @@ class TreeRegressor(OperatorBase):
             description="测试集上的真实值与预测值，供评估算子算指标",
         ),
     )
-    REQUIRES_FIT = True
-    SERVING_CHANNEL = "binary"
+    REQUIRES_FIT = True  # 需要训练拟合
+    SERVING_CHANNEL = "binary"  # 服务产物通道
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化树回归算子。Args: config。"""
         super().__init__(config)
         self._trees: TreeEnsemble | None = None
         self._feature_keys: tuple[str, ...] = ()
@@ -118,8 +109,8 @@ class TreeRegressor(OperatorBase):
 
     @property
     def _config(self) -> TreeRegressorConfig:
-        # pragma 理由 —— 参数由注册表按算子造，型别不会错
-        if not isinstance(self.config, TreeRegressorConfig):  # pragma: no cover
+        """返回校验后的树回归配置。"""
+        if not isinstance(self.config, TreeRegressorConfig):  # pragma: no cover  # 注册表保证参数类型  # noqa: E501  # fmt: skip
             raise OperatorError("树回归拿到了不匹配的参数")
         return self.config
 
@@ -127,18 +118,12 @@ class TreeRegressor(OperatorBase):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
-        """打分帧是新造的两列，与两个输入的列集无关。
-
-        Args: config, inputs。
-        """
+        """声明打分输出端口的固定列集。Args: config, inputs。"""
         del config, inputs
         return {"scored": (SCORED_TRUE, SCORED_PRED)}
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """在训练集上拟合，在测试集上打分。
-
-        Args: inputs。
-        """
+        """在训练集上拟合模型并对测试集打分。Args: inputs。"""
         train = frame_input(inputs, "train")
         test = frame_input(inputs, "test")
         feature_keys = train.keys_by_role(ROLE_FEATURE)
@@ -155,7 +140,6 @@ class TreeRegressor(OperatorBase):
                 feature_keys=feature_keys,
                 target_key=target_key,
                 hyper_params=_hyper_params_of(self._config),
-                # ⚠ 刻意是空的：真东西在二进制产物里
                 fitted={},
                 serving_channel=self.SERVING_CHANNEL,
             ),
@@ -165,7 +149,7 @@ class TreeRegressor(OperatorBase):
         }
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """拟合概况、集成结构与两侧拟合分、重要性与部分依赖那几张图。"""
+        """返回树回归步骤的结果报告块。"""
         seen = self._seen
         return () if seen is None else tree_blocks(seen)
 
@@ -176,16 +160,10 @@ class TreeRegressor(OperatorBase):
         target_key: str,
         predicted: list[float],
     ) -> TreeTrained:
-        """这一步实际拟合出了什么，讲解照它讲。
-
-        ⚠ 估计器本身也带上：树的重要性、深度与叶子数一个字都不在 `fitted` 里，
-        只有它身上有。
-        Args: train, test, target_key, predicted。
-        """
+        """构建本次拟合的执行摘要。Args: train, test, target_key, predicted。"""
         config = self._config
         trees = self._trees
-        # pragma 理由 —— 只在 `_fit` 之后调，那一步不成功就已经抛出去了
-        if trees is None:  # pragma: no cover
+        if trees is None:  # pragma: no cover  # 仅在 _fit 成功后调用
             raise OperatorError("模型还没有拟合结果")
         return TreeTrained(
             trees=trees,
@@ -199,43 +177,29 @@ class TreeRegressor(OperatorBase):
         )
 
     def predict_rows(self, frame: Frame) -> list[float]:
-        """整批打分。
-
-        ⚠ 与线性那几个一样，训练期给测试集打分与推理期预测走**这同一个方法**。
-        Args: frame。
-        """
+        """对输入数据帧执行批量预测。Args: frame。"""
         trees = self._trees
         if trees is None:
             raise OperatorError("模型还没有拟合结果")
         return trees.predict(matrix_of(frame, self._feature_keys))
 
     def trained_estimator(self) -> object | None:
-        """交出估计器去封存。没训过就没有。"""
+        """返回已训练的模型对象。"""
         return None if self._trees is None else self._trees.estimator
 
     def dump_fitted(self) -> dict[str, Any] | None:
-        """通道 B 没有纯 JSON 的拟合参数，只留一份**列序**。
-
-        ⚠ 列序必须存：产物自己不记列名，投影时按位置取——列序对不上时预测照样
-        算得出来，只是每一列都错位了（§5.2）。
-        """
+        """导出推理所需的特征列序。"""
         return {"feature_keys": list(self._feature_keys)}
 
     def load_fitted(self, params: dict[str, Any]) -> None:
-        """回灌列序。估计器本身由产物那条路加载。
-
-        Args: params。
-        """
+        """加载并恢复特征列序。Args: params。"""
         self.validate_fitted(params)
         raw = cast("list[object]", params["feature_keys"])
         self._feature_keys = tuple(str(item) for item in raw)
 
     @classmethod
     def validate_fitted(cls, params: dict[str, Any]) -> None:
-        """列序必须是一串不重样的列 key。
-
-        Args: params。
-        """
+        """校验拟合参数中的特征列序。Args: params。"""
         raw: object = params.get("feature_keys")
         if not isinstance(raw, list) or not raw:
             raise OperatorError("树模型缺少特征列序")
@@ -244,11 +208,7 @@ class TreeRegressor(OperatorBase):
             raise OperatorError("特征列序里有重复")
 
     def attach_estimator(self, estimator: object) -> None:
-        """把从产物里加载回来的估计器装上。
-
-        ⚠ 只接受 `TreeEnsemble` 认得的那个形状；对不上时说清楚而不是硬用。
-        Args: estimator。
-        """
+        """挂载已加载的树模型对象。Args: estimator。"""
         trees = TreeEnsemble(
             kind=self._config.shape,
             n_estimators=self._config.n_estimators,
@@ -261,6 +221,7 @@ class TreeRegressor(OperatorBase):
     def _fit(
         self, train: Frame, feature_keys: tuple[str, ...], target_key: str
     ) -> None:
+        """使用训练集拟合树回归模型。Args: train, feature_keys, target_key。"""
         config = self._config
         target = numbers_of(train, target_key)
         if any(value is None for value in target):
@@ -280,11 +241,7 @@ class TreeRegressor(OperatorBase):
 
 
 def _hyper_params_of(config: TreeRegressorConfig) -> dict[str, Any]:
-    """落进模型描述里的超参，界面上照它显示。
-
-    ⚠ 必须是那个算子配置的**原样**：特征重要性那一步要靠它把模型重建出来。
-    Args: config。
-    """
+    """提取需记录的模型超参数。Args: config。"""
     return {
         "shape": config.shape,
         "n_estimators": config.n_estimators,

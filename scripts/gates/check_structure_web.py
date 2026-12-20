@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""前端结构闸：project-structure-typescript.md §7 的布局类规则。
+"""前端目录结构与布局规范检查闸。
 
-这些规则违反了不会报错、不会有类型错误，只会在几个月后变成
-「没人敢动的公共模块」与「打进产物的测试文件」。样式与页面布局类的
-规则在 `check_web_styles.py`，依赖图在 `check_web_deps.py`。
+校验测试目录隔离、包与应用壳边界、导出桶文件约束、页面目录结构及包命名约定。
 """
 
 from __future__ import annotations
@@ -24,24 +22,31 @@ from _report import (
     web_members,
 )
 
-WEB = ROOT / "web"
-PACKAGES = WEB / "packages"
-APP = WEB / "app"
+WEB = ROOT / "web"  # 前端工作区根目录。
+PACKAGES = WEB / "packages"  # 前端共享包根目录。
+APP = WEB / "app"  # 前端应用壳根目录。
 
-SCRIPT = frozenset({".ts", ".tsx"})
+SCRIPT = frozenset({".ts", ".tsx"})  # 页面脚本扩展名集合。
+# 测试文件名匹配模式。
 TEST_SUFFIX = re.compile(r"\.(test|spec)\.[cm]?[jt]sx?$")
+# 包内部深链导入模式。
 DEEP_LINK = re.compile(r"""from\s+['"]@dt/[a-z-]+/src/""")
-APP_IMPORT = re.compile(r"""from\s+['"](@/|.*\bapp/src/)""")
+APP_IMPORT = re.compile(r"""from\s+['"](@/|.*\bapp/src/)""")  # 应用壳导入模式。
+# 测试目录导入模式。
 TESTING_IMPORT = re.compile(r"""from\s+['"][^'"]*src/testing""")
-PAGE_DIR = re.compile(r"[A-Z][A-Za-z0-9]*")
+PAGE_DIR = re.compile(r"[A-Z][A-Za-z0-9]*")  # 页面目录大驼峰命名模式。
 
 
 def _sources(root: Path) -> list[Path]:
+    """列出指定目录下的全部前端源码与脚本文件。
+
+    Args: root。
+    """
     return list(iter_files(root, TS | frozenset({".js"})))
 
 
 def check_no_tests_beside_sources() -> list[Violation]:
-    """src/ 下不许出现测试文件——测试全部收在成员自己的 tests/ 里。"""
+    """检查源码目录下是否混放了测试文件。"""
     return [
         Violation(
             "测试不许与源码同目录",
@@ -55,7 +60,7 @@ def check_no_tests_beside_sources() -> list[Violation]:
 
 
 def check_tests_mirror_sources() -> list[Violation]:
-    """tests/ 下只放测试，别把被测代码也搬进去。"""
+    """检查测试目录下是否混放了非测试源码文件。"""
     return [
         Violation(
             "tests/ 下只放测试文件",
@@ -69,7 +74,7 @@ def check_tests_mirror_sources() -> list[Violation]:
 
 
 def check_packages_do_not_import_app() -> list[Violation]:
-    """应用壳是终点：被包需要的东西说明它该下沉。"""
+    """检查共享包是否反向依赖前端应用壳。"""
     return [
         Violation("packages/* 不许依赖 app/", at(path), "@/ 或 app/src")
         for package in _packages()
@@ -79,13 +84,14 @@ def check_packages_do_not_import_app() -> list[Violation]:
 
 
 def _packages() -> list[Path]:
+    """列出前端工作区中的全部共享包目录。"""
     if not PACKAGES.is_dir():
         return []
     return sorted(path for path in PACKAGES.iterdir() if path.is_dir())
 
 
 def check_no_deep_links() -> list[Violation]:
-    """深链绕过包的公开面，任何内部重构都会变成破坏性变更。"""
+    """检查是否存在绕过包公开入口的深链导入。"""
     found: list[Violation] = []
     for member in web_members():
         for path in _sources(member):
@@ -98,7 +104,7 @@ def check_no_deep_links() -> list[Violation]:
 
 
 def check_production_avoids_testing_dir() -> list[Violation]:
-    """src/testing/ 是测试设施，生产代码引用它会把假件带进产物。"""
+    """检查生产源码是否引用测试辅助目录。"""
     return [
         Violation("生产代码不许引用 src/testing", at(path), "src/testing")
         for member in web_members()
@@ -108,12 +114,7 @@ def check_production_avoids_testing_dir() -> list[Violation]:
 
 
 def check_barrels_only_reexport() -> list[Violation]:
-    """包的公开出口只做转出。
-
-    ⚠ 只查 `packages/*/src/index.ts`——那是包的公开面。应用壳里的
-    `router/index.ts` 之类只是恰好叫这个名字的普通模块，不是桶文件。
-    index.ts 已被排除出覆盖率统计，往里塞逻辑等于把代码藏进盲区。
-    """
+    """检查共享包公开入口文件是否仅包含导出与导入语句。"""
     found: list[Violation] = []
     for package in _packages():
         barrel = package / "src" / "index.ts"
@@ -123,7 +124,7 @@ def check_barrels_only_reexport() -> list[Violation]:
 
 
 def _non_reexport_statements(path: Path) -> list[Violation]:
-    """按语句而非按行判定：多行 export 的续行不算违规。
+    """查找入口文件中不属于导入或导出的顶层语句。
 
     Args: path。
     """
@@ -146,20 +147,16 @@ def _non_reexport_statements(path: Path) -> list[Violation]:
 
 
 def check_page_directories() -> list[Violation]:
-    """页面目录：`PascalCase` + `index.vue`，一个目录一个路由。
-
-    允许**分组目录**（如 `pages/System/`）：它自己没有 index.vue，只装子页面目录
-    与共用的 `components/`、`scripts/`。分组只是给一批同前缀路由分个家，
-    不代表一条路由。
-
-    ⚠ 目录名写成 kebab-case 或主组件叫 `LoginPage.vue` 都不会报错，
-    只会让「路由 → 文件」从机械映射退化成要靠记的事。
-    """
+    """检查页面目录命名与主组件及私有组件放置规范。"""
     pages = APP / "src" / "pages"
     return _check_page_dir(pages) if pages.is_dir() else []
 
 
 def _check_page_dir(parent: Path) -> list[Violation]:
+    """校验页面目录及其子分组目录结构。
+
+    Args: parent。
+    """
     found: list[Violation] = []
     for entry in sorted(parent.iterdir()):
         if entry.name in {"components", "scripts"}:
@@ -181,6 +178,10 @@ def _check_page_dir(parent: Path) -> list[Violation]:
 
 
 def _check_leaf_page(page: Path) -> list[Violation]:
+    """检查叶子页面根目录下是否存在多余的组件文件。
+
+    Args: page。
+    """
     return [
         Violation("页面私有组件放本目录的 components/", at(extra), extra.name)
         for extra in sorted(page.glob("*.vue"))
@@ -189,14 +190,7 @@ def _check_leaf_page(page: Path) -> list[Violation]:
 
 
 def check_page_scripts_in_one_dir() -> list[Violation]:
-    """页面的 .ts 一律收在本页面的 `scripts/` 里。
-
-    平铺在页面根目录、或混进 `components/` 里，都会让一个页面目录长到几十个
-    文件后「哪个是组件、哪个是逻辑」只能靠文件名前缀猜。分组目录同理，
-    它的共用脚本归自己的 `scripts/`，不归任何一个子页面。
-
-    ⚠ 这一条违反了不会报错也不会有类型错误，只会一点点散回去。
-    """
+    """检查页面及分组目录的脚本文件是否集中放在专属 scripts 目录。"""
     pages = APP / "src" / "pages"
     if not pages.is_dir():
         return []
@@ -209,7 +203,7 @@ def check_page_scripts_in_one_dir() -> list[Violation]:
 
 
 def _page_owners(parent: Path) -> list[Path]:
-    """页面目录与分组目录——.ts 归属的最小单位。
+    """收集页面目录及其下所有子页面与分组目录。
 
     Args: parent。
     """
@@ -224,7 +218,7 @@ def _page_owners(parent: Path) -> list[Path]:
 
 
 def _owned_scripts(owner: Path) -> list[Path]:
-    """owner 名下的 .ts——不跨进子页面，那是下一个 owner 的事。
+    """列出归属于指定页面或分组目录的脚本文件。
 
     Args: owner。
     """
@@ -237,7 +231,7 @@ def _owned_scripts(owner: Path) -> list[Path]:
 
 
 def check_package_names() -> list[Violation]:
-    """包名统一 `@dt/<kebab-case>`。"""
+    """检查共享包清单中的包名是否符合命名规范。"""
     found: list[Violation] = []
     for package in _packages():
         manifest = package / "package.json"
@@ -251,7 +245,7 @@ def check_package_names() -> list[Violation]:
     return found
 
 
-CHECKS = (
+CHECKS = (  # 本闸执行的全部检查项。
     check_no_tests_beside_sources,
     check_tests_mirror_sources,
     check_packages_do_not_import_app,

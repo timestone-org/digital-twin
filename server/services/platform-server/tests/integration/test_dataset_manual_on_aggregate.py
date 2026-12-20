@@ -1,8 +1,4 @@
-"""按周期聚合的台账上人工录入：对齐到桶、落到采集那一行上。
-
-⚠ 不对齐的话，同一个桶会长出第二行（一行「自动采集」、一行人填的），两行
-看起来都对；对齐了却另起 row_id，也是同一个结果。
-"""
+"""验证周期聚合台账上人工录入的时间桶对齐与行合并契约。"""
 
 from datetime import timedelta
 from unittest.mock import AsyncMock
@@ -34,15 +30,15 @@ from platform_server.apps.dataset.services.dirty import DatasetDirtyLog
 
 pytestmark = pytest.mark.requires_postgres
 
-RECORD_INVALID = 41213
-RECORD_SLOT_TAKEN = 41208
-OFF_GRID = CLOSED + timedelta(minutes=25, seconds=36)
+RECORD_INVALID = 41213  # 记录校验失败错误码
+RECORD_SLOT_TAKEN = 41208  # 时间桶槽位冲突错误码
+OFF_GRID = CLOSED + timedelta(minutes=25, seconds=36)  # 桶内非对齐时刻
 
 
 async def _table_with_point_and_manual(
     context: AppContext, archive: ArchiveWriter
 ) -> str:
-    """一张按小时聚合、带一根点位列和一根录入列的台账。"""
+    """创建包含点位列与人工录入列的按小时聚合台账。Args: context, archive。"""
     table = await aggregate_table(context.client)
     await create_column(
         context.client,
@@ -62,6 +58,7 @@ async def _table_with_point_and_manual(
 async def test_a_manual_entry_snaps_to_the_bucket_start(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
+    """验证人工录入时刻自动对齐到所属时间桶起点。Args: app_context, archive。"""
     table_id = await _table_with_point_and_manual(app_context, archive)
 
     created = await create_record(
@@ -77,6 +74,10 @@ async def test_a_manual_entry_snaps_to_the_bucket_start(
 async def test_a_manual_entry_lands_on_the_collected_row_of_its_bucket(
     app_context: AppContext, archive: ArchiveWriter, dirty: DatasetDirtyLog
 ) -> None:
+    """验证人工录入合并写入同桶已采集记录。
+
+    Args: app_context, archive, dirty。
+    """
     table_id = await _table_with_point_and_manual(app_context, archive)
     await archive.write(
         POINT, [Sample(ts=CLOSED + timedelta(minutes=5), value_num=21.0)]
@@ -99,6 +100,10 @@ async def test_a_manual_entry_lands_on_the_collected_row_of_its_bucket(
 async def test_a_later_collection_merges_into_the_manual_row(
     app_context: AppContext, archive: ArchiveWriter, dirty: DatasetDirtyLog
 ) -> None:
+    """验证后续采集结果合并写入同桶已录入记录。
+
+    Args: app_context, archive, dirty。
+    """
     table_id = await _table_with_point_and_manual(app_context, archive)
     await create_record(
         app_context.client,
@@ -120,7 +125,7 @@ async def test_a_later_collection_merges_into_the_manual_row(
 async def test_a_manual_row_on_a_bucket_refuses_to_move_away(
     app_context: AppContext, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 它的 row_id 由桶派生：挪走后下一拍会在原桶再插一行同 row_id 的行
+    """验证聚合桶上的人工记录拒绝修改所属时间。Args: app_context, archive。"""
     table_id = await _table_with_point_and_manual(app_context, archive)
     created = await create_record(
         app_context.client,
@@ -145,7 +150,10 @@ async def test_a_bucket_taken_in_between_is_a_conflict_not_a_crash(
     archive: ArchiveWriter,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # ⚠ 先查后插挡不住同时到的两次写：后到的那个只会在插入时撞主键
+    """验证并发占用同一时间桶时返回冲突错误码。
+
+    Args: app_context, archive, monkeypatch。
+    """
     table_id = await _table_with_point_and_manual(app_context, archive)
     await create_record(
         app_context.client,

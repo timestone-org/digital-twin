@@ -1,15 +1,9 @@
-/**
- * @fileoverview 缩略图占位图的几何：按大屏 id 确定性生成一组模块方块。
- *
- * ⚠ 不用随机数：随机占位会让同一张卡片每次挂载都换个样子，看上去像是这张屏
- * 的内容在变，而它其实只是还没截过图。
- */
+/** @fileoverview 大屏缩略图占位布局生成，按大屏标识确定性生成占位块几何数据。 */
 
-/** 占位块数量的下限与浮动区间。 */
-const MIN_BLOCKS = 3
-const BLOCK_SPREAD = 4
+const MIN_BLOCKS = 3 // 占位块最少数量
+const BLOCK_SPREAD = 4 // 占位块数量随机浮动范围
 
-/** 一块占位方块，取值都是百分比，直接喂给内联 style。 */
+/** 占位块的百分比几何信息。 */
 export interface PlaceholderBlock {
   key: string
   leftPercent: number
@@ -19,8 +13,8 @@ export interface PlaceholderBlock {
 }
 
 /**
- * 字符串 → 32 位无符号散列（FNV-1a）。
- * @param text 待散列的文本
+ * 计算文本的确定性无符号整数散列值。
+ * @param text 待散列文本
  */
 export function hashString(text: string): number {
   let hash = 2_166_136_261
@@ -32,8 +26,8 @@ export function hashString(text: string): number {
 }
 
 /**
- * mulberry32：同一个种子永远吐同一串 [0, 1) 的数。
- * @param seed 种子
+ * 创建基于种子的确定性伪随机数生成器，输出区间为 [0, 1)。
+ * @param seed 随机种子
  */
 export function createRandom(seed: number): () => number {
   let state = seed >>> 0
@@ -46,15 +40,14 @@ export function createRandom(seed: number): () => number {
 }
 
 /**
- * 一张屏的占位方块。同一个 id 每次调用结果完全相同。
- * @param dashboardId 大屏 id
+ * 为指定大屏生成确定性的缩略图占位块列表。
+ * @param dashboardId 大屏标识
  */
 export function placeholderBlocks(dashboardId: string): PlaceholderBlock[] {
   const random = createRandom(hashString(dashboardId))
   const count = MIN_BLOCKS + Math.floor(random() * BLOCK_SPREAD)
   const blocks: PlaceholderBlock[] = []
   for (let index = 0; index < count; index += 1) {
-    // 各档的上界之和恰好 100：越界的部分会被容器裁成一道齐平的切边
     blocks.push({
       key: `${dashboardId}-${index}`,
       leftPercent: 6 + random() * 56,

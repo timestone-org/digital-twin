@@ -1,17 +1,24 @@
-/** @fileoverview 画布卡片拖动、吸附与框选共用的一组实测坐标。 */
+/** @fileoverview 管理画布卡片拖动位移、对齐吸附、框选与端口锚点计算。 */
 import type { ModelingGraph, ModelingOperator } from '@dt/contracts'
 import { ref } from 'vue'
 import { snapAgainst } from './nodeLayout'
 import type { GuideLine, NodeRect } from './nodeLayout'
 import type { CanvasPoint } from './useCanvasViewport'
 import type { useNodeAnchors } from './useNodeAnchors'
+/** 画布卡片布局与吸附配置选项。 */
 interface PlacementOptions {
   graph: () => ModelingGraph
   operators: () => ReadonlyMap<string, ModelingOperator>
   snapping: () => boolean
   zoom: () => number
 }
-/** 吸附之后的位移，以及要画的参考线。 */
+/**
+ * 计算整批节点对齐吸附后的位移及参考线。
+ * @param rects 所有节点的矩形区域
+ * @param zoom 当前画布缩放倍率
+ * @param ids 正在拖动的节点标识列表
+ * @param delta 原始拖动位移
+ */
 function snapped(
   rects: NodeRect[],
   zoom: number,
@@ -37,6 +44,12 @@ function snapped(
   }
 }
 
+/**
+ * 筛选与指定框选矩形相交的节点标识。
+ * @param rects 所有节点的矩形区域
+ * @param from 框选起点坐标
+ * @param to 框选终点坐标
+ */
 function idsInBox(
   rects: NodeRect[],
   from: CanvasPoint,
@@ -59,6 +72,12 @@ function idsInBox(
     .map((rect) => rect.id)
 }
 
+/**
+ * 计算指定节点移动后的目标位置映射。
+ * @param graph 当前建模图
+ * @param ids 需要计算的节点标识列表
+ * @param place 节点当前坐标计算函数
+ */
 function movedPositions(
   graph: ModelingGraph,
   ids: readonly string[],
@@ -73,19 +92,21 @@ function movedPositions(
   return moves
 }
 
+/**
+ * 提供画布拖动位移、吸附参考线、框选与锚点定位能力。
+ * @param anchors 节点矩形与端口锚点测量工具
+ * @param options 图状态与吸附配置选项
+ */
 export function useCanvasPlacement(
   anchors: ReturnType<typeof useNodeAnchors>,
   options: PlacementOptions,
 ) {
-  /** 拖拽期间的临时位移。**不落进图数据**，松手才提交一步撤销。 */
   const drift = ref<ReadonlyMap<string, CanvasPoint>>(new Map())
-  /** 拖拽期间贴上的那几条对齐线。 */
   const guides = ref<readonly GuideLine[]>([])
   /**
-   * 拖动中把这批节点挪这么远，并在贴近别的卡片时吸上去。
-   *
-   * ⚠ 吸附只按**头一张**卡片算，算出的修正量整批共用：逐张各吸各的会把选中集
-   * 拆散——用户拖的是一组，松手却发现它们之间的相对位置变了。
+   * 更新拖动中节点的临时位移与对齐参考线。
+   * @param ids 正在拖动的节点标识列表
+   * @param delta 相对拖动起点的位移
    */
   function moveBy(ids: readonly string[], delta: CanvasPoint): void {
     const moved = options.snapping()
@@ -95,13 +116,23 @@ export function useCanvasPlacement(
     drift.value = new Map(ids.map((id) => [id, moved.delta]))
   }
 
-  /** 拖拽中的节点用临时位移画，其余用图里的位置。 */
+  /**
+   * 返回节点当前显示坐标（含拖动中的临时位移）。
+   * @param id 节点标识
+   * @param at 节点基准坐标
+   */
   function placeOf(id: string, at: CanvasPoint): CanvasPoint {
     const delta = drift.value.get(id)
     if (delta === undefined) return at
     return { left: at.left + delta.left, top: at.top + delta.top }
   }
 
+  /**
+   * 计算指定节点端口当前的画布锚点坐标。
+   * @param node 节点标识
+   * @param port 端口名称
+   * @param side 端口方向
+   */
   function anchorAt(
     node: string,
     port: string,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 全局命令面板（⌘K / Ctrl+K）：快速检索并跳转任意有权限的页面与已打开页签。 */
+/** @fileoverview 全局命令面板，用于检索并跳转到有权限的页面与已打开页签。 */
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -70,11 +70,19 @@ watch(matches, (list) => {
   activeIndex.value = list.length > 0 ? 0 : -1
 })
 
+/**
+ * 关闭面板并跳转到选中的命令目标。
+ * @param entry 选中的命令条目
+ */
 function selectEntry(entry: CommandEntry): void {
   open.value = false
   void router.push(entry.to)
 }
 
+/**
+ * 处理面板内的上下方向键选择与回车跳转。
+ * @param event 键盘事件
+ */
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'ArrowDown') {
     event.preventDefault()

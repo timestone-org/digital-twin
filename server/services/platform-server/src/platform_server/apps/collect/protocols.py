@@ -1,30 +1,22 @@
-"""协议、读取模式与数据类型的闭合集合。
-
-⚠ 放开成任意字符串的话，`opuca` 这种拼写会照常入库、永不产数据、无任何告警——
-而它要到采集起来才暴露（ADR-0011 的代价一节）。
-"""
+"""定义采集协议、读取模式与数据类型的枚举集合及收窄工具。"""
 
 from typing import Literal, get_args
 
 from collectwire import DataType
 
 Protocol = Literal["http", "modbus_tcp", "opcua", "s7"]
-# 保留先行兼容版本的读取类型；完整版本的写面已支持全部读取协议。
 ReadableProtocol = Protocol
 
-PROTOCOLS: tuple[str, ...] = tuple(sorted(get_args(Protocol)))
+PROTOCOLS: tuple[str, ...] = tuple(sorted(get_args(Protocol)))  # 支持的协议列表
 
-# 订阅还是轮询。驱动不支持订阅时采集运行时自动降级，配置面照原样存
 ReadMode = Literal["poll", "subscribe"]
 
+# 支持的读取模式列表
 READ_MODES: tuple[str, ...] = tuple(sorted(get_args(ReadMode)))
-
-# 点位的值类型不在这里：采集侧的驱动也要按它翻现场类型，故那份闭合集合在
-# `collectwire.datatypes`，两侧共用。本模块只负责把库里的字符串收窄回去。
 
 
 def sql_values(values: tuple[str, ...]) -> str:
-    """把取值集合渲染成 CHECK 约束里的字面量列表。
+    """将取值集合渲染为 SQL 字面量列表。
 
     Args: values。
     """
@@ -32,15 +24,11 @@ def sql_values(values: tuple[str, ...]) -> str:
 
 
 class UnknownLiteral(ValueError):
-    """库里存着一个不在闭合集合里的取值。
-
-    ⚠ 只有绕过 CHECK 约束直接改库才会走到这里。响亮抛出而不是静默兜底：
-    兜底会让一条永远产不出数据的配置看起来完全正常。
-    """
+    """表示取值不在允许的闭合集合内。"""
 
 
 def as_protocol(value: str) -> Protocol:
-    """把库里的字符串收窄成协议字面量。
+    """将字符串收窄为协议字面量。
 
     Args: value。
     """
@@ -56,7 +44,7 @@ def as_protocol(value: str) -> Protocol:
 
 
 def as_read_mode(value: str) -> ReadMode:
-    """把库里的字符串收窄成读取模式字面量。
+    """将字符串收窄为读取模式字面量。
 
     Args: value。
     """
@@ -68,7 +56,7 @@ def as_read_mode(value: str) -> ReadMode:
 
 
 def as_data_type(value: str) -> DataType:
-    """把库里的字符串收窄成数据类型字面量。
+    """将字符串收窄为数据类型字面量。
 
     Args: value。
     """

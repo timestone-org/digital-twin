@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 试算：填几个样例值，看这条公式算出什么。手写公式最需要的那个确认。
- *
- * ⚠ **旧结果绝不配新公式**：显示之前先比一次「我试算的那份文本是不是还是框里
- * 这份」。不比的话，改完公式那个数还挂在上面，看着像刚算出来的
- * （docs/DATASET_DESIGN.md §7.6）。
- * ⚠ 试算**不取历史**：`PREV` / 时间窗 / 整列 / 跨表一律按空处理。回执的
- * `history_refs` 会列出来，界面必须照实说，不说就等于让人以为那几项真的算了。
- */
+/** @fileoverview 提供公式样例值试算面板，用于展示公式计算结果及缺失或历史引用提示。 */
 import { computed, onUnmounted, ref } from 'vue'
 import type { DatasetFormulaColumn, DatasetFormulaPreview } from '@dt/contracts'
 import { DtButton, DtInput } from '@dt/ui'
@@ -20,11 +12,11 @@ const props = defineProps<{
   tableId: string
   columnKey: string
   formula: string
-  /** 公式引用到的本表列 key，来自校验回执的 `deps.same_row`。 */
+  /** 公式引用的本表列标识列表。 */
   sameRow: readonly string[]
-  /** 目录里的列，用来把 key 换成人看的名称与单位；取不到目录时是空表。 */
+  /** 可用于展示名称和单位的列定义列表。 */
   columns: readonly DatasetFormulaColumn[]
-  /** 公式还没校验通过时不给试算：算一条写不通的公式只会拿到同一句报错。 */
+  /** 是否允许执行试算。 */
   ready: boolean
   unit: string
 }>()
@@ -33,7 +25,6 @@ const values = ref<Record<string, string>>({})
 const busy = ref(false)
 const failure = ref('')
 const result = ref<DatasetFormulaPreview | null>(null)
-/** 这次结果算的是哪一份文本。公式一改，它就与框里那份对不上了。 */
 const tracedFor = ref<string | null>(null)
 const raced = useRacedFetch()
 
@@ -48,7 +39,6 @@ const fields = computed(() =>
   }),
 )
 
-/** 只在「算的那份文本仍是现在这份」时才认这次结果。 */
 const shown = computed(() =>
   tracedFor.value === props.formula ? result.value : null,
 )
@@ -56,14 +46,13 @@ const shown = computed(() =>
 const missing = computed(() => shown.value?.missing ?? [])
 
 /**
- * key → 列名。缺失列直接报 key 的话，用户要回头一列一列对照才知道是哪一列。
+ * 根据列标识获取显示名称。
  * @param key 列标识
  */
 function nameOf(key: string): string {
   return props.columns.find((one) => one.key === key)?.name ?? key
 }
 
-/** 空值不是「算错了」，是「这条公式在这组样例值下就该是空」。 */
 const shownValue = computed(() => {
   const value = shown.value?.value
   if (value === null || value === undefined) return '空'
@@ -73,7 +62,7 @@ const shownValue = computed(() => {
   return JSON.stringify(value)
 })
 
-/** 样例值：填得成数就按数走，否则原样当文本透传。留空即「这一列没有值」。 */
+/** 将输入的样例值整理为试算请求参数。 */
 function collect(): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const [key, raw] of Object.entries(values.value)) {
@@ -85,6 +74,7 @@ function collect(): Record<string, unknown> {
   return out
 }
 
+/** 发起公式试算并更新结果状态。 */
 function run(): void {
   const formula = props.formula
   busy.value = true
@@ -119,8 +109,6 @@ onUnmounted(() => raced.cancel())
 </script>
 
 <template>
-  <!-- 开合交给 details 原生管：把 :open 绑到会在 @toggle 里自我翻转的 ref 上
-       会 toggle → 改 state → 改 :open → 再 toggle，直接自激成死循环 -->
   <details class="text-2xs">
     <summary class="cursor-pointer text-text-disabled">公式试算</summary>
     <div class="mt-2 flex flex-col gap-2">

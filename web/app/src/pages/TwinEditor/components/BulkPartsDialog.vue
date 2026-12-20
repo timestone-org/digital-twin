@@ -1,8 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 从模型节点批量建部件的挑选面：搜索、全选、逐个勾。
- * ⚠ 已被别的部件认领的节点不可选，且要说出是被谁占的——只是禁用而不说原因，
- * 用户会以为这个节点坏了。
+ * @fileoverview 从模型节点批量创建部件的选择对话框，支持搜索、全选与逐项勾选，并标出已被占用的节点。
  */
 import { DtButton, DtCheckbox, DtInput, DtModal, DtTag } from '@dt/ui'
 import { computed, ref, watch } from 'vue'
@@ -22,7 +20,6 @@ const emit = defineEmits<{
 const keyword = ref('')
 const chosen = ref<readonly string[]>([])
 
-// 每次打开都从零开始：留着上一次的勾选，用户以为自己没选却建出一堆部件
 watch(
   () => props.open,
   (open) => {
@@ -41,7 +38,7 @@ const visible = computed(() => {
   )
 })
 
-/** 当前筛选结果里还能选的那些。 */
+/** 当前筛选结果中可供选择的节点名称。 */
 const selectable = computed(() =>
   visible.value
     .filter((item) => item.takenBy === null)
@@ -54,24 +51,35 @@ const allChosen = computed(
     selectable.value.every((name) => chosen.value.includes(name)),
 )
 
+/**
+ * 判断指定节点是否已被勾选。
+ * @param name 节点名称
+ */
 function isChosen(name: string): boolean {
   return chosen.value.includes(name)
 }
 
+/**
+ * 切换指定节点的勾选状态。
+ * @param name 节点名称
+ */
 function toggle(name: string): void {
   chosen.value = isChosen(name)
     ? chosen.value.filter((item) => item !== name)
     : [...chosen.value, name]
 }
 
+/** 全选或取消全选当前筛选出的可选节点。 */
 function toggleAll(): void {
   chosen.value = allChosen.value ? [] : [...selectable.value]
 }
 
+/** 关闭批量创建部件对话框。 */
 function close(): void {
   emit('update:open', false)
 }
 
+/** 提交当前选中的节点列表并关闭对话框。 */
 function confirm(): void {
   if (chosen.value.length === 0) return
   emit('confirm', [...chosen.value])

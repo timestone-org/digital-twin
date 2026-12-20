@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 编辑器顶栏的定宽保存状态槽：在「已保存 / 未保存 / 版本已过期」之间
- * 原地切换，避免状态标签动态插入/移除引起工具栏按钮横向漂移。
- */
+/** @fileoverview 编辑器顶栏的定宽保存状态标签，用于在已保存、未保存与版本冲突状态间原地切换。 */
 import { DtTag } from '@dt/ui'
 import { computed } from 'vue'
 
@@ -10,7 +7,7 @@ const props = withDefaults(
   defineProps<{
     isDirty: boolean
     hasConflict?: boolean
-    /** 含「版本已过期」状态时按 5 字固定槽宽；仅两态的工具栏按 3 字留宽。 */
+    /** 含「版本已过期」状态时使用较宽的固定槽宽。 */
     allowConflict?: boolean
   }>(),
   { hasConflict: false, allowConflict: false },
@@ -52,7 +49,6 @@ const statusKind = computed<'conflict' | 'dirty' | 'saved'>(() => {
 </template>
 
 <style scoped lang="scss">
-// ⚠ 必须定宽且不可收缩：工具栏右对齐，状态宽度一变，其左侧整排按钮都会横向跳动。
 .dt-save-status {
   display: inline-flex;
   flex: none;

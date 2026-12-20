@@ -1,8 +1,4 @@
-"""供应商的读写编排。事务边界在本层：crud 只写不提交（database-standard §6）。
-
-⚠ 密钥在这一层加密落库、只以尾巴几位出门。解不开的密文（换过加密密钥）按
-「没配」处理并响亮记日志——那时目录里这一路不下发，界面上要重填一次密钥。
-"""
+"""模型供应商的查询、创建、更新、删除与探测凭据读取服务。"""
 
 import uuid
 from collections.abc import Sequence
@@ -42,7 +38,8 @@ from lib.logging import get_logger
 
 _logger = get_logger("platform.llm_providers")
 
-NAME_CONSTRAINT = "uq_llm_providers_name"
+NAME_CONSTRAINT = "uq_llm_providers_name"  # 供应商名称唯一约束名
+# 分配记录引用供应商的外键约束名
 ASSIGNMENT_PROVIDER_FK = "fk_llm_assignments_provider_id"
 
 
@@ -50,13 +47,19 @@ class ModelLike(Protocol):
     """判一个模型配不配得上某个用途要看的三格。"""
 
     @property
-    def name(self) -> str: ...
+    def name(self) -> str:
+        """模型名称。"""
+        ...
 
     @property
-    def kind(self) -> str: ...
+    def kind(self) -> str:
+        """模型种类。"""
+        ...
 
     @property
-    def has_vision(self) -> bool: ...
+    def has_vision(self) -> bool:
+        """是否支持视觉输入。"""
+        ...
 
 
 def assignment_mismatch(
@@ -65,10 +68,8 @@ def assignment_mismatch(
     models: Sequence[ModelLike],
     name: str,
 ) -> str | None:
-    """这一路的模型清单里有没有这个模型、它配不配得上这个用途。
+    """校验供应商模型是否满足指定用途要求。
 
-    ⚠ 分配与改模型清单共用这一份：只在分配时判，改清单时就能把一个已分配的
-    模型改没、改种类或去掉看图能力，界面仍显示已分配而消费方悄悄回落。
     Args: spec, provider_name, models, name。
     """
     model = next((one for one in models if one.name == name), None)
@@ -82,10 +83,7 @@ def assignment_mismatch(
 
 
 def key_hint(api_key: str) -> str:
-    """密钥尾巴几位，前面打码。⚠ 只够认出「是哪一把」，不够猜。
-
-    Args: api_key。
-    """
+    """生成密钥脱敏尾号。Args: api_key。"""
     if len(api_key) <= API_KEY_HINT_CHARS:
         return "…" + "*" * len(api_key)
     return f"…{api_key[-API_KEY_HINT_CHARS:]}"
@@ -94,10 +92,7 @@ def key_hint(api_key: str) -> str:
 def models_json_of(
     models: list[LlmModelIn], previous: Sequence[LlmModelOut] = ()
 ) -> list[dict[str, Any]]:
-    """入参的模型清单摊成落库的形状。
-
-    Args: models。
-    """
+    """将模型配置列表转换为存储结构。Args: models, previous。"""
     inherited = {
         one.name: one.knowledge_reasoning_effort
         for one in previous
@@ -121,11 +116,7 @@ def models_json_of(
 
 
 def models_of(row: LlmProvider) -> list[LlmModelOut]:
-    """库里那一格摊成出参。⚠ 不成形的条目跳过而不是抛：一条坏数据不该让整个
-    列表 500，而写入侧已经按 schema 校验过。
-
-    Args: row。
-    """
+    """解析供应商已存模型清单为响应列表。Args: row。"""
     found: list[LlmModelOut] = []
     for item in cast("list[object]", row.models_json):
         if not isinstance(item, dict):
@@ -151,16 +142,11 @@ def models_of(row: LlmProvider) -> list[LlmModelOut]:
 
 
 def provider_out(row: LlmProvider, assigned: list[str]) -> LlmProviderOut:
-    """一行摊成出参。⚠ 密钥不在里面，也永远不该在。
-
-    Args: row, assigned（指着它的用途码）。
-    """
+    """将供应商记录转换为响应模型。Args: row, assigned。"""
     return LlmProviderOut(
         id=row.id,
         name=row.name,
         kind=row.kind,
-        # ⚠ 没有端点的那些形态在库里是 NULL，对外摊成空串：出参的形状不随
-        # 形态变，前端才不必为一格地址写两条分支
         base_url=row.base_url or "",
         api_key_hint=row.api_key_hint,
         is_enabled=row.is_enabled,
@@ -209,10 +195,7 @@ async def create_provider(
     cipher: SecretCipher,
     actor: str,
 ) -> LlmProviderOut:
-    """建一路供应商。名字撞了给 409。
-
-    Args: session, body, cipher, actor。
-    """
+    """创建供应商并返回响应模型。Args: session, body, cipher, actor。"""
     if await crud.provider.by_name(session, body.name) is not None:
         raise LlmProviderNameTaken(f"已经有一路叫「{body.name}」的供应商")
     secret = None if body.api_key is None else body.api_key.get_secret_value()
@@ -232,8 +215,6 @@ async def create_provider(
             updated_by=actor,
         ),
     )
-    # ⚠ flush 不 commit：事务由依赖注入收口，提前 commit 取 id
-    # 会把一次写拆成两段
     await _flush_named(session, body.name)
     _logger.info("llm_provider_created", "新建了一路模型供应商", actor=actor)
     return provider_out(row, [])
@@ -247,10 +228,7 @@ async def update_provider(
     cipher: SecretCipher,
     actor: str,
 ) -> LlmProviderOut:
-    """改一路供应商。只动带了的字段。
-
-    Args: session, provider_id, body, cipher, actor。
-    """
+    """更新供应商配置。Args: session, provider_id, body, cipher, actor。"""
     row = await _row(session, provider_id)
     rejected = _shape_rejected(row, body)
     if rejected is not None:
@@ -286,12 +264,7 @@ async def update_provider(
 async def _raise_if_orphaning(
     session: AsyncSession, row: LlmProvider, models: Sequence[ModelLike]
 ) -> None:
-    """新的模型清单会不会让指着这一路的用途落空；会就 409。
-
-    ⚠ 只拦这次改出来的落空：表单每次都整份带上模型清单，存量里本就指空的
-    分配也拦的话，这一路连换密钥、改名都存不进去。
-    Args: session, row, models（新清单）。
-    """
+    """检查更新模型清单是否会使既有用途分配失效。Args: session, row, models。"""
     current = models_of(row)
     for assigned in await crud.assignment.for_provider(session, row.id):
         spec = purpose_of(assigned.purpose)
@@ -314,16 +287,11 @@ async def _raise_if_orphaning(
 async def delete_provider(
     session: AsyncSession, provider_id: uuid.UUID, *, actor: str
 ) -> None:
-    """删一路供应商。还被用途指着就 409——先把用途改指别处。
-
-    Args: session, provider_id, actor。
-    """
+    """删除未被用途引用的供应商。Args: session, provider_id, actor。"""
     row = await _row(session, provider_id)
     if await crud.assignment.count_for(session, provider_id) > 0:
         raise LlmProviderInUse("这一路还被某个用途指着，先把那些用途改指别处")
     await crud.provider.delete(session, row)
-    # ⚠ 必须显式 flush 并捕获外键冲突：否则并发分配后会在提交阶段抛 500，
-    # 且删除日志会误记为成功。
     try:
         await session.flush()
     except IntegrityError as error:
@@ -338,12 +306,7 @@ async def delete_provider(
 async def stored_api_key(
     session: AsyncSession, provider_id: uuid.UUID, *, cipher: SecretCipher
 ) -> tuple[str, str, str]:
-    """取一路的端点与解开的密钥，给「按已存的密钥探一次」用。
-
-    ⚠ 只给探测这一条路用，绝不摊进任何出参。解不开时给空串，探测会如实报
-    「拒绝了这把密钥」。
-    ⚠ 取完就放掉只读事务：调用方接着要等上游探测，不能握着连接等
-    （database-standard §6）。
+    """读取供应商形态、端点地址与明文密钥供探测使用。
 
     Args: session, provider_id, cipher。
     """
@@ -361,6 +324,7 @@ async def stored_api_key(
 
 
 def _constraint_name(error: IntegrityError) -> str | None:
+    """提取完整性异常对应的约束名称。Args: error。"""
     cause = getattr(error.orig, "__cause__", None)
     found = getattr(cause, "constraint_name", None)
     if isinstance(found, str):
@@ -370,10 +334,7 @@ def _constraint_name(error: IntegrityError) -> str | None:
 
 
 async def _flush_named(session: AsyncSession, name: str) -> None:
-    """落这一路。并发撞上同名按 409 收敛：查重那一步挡不住同时到的请求。
-
-    Args: session, name。
-    """
+    """刷入供应商变更并将重名冲突转为领域异常。Args: session, name。"""
     try:
         await session.flush()
     except IntegrityError as error:
@@ -383,10 +344,7 @@ async def _flush_named(session: AsyncSession, name: str) -> None:
 
 
 def _apply_plain_fields(row: LlmProvider, body: LlmProviderUpdateIn) -> None:
-    """把不涉及密钥的几格盖到行上。
-
-    Args: row, body。
-    """
+    """更新供应商的非密钥字段。Args: row, body。"""
     if body.base_url is not None:
         row.base_url = _stored_url(row.kind, body.base_url)
     if "options" in body.model_fields_set:
@@ -401,15 +359,15 @@ def _apply_plain_fields(row: LlmProvider, body: LlmProviderUpdateIn) -> None:
         row.notes = body.notes
 
 
-_DEFAULT_PLAINTEXT_PORT = 80
-_DEFAULT_TLS_PORT = 443
-_DEFAULT_PORTS: dict[str, int] = {
+_DEFAULT_PLAINTEXT_PORT = 80  # 默认明文传输端口
+_DEFAULT_TLS_PORT = 443  # 默认加密传输端口
+_DEFAULT_PORTS: dict[str, int] = {  # 各协议默认端口映射
     "http": _DEFAULT_PLAINTEXT_PORT,
     "https": _DEFAULT_TLS_PORT,
     "ws": _DEFAULT_PLAINTEXT_PORT,
     "wss": _DEFAULT_TLS_PORT,
 }
-_TLS_UPGRADE_PAIRS: frozenset[tuple[str, str]] = frozenset(
+_TLS_UPGRADE_PAIRS: frozenset[tuple[str, str]] = frozenset(  # 允许升级协议对
     {("http", "https"), ("ws", "wss")}
 )
 
@@ -425,10 +383,7 @@ def _origin_of(url: str | None) -> tuple[str, str, int] | None:
 
 
 def _origin_changed(old_url: str | None, new_url: str | None) -> bool:
-    """判断是否跨源变更；同主机默认端口升 TLS（http→https / ws→wss）放行。
-
-    Args: old_url, new_url。
-    """
+    """判断是否发生不允许免重填密钥的跨源变更。Args: old_url, new_url。"""
     old_origin = _origin_of(old_url)
     new_origin = _origin_of(new_url)
     if old_origin == new_origin:
@@ -437,8 +392,6 @@ def _origin_changed(old_url: str | None, new_url: str | None) -> bool:
         return True
     old_scheme, old_host, old_port = old_origin
     new_scheme, new_host, new_port = new_origin
-    # ⚠ 同主机默认明文端口升级到默认 TLS 端口严格增强传输安全，保留原密钥；
-    # 换主机、换端口或 TLS 降级一律按跨源拦截。
     return not (
         old_host == new_host
         and old_host != ""
@@ -449,23 +402,16 @@ def _origin_changed(old_url: str | None, new_url: str | None) -> bool:
 
 
 def _stored_url(kind: str, url: str | None) -> str | None:
-    """保留 WebSocket 完整路径，规范化 HTTP 端点根。Args: kind, url。"""
+    """规范化待存储的供应商端点地址。Args: kind, url。"""
     return (
         url if url is None or kind == PROVIDER_KIND_FUNASR else url.rstrip("/")
     )
 
 
 def _shape_rejected(row: LlmProvider, body: LlmProviderUpdateIn) -> str | None:
-    """改完之后这一路还配不配得上它的形态。
-
-    ⚠ 按**改完的样子**判而不是按传进来的几格：只传 models 的那一次也可能
-    让一路 Codex 上多出一个嵌入模型，而那个模型没有任何一侧读得到。
-
-    Args: row, body。
-    """
+    """校验更新后的供应商字段是否仍符合接入形态。Args: row, body。"""
     spec = provider_kind_of(row.kind)
-    # pragma 理由：库里那一格由 CHECK 约束拦着
-    if spec is None:  # pragma: no cover
+    if spec is None:  # pragma: no cover  # 形态码由数据库约束保证
         return None
     models = models_of(row) if body.models is None else body.models
     options = (
@@ -482,6 +428,7 @@ def _shape_rejected(row: LlmProvider, body: LlmProviderUpdateIn) -> str | None:
 
 
 async def _row(session: AsyncSession, provider_id: uuid.UUID) -> LlmProvider:
+    """按标识查询供应商记录，不存在时抛异常。Args: session, provider_id。"""
     row = await crud.provider.get(session, provider_id)
     if row is None:
         raise LlmProviderNotFound("没有这一路供应商")
@@ -489,10 +436,7 @@ async def _row(session: AsyncSession, provider_id: uuid.UUID) -> LlmProvider:
 
 
 def _assigned_map(rows: list[Any]) -> dict[uuid.UUID, list[str]]:
-    """按供应商 id 归拢指着它的用途码。
-
-    Args: rows（分配行）。
-    """
+    """按供应商标识聚合关联用途码。Args: rows。"""
     found: dict[uuid.UUID, list[str]] = {}
     for one in rows:
         found.setdefault(one.provider_id, []).append(one.purpose)

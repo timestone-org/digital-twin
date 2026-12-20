@@ -415,7 +415,7 @@
         "type": "object"
       },
       "FieldErrorOut": {
-        "description": "字段级校验错误的对外形状。",
+        "description": "表示字段级校验错误的对外响应结构。",
         "properties": {
           "code": {
             "title": "Code",
@@ -453,7 +453,7 @@
       },
       "LlmAssignmentIn": {
         "additionalProperties": false,
-        "description": "把一个用途指到一路供应商上的一个模型。",
+        "description": "用途分配请求体。",
         "properties": {
           "model_name": {
             "maxLength": 128,
@@ -475,7 +475,7 @@
         "type": "object"
       },
       "LlmCredentialOut": {
-        "description": "一路供应商的登录态。",
+        "description": "供应商登录态响应模型。",
         "properties": {
           "account_label": {
             "anyOf": [
@@ -553,7 +553,7 @@
       },
       "LlmDeviceLoginPollIn": {
         "additionalProperties": false,
-        "description": "问一次「用户点完了没」。",
+        "description": "设备码登录轮询请求模型。",
         "properties": {
           "ref": {
             "maxLength": 128,
@@ -569,7 +569,7 @@
         "type": "object"
       },
       "LlmDeviceLoginPollOut": {
-        "description": "问了一次的结果。",
+        "description": "设备码登录轮询响应模型。",
         "properties": {
           "credential": {
             "anyOf": [
@@ -598,7 +598,7 @@
         "type": "object"
       },
       "LlmDeviceLoginStartOut": {
-        "description": "设备码登录开了个头。",
+        "description": "设备码登录发起响应模型。",
         "properties": {
           "expires_in_s": {
             "title": "Expires In S",
@@ -695,7 +695,7 @@
         "type": "object"
       },
       "LlmModelOut": {
-        "description": "一路供应商上登记的一个模型。",
+        "description": "供应商模型响应模型。",
         "properties": {
           "dimensions": {
             "anyOf": [
@@ -748,7 +748,7 @@
       },
       "LlmProbeIn": {
         "additionalProperties": false,
-        "description": "保存前先探一次端点通不通。",
+        "description": "供应商端点探测请求体。",
         "properties": {
           "api_key": {
             "anyOf": [
@@ -791,7 +791,7 @@
         "type": "object"
       },
       "LlmProbeOut": {
-        "description": "探一次端点的结果。",
+        "description": "端点探测结果响应模型。",
         "properties": {
           "is_ok": {
             "title": "Is Ok",
@@ -818,7 +818,7 @@
       },
       "LlmProviderIn": {
         "additionalProperties": false,
-        "description": "新建一路供应商。要配哪几格由 `kind` 说了算。",
+        "description": "新建供应商的请求体。",
         "properties": {
           "api_key": {
             "anyOf": [
@@ -917,7 +917,7 @@
         "type": "object"
       },
       "LlmProviderKindOut": {
-        "description": "一种接入形态：界面按它决定摆哪几格、后端按它校验。\n\n⚠ 由后端下发而不是前端写死：两份漂开的表现是「表单里填了、保存时 422」，\n而报出来的那句话指不回是哪一格多余。",
+        "description": "供应商接入形态定义响应模型。",
         "properties": {
           "code": {
             "title": "Code",
@@ -991,7 +991,7 @@
         "type": "object"
       },
       "LlmProviderOut": {
-        "description": "一路供应商。密钥只露尾巴。",
+        "description": "供应商响应模型，密钥仅返回脱敏尾号。",
         "properties": {
           "api_key_hint": {
             "title": "Api Key Hint",
@@ -1101,7 +1101,7 @@
         "type": "object"
       },
       "LlmProviderPresetOut": {
-        "description": "建一路时能一键填上的一套取值。",
+        "description": "供应商快捷预设选项。",
         "properties": {
           "base_url": {
             "title": "Base Url",
@@ -1126,7 +1126,7 @@
       },
       "LlmProviderUpdateIn": {
         "additionalProperties": false,
-        "description": "改一路供应商。缺省的字段不动；`api_key` 不给即沿用旧的。\n\n⚠ 没有 `kind`：改形态等于换一路接法，密钥、登录态与模型清单全部作废——\n那是「删了重建」，不是「改一格」。",
+        "description": "更新供应商的请求体，仅修改传入字段。",
         "properties": {
           "api_key": {
             "anyOf": [
@@ -1237,7 +1237,7 @@
         "type": "object"
       },
       "LlmPurposeOut": {
-        "description": "一个用途，以及它此刻指向哪里。没分配时后四格都是 null。",
+        "description": "模型用途及其当前分配响应模型。",
         "properties": {
           "consumer": {
             "title": "Consumer",
@@ -1331,7 +1331,7 @@
         "type": "object"
       },
       "LlmRerankDialectOut": {
-        "description": "一套重排线形。重排不在 OpenAI 兼容口径里，各家的路径与请求体不同。",
+        "description": "重排接口协议方言选项。",
         "properties": {
           "code": {
             "title": "Code",
@@ -1430,7 +1430,7 @@
   "paths": {
     "/api/v1/platform/llm-provider-kinds": {
       "get": {
-        "description": "接得了哪几种供应商，按目录顺序。\n\nArgs: _viewer。",
+        "description": "列出支持的供应商形态。Args: _viewer。",
         "operationId": "list_all_api_v1_platform_llm_provider_kinds_get",
         "responses": {
           "200": {
@@ -1452,7 +1452,7 @@
     },
     "/api/v1/platform/llm-providers": {
       "get": {
-        "description": "分页列出供应商。密钥只露尾巴。\n\nArgs: session, _viewer, page。",
+        "description": "分页列出模型供应商。Args: session, _viewer, page。",
         "operationId": "list_all_api_v1_platform_llm_providers_get",
         "parameters": [
           {
@@ -1508,7 +1508,7 @@
         ]
       },
       "post": {
-        "description": "建一路供应商。支持 `Idempotency-Key`。\n\nArgs: body, session, cipher, write, response。",
+        "description": "创建模型供应商并支持幂等键。\n\nArgs: body, session, write, cipher, response。",
         "operationId": "create_api_v1_platform_llm_providers_post",
         "parameters": [
           {
@@ -1568,7 +1568,7 @@
     },
     "/api/v1/platform/llm-providers/{provider_id}": {
       "delete": {
-        "description": "删一路供应商。还被用途指着就 409。\n\nArgs: provider_id, session, write。",
+        "description": "删除指定模型供应商。Args: provider_id, session, write。",
         "operationId": "remove_api_v1_platform_llm_providers__provider_id__delete",
         "parameters": [
           {
@@ -1619,7 +1619,7 @@
         ]
       },
       "get": {
-        "description": "取一路供应商。\n\nArgs: session, _viewer, provider_id。",
+        "description": "获取指定模型供应商详情。Args: session, _viewer, provider_id。",
         "operationId": "get_one_api_v1_platform_llm_providers__provider_id__get",
         "parameters": [
           {
@@ -1661,7 +1661,7 @@
         ]
       },
       "patch": {
-        "description": "改一路供应商；不带 `api_key` 就沿用旧的。\n\nArgs: provider_id, body, session, cipher, write。",
+        "description": "更新模型供应商配置。Args: provider_id, body, session, write, cipher。",
         "operationId": "update_api_v1_platform_llm_providers__provider_id__patch",
         "parameters": [
           {
@@ -1731,7 +1731,7 @@
     },
     "/api/v1/platform/llm-providers/{provider_id}/credential": {
       "delete": {
-        "description": "把这一路的登录态整行删掉。\n\nArgs: provider_id, credentials, _write。",
+        "description": "退出并删除供应商登录态。Args: _write, provider_id, credentials。",
         "operationId": "forget_credential_api_v1_platform_llm_providers__provider_id__credential_delete",
         "parameters": [
           {
@@ -1782,7 +1782,7 @@
         ]
       },
       "get": {
-        "description": "挂着的是哪个账号、什么时候过期。\n\n⚠ 读只要 `llm:view`：与边缘那条「`llm-*` 的 GET 要 view」逐字一致\n（auth-server 的 924 号规则）。收成 manage 的话，只读用户在边缘处放行、\n在端点上 403，而两边代码单看都对。令牌本来就不在这条的出参里。\n\nArgs: provider_id, credentials, _viewer。",
+        "description": "查询供应商订阅账号登录态。Args: _viewer, provider_id, credentials。",
         "operationId": "read_credential_api_v1_platform_llm_providers__provider_id__credential_get",
         "parameters": [
           {
@@ -1826,7 +1826,7 @@
     },
     "/api/v1/platform/llm-providers/{provider_id}/credential:poll-login": {
       "post": {
-        "description": "问一次；点完了就把令牌存下来并把最新状态一并带回。\n\nArgs: provider_id, body, credentials, login, write。",
+        "description": "查询登录进度。Args: write, provider_id, body, credentials, login。",
         "operationId": "poll_login_api_v1_platform_llm_providers__provider_id__credential_poll_login_post",
         "parameters": [
           {
@@ -1896,7 +1896,7 @@
     },
     "/api/v1/platform/llm-providers/{provider_id}/credential:start-login": {
       "post": {
-        "description": "要一个用户码与验证地址，交给人去别的设备上确认。支持 `Idempotency-Key`。\n\nArgs: provider_id, login, write。",
+        "description": "发起设备码登录并支持幂等键。Args: write, provider_id, login。",
         "operationId": "start_login_api_v1_platform_llm_providers__provider_id__credential_start_login_post",
         "parameters": [
           {
@@ -1956,7 +1956,7 @@
     },
     "/api/v1/platform/llm-providers/{provider_id}:probe": {
       "post": {
-        "description": "拿库里那一把密钥探一次。密钥不出门。\n\nArgs: provider_id, session, cipher, _write, timeout_s。",
+        "description": "探测已保存供应商的端点连通性。\n\nArgs: provider_id, session, _write, cipher, timeout_s。",
         "operationId": "probe_stored_api_v1_platform_llm_providers__provider_id__probe_post",
         "parameters": [
           {
@@ -2016,7 +2016,7 @@
     },
     "/api/v1/platform/llm-providers:probe": {
       "post": {
-        "description": "拿表单里填的地址与密钥探一次，不落任何东西。\n\nArgs: body, _write, timeout_s。",
+        "description": "探测未保存的供应商端点连通性。Args: body, _write, timeout_s。",
         "operationId": "probe_draft_api_v1_platform_llm_providers_probe_post",
         "parameters": [
           {
@@ -2076,7 +2076,7 @@
     },
     "/api/v1/platform/llm-purposes": {
       "get": {
-        "description": "全部用途，带各自此刻的分配。\n\nArgs: session, _viewer。",
+        "description": "列出全部业务用途及其模型分配。Args: session, _viewer。",
         "operationId": "list_all_api_v1_platform_llm_purposes_get",
         "responses": {
           "200": {
@@ -2098,7 +2098,7 @@
     },
     "/api/v1/platform/llm-purposes/{purpose}": {
       "delete": {
-        "description": "清掉之后那一侧退回自己环境变量配的那一档。本来就没分配也算成功。\n\nArgs: purpose, session, write。",
+        "description": "清除指定业务用途的模型分配。Args: purpose, session, write。",
         "operationId": "clear_api_v1_platform_llm_purposes__purpose__delete",
         "parameters": [
           {
@@ -2148,7 +2148,7 @@
         ]
       },
       "put": {
-        "description": "把一个用途指到一路供应商上的一个模型。幂等：重复 PUT 结果一致。\n\nArgs: purpose, body, session, write。",
+        "description": "为业务用途分配供应商与模型。Args: purpose, body, session, write。",
         "operationId": "assign_api_v1_platform_llm_purposes__purpose__put",
         "parameters": [
           {

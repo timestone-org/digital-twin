@@ -10,6 +10,11 @@ import { BizError, request } from '@/api/client'
 import { resetEmbedContext, useEmbedContext } from '@/features/embed/context'
 import { setUnauthorizedRedirect, useAuthStore } from '@/stores/auth'
 
+/**
+ * 构造普通会话响应夹具。
+ * @param access 访问令牌
+ * @param refresh 刷新令牌
+ */
 function session(access: string, refresh: string) {
   return {
     token: {
@@ -22,6 +27,7 @@ function session(access: string, refresh: string) {
   }
 }
 
+/** 创建可由外部手动完成的 Promise 句柄。 */
 function deferred<T>() {
   let settle: ((value: T) => void) | null = null
   const promise = new Promise<T>((resolve) => {
@@ -29,6 +35,10 @@ function deferred<T>() {
   })
   return {
     promise,
+    /**
+     * 以指定结果兑现 Promise。
+     * @param value 兑现值
+     */
     resolve(value: T): void {
       if (settle === null) throw new Error('deferred 尚未初始化')
       settle(value)
@@ -50,7 +60,9 @@ afterEach(() => {
   localStorage.clear()
 })
 
+/** 验证跨会话旧 401 响应不会破坏新建立的嵌入会话。 */
 describe('跨会话 401', () => {
+  /** 验证普通请求的旧 401 失败不会清空后续建立的嵌入会话。 */
   it('普通请求的旧 401 不能经登出钩子清掉新嵌入会话', async () => {
     vi.spyOn(authApi, 'createSession').mockResolvedValue(
       session('normal-a', 'r1'),

@@ -12,12 +12,13 @@ from knowledge_server.apps.knowledge.models import KnowledgeBase
 from knowledge_server.settings import API_PREFIX
 
 pytestmark = pytest.mark.requires_postgres
-BASES = f"{API_PREFIX}/knowledge-bases"
+BASES = f"{API_PREFIX}/knowledge-bases"  # 知识库资源根路径
 
 
 async def test_partial_metadata_updates_keep_published_identity(
     db_stack: DbStack,
 ) -> None:
+    """验证部分更新元数据不会改变已发布的索引标识与版本。Args: db_stack。"""
     client = db_stack.client
     created = await client.post(
         BASES, json={"name": "原库名", "description": "原描述"}
@@ -72,6 +73,7 @@ async def test_partial_metadata_updates_keep_published_identity(
 async def test_only_valid_library_metadata_is_accepted(
     db_client: httpx.AsyncClient, payload: dict[str, object]
 ) -> None:
+    """验证非法或受保护的元数据更新请求会被拒绝。Args: db_client, payload。"""
     new = (await db_client.post(BASES, json={"name": "原库名"})).json()["data"]
     response = await db_client.patch(f"{BASES}/{new['id']}", json=payload)
     assert response.status_code == 400
@@ -84,6 +86,7 @@ async def test_only_valid_library_metadata_is_accepted(
 async def test_only_library_managers_can_edit(
     db_client: httpx.AsyncClient, sign: HeaderFactory
 ) -> None:
+    """验证仅知识库管理员权限可修改库元数据。Args: db_client, sign。"""
     path = f"{BASES}/{uuid.uuid4()}"
     for codes in (["knowledge:use"], ["knowledge:write"]):
         response = await db_client.patch(
@@ -101,6 +104,10 @@ async def test_editing_metadata_preserves_an_approved_reembedding_preview(
     db_stack: DbStack,
     db_dimensions: int,
 ) -> None:
+    """验证修改元数据不会使已批准的重嵌预检失效。
+
+    Args: db_stack, db_dimensions。
+    """
     db_stack.app.dependency_overrides[reembeddings.target] = (
         lambda: local_space(db_dimensions)
     )

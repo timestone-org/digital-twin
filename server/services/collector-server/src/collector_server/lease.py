@@ -1,9 +1,4 @@
-"""Redis 租约：单活角色靠它选主。零业务名词。
-
-⚠ 这套语义（`SET NX PX` / CAS 续约 / CAS 释放）必须逐条有测试锁住：假件与
-真实现不一致的后果是**生产双主、测试全绿**——这是所有测试替身里唯一会静默
-损坏数据的一处（project-structure-python.md §5.4）。
-"""
+"""提供分布式单活选主租约的获取、续约与释放能力。"""
 
 from typing import Any, Protocol
 
@@ -15,14 +10,14 @@ from lib.utils.ids import uuid7
 
 _logger = get_logger("collect.lease")
 
-# 值等于自己才续。否则会续到别人的租约上，两个进程一起以为自己是主
+# 校验令牌匹配后原子续约脚本
 RENEW_SCRIPT = """
 if redis.call('get', KEYS[1]) == ARGV[1] then
     return redis.call('pexpire', KEYS[1], ARGV[2])
 end
 return 0
 """
-# 值等于自己才删。否则会删掉接任者的租约
+# 校验令牌匹配后原子释放脚本
 RELEASE_SCRIPT = """
 if redis.call('get', KEYS[1]) == ARGV[1] then
     return redis.call('del', KEYS[1])
@@ -30,30 +25,41 @@ end
 return 0
 """
 
+# 校验当前租约令牌归属脚本
 MATCH_SCRIPT = """
 if redis.call('get', KEYS[1]) == ARGV[1] then return 1 end
 return 0
 """
 
-MS_PER_S = 1000
+MS_PER_S = 1000  # 秒到毫秒的换算系数
 
 
 class Lease(Protocol):
-    """租约的最小面。真实现打 Redis，测试用进程内假件。"""
+    """定义单活租约的基本操作协议。"""
 
-    async def acquire(self) -> bool: ...
+    async def acquire(self) -> bool:
+        """尝试抢占当前租约并返回是否成功。"""
+        ...
 
-    async def renew(self) -> bool: ...
+    async def renew(self) -> bool:
+        """为当前持有的租约续期并返回是否成功。"""
+        ...
 
-    async def release(self) -> None: ...
+    async def release(self) -> None:
+        """主动释放当前持有的租约。"""
+        ...
 
-    async def ping(self) -> bool: ...
+    async def ping(self) -> bool:
+        """检测租约后端连通性。"""
+        ...
 
-    async def close(self) -> None: ...
+    async def close(self) -> None:
+        """关闭租约客户端连接资源。"""
+        ...
 
 
 class RedisLease:
-    """一个进程实例持有的租约。"""
+    """提供进程实例持有的分布式租约客户端。"""
 
     def __init__(
         self,
@@ -64,10 +70,7 @@ class RedisLease:
         ttl_s: int,
         timeout_s: float = 1.0,
     ) -> None:
-        """按键与本进程的令牌初始化。
-
-        Args: url, key, token（本副本标识）, ttl_s, timeout_s。
-        """
+        """初始化分布式租约客户端。Args: url, key, token, ttl_s, timeout_s。"""
         # pyright: ignore 的理由 —— redis-py 的 from_url 形参标成 Unknown
         self._client: Redis = (
             Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
@@ -84,16 +87,16 @@ class RedisLease:
 
     @property
     def token(self) -> str | None:
-        """本副本最后取得且尚未撤销的租约令牌。"""
+        """返回本实例最近取得且未撤销的租约令牌。"""
         return self._token
 
     @property
     def key(self) -> str:
-        """快照写入时在 Redis 核对的租约键。"""
+        """返回租约对应的键名。"""
         return self._key
 
     async def acquire(self) -> bool:
-        """抢租约；同一个副本再接管时也要换令牌。"""
+        """尝试抢占租约并在成功时更新本地令牌。"""
         token = f"{self._instance}:{uuid7()}"
         acquired = await self._guarded(
             self._client.set(self._key, token, ex=self._ttl_s, nx=True),
@@ -104,7 +107,7 @@ class RedisLease:
         return acquired
 
     async def renew(self) -> bool:
-        """CAS 续约。续不上返回 False，调用方必须立刻停手（renew-or-die）。"""
+        """校验归属并续约，失败时清除本地令牌。"""
         if self._token is None:
             return False
         renewed = await self._guarded(
@@ -122,10 +125,7 @@ class RedisLease:
         return renewed
 
     async def release(self) -> None:
-        """CAS 释放，主动让位。
-
-        ⚠ 让位比等它自然过期快一个 TTL：热备能立刻接管，而不是等 15 秒。
-        """
+        """校验归属并主动释放租约。"""
         token, self._token = self._token, None
         if token is None:
             return
@@ -137,7 +137,7 @@ class RedisLease:
         )
 
     async def is_current(self, token: str) -> bool:
-        """核对先前取到的令牌是否仍为当前租约。Args: token。"""
+        """校验指定令牌是否仍为当前有效租约。Args: token。"""
         if token != self._token:
             return False
         return await self._guarded(
@@ -148,7 +148,7 @@ class RedisLease:
         )
 
     async def ping(self) -> bool:
-        """连通性自检。不抛，供探针复用。"""
+        """执行租约存储连通性自检。"""
         try:
             await self._client.ping()  # pyright: ignore[reportUnknownMemberType]
         except RedisError as error:
@@ -157,15 +157,11 @@ class RedisLease:
         return True
 
     async def close(self) -> None:
-        """关闭连接池。"""
+        """关闭租约客户端连接资源。"""
         await self._client.aclose()
 
     async def _guarded(self, awaitable: Any, *, action: str) -> bool:
-        """跑一次 Redis 操作；不可达一律判否。
-
-        ⚠ 这是本文件唯一的降级方向：**Redis 不可达一律判非 leader**。宁可
-        没人干活，也不要两个进程同时对同一台设备建会话
-        （runtime-resilience §6.2）。
+        """执行租约操作并在后端异常时按非主节点处理。
 
         Args: awaitable, action。
         """

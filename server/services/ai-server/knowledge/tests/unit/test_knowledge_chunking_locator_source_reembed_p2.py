@@ -1,4 +1,4 @@
-"""知识摄取分块边界、定位投影、平台来源校验、重叠约束与重嵌超时推导。"""
+"""验证知识分块边界、定位投影、平台来源校验、重叠约束与重嵌超时推导契约。"""
 
 import uuid
 from types import SimpleNamespace
@@ -55,6 +55,7 @@ from lib.utils.timeutils import utcnow
 
 
 def _knowledge_settings() -> KnowledgeSettings:
+    """构造测试用知识服务默认配置。"""
     return KnowledgeSettings(
         postgres_host="localhost",
         postgres_user="u",
@@ -71,7 +72,7 @@ def _knowledge_settings() -> KnowledgeSettings:
 
 
 def test_long_heading_path_and_caption_respect_db_and_window_bounds() -> None:
-    """BUG-169: 超长标题路径不超 VARCHAR(500) 且不导致 oversized 失败。"""
+    """验证超长标题路径遵守长度上限且不突破分块窗口限制。"""
     huge_heading = "长章节标题" * 160
     doc = ParsedDocument(
         title="长标题文档.md",
@@ -94,7 +95,7 @@ def test_long_heading_path_and_caption_respect_db_and_window_bounds() -> None:
 
 
 async def test_figure_caption_is_truncated_to_column_limit() -> None:
-    """BUG-169: 图注超 1000 字符在落库前安全截断。"""
+    """验证超长图片说明在持久化前被截断至长度上限。"""
     store = FakeObjectStore()
     fig = Figure(
         ref="fig-1",
@@ -126,7 +127,7 @@ async def test_figure_caption_is_truncated_to_column_limit() -> None:
 def test_empty_markdown_fence_and_blank_table_row_never_emit_empty_chunk() -> (
     None
 ):
-    """BUG-170: 空代码块与空表行不会产出空 text 的 chunk。"""
+    """验证空代码块与空白表格行不会产生空分块。"""
     markdown = "```\n```\n\n| A | B |\n| --- | --- |\n|   |   |\n"
     blocks = markdown_blocks(markdown, limit=100)
     doc = ParsedDocument(title="空块文档.md", blocks=tuple(blocks))
@@ -144,7 +145,10 @@ def test_empty_markdown_fence_and_blank_table_row_never_emit_empty_chunk() -> (
 async def test_read_window_normalizes_single_page_end_and_computes_label(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-171: read_window 同页清空 page_end 并补齐可读 label。"""
+    """验证读取窗口对同页分块清空结束页码并生成可读标签。
+
+    Args: monkeypatch。
+    """
     base_id = uuid.uuid4()
     chunk_id = uuid.uuid4()
     part = SimpleNamespace(
@@ -162,6 +166,10 @@ async def test_read_window_normalizes_single_page_end_and_computes_label(
     )
 
     async def _read_slice(*_args: object, **_kwargs: object) -> object:
+        """返回预设的分块窗口测试对象。
+
+        Args: _args, _kwargs。
+        """
         return part
 
     monkeypatch.setattr(crud.chunk, "read_slice", _read_slice)
@@ -188,7 +196,10 @@ async def test_read_window_normalizes_single_page_end_and_computes_label(
 async def test_platform_source_blocks_internal_traversal_and_cursor_paths(
     bad_path: str,
 ) -> None:
-    """BUG-183: 创建配置与同步阶段都拒绝内部路径、穿越与游标 /records。"""
+    """验证配置校验与来源发现均拒绝内部路径、穿越与游标路径。
+
+    Args: bad_path。
+    """
     with pytest.raises(ValidationFailed):
         validate_source_config("platform", {"path": bad_path})
 
@@ -208,7 +219,7 @@ async def test_platform_source_blocks_internal_traversal_and_cursor_paths(
 async def test_platform_source_discover_rejects_cursor_paginated_response() -> (
     None
 ):
-    """BUG-183: discover/:sync 同样拒绝返回游标分页形态的响应。"""
+    """验证平台来源发现拒绝返回游标分页形态的响应。"""
     async with httpx.AsyncClient(
         base_url="http://platform",
         transport=httpx.MockTransport(
@@ -233,7 +244,7 @@ async def test_platform_source_discover_rejects_cursor_paginated_response() -> (
 def test_overlap_clamped_to_half_ceiling_and_validated_in_runtime_params() -> (
     None
 ):
-    """BUG-187: overlap 上限为有效窗口一半，且运行参数保存时即拒绝超限值。"""
+    """验证分块重叠上限受限于半个有效窗口且保存参数时校验超限值。"""
     made = limits_for(512, 80, 9999)
     assert made.max_tokens == 460
     assert made.overlap_chars == 230
@@ -257,7 +268,7 @@ def test_overlap_clamped_to_half_ceiling_and_validated_in_runtime_params() -> (
 
 
 def test_reembedding_timeouts_scale_above_embedding_timeout() -> None:
-    """BUG-188: 重嵌批次超时与租约随 embedding_timeout_s 放大，避免超时倒置。"""
+    """验证重嵌批次超时与租约随向量化超时等比放大。"""
     default_batch, default_lease = reembedding_timeouts(20.0)
     assert default_batch == BATCH_TIMEOUT_S
     assert default_lease == LEASE_SECONDS

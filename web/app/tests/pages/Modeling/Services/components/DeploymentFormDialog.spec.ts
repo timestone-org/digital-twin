@@ -43,6 +43,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 挂载部署编辑表单并记录实例以便清理。 */
 function open() {
   const wrapper = mount(DeploymentFormDialog, {
     props: { deployment, isBusy: false },
@@ -53,6 +54,10 @@ function open() {
   return wrapper
 }
 
+/**
+ * 获取表单中的服务名称输入框。
+ * @param wrapper 部署编辑表单组件包装器
+ */
 function nameInput(wrapper: VueWrapper) {
   const input = wrapper
     .findAllComponents(DtInput)
@@ -61,6 +66,7 @@ function nameInput(wrapper: VueWrapper) {
   return input.get('input')
 }
 
+/** 验证首次打开时正确回填部署配置且表单初始状态未修改。 */
 it('首次打开时回填部署配置且表单尚未修改', () => {
   const wrapper = open()
   expect(nameInput(wrapper).element.value).toBe(deployment.name)
@@ -75,6 +81,7 @@ it('首次打开时回填部署配置且表单尚未修改', () => {
   expect(wrapper.findComponent(DtModal).props('dirty')).toBe(false)
 })
 
+/** 验证读取固定版本后允许保存当前部署配置并触发提交事件。 */
 it('读取固定版本后允许保存当前部署配置', async () => {
   const wrapper = open()
   await flushPromises()
@@ -90,6 +97,7 @@ it('读取固定版本后允许保存当前部署配置', async () => {
   expect(wrapper.emitted('submit')).toHaveLength(1)
 })
 
+/** 验证切换部署记录后重新回填新配置并重置表单未修改状态。 */
 it('切换部署后回填新配置并重建干净基准', async () => {
   const wrapper = open()
   await nameInput(wrapper).setValue('尚未保存的修改')

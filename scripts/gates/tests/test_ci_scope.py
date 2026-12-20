@@ -18,15 +18,17 @@ from ci_scope import (
     verify_jobs,
 )
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[3]  # 仓库根目录
 
 
 def test_unavailable_baselines_are_not_an_empty_diff() -> None:
+    """验证不可用的基线引用不会返回空变更集合。"""
     assert changes("0" * 40, is_local=False) is None
     assert changes("invalid", is_local=False) is None
 
 
 def test_domain_consumers_match_workspace() -> None:
+    """验证领域包改动映射的消费服务集合与工作区依赖一致。"""
     for package in DOMAINS:
         consumers: set[str] = set()
         for service, name in SERVICES.items():
@@ -43,6 +45,7 @@ def test_domain_consumers_match_workspace() -> None:
 
 
 def test_page_selection_and_consumer_pages() -> None:
+    """验证页面改动会连带选中消费页面及对应前端作业。"""
     scope = plan(["web/app/src/pages/Modeling/scripts/graph.ts"])
     assert scope.pages == {"Modeling", "Hvac"}
     assert not scope.suites
@@ -51,6 +54,7 @@ def test_page_selection_and_consumer_pages() -> None:
 
 
 def test_service_test_does_not_trigger_other_services() -> None:
+    """验证单服务测试文件改动不会触发其他服务的测试套件。"""
     scope = plan(["server/services/auth-server/tests/unit/test_login.py"])
     assert scope.suites == {"auth"}
     assert scope.jobs() == {"server-static", "server-test", "server-coverage"}
@@ -66,11 +70,16 @@ def test_service_test_does_not_trigger_other_services() -> None:
     ],
 )
 def test_uncertain_changes_run_every_job(path: str) -> None:
+    """验证无法确定影响范围的改动会触发全量检查。
+
+    Args: path。
+    """
     assert plan([path]).suites == ALL
     assert "web-test" in plan([path]).jobs()
 
 
 def test_gate_rejects_unexpected_skips() -> None:
+    """验证汇总门禁拒绝计划外跳过或失败的作业。"""
     scope = plan(["README.md"])
     assert not scope.jobs()
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())[
@@ -88,6 +97,7 @@ def test_gate_rejects_unexpected_skips() -> None:
 
 
 def test_matrix_for_only_one_service() -> None:
+    """验证仅选中单一服务时矩阵计划只包含该服务分片。"""
     scope = plan(["server/services/opcua-server/src/app.py"])
     selected = scope.suites
     assert [s.suite for s in backend_plan("18", selected, scope.jobs())] == [
@@ -99,6 +109,10 @@ def test_matrix_for_only_one_service() -> None:
 def test_platform_internal_change_only_runs_platform(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证平台内部改动仅选中平台套件及相关作业。
+
+    Args: monkeypatch。
+    """
     scope = plan(
         [
             "server/services/platform-server/src/platform_server/apps/hvac/services/load.py"
@@ -120,6 +134,7 @@ def test_platform_internal_change_only_runs_platform(
 
 
 def test_platform_consumers_and_combined_changes() -> None:
+    """验证平台契约、迁移与基础设施改动会扩展到对应消费方。"""
     root = "server/services/platform-server/"
     assert (
         "web-focused"
@@ -140,6 +155,10 @@ def test_platform_consumers_and_combined_changes() -> None:
 def test_local_diff_preserves_both_rename_paths_and_untracked_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证本地差异收集保留重命名前后路径与未跟踪文件。
+
+    Args: tmp_path, monkeypatch。
+    """
     monkeypatch.setattr(ci_scope, "ROOT", tmp_path)
     git = ci_scope.git
     git("init", "-q")
@@ -170,6 +189,10 @@ def test_local_diff_preserves_both_rename_paths_and_untracked_files(
 def test_local_and_push_select_same_jobs_for_committed_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证已提交改动在本地与推送模式下选出一致的作业计划。
+
+    Args: tmp_path, monkeypatch。
+    """
     monkeypatch.setattr(ci_scope, "ROOT", tmp_path)
     git = ci_scope.git
     git("init", "-q")
@@ -199,6 +222,10 @@ def test_local_and_push_select_same_jobs_for_committed_change(
 def test_shard_output_and_aggregation_use_the_same_selected_modules(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证分片输出与覆盖率汇总校验使用同一组选中模块。
+
+    Args: tmp_path, monkeypatch。
+    """
     monkeypatch.setenv("CI_SUITES", "auth")
     monkeypatch.delenv("CI_JOBS", raising=False)
     output = tmp_path / "output"
@@ -219,6 +246,10 @@ def test_shard_output_and_aggregation_use_the_same_selected_modules(
 def test_act_test_mode_avoids_repeated_database_setup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证本地 act 测试模式仅规划单分片以避免重复初始化库。
+
+    Args: tmp_path, monkeypatch。
+    """
     monkeypatch.setenv("CI_SUITES", "platform")
     monkeypatch.setenv("ACT", "true")
     monkeypatch.setenv("CI_LOCAL_TEST", "1")
@@ -233,6 +264,7 @@ def test_act_test_mode_avoids_repeated_database_setup(
 
 
 def test_unified_ai_uses_both_module_suites_and_shared_contracts() -> None:
+    """验证统一 AI 服务入口改动选中双模块套件及共享契约检查。"""
     scope = plan(["server/services/ai-server/src/ai_server/app.py"])
     assert scope.suites == {"assistant", "knowledge", "platform", "auth"}
     assert scope.should_check_contracts
@@ -240,6 +272,7 @@ def test_unified_ai_uses_both_module_suites_and_shared_contracts() -> None:
 
 
 def test_ai_server_submodule_tests_and_sources_narrow_scope() -> None:
+    """验证 AI 服务子模块测试与源码改动按归属精确收窄范围。"""
     assistant_test = plan(
         ["server/services/ai-server/assistant/tests/unit/test_chat.py"]
     )
@@ -281,6 +314,10 @@ def test_ai_server_submodule_tests_and_sources_narrow_scope() -> None:
 
 
 def test_downloaded_ai_runtime_coverage_is_kept(tmp_path: Path) -> None:
+    """验证下载后的 AI 运行时覆盖率报告在汇总时被保留。
+
+    Args: tmp_path。
+    """
     for suite in ("assistant", "knowledge", "ai-runtime"):
         (tmp_path / f"{suite}-coverage.xml").write_text("<coverage/>")
     assert (
@@ -290,6 +327,7 @@ def test_downloaded_ai_runtime_coverage_is_kept(tmp_path: Path) -> None:
 
 
 def test_ai_gateway_management_change_selects_assistant_suite() -> None:
+    """验证 AI 网关管理配置改动会连带选中 assistant 套件。"""
     scope = plan(
         [
             "server/services/platform-server/src/platform_server/"
@@ -300,6 +338,7 @@ def test_ai_gateway_management_change_selects_assistant_suite() -> None:
 
 
 def test_knowledge_preview_contract_change_checks_knowledge_contracts() -> None:
+    """验证知识库预览契约改动触发 knowledge 套件与契约检查。"""
     scope = plan(["web/packages/contracts/src/knowledgeSourcePreview.ts"])
     assert "knowledge" in scope.suites
     assert scope.should_check_contracts
@@ -307,6 +346,7 @@ def test_knowledge_preview_contract_change_checks_knowledge_contracts() -> None:
 
 
 def test_web_e2e_change_runs_static_and_lint_without_unit_or_audit() -> None:
+    """验证前端 E2E 改动仅触发静态与 lint 检查。"""
     scope = plan(["web/e2e/hvac-mode-creation.ts"])
     assert scope.jobs() == {"web-static", "web-lint"}
     assert not scope.pages
@@ -318,6 +358,10 @@ def test_baseline_mode_prints_merge_base(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """验证 baseline 子命令输出与主分支的共同祖先提交。
+
+    Args: tmp_path, monkeypatch, capsys。
+    """
     monkeypatch.setattr(ci_scope, "ROOT", tmp_path)
     git = ci_scope.git
     git("init", "-q")
@@ -332,6 +376,7 @@ def test_baseline_mode_prints_merge_base(
 
 
 def test_nodetools_lockfile_change_triggers_supply_chain_audit() -> None:
+    """验证 nodetools 锁文件改动触发供应链审计作业。"""
     scope = plan(
         ["server/services/platform-server/nodetools/package-lock.json"]
     )

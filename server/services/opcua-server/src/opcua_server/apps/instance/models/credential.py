@@ -1,12 +1,4 @@
-"""实例凭据表：上位机连 opc.tcp 时用的 UserName 账号。
-
-⚠ 这个账号池与 auth-server 的人类用户**完全分离**（CONTEXT §7）：上位机的
-机器账号不该能登录 Web，人类用户也不该把自己的登录口令填进某台 SCADA 的
-连接配置里。两边混成一个池之后，吊销一台上位机就会顺手废掉一个人。
-
-库里只有散列（复用 `lib.auth.PasswordHasher` 的 argon2id）。明文只在创建时
-返回一次，此后无从取回——丢了只能重置。
-"""
+"""定义实例上位机连接凭据表模型。"""
 
 import uuid
 
@@ -25,7 +17,7 @@ from opcua_server.apps.instance.models.base import Base
 
 
 class Credential(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一个实例内的上位机账号。"""
+    """表示单个实例下的上位机访问凭据。"""
 
     __tablename__ = "opcua_instance_credentials"
 

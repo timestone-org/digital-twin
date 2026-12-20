@@ -1,4 +1,4 @@
-"""上下文容量估算与安全切点；完整消息仍由回合图持有。"""
+"""上下文容量估算与安全切分工具。"""
 
 import json
 from collections.abc import Sequence
@@ -22,12 +22,15 @@ from ai_assistant.apps.chat.services.context_tags import (
 )
 from llmcore.memory import HistoryRow, Summary, history
 
-ASCII_MAX = 127
-MIN_RECENT_MESSAGES = 2
+ASCII_MAX = 127  # ASCII 字符码点上限
+MIN_RECENT_MESSAGES = 2  # 裁剪后至少保留的近期消息数
 
 
 def text_tokens(text: str) -> int:
-    """保守估算混合文本；Args: text。"""
+    """估算文本占用的 token 数。
+
+    Args: text。
+    """
     non_ascii = sum(ord(char) > ASCII_MAX for char in text)
     return non_ascii + ceil((len(text) - non_ascii) / 3)
 
@@ -36,7 +39,10 @@ def tokens_of(
     messages: Sequence[BaseMessage],
     tools: Sequence[dict[str, Any] | BaseTool] = (),
 ) -> int:
-    """计入工具声明、调用入参与图片预算；Args: messages, tools。"""
+    """估算消息列表与工具声明的总 token 数。
+
+    Args: messages, tools。
+    """
     declarations = [
         tool if isinstance(tool, dict) else convert_to_openai_tool(tool)
         for tool in tools
@@ -47,7 +53,10 @@ def tokens_of(
 
 
 def _message_tokens(message: BaseMessage) -> int:
-    """估算单条消息的正文与工具入参；Args: message。"""
+    """估算单条消息占用的 token 数。
+
+    Args: message。
+    """
     if isinstance(message.content, str):
         total = text_tokens(message.content)
     else:
@@ -58,7 +67,10 @@ def _message_tokens(message: BaseMessage) -> int:
 
 
 def _block_tokens(block: str | dict[str, Any]) -> int:
-    """按文本或固定图片预算计入消息块；Args: block。"""
+    """估算单个消息内容块占用的 token 数。
+
+    Args: block。
+    """
     if isinstance(block, str):
         return text_tokens(block)
     if block.get("type") in history.IMAGE_BLOCK_TYPES:
@@ -69,7 +81,10 @@ def _block_tokens(block: str | dict[str, Any]) -> int:
 def split_messages(
     messages: Sequence[BaseMessage], target: int, pinned_text: str | None
 ) -> tuple[list[BaseMessage], list[BaseMessage]]:
-    """按完整批次切，保留当前要求；Args: messages, target, pinned_text。"""
+    """按目标容量将消息切分为可折叠部分与保留部分。
+
+    Args: messages, target, pinned_text。
+    """
     pinned = [
         message
         for message in messages
@@ -99,6 +114,10 @@ def split_messages(
 def required_messages(
     messages: Sequence[BaseMessage], pinned_text: str | None
 ) -> list[BaseMessage]:
+    """筛选当前轮次不可裁剪的必需消息。
+
+    Args: messages, pinned_text。
+    """
     kept: set[int] = set()
     pending: set[str] = set()
     group: set[int] = set()
@@ -130,6 +149,10 @@ def required_messages(
 
 
 def _latest_request_id(messages: Sequence[BaseMessage]) -> set[int]:
+    """查找最近一条用户请求消息的标识。
+
+    Args: messages。
+    """
     for message in reversed(messages):
         if (
             isinstance(message, HumanMessage)
@@ -141,7 +164,10 @@ def _latest_request_id(messages: Sequence[BaseMessage]) -> set[int]:
 
 
 def _next_boundary(candidates: Sequence[BaseMessage], cut: int) -> int:
-    """下一个不拆工具批次的切点；Args: candidates, cut。"""
+    """计算不拆分关联工具调用的下一个切分位置。
+
+    Args: candidates, cut。
+    """
     boundary = cut + 1
     while boundary < len(candidates) and (
         isinstance(candidates[boundary], ToolMessage)
@@ -152,7 +178,10 @@ def _next_boundary(candidates: Sequence[BaseMessage], cut: int) -> int:
 
 
 def rows_of(messages: Sequence[BaseMessage], start: int) -> list[HistoryRow]:
-    """给临时投影生成摘要输入；Args: messages, start。"""
+    """将消息序列转换为摘要输入历史行。
+
+    Args: messages, start。
+    """
     rows: list[HistoryRow] = []
     for seq, message in enumerate(messages, start=start):
         role, body = history.to_content(message)
@@ -164,7 +193,10 @@ def rows_of(messages: Sequence[BaseMessage], start: int) -> list[HistoryRow]:
 
 
 def _matches_request(message: BaseMessage, text: str | None) -> bool:
-    """只按用户消息识别当前要求；Args: message, text。"""
+    """判断消息是否匹配当前用户请求文本。
+
+    Args: message, text。
+    """
     if not isinstance(message, HumanMessage) or text is None:
         return False
     if isinstance(message.content, str):
@@ -178,8 +210,10 @@ def _matches_request(message: BaseMessage, text: str | None) -> bool:
 def bounded_fold(
     rows: Sequence[HistoryRow], previous: Summary | None, max_tokens: int
 ) -> tuple[list[HistoryRow], Summary | None]:
-    """摘要输入有界；Args: rows, previous, max_tokens。"""
-    # ⚠ 只摊给 previous 之后的新行：折叠本来就不看旧行，留着只会稀释份额
+    """生成受容量上限约束的待折叠输入与既有摘要。
+
+    Args: rows, previous, max_tokens。
+    """
     edge = previous.through_seq if previous is not None else 0
     fresh = [row for row in rows if row.seq >= edge]
     allowance = max(1, int(max_tokens * 0.35) // max(1, len(fresh)))
@@ -204,7 +238,10 @@ def bounded_fold(
 
 
 def _fold_text(row: HistoryRow) -> str:
-    """将工具回执转换为可保留的事实；Args: row。"""
+    """提取用于摘要折叠的单条历史文本。
+
+    Args: row。
+    """
     text = str(row.content_json.get("text") or "")
     return (
         f"工具实际回执（只保留事实与标识）：{text}"
@@ -214,7 +251,10 @@ def _fold_text(row: HistoryRow) -> str:
 
 
 def _excerpt(text: str, limit: int) -> str:
-    """超限时保留首尾并标记省略；Args: text, limit。"""
+    """按字符上限截断文本并保留首尾摘要。
+
+    Args: text, limit。
+    """
     if len(text) <= limit:
         return text
     half = max(1, limit // 2)

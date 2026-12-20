@@ -1,4 +1,4 @@
-"""检查候选与提交使用的相同配置键和清单约束，并执行顶层合并与嵌套路径修补。"""
+"""校验大屏节点局部编辑参数并执行顶层合并与嵌套路径修补。"""
 
 import math
 import re
@@ -18,13 +18,16 @@ from platform_server.apps.dashboard.schemas.module_type import (
 from platform_server.apps.dashboard.schemas.node_edits import NodeEdit
 from platform_server.apps.dashboard.services.module_catalog import ModuleCatalog
 
+# 补丁路径段匹配规则
 _PATH_STEP = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*)(?:\[(\d+)\])?$")
-_CARD_STYLE_DEPTH = 2
-_NUMBER3_LEN = 3
+_CARD_STYLE_DEPTH = 2  # 卡片外观路径最大深度
+_NUMBER3_LEN = 3  # 三元数值数组所需长度
 
 
 @dataclass(frozen=True)
 class _PathStep:
+    """表示解析后的单个配置修补路径段。"""
+
     key: str
     index: int | None = None
 
@@ -86,6 +89,10 @@ def apply_config_edit(
 
 
 def _is_finite_number(value: object) -> bool:
+    """判断值是否为有限数值且非布尔值。
+
+    Args: value。
+    """
     return (
         not isinstance(value, bool)
         and isinstance(value, (int, float))
@@ -94,6 +101,10 @@ def _is_finite_number(value: object) -> bool:
 
 
 def _check_finite_json(value: object, path: str) -> None:
+    """校验嵌套 JSON 值中不包含非有限浮点数。
+
+    Args: value, path。
+    """
     if isinstance(value, float) and not math.isfinite(value):
         invalid(path, "需要有限数值")
     elif isinstance(value, dict):
@@ -107,6 +118,10 @@ def _check_finite_json(value: object, path: str) -> None:
 def _check_chrome_value(
     value: JsonValue, spec: ChromeKeyOut, path: str
 ) -> None:
+    """按外观键规格校验取值合法性。
+
+    Args: value, spec, path。
+    """
     if spec.type == "boolean":
         if not isinstance(value, bool):
             invalid(path, "需要布尔值")
@@ -130,6 +145,10 @@ def _check_chrome_value(
 def _check_card_style(
     shell: JsonValue, catalog: ModuleCatalog, prefix: str
 ) -> None:
+    """校验卡片外壳样式对象的键与取值。
+
+    Args: shell, catalog, prefix。
+    """
     if not isinstance(shell, dict):
         invalid(f"{prefix}.__cardStyle", "需要使用清单声明的外观键")
     for key, value in shell.items():
@@ -140,6 +159,10 @@ def _check_card_style(
 
 
 def _parse_patch_path(raw_path: str) -> list[_PathStep]:
+    """将配置修补路径字符串解析为路径段列表。
+
+    Args: raw_path。
+    """
     full_path = f"patch_config.{raw_path}"
     if not raw_path or raw_path.strip() != raw_path:
         invalid(full_path, "路径不能为空或包含首尾空白")
@@ -173,6 +196,10 @@ def _check_patch_entry(
     manifest: ModuleTypeOut,
     catalog: ModuleCatalog,
 ) -> None:
+    """校验单条嵌套路径修补的目标键及取值。
+
+    Args: raw_path, value, manifest, catalog。
+    """
     steps = _parse_patch_path(raw_path)
     full_path = f"patch_config.{raw_path}"
     if steps[0].key == "__cardStyle":
@@ -208,6 +235,10 @@ def _check_card_style_patch(
     catalog: ModuleCatalog,
     full_path: str,
 ) -> None:
+    """校验针对卡片外壳外观的嵌套路径修补。
+
+    Args: steps, value, catalog, full_path。
+    """
     if steps[0].index is not None:
         invalid(full_path, "卡片外观不支持下标索引")
     elif len(steps) == 1:
@@ -224,6 +255,10 @@ def _check_card_style_patch(
 def _find_field(
     fields: Sequence[ConfigFieldOut], key: str, full_path: str
 ) -> ConfigFieldOut:
+    """在字段清单中按名称查找配置字段定义。
+
+    Args: fields, key, full_path。
+    """
     for field in fields:
         if field.key == key:
             return field
@@ -233,6 +268,10 @@ def _find_field(
 def _apply_patch_entry(
     config: dict[str, Any], raw_path: str, value: JsonValue
 ) -> dict[str, Any]:
+    """将单条嵌套路径修补写入配置并返回字段变更摘要。
+
+    Args: config, raw_path, value。
+    """
     steps = _parse_patch_path(raw_path)
     full_path = f"patch_config.{raw_path}"
     container = _descend_container(config, steps[:-1], full_path)
@@ -251,6 +290,10 @@ def _apply_patch_entry(
 def _descend_container(
     root: dict[str, Any], steps: Sequence[_PathStep], full_path: str
 ) -> dict[str, Any]:
+    """沿路径段定位并返回待修补的目标对象容器。
+
+    Args: root, steps, full_path。
+    """
     container = root
     for step in steps:
         if step.index is not None:
@@ -272,6 +315,10 @@ def _descend_container(
 def _require_list_at(
     container: dict[str, Any], key: str, index: int, full_path: str
 ) -> list[Any]:
+    """获取容器指定键下的数组并校验索引未越界。
+
+    Args: container, key, index, full_path。
+    """
     items = container.get(key)
     if not isinstance(items, list):
         invalid(full_path, "当前节点缺少可局部修改的数组")
@@ -287,6 +334,10 @@ def _require_list_at(
 def _fields(
     values: dict[str, JsonValue], fields: Sequence[ConfigFieldOut], path: str
 ) -> None:
+    """按配置字段列表逐项校验对象键值。
+
+    Args: values, fields, path。
+    """
     by_key = {f.key: f for f in fields}
     for key, value in values.items():
         name = f"{path}.{key}"
@@ -298,6 +349,10 @@ def _fields(
 
 
 def _value(value: JsonValue, spec: ConfigFieldOut, path: str) -> None:
+    """按单个字段定义校验配置取值类型与约束。
+
+    Args: value, spec, path。
+    """
     _check_finite_json(value, path)
     if spec.type == "enum" and value not in [
         v.value for v in spec.options or []
@@ -327,6 +382,10 @@ def _value(value: JsonValue, spec: ConfigFieldOut, path: str) -> None:
 
 
 def _number(value: JsonValue, spec: ConfigFieldOut, path: str) -> None:
+    """校验数值字段是否为有限数且落在上下限内。
+
+    Args: value, spec, path。
+    """
     if not _is_finite_number(value):
         invalid(path, "需要有限数值")
     elif isinstance(value, (int, float)) and (
@@ -337,6 +396,10 @@ def _number(value: JsonValue, spec: ConfigFieldOut, path: str) -> None:
 
 
 def _array(value: JsonValue, spec: ConfigFieldOut, path: str) -> None:
+    """校验数组字段的长度约束与元素结构。
+
+    Args: value, spec, path。
+    """
     if not isinstance(value, list):
         invalid(path, "需要数组")
     if (spec.min_items is not None and len(value) < spec.min_items) or (

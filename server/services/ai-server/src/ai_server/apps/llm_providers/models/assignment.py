@@ -1,8 +1,4 @@
-"""用途分配表：一个用途一行，指向一路供应商上的一个模型。
-
-⚠ 外键 `ON DELETE RESTRICT`：删一路还被指着的供应商，数据库当场拒——放行的话
-消费方那一侧解不出端点、静默退回环境变量那一档，而界面上分配还写着它。
-"""
+"""用途分配表模型，记录各用途指向的供应商及模型。"""
 
 import uuid
 
@@ -16,7 +12,7 @@ from lib.db import TimestampMixin
 
 
 class LlmAssignment(TimestampMixin, Base):
-    """一个用途此刻走哪一路的哪个模型。"""
+    """用途分配记录，映射单个用途到指定供应商的模型。"""
 
     __tablename__ = "llm_assignments"
 

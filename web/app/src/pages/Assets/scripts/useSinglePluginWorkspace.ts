@@ -1,6 +1,4 @@
-/**
- * @fileoverview 单插件试演工作台模式状态：插件详情加载、版本切换、参数重置与发布应用。
- */
+/** @fileoverview 单插件试演工作台模式状态：详情加载、版本切换、参数重置与发布应用。 */
 import {
   assetUrl,
   type EffectPluginDetail,
@@ -38,11 +36,13 @@ import {
 
 export type { SingleWorkspaceCallbacks } from './workspaceActions'
 
+/** 创建单插件详情加载与版本草稿重置逻辑。 @param state 工作台状态 @param activeVersion 当前选中版本 @param racedFetch 请求控制器 */
 function createSingleLoaders(
   state: SingleWorkspaceState,
   activeVersion: ComputedRef<EffectPluginVersion | null>,
   racedFetch: ReturnType<typeof useRacedFetch>,
 ) {
+  /** 按指定版本清单重置参数、变量与方案名称草稿。 @param v 目标插件版本 */
   function resetFromVersion(v: EffectPluginVersion | null): void {
     if (v === null) return
     state.configDraft.value = buildDefaultPluginConfig(v.manifest)
@@ -51,6 +51,7 @@ function createSingleLoaders(
     state.schemeName.value = `${state.detail.value?.name ?? '特效'} 方案`
     state.initialSchemeSnapshot.value = state.schemeName.value
   }
+  /** 加载指定插件详情与可选模型列表。 @param id 插件 ID @param preserveDraft 是否保留当前参数草稿与选中版本 */
   async function load(id: string, preserveDraft = false): Promise<void> {
     state.loading.value = !preserveDraft
     state.error.value = ''
@@ -85,12 +86,14 @@ function createSingleLoaders(
   return { resetFromVersion, load }
 }
 
+/** 创建参数重置、预设应用、打开已应用模型与封面更新动作。 @param state 工作台状态 @param activeVersion 当前选中版本 @param callbacks 外部回调依赖 */
 function createSingleDraftActions(
   state: SingleWorkspaceState,
   activeVersion: ComputedRef<EffectPluginVersion | null>,
   callbacks: SingleWorkspaceCallbacks,
 ) {
   const confirm = useConfirm()
+  /** 经确认后将当前参数与模拟变量恢复为版本默认值。 */
   async function resetToDefaults(): Promise<void> {
     const v = activeVersion.value
     if (v === null) return
@@ -105,6 +108,7 @@ function createSingleDraftActions(
     state.configDraft.value = buildDefaultPluginConfig(v.manifest)
     state.varDraft.value = buildDefaultPluginVars(v.manifest.variables)
   }
+  /** 应用指定的插件预设配置与模拟变量值。 @param preset 目标预设项 */
   function applyPreset(preset: EffectPluginPreset): void {
     const base = buildDefaultPluginConfig(activeVersion.value?.manifest)
     state.configDraft.value = { ...base, ...preset.config }
@@ -115,12 +119,14 @@ function createSingleDraftActions(
       }
     }
   }
+  /** 跳转到已成功应用方案的目标模型并关闭工作台。 */
   function openAppliedModel(): void {
     const model = state.appliedModel.value
     if (model === null) return
     callbacks.onOpenModel(model.id)
     callbacks.onClose()
   }
+  /** 更新当前查看插件的封面地址。 @param pluginId 插件 ID @param thumbnailUrl 新封面地址 */
   function handleCoverUpdated(pluginId: string, thumbnailUrl: string): void {
     if (state.detail.value?.id === pluginId) {
       state.detail.value = { ...state.detail.value, thumbnailUrl }
@@ -129,6 +135,7 @@ function createSingleDraftActions(
   return { resetToDefaults, applyPreset, openAppliedModel, handleCoverUpdated }
 }
 
+/** 创建单插件试演工作台的初始响应式状态。 */
 function createSingleInitialState(): SingleWorkspaceState {
   return {
     loading: ref(false),
@@ -151,6 +158,7 @@ function createSingleInitialState(): SingleWorkspaceState {
   }
 }
 
+/** 基于工作台状态计算选中版本、模型地址、脏状态与权限标志。 @param state 工作台状态 @param callbacks 外部回调依赖 */
 function createSingleDerivedState(
   state: SingleWorkspaceState,
   callbacks: SingleWorkspaceCallbacks,
@@ -221,7 +229,7 @@ function createSingleDerivedState(
   }
 }
 
-/** 管理单插件试演模式的全部状态、版本生命周期与一键应用到模型。 */
+/** 管理单插件试演模式的全部状态、版本生命周期与一键应用到模型。 @param callbacks 权限与外部事件回调 */
 export function useSinglePluginWorkspace(callbacks: SingleWorkspaceCallbacks) {
   const racedFetch = useRacedFetch()
   const state = createSingleInitialState()

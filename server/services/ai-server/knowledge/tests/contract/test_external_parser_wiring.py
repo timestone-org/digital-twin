@@ -1,12 +1,4 @@
-"""接了外部解析后端之后，**三处必须一起变**：能力面、上传校验、worker。
-
-⚠ 这三处必须同时对得上，而它们之间没有任何一处会互相校验：能力面下发的
-accept 名单少了 `.pdf`，界面就选不中 PDF；上传校验少了它，选中了也会被拒；
-worker 少了那一路后端，传进来了也解不了。**三处单看都对。**
-
-`accepted_suffixes()` 与 `external_for()` 的 `external` 是必填的——漏传是类型
-错误而不是静默只报本地那几路。这几条用例守的是「必填之后真的被传对了」。
-"""
+"""验证外部解析后端在能力面、上传校验与装配间的一致性。"""
 
 from pathlib import Path
 
@@ -30,17 +22,25 @@ from knowledge_server.apps.knowledge.services.parsing import (
 from knowledge_server.settings import Settings
 from llmcore import ModelCatalog
 
-PLACEHOLDER = "knowledge-test"
+PLACEHOLDER = "knowledge-test"  # 占位配置取值
 
 
 @pytest.fixture(autouse=True)
 def isolate_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """将测试工作目录隔离至临时路径。
+
+    Args: monkeypatch, tmp_path。
+    """
     monkeypatch.chdir(tmp_path)
 
 
 def _settings(
     *, mineru_enabled: bool = False, mineru_base_url: str = ""
 ) -> Settings:
+    """构造可开关 MinerU 的测试配置。
+
+    Args: mineru_enabled, mineru_base_url。
+    """
     return Settings(
         postgres_host=PLACEHOLDER,
         postgres_user=PLACEHOLDER,
@@ -59,14 +59,17 @@ def _settings(
 
 
 def _wired() -> Settings:
+    """构造已启用 MinerU 的测试配置。"""
     return _settings(mineru_enabled=True, mineru_base_url="http://mineru:8000")
 
 
 def test_nothing_is_assembled_when_mineru_is_off() -> None:
+    """验证关闭 MinerU 时不装配外部解析器。"""
     assert external_parsers(_settings()) == ()
 
 
 def test_mineru_is_assembled_from_the_configured_address() -> None:
+    """验证启用 MinerU 时按配置地址装配解析器。"""
     made = external_parsers(_wired())
     assert [one.name for one in made] == [MINERU_KIND]
     assert ".pdf" in made[0].suffixes
@@ -88,6 +91,10 @@ async def test_mineru_requests_use_only_the_configured_bearer(
     expected: str | None,
     selector: str,
 ) -> None:
+    """验证 MinerU 请求仅携带配置提供的鉴权令牌。
+
+    Args: monkeypatch, configured, prefix, expected, selector。
+    """
     if configured is None:
         monkeypatch.delenv("KNOWLEDGE_MINERU_API_KEY", raising=False)
     else:
@@ -103,6 +110,10 @@ async def test_mineru_requests_use_only_the_configured_bearer(
     async def handle(
         _transport: httpx.AsyncHTTPTransport, request: httpx.Request
     ) -> httpx.Response:
+        """记录模拟请求并返回预设响应。
+
+        Args: _transport, request。
+        """
         requests.append(
             (
                 request.method,
@@ -134,8 +145,7 @@ async def test_mineru_requests_use_only_the_configured_bearer(
 
 
 def test_connecting_mineru_puts_pdf_on_the_accept_list() -> None:
-    """⚠ 界面的 accept 名单由能力面下发。少了 `.pdf` 的表现是「接了 MinerU，
-    选文件时根本选不中 PDF」，而后端日志一切正常。"""
+    """验证接入 MinerU 后能力面声明支持 PDF 上传。"""
     off = capability_of(_settings())
     on = capability_of(
         _wired(),
@@ -148,19 +158,19 @@ def test_connecting_mineru_puts_pdf_on_the_accept_list() -> None:
 
 
 class _Store:
-    """签到这里就说明校验放行了的假对象存储。
-
-    ⚠ 故意抛：这几条用例问的是「后缀校验放不放行」，签凭证那一步不是它们的事。
-    """
+    """模拟用于验证后缀放行的对象存储。"""
 
     async def presign_post(self, key: str, **rest: object) -> object:
+        """在进入凭证签发步骤时抛错以确认校验已放行。
+
+        Args: key, rest。
+        """
         del rest
         raise AssertionError(f"校验已放行，走到签凭证了：{key}")
 
 
 async def test_the_upload_check_refuses_pdf_until_mineru_is_connected() -> None:
-    """⚠ 这一道与上面那一道必须同时变。只改了能力面的话，界面选得中 PDF、
-    传上去被拒——而两边单看都对。"""
+    """验证未接入 MinerU 时上传校验拒绝 PDF 文件。"""
     with pytest.raises(UnsupportedRawItem, match=r"图纸\.pdf"):
         await presign_upload(
             _Store(),  # pyright: ignore[reportArgumentType]
@@ -171,7 +181,7 @@ async def test_the_upload_check_refuses_pdf_until_mineru_is_connected() -> None:
 
 
 async def test_the_upload_check_lets_pdf_through_once_connected() -> None:
-    """放行之后会走到签凭证那一步——假件在那里抛，抛出来就说明校验放行了。"""
+    """验证接入 MinerU 后上传校验允许 PDF 文件通过。"""
     with pytest.raises(AssertionError, match="校验已放行"):
         await presign_upload(
             _Store(),  # pyright: ignore[reportArgumentType]
@@ -183,6 +193,10 @@ async def test_the_upload_check_lets_pdf_through_once_connected() -> None:
 
 @pytest.mark.parametrize("is_enabled", [True, False])
 def test_catalog_overrides_env(is_enabled: bool) -> None:
+    """验证模型目录配置覆盖环境变量中的 MinerU 设置。
+
+    Args: is_enabled。
+    """
     endpoint = "https://mineru.invalid/mineru/deployments/example"
     catalog = ModelCatalog.from_wire(
         {

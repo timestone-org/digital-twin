@@ -1,24 +1,17 @@
-/**
- * @fileoverview 时间带的画幅算料：一条轴上的若干行、每行的占用段与断档、
- * 轴上的时刻标签、图下那几行结论。
- *
- * ⚠ 轴的上下界不走 `svgScale.bounds`：它在全等值时按「自身量级的一半」撑开，
- * 那条规则套到毫秒时间戳上会把一个瞬时点撑成半个纪元。这里按固定量撑。
- * ⚠ 时刻一律**本地时**显示（后端给的是 UTC RFC3339），换算走 `@dt/ui` 那一份，
- * 就地各写一遍必然静默差出一个时区。
- */
+/** @fileoverview 时间带图表的布局几何、刻度标签、断档与汇总说明计算。 */
 import { formatLocalMinute } from '@dt/ui'
 
 import { grouped, percentText } from './numbers'
 import type { Bounds } from './svgScale'
 import { niceTicks, project } from './svgScale'
 
-/** 轴量的是时刻还是行序。取数覆盖按时刻画，交叉验证的折按行区间画。 */
+/** 横轴度量尺度：时刻或行序。 */
 export type TimelineScale = 'time' | 'index'
 
-/** 段的语义：主段 / 第二段（测试集）/ 「之前」（请求区间）/ 打乱重排。 */
+/** 时间段的语义色调。 */
 export type TimelineTone = 'primary' | 'secondary' | 'requested' | 'shuffled'
 
+/** 单个原始时间段定义。 */
 export interface TimelineSegment {
   since: number
   until: number
@@ -26,32 +19,36 @@ export interface TimelineSegment {
   tone: TimelineTone
 }
 
+/** 单行时间带输入数据。 */
 export interface TimelineRow {
   name: string
   segments: readonly TimelineSegment[]
-  /** 段与段之间的空隙画成断档。占用条要，切分与折的两色条不要。 */
+  /** 是否显示段间断档。 */
   showGaps?: boolean
-  /** 检测断档和覆盖率的实际时段；请求区间只决定共用横轴。 */
+  /** 断档与覆盖率统计使用的实际区间。 */
   coverageBounds?: Bounds
 }
 
+/** 时间带几何计算输入。 */
 export interface TimelineInput {
   scale: TimelineScale
   rows: readonly TimelineRow[]
-  /** 请求区间：轴至少要盖住它，实际比它短多少才看得出来。 */
+  /** 请求覆盖范围，用于确定共用横轴下界与上界。 */
   span: { low: number; high: number } | null
 }
 
+/** 单条渲染柱的几何与展示信息。 */
 interface BarView {
   key: string
   left: number
   width: number
-  /** 样式档：四种语义加上算出来的 `gap`。 */
+  /** 柱条语义样式档。 */
   tone: string
   label: string
   title: string
 }
 
+/** 单行时间带的渲染视图数据。 */
 interface RowView {
   key: string
   name: string
@@ -62,61 +59,54 @@ interface RowView {
   gaps: BarView[]
 }
 
-/** 图例一项：语义 + 那一档在这份数据里叫什么。 */
+/** 图例项展示数据。 */
 interface LegendView {
   key: string
   tone: string
   text: string
 }
 
-/** 一根刻度：`at` 是它在画幅上的坐标，不是刻度值本身。 */
+/** 坐标轴刻度展示数据。 */
 interface TickView {
   key: string
   at: number
   text: string
 }
 
+/** 时间带图表完整视图几何。 */
 export interface TimelineView {
   viewBox: string
-  /** 画幅四条边：左（名字列右缘）、右、上、横轴。 */
+  /** 绘图区域四边坐标。 */
   plot: { left: number; right: number; top: number; baseline: number }
   rowHeight: number
   rows: RowView[]
   xTicks: TickView[]
   legend: LegendView[]
-  /** 一行都没有：这一步压根没有时间带可画。 */
+  /** 是否没有可绘制的时间带内容。 */
   isBlank: boolean
   summary: string
   notes: string[]
 }
 
-/** 画幅（SVG 用户坐标）。 */
-const WIDTH = 360
-const PAD_LEFT = 62
-const PAD_RIGHT = 8
-const PAD_TOP = 10
-const ROW_H = 12
-const ROW_GAP = 6
-/** 横轴离最后一行这么远。 */
-const AXIS_GAP = 6
-/** 横轴下面留给刻度文字的高度。 */
-const AXIS_ROOM = 16
-/** 一个瞬时段也要看得见。 */
-const MIN_BAR = 1
-/** 最多画这么多行、每行最多这么多段。 */
-const MAX_ROWS = 24
-const MAX_SEGMENTS = 200
-/** 名字列放得下这么多个字。 */
-const NAME_CHARS = 7
-/** 想要几根刻度。 */
-const TICK_COUNT = 4
-/** 刻度根数上限，防止步长算歪时空转。 */
-const MAX_TICKS = 32
+const WIDTH = 360 // 画幅宽度
+const PAD_LEFT = 62 // 左侧标签列宽度
+const PAD_RIGHT = 8 // 右侧留白
+const PAD_TOP = 10 // 顶部留白
+const ROW_H = 12 // 单行条带高度
+const ROW_GAP = 6 // 行间距
+const AXIS_GAP = 6 // 横轴与末行间距
+const AXIS_ROOM = 16 // 刻度文字预留高度
+const MIN_BAR = 1 // 最小柱条宽度
+const MAX_ROWS = 24 // 最大显示行数
+const MAX_SEGMENTS = 200 // 单行最大显示段数
+const NAME_CHARS = 7 // 行名展示字符上限
+const TICK_COUNT = 4 // 目标刻度数量
+const MAX_TICKS = 32 // 刻度数量上限
 
-const MINUTE = 60_000
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
-/** 时刻轴的步长只从这个梯子上挑，落在整分整时整天上才读得出来。 */
+const MINUTE = 60_000 // 一分钟毫秒数
+const HOUR = 60 * MINUTE // 一小时毫秒数
+const DAY = 24 * HOUR // 一天毫秒数
+// 时刻轴候选步长
 const STEPS: readonly number[] = [
   MINUTE,
   5 * MINUTE,
@@ -135,11 +125,10 @@ const STEPS: readonly number[] = [
   180 * DAY,
   365 * DAY,
 ]
-/** 这一档往上只写到月，再往下依次是日、日+时分、时分。 */
-const MONTH_STEP = 300 * DAY
-const STAMP_STEP = 6 * HOUR
+const MONTH_STEP = 300 * DAY // 按月显示刻度的步长阈值
+const STAMP_STEP = 6 * HOUR // 显示日期与时分的步长阈值
 
-/** 归一化之后的一段：起止已经摆正，`merged` 记着它代表了原来的几段。 */
+/** 归一化后的时间段。 */
 interface Span {
   since: number
   until: number
@@ -148,7 +137,10 @@ interface Span {
   merged: number
 }
 
-/** 起止摆正、非有限值丢掉。⚠ 颠倒的区间不报错，只会画出负宽度的条。 */
+/**
+ * 规范化时间段起止顺序并按起点排序。
+ * @param segments 原始时间段列表
+ */
 function tidy(segments: readonly TimelineSegment[]): Span[] {
   const spans: Span[] = []
   for (const one of segments) {
@@ -164,7 +156,10 @@ function tidy(segments: readonly TimelineSegment[]): Span[] {
   return spans.sort((left, right) => left.since - right.since)
 }
 
-/** 同语义且首尾相接或重叠的两段并成一段，否则断档会算出负数。 */
+/**
+ * 合并同语义且相邻或重叠的时间段。
+ * @param spans 已排序的时间段列表
+ */
 function fused(spans: readonly Span[]): Span[] {
   const kept: Span[] = []
   for (const one of spans) {
@@ -183,9 +178,16 @@ function fused(spans: readonly Span[]): Span[] {
   return kept
 }
 
-/** 超上限时留最长的那些：两端都还在，整段的跨度才不会缩水。 */
+/**
+ * 将时间段数量限制在显示上限内并保留跨度最长的段。
+ * @param spans 已合并的时间段列表
+ */
 function capped(spans: readonly Span[]): Span[] {
   if (spans.length <= MAX_SEGMENTS) return [...spans]
+  /**
+   * 计算单个时间段的跨度长度。
+   * @param one 时间段
+   */
   const lengthOf = (one: Span): number => one.until - one.since
   return [...spans]
     .sort((left, right) => lengthOf(right) - lengthOf(left))
@@ -193,14 +195,26 @@ function capped(spans: readonly Span[]): Span[] {
     .sort((left, right) => left.since - right.since)
 }
 
-/** 不分语义地并一遍，用来算断档与覆盖率。 */
+/**
+ * 忽略语义合并全部时间段以供覆盖与断档统计。
+ * @param spans 时间段列表
+ */
 function merged(spans: readonly Span[]): Span[] {
   return fused(spans.map((one) => ({ ...one, tone: 'primary' as const })))
 }
 
-/** 占用段之外的那些空隙，含首尾两头。 */
+/**
+ * 计算区间内未被覆盖的断档段。
+ * @param spans 时间段列表
+ * @param at 统计区间上下界
+ */
 function gapsOf(spans: readonly Span[], at: Bounds): Span[] {
   const gaps: Span[] = []
+  /**
+   * 构造断档占位段。
+   * @param since 断档起点
+   * @param until 断档终点
+   */
   const blank = (since: number, until: number): Span => ({
     since,
     until,
@@ -218,9 +232,9 @@ function gapsOf(spans: readonly Span[], at: Bounds): Span[] {
 }
 
 /**
- * 轴的上下界；全等值时按固定量撑开。
- *
- * Args: values、scale（时刻按一分钟撑，行序按一行撑）。
+ * 计算坐标轴上下界，单点值按尺度扩展为可见区间。
+ * @param values 参与定界的数值集合
+ * @param scale 横轴度量尺度
  */
 function axisOf(values: readonly number[], scale: TimelineScale): Bounds {
   let low = Number.POSITIVE_INFINITY
@@ -236,7 +250,10 @@ function axisOf(values: readonly number[], scale: TimelineScale): Bounds {
   return { low: low - reach / 2, high: high + reach / 2 }
 }
 
-/** 时刻轴的步长：梯子上挑不到就一路翻倍。 */
+/**
+ * 选择适配当前跨度的时刻刻度步长。
+ * @param span 时间跨度
+ */
 function stepOf(span: number): number {
   for (const step of STEPS) {
     if (span / step <= TICK_COUNT) return step
@@ -246,7 +263,12 @@ function stepOf(span: number): number {
   return step
 }
 
-/** 这一档步长的时刻写到哪一位；跨年时日期档补上年份。 */
+/**
+ * 按步长格式化时刻刻度文本。
+ * @param stamp 时间戳
+ * @param step 当前刻度步长
+ * @param crossesYear 区间是否跨年
+ */
 function textOf(stamp: number, step: number, crossesYear: boolean): string {
   const full = formatLocalMinute(stamp)
   if (step >= MONTH_STEP) return full.slice(0, 7)
@@ -255,12 +277,25 @@ function textOf(stamp: number, step: number, crossesYear: boolean): string {
   return full.slice(11, 16)
 }
 
-/** 时刻刻度落在**本地时**的整点上：按 UTC 切出来的「整天」在东八区差 8 小时。 */
+/**
+ * 生成本地时区时刻刻度列表。
+ * @param at 横轴上下界
+ * @param place 数据值到画幅坐标的投影函数
+ */
 function timeTicks(at: Bounds, place: (value: number) => number): TickView[] {
   const step = stepOf(at.high - at.low)
   const shift = new Date(at.low).getTimezoneOffset() * MINUTE
+  /**
+   * 提取时间戳对应的本地年份文本。
+   * @param stamp 时间戳
+   */
   const year = (stamp: number): string => formatLocalMinute(stamp).slice(0, 4)
   const crossesYear = year(at.low) !== year(at.high)
+  /**
+   * 构造单个刻度视图项。
+   * @param stamp 时间戳
+   * @param index 刻度序号
+   */
   const tick = (stamp: number, index: number): TickView => ({
     key: `${index}:${stamp}`,
     at: place(stamp),
@@ -273,10 +308,14 @@ function timeTicks(at: Bounds, place: (value: number) => number): TickView[] {
     if (stamp > at.high) break
     ticks.push(tick(stamp, index))
   }
-  // ⚠ 界内一根都排不下时给起点本身，不给空数组——空数组会让轴上一个字都没有
   return ticks.length > 0 ? ticks : [tick(at.low, 0)]
 }
 
+/**
+ * 生成行序刻度列表。
+ * @param at 横轴上下界
+ * @param place 数据值到画幅坐标的投影函数
+ */
 function indexTicks(at: Bounds, place: (value: number) => number): TickView[] {
   return niceTicks(at, TICK_COUNT).map((value, index) => ({
     key: `${index}:${value}`,
@@ -285,12 +324,23 @@ function indexTicks(at: Bounds, place: (value: number) => number): TickView[] {
   }))
 }
 
-/** 一个时刻/行序写全了是什么样。 */
+/**
+ * 格式化完整时刻或行序说明文本。
+ * @param value 时间戳或行序值
+ * @param scale 横轴度量尺度
+ */
 function fullText(value: number, scale: TimelineScale): string {
   if (scale === 'index') return `第 ${grouped(Math.round(value))} 行`
   return formatLocalMinute(value)
 }
 
+/**
+ * 将时间段列表转换为柱条渲染视图。
+ * @param spans 时间段列表
+ * @param scale 横轴度量尺度
+ * @param place 数据值到画幅坐标的投影函数
+ * @param as 柱条键前缀与可选色调覆盖
+ */
 function barsOf(
   spans: readonly Span[],
   scale: TimelineScale,
@@ -312,7 +362,11 @@ function barsOf(
   })
 }
 
-/** 这一行覆盖了轴的百分之多少。 */
+/**
+ * 计算时间段在指定区间内的覆盖百分比。
+ * @param spans 时间段列表
+ * @param at 统计区间上下界
+ */
 function coverageOf(spans: readonly Span[], at: Bounds): number {
   const whole = at.high - at.low
   if (!(whole > 0)) return 0
@@ -323,7 +377,13 @@ function coverageOf(spans: readonly Span[], at: Bounds): number {
   return (Math.max(covered, 0) / whole) * 100
 }
 
-/** 图下那几行给所有人看的结论（规格 P6）。 */
+/**
+ * 生成单行覆盖情况与断档数量结论文本。
+ * @param row 原始行定义
+ * @param spans 保留展示的时间段
+ * @param gaps 断档时间段
+ * @param at 统计区间上下界
+ */
 function noteOf(
   row: TimelineRow,
   spans: readonly Span[],
@@ -337,7 +397,10 @@ function noteOf(
   return `${row.name}：覆盖 ${share}，${grouped(gaps.length)} 段断档`
 }
 
-/** 图例只列这份数据里真出现过的那几档。 */
+/**
+ * 提取实际出现的图例项列表。
+ * @param rows 行视图列表
+ */
 function legendOf(rows: readonly RowView[]): LegendView[] {
   const seen = new Map<string, LegendView>()
   for (const row of rows) {
@@ -350,28 +413,43 @@ function legendOf(rows: readonly RowView[]): LegendView[] {
   return [...seen.values()]
 }
 
+/**
+ * 截断过长行名以适配标签列宽度。
+ * @param name 原始行名
+ */
 function shortName(name: string): string {
   return name.length > NAME_CHARS ? `${name.slice(0, NAME_CHARS)}…` : name
 }
 
-/** 每行归一化之后的段：`all` 是并完重叠的段数，`kept` 是真画出来的那些。 */
+/** 单行归一化后的段统计与展示列表。 */
 interface RowSpans {
   all: number
   kept: Span[]
 }
 
+/**
+ * 归一化单行的时间段并应用显示上限。
+ * @param row 原始行定义
+ */
 function spansOf(row: TimelineRow): RowSpans {
   const clean = fused(tidy(row.segments))
   return { all: clean.length, kept: capped(clean) }
 }
 
-/** 所有行共用的那把尺子与写法。 */
+/** 各行共用的横轴比例与投影上下文。 */
 interface Frame {
   scale: TimelineScale
   at: Bounds
   place: (value: number) => number
 }
 
+/**
+ * 构建单行时间带的渲染视图与说明文本。
+ * @param row 原始行定义
+ * @param spans 归一化后的时间段集合
+ * @param index 行序号
+ * @param frame 共用坐标框架
+ */
 function rowViewOf(
   row: TimelineRow,
   spans: RowSpans,
@@ -409,11 +487,8 @@ function rowViewOf(
 }
 
 /**
- * 把一份时间带数据折成画幅上的几何。
- *
- * ⚠ 所有行共用一把横向尺子：分开算的话「测试段是不是真的在训练段之后」
- * 这个问题就问不出来了。
- * Args: input。
+ * 将时间带输入数据转换为共用横轴的完整渲染几何。
+ * @param input 时间带输入数据
  */
 export function timelineGeometry(input: TimelineInput): TimelineView {
   const right = WIDTH - PAD_RIGHT

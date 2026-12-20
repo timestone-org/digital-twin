@@ -33,6 +33,7 @@ from platform_server.apps.modeling.services.preview import summarize
 
 
 def _frame(index: tuple[int, ...] | None, values: tuple[float, ...]) -> Frame:
+    """构造单目标列测试数据帧。Args: index, values。"""
     return Frame(
         columns=(FrameColumn("target", "功率", DTYPE_NUMBER, unit="kW"),),
         rows=tuple((value,) for value in values),
@@ -44,6 +45,7 @@ def _frame(index: tuple[int, ...] | None, values: tuple[float, ...]) -> Frame:
 def _scores(
     test: Frame, predictions: list[float], task: str = TASK_REGRESSION
 ) -> Frame:
+    """基于测试帧与预测值生成打分帧。Args: test, predictions, task。"""
     return scored_frame(
         test,
         "target",
@@ -54,6 +56,7 @@ def _scores(
 
 
 def _regression(scored: Frame) -> MetricsPayload:
+    """运行回归评估并返回指标负载。Args: scored。"""
     result = RegressionMetrics(RegressionMetricsConfig()).run(
         {"scored": scored}
     )["metrics"]
@@ -62,6 +65,7 @@ def _regression(scored: Frame) -> MetricsPayload:
 
 
 def _classification(scored: Frame, positive_label: float) -> MetricsPayload:
+    """运行分类评估并返回指标负载。Args: scored, positive_label。"""
     result = ClassificationMetrics(
         ClassificationMetricsConfig(positive_label=positive_label)
     ).run({"scored": scored})["metrics"]
@@ -70,6 +74,7 @@ def _classification(scored: Frame, positive_label: float) -> MetricsPayload:
 
 
 def test_predictions_and_postprocess_keep_fingerprint_of_same_holdout() -> None:
+    """验证相同留出集经不同预测与后处理后保持一致的样本指纹。"""
     test = _frame((30, 40), (2.0, 4.0))
     old = _regression(_scores(test, [1.0, 5.0]))
     clamp = ClampPrediction(ClampPredictionConfig(upper=4))
@@ -91,6 +96,7 @@ def test_predictions_and_postprocess_keep_fingerprint_of_same_holdout() -> None:
 def test_overlapping_or_uncertain_timestamps_keep_metrics_without_proof(
     index: tuple[int, ...] | None,
 ) -> None:
+    """验证重叠或异常时间戳仍输出指标但不生成样本指纹。Args: index。"""
     payload = _regression(_scores(_frame(index, (2.0, 4.0)), [1.0, 5.0]))
     assert payload.metrics["mae"] == 1.0
     assert "evaluation_sample_key" not in summarize(payload)
@@ -98,6 +104,7 @@ def test_overlapping_or_uncertain_timestamps_keep_metrics_without_proof(
 
 
 def test_dates_target_and_scored_truth_must_match() -> None:
+    """验证样本指纹随日期、目标值或被篡改的真实值列变化。"""
     test = _frame((30, 40), (2.0, 4.0))
     scored = _scores(test, [1.0, 5.0])
     original = _regression(scored).evaluation_sample_key
@@ -116,6 +123,7 @@ def test_dates_target_and_scored_truth_must_match() -> None:
 
 
 def test_classification_positive_label_is_part_of_comparison_proof() -> None:
+    """验证分类正类标签与任务类型均纳入样本指纹。"""
     scored = _scores(
         _frame((30, 40), (0.0, 1.0)), [0.0, 0.0], TASK_CLASSIFICATION
     )
@@ -128,6 +136,7 @@ def test_classification_positive_label_is_part_of_comparison_proof() -> None:
 
 
 def test_same_values_under_different_target_keys_do_not_match() -> None:
+    """验证数值相同但目标列键不同时生成不同的样本指纹。"""
     first = _regression(_scores(_frame((30, 40), (2.0, 4.0)), [2.0, 4.0]))
     other_column = FrameColumn("other", "另一个目标", DTYPE_NUMBER, unit="kW")
     train = replace(_frame((10, 20), (1.0, 2.0)), columns=(other_column,))

@@ -8,6 +8,7 @@ from ai_assistant.apps.chat.services.client_result import ClientToolResult
 
 
 def test_screenshot_is_handed_off_without_entering_tool_text() -> None:
+    """验证截图回执通过独立图片通道传递而不写入工具文本。"""
     image = "data:image/png;base64,fixture"
     result = ClientToolResult(call_id="capture", output=image)
 
@@ -23,6 +24,10 @@ def test_screenshot_is_handed_off_without_entering_tool_text() -> None:
 def test_point_identity_is_not_rewritten_by_display_escaping(
     identity: str,
 ) -> None:
+    """验证点位标识在回执文本中不会被展示转义改写。
+
+    Args: identity。
+    """
     text = ClientToolResult(
         call_id="point", output={"node_key": identity}
     ).as_text()
@@ -31,6 +36,7 @@ def test_point_identity_is_not_rewritten_by_display_escaping(
 
 
 def test_paged_receipt_compacts_repeated_keys_without_losing_ids() -> None:
+    """验证分页回执压缩重复键名同时保留全部条目标识与续页信息。"""
     output = {
         "items": [
             {
@@ -55,6 +61,7 @@ def test_paged_receipt_compacts_repeated_keys_without_losing_ids() -> None:
 
 
 def test_long_items_do_not_displace_pagination_and_warning() -> None:
+    """验证超长条目被截断时仍保留分页与陈旧警告信息。"""
     output = {
         "items": [{"id": "equipment-1", "description": "长" * 30_000}],
         "total": 36,

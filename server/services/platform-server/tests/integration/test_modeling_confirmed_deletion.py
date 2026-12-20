@@ -25,11 +25,12 @@ from platform_server.apps.modeling.services.artifact_store import (
     run_prefix,
 )
 
-DEPLOYMENTS = "/api/v1/platform/modeling-deployments"
-VERSIONS = "/api/v1/platform/modeling-model-versions"
+DEPLOYMENTS = "/api/v1/platform/modeling-deployments"  # 部署接口路径
+VERSIONS = "/api/v1/platform/modeling-model-versions"  # 模型版本接口路径
 
 
 async def _confirm(client: httpx.AsyncClient, path: str) -> httpx.Response:
+    """预览删除影响并提交确认删除。Args: client, path。"""
     preview = data_of(await client.get(f"{path}/deletion-impact"))
     return await client.post(
         f"{path}:delete",
@@ -38,6 +39,7 @@ async def _confirm(client: httpx.AsyncClient, path: str) -> httpx.Response:
 
 
 async def _deploy(client: httpx.AsyncClient, version_id: str) -> dict:
+    """为指定模型版本创建部署。Args: client, version_id。"""
     response = await client.post(
         DEPLOYMENTS,
         json={"code": "energy", "name": "能耗", "model_version_id": version_id},
@@ -49,6 +51,7 @@ async def _deploy(client: httpx.AsyncClient, version_id: str) -> dict:
 async def _switch(
     client: httpx.AsyncClient, path: str, version_id: str, *, revision: int
 ) -> None:
+    """将部署切换至目标模型版本。Args: client, path, version_id, revision。"""
     response = await client.post(
         f"{path}:switch",
         json={"expected_revision": revision, "model_version_id": version_id},
@@ -61,6 +64,10 @@ async def test_confirmed_workflow_deletion_removes_deployment_and_versions(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证确认删除工作流会幂等移除关联部署、版本与产物。
+
+    Args: app_context, db_session, monkeypatch。
+    """
     client = app_context.client
     identity, versions = await seed_versions(client, db_session)
     model = await db_session.get(ModelingModelVersion, uuid.UUID(versions[0]))
@@ -109,12 +116,17 @@ async def _verify_artifact_cleanup(
     version_artifact: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证产物清理在部分失败后可重试并完成删除。
+
+    Args: app_context, run_artifact, version_artifact, monkeypatch。
+    """
     store = app_context.object_store
     assert await store.stat(run_artifact) is not None
     assert await store.stat(version_artifact) is not None
     original = store.delete
 
     async def fail_version_artifact(key: str) -> None:
+        """模拟指定版本产物删除失败。Args: key。"""
         if key == version_artifact:
             raise ObjectStoreUnavailable("临时不可达")
         await original(key)
@@ -134,6 +146,10 @@ async def _verify_artifact_cleanup(
 async def test_deployment_added_after_preview_requires_new_confirmation(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证预览后新增部署会使旧确认令牌失效。
+
+    Args: app_client, db_session。
+    """
     identity, versions = await seed_versions(app_client, db_session)
     path = f"{PIPELINES}/{identity}"
     preview = data_of(await app_client.get(f"{path}/deletion-impact"))
@@ -153,6 +169,10 @@ async def test_deployment_added_after_preview_requires_new_confirmation(
 async def test_formula_binding_blocks_deletion_until_manual_unbinding(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证公式绑定在人工解绑前阻止删除工作流。
+
+    Args: app_client, db_session。
+    """
     identity, versions = await seed_versions(app_client, db_session)
     binding = ModelingBinding(
         fx_code="ledger_temp",
@@ -185,6 +205,10 @@ async def test_formula_binding_blocks_deletion_until_manual_unbinding(
 async def test_current_version_deletion_is_blocked_by_pending_auto_publication(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证存在待完成自动发布时阻止删除当前版本。
+
+    Args: app_client, db_session。
+    """
     identity, versions = await seed_versions(app_client, db_session)
     deployment = await _deploy(app_client, versions[0])
     db_session.add(
@@ -213,6 +237,10 @@ async def test_current_version_deletion_is_blocked_by_pending_auto_publication(
 async def test_confirmed_child_deletion_takes_down_its_active_deployment(
     app_client: httpx.AsyncClient, db_session: AsyncSession, kind: str
 ) -> None:
+    """验证确认删除运行或版本会下线其生效部署。
+
+    Args: app_client, db_session, kind。
+    """
     identity, versions = await seed_versions(app_client, db_session)
     model = await db_session.get(ModelingModelVersion, uuid.UUID(versions[0]))
     assert model is not None
@@ -237,6 +265,10 @@ async def test_confirmed_child_deletion_takes_down_its_active_deployment(
 async def test_removing_history_keeps_deployment_serving_new_version(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证删除历史版本不影响部署继续服务当前版本。
+
+    Args: app_client, db_session。
+    """
     _, versions = await seed_versions(app_client, db_session)
     deployment = await _deploy(app_client, versions[0])
     path = f"{DEPLOYMENTS}/{deployment['id']}"
@@ -262,6 +294,10 @@ async def test_removing_history_keeps_deployment_serving_new_version(
 async def test_cascade_includes_rule_versions_but_requires_publish_permission(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
+    """验证级联删除覆盖规则版本且要求发布权限。
+
+    Args: app_client, db_session, sign。
+    """
     identity, _ = await seed_versions(app_client, db_session)
     versions = await seed_rule_versions(db_session, identity)
     await _deploy(app_client, versions[0])

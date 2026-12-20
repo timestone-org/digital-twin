@@ -17,6 +17,7 @@ import {
   readDocument,
 } from './pipelineTransferFile'
 
+/** 管理工作流导入弹窗的表单状态、校验与请求控制。 */
 function useImportForm() {
   const isOpen = ref(false)
   const isReading = ref(false)
@@ -66,8 +67,14 @@ function useImportForm() {
   }
 }
 
+/** 工作流导入表单状态对象类型。 */
 type ImportForm = ReturnType<typeof useImportForm>
 
+/**
+ * 为当前导入请求载荷获取或复用幂等键。
+ * @param form 导入表单状态对象
+ * @param input 待提交的导入请求体
+ */
 function submissionKey(
   form: ImportForm,
   input: ModelingPipelineImportInput,
@@ -79,6 +86,10 @@ function submissionKey(
   return form.attempt.value.key
 }
 
+/**
+ * 关闭工作流导入弹窗并重置临时状态。
+ * @param form 导入表单状态对象
+ */
 function closeImport(form: ImportForm): void {
   if (form.isSaving.value) return
   form.reading.cancel()
@@ -89,6 +100,11 @@ function closeImport(form: ImportForm): void {
   form.fileName.value = ''
 }
 
+/**
+ * 读取所选工作流 JSON 文件并发起导入预检。
+ * @param form 导入表单状态对象
+ * @param files 用户选择的文件列表
+ */
 async function selectImport(form: ImportForm, files: File[]): Promise<void> {
   const file = files[0]
   if (!file || form.isSaving.value) return
@@ -119,6 +135,11 @@ async function selectImport(form: ImportForm, files: File[]): Promise<void> {
   )
 }
 
+/**
+ * 提交已通过预检的工作流导入请求。
+ * @param form 导入表单状态对象
+ * @param onImported 导入成功后的回调
+ */
 async function submitImport(
   form: ImportForm,
   onImported: (id: string) => void,
@@ -153,6 +174,10 @@ async function submitImport(
   )
 }
 
+/**
+ * 提供工作流 JSON 文件预检导入与导出下载能力。
+ * @param onImported 导入成功后的回调
+ */
 export function usePipelineTransfer(onImported: (id: string) => void) {
   const form = useImportForm()
   onBeforeUnmount(form.reading.cancel)

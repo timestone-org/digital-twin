@@ -1,5 +1,5 @@
 /**
- * @fileoverview @dt/runtime 中危缺陷验证：nodes 响应式更新与 hostClickable 键盘边界。
+ * @fileoverview 联动运行时节点显隐响应式更新与可点击宿主键盘事件隔离测试。
  */
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
@@ -12,7 +12,9 @@ import {
   createInteractionRuntime,
 } from '../src/interactionRuntime'
 
+/** 验证联动运行时节点初始显隐更新的响应式行为。 */
 describe('interactionRuntime nodes 响应式', () => {
+  /** 验证重新初始化节点显隐后可见性计算属性自动更新。 */
   it('init 更新节点初始显隐后 computed(isVisible) 自动重算', () => {
     const runtime = createInteractionRuntime()
     const visible = computed(() => runtime.isVisible('panel-a'))
@@ -28,9 +30,12 @@ describe('interactionRuntime nodes 响应式', () => {
   })
 })
 
+/** 验证可点击宿主的键盘事件与内部子控件的隔离行为。 */
 describe('ModuleRenderer hostClickable 键盘事件隔离', () => {
+  /** 验证子控件上的 Enter 与 Space 按键不触发宿主点击联动。 */
   it('子控件上的 Enter / Space 不被宿主拦截也不误触发宿主 click 联动', async () => {
     const ChildButton = defineComponent({
+      /** 渲染用于验证按键隔离的内部按钮控件。 */
       setup() {
         return () =>
           h('button', { class: 'inner-control', type: 'button' }, '动作')
@@ -61,6 +66,10 @@ describe('ModuleRenderer hostClickable 键盘事件隔离', () => {
 
     const wrapper = mount(
       {
+        /**
+         * 向插槽子树提供联动运行时上下文。
+         * @param _props 组件属性
+         */
         setup(_props: Record<string, never>, { slots }: SetupContext) {
           provide(INTERACTION_KEY, runtime)
           return () => slots.default?.()

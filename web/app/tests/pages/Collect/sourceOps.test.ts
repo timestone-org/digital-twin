@@ -5,6 +5,7 @@ import * as collectApi from '@/api/collect'
 import { BizError } from '@/api/client'
 import { useSourceOps } from '@/pages/Collect/scripts/useSourceOps'
 
+// 测试用 HTTP 数据源创建输入
 const INPUT: CollectSourceCreateInput = {
   name: 'HTTP 能源接口',
   code: 'energy_http',
@@ -14,6 +15,7 @@ const INPUT: CollectSourceCreateInput = {
   poll_interval_ms: 1000,
   is_enabled: true,
 }
+/** 构造测试用 HTTP 数据源对象。 */
 function source(): CollectSource {
   return {
     id: 's1',
@@ -42,8 +44,11 @@ function source(): CollectSource {
     updated_at: '2026-10-07T00:00:00Z',
   }
 }
+/** 创建可手动解决或拒绝的延迟 Promise 辅助对象。 */
 function deferred<Value>() {
+  /** 默认占位完成回调。 */
   let resolve: (value: Value) => void = () => undefined
+  /** 默认占位失败回调。 */
   let reject: (error: Error) => void = () => undefined
   const promise = new Promise<Value>((done, fail) => {
     resolve = done
@@ -53,6 +58,7 @@ function deferred<Value>() {
 }
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证启用加密源缺少客户端证书时引导创建证书且不自动重试。 */
 it('启用加密源缺少证书时打开客户端证书，不自动重试连接', async () => {
   const show = vi.fn()
   const update = vi
@@ -71,7 +77,9 @@ it('启用加密源缺少证书时打开客户端证书，不自动重试连接'
   expect(show).toHaveBeenCalledTimes(1)
 })
 
+/** 验证数据源表单写请求在途期间的单飞互斥与失败恢复行为。 */
 describe('表单写请求单飞', () => {
+  /** 验证创建提交及后续刷新完成前拒绝并发写入与切换表单对象。 */
   it('提交到列表刷新结束前不能发起另一次写入或切换表单资源', async () => {
     const pending = deferred<CollectSource>()
     const refresh = deferred<void>()
@@ -101,6 +109,7 @@ describe('表单写请求单飞', () => {
     expect(ops.formSaving.value).toBe(false)
   })
 
+  /** 验证编辑提交期间拒绝重复保存与打开新建，完成后恢复可用。 */
   it('编辑请求期间重复保存及新建入口被拒，完成后可开启新表单', async () => {
     const pending = deferred<CollectSource>()
     const update = vi
@@ -122,6 +131,7 @@ describe('表单写请求单飞', () => {
     expect(ops.formOpen.value).toBe(true)
   })
 
+  /** 验证创建失败后释放忙碌状态并保留表单以便再次提交。 */
   it('创建失败释放在途闸并保留表单，下一次显式提交可成功', async () => {
     const create = vi
       .spyOn(collectApi, 'createSource')
@@ -136,6 +146,7 @@ describe('表单写请求单飞', () => {
     expect(create).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证编辑失败后释放忙碌状态并保留原资源和表单。 */
   it('编辑失败释放在途闸并保留原资源和表单', async () => {
     vi.spyOn(collectApi, 'updateSource').mockRejectedValue(
       new Error('保存失败'),

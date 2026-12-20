@@ -1,4 +1,4 @@
-"""报告可消费的纯公式入口：只接受当前指标引用并保持十进制精度。"""
+"""提供报告指标表达式的依赖解析与十进制求值入口。"""
 
 import ast
 from collections.abc import Callable
@@ -36,17 +36,27 @@ _LazyHandler = Callable[[list[ast.expr], _Visit], object]
 
 
 def metric_references(expression: str) -> frozenset[str]:
-    """解析指标引用并拒绝未取数的跨行能力。Args: expression。"""
+    """解析报告表达式引用的指标集合。
+
+    Args: expression。
+    """
     return frozenset(_parse_report_formula(expression).deps.same_row)
 
 
 def evaluate_metrics(expression: str, values: dict[str, object]) -> object:
-    """使用十进制语义求值报告表达式。Args: expression, values。"""
+    """按十进制语义求值报告指标表达式。
+
+    Args: expression, values。
+    """
     parsed = _parse_report_formula(expression)
     return _DecimalEvaluator(parsed, values).run()
 
 
 def _parse_report_formula(expression: str) -> ParsedFormula:
+    """解析报告表达式并校验不包含跨行或外部依赖。
+
+    Args: expression。
+    """
     parsed = parse_formula(expression)
     deps = parsed.deps
     if deps.prev or deps.window or deps.whole or deps.external or deps.model:
@@ -57,6 +67,10 @@ def _parse_report_formula(expression: str) -> ParsedFormula:
 
 
 def _lazy_if(args: list[ast.expr], visit: _Visit) -> object:
+    """按短路语义求值 IF 条件表达式。
+
+    Args: args, visit。
+    """
     flag = truthy(visit(args[0]))
     if flag is None:
         return None
@@ -64,6 +78,10 @@ def _lazy_if(args: list[ast.expr], visit: _Visit) -> object:
 
 
 def _lazy_ifs(args: list[ast.expr], visit: _Visit) -> object:
+    """按短路语义求值多分支 IFS 条件表达式。
+
+    Args: args, visit。
+    """
     for index in range(0, len(args) - 1, 2):
         flag = truthy(visit(args[index]))
         if flag is None:
@@ -74,14 +92,22 @@ def _lazy_ifs(args: list[ast.expr], visit: _Visit) -> object:
 
 
 def _lazy_and(args: list[ast.expr], visit: _Visit) -> object:
+    """按三值短路语义求值逻辑与函数。
+
+    Args: args, visit。
+    """
     return kleene((visit(arg) for arg in args), should_stop_on=False)
 
 
 def _lazy_or(args: list[ast.expr], visit: _Visit) -> object:
+    """按三值短路语义求值逻辑或函数。
+
+    Args: args, visit。
+    """
     return kleene((visit(arg) for arg in args), should_stop_on=True)
 
 
-_LAZY_HANDLERS: dict[str, _LazyHandler] = {
+_LAZY_HANDLERS: dict[str, _LazyHandler] = {  # 惰性求值函数分派表
     "IF": _lazy_if,
     "IFS": _lazy_ifs,
     "AND": _lazy_and,
@@ -95,14 +121,23 @@ class _DecimalEvaluator:
     def __init__(
         self, parsed: ParsedFormula, values: dict[str, object]
     ) -> None:
+        """初始化求值器及其指标取值映射。
+
+        Args: parsed, values。
+        """
         self._parsed = parsed
         self._values = values
         self._context = decimal_context()
 
     def run(self) -> object:
+        """执行表达式求值并返回结果。"""
         return self.visit(self._parsed.tree.body)
 
     def visit(self, node: ast.expr) -> object:
+        """按语法节点类型求值表达式。
+
+        Args: node。
+        """
         if isinstance(node, ast.Constant):
             return finite_decimal_constant(node.value)
         if isinstance(node, ast.Name):
@@ -112,6 +147,10 @@ class _DecimalEvaluator:
         return self._operator(node)
 
     def _call(self, node: ast.Call) -> object:
+        """求值函数调用节点。
+
+        Args: node。
+        """
         name = call_name(node)
         lazy = _LAZY_HANDLERS.get(name)
         if lazy is not None:
@@ -120,6 +159,10 @@ class _DecimalEvaluator:
         return call_scalar(self._context, name, evaluated)
 
     def _operator(self, node: ast.expr) -> object:
+        """求值各类运算符与条件表达式节点。
+
+        Args: node。
+        """
         if isinstance(node, ast.BinOp):
             return self._binop(node)
         if isinstance(node, ast.UnaryOp):
@@ -138,6 +181,10 @@ class _DecimalEvaluator:
         )
 
     def _binop(self, node: ast.BinOp) -> object:
+        """求值二元算术运算节点。
+
+        Args: node。
+        """
         left = to_decimal(self.visit(node.left), where="算术运算")
         right = to_decimal(self.visit(node.right), where="算术运算")
         if left is None or right is None:
@@ -145,6 +192,10 @@ class _DecimalEvaluator:
         return apply_binop(self._context, node.op, left, right)
 
     def _unaryop(self, node: ast.UnaryOp) -> object:
+        """求值一元运算节点。
+
+        Args: node。
+        """
         value = self.visit(node.operand)
         if isinstance(node.op, ast.Not):
             flag = truthy(value)
@@ -155,12 +206,20 @@ class _DecimalEvaluator:
         return clean_zero(-number) if isinstance(node.op, ast.USub) else number
 
     def _ifexp(self, node: ast.IfExp) -> object:
+        """求值三元条件表达式节点。
+
+        Args: node。
+        """
         flag = truthy(self.visit(node.test))
         if flag is None:
             return None
         return self.visit(node.body if flag else node.orelse)
 
     def _compare(self, node: ast.Compare) -> object:
+        """求值链式比较表达式节点。
+
+        Args: node。
+        """
         left = self.visit(node.left)
         for link, right_node in zip(node.ops, node.comparators, strict=True):
             right = self.visit(right_node)
@@ -172,6 +231,10 @@ class _DecimalEvaluator:
 
 
 def _compare_pair(left: object, right: object, link: ast.cmpop) -> object:
+    """比较一对值并返回三值比较结果。
+
+    Args: left, right, link。
+    """
     if left is None or right is None:
         return None
     if isinstance(left, str) and isinstance(right, str):
@@ -186,6 +249,10 @@ def _compare_pair(left: object, right: object, link: ast.cmpop) -> object:
 def _apply_compare[T: (Decimal, str)](
     link: ast.cmpop, left: T, right: T
 ) -> bool:
+    """按比较运算符比较同类型操作数。
+
+    Args: link, left, right。
+    """
     if isinstance(link, ast.Eq):
         return left == right
     if isinstance(link, ast.NotEq):

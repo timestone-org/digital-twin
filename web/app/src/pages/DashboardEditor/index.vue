@@ -1,12 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 大屏编辑器：模块库与图层树（左）/ 画布（中）/ 属性与绑点（右）。
- *
- * ⚠ 整树替换必带 `expected_version`，409 走「重新加载」而不是静默覆盖（ADR-0012）。
- * ⚠ 节点与绑定的 id 由前端**创建时**给一次就不再变，保存前后顺序也不变——
- * 后端按 id 三路比对、按固定序返回，两边任一处重排都会让 diff 失去意义。
- * ⚠ 加载防竞态收在 `useDashboardDoc`：大屏可以被连着切，慢的那次后返回会把
- * 新屏的内容覆盖成旧屏的，且没有任何报错。
+ * @fileoverview 大屏编辑器主页面，编排模块库与图层树、画布以及属性与绑定面板。
  */
 import type { ModuleManifest } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -61,6 +55,10 @@ migrateLegacyEditorLayout({
 })
 
 const manifests = listModules()
+/**
+ * 按模块类型标识获取模块清单定义。
+ * @param moduleType 模块类型标识
+ */
 const getManifest = (moduleType: string): ModuleManifest | undefined =>
   getModule(moduleType)
 
@@ -190,7 +188,7 @@ const editing = useEditorVisibility(
   ops.reload,
 )
 
-/** 工具条上的手动重新加载；换屏那一路由 `useEditorVisibility` 直接加载、不问。 */
+/** 在用户确认后从工具栏触发重新加载当前大屏。 */
 async function reloadFromToolbar(): Promise<void> {
   if (await ops.confirmReload()) editing.reload()
 }
@@ -400,7 +398,6 @@ onUnmounted(file.dispose)
   overflow: hidden;
 }
 
-// 画布自管工作区留白、底色与缩放滚动，不能被通用 pane 的 padding / overflow 覆盖
 .dt-editor__canvas-pane {
   min-height: 0;
   border: 1px solid var(--border-subtle);

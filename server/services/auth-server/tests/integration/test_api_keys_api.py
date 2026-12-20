@@ -1,9 +1,4 @@
-"""API 密钥的集成用例。
-
-⚠ 本文件守的是「常驻凭据」这件事最容易出错的两头：明文只出现一次，
-以及**吊销必须立刻生效**——认证路径上有一层 argon2 结果缓存，
-吊销若不主动清它，一枚已经作废的密钥还能再活一个缓存窗口。
-"""
+"""验证 API 密钥签发、认证、权限边界与即时吊销契约的集成测试。"""
 
 import httpx
 import pytest
@@ -12,13 +7,17 @@ from auth_server.settings import API_PREFIX, INTERNAL_PREFIX
 
 pytestmark = pytest.mark.requires_postgres
 
-KEYS = f"{API_PREFIX}/api-keys"
-VERIFY = f"{INTERNAL_PREFIX}/verify"
-SEED_PASSWORD = "Admin123456"
-VIEWER_PASSWORD = "Viewer123456"
+KEYS = f"{API_PREFIX}/api-keys"  # 密钥管理接口路径
+VERIFY = f"{INTERNAL_PREFIX}/verify"  # 内部边缘校验路径
+SEED_PASSWORD = "Admin123456"  # 种子管理员口令
+VIEWER_PASSWORD = "Viewer123456"  # 测试查看者口令
 
 
 async def admin_headers(client: httpx.AsyncClient) -> dict[str, str]:
+    """登录管理员账号并返回携带访问令牌的请求头。
+
+    Args: client。
+    """
     response = await client.post(
         f"{API_PREFIX}/sessions",
         json={"username": "admin", "password": SEED_PASSWORD},
@@ -28,6 +27,10 @@ async def admin_headers(client: httpx.AsyncClient) -> dict[str, str]:
 
 
 async def admin_user_id(client: httpx.AsyncClient) -> str:
+    """获取种子管理员账号的用户标识。
+
+    Args: client。
+    """
     response = await client.get(
         f"{API_PREFIX}/users/me", headers=await admin_headers(client)
     )
@@ -35,6 +38,10 @@ async def admin_user_id(client: httpx.AsyncClient) -> str:
 
 
 async def role_id(client: httpx.AsyncClient, name: str) -> str:
+    """按角色名称查询并返回对应的角色标识。
+
+    Args: client, name。
+    """
     response = await client.get(
         f"{API_PREFIX}/roles?q={name}", headers=await admin_headers(client)
     )
@@ -46,7 +53,10 @@ async def role_id(client: httpx.AsyncClient, name: str) -> str:
 
 
 async def make_viewer(client: httpx.AsyncClient, username: str) -> str:
-    """建一个 viewer 账号，返回它的 id。"""
+    """创建查看者角色账号并返回其用户标识。
+
+    Args: client, username。
+    """
     created = await client.post(
         f"{API_PREFIX}/users",
         headers=await admin_headers(client),
@@ -64,6 +74,10 @@ async def make_viewer(client: httpx.AsyncClient, username: str) -> str:
 async def issue_key(
     client: httpx.AsyncClient, *, user_id: str, name: str = "第三方系统"
 ) -> dict[str, object]:
+    """为指定用户签发长期 API 密钥并返回响应数据。
+
+    Args: client, user_id, name。
+    """
     response = await client.post(
         KEYS,
         headers=await admin_headers(client),
@@ -76,12 +90,20 @@ async def issue_key(
 
 
 def probe(uri: str, method: str = "GET") -> dict[str, str]:
+    """构造边缘校验请求所需的原始 URI 与方法头。
+
+    Args: uri, method。
+    """
     return {"X-Original-URI": uri, "X-Original-Method": method}
 
 
 async def test_an_issued_key_authenticates_at_the_edge(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证新签发的 API 密钥可通过边缘鉴权并传递所属用户身份。
+
+    Args: app_client。
+    """
     issued = await issue_key(
         app_client, user_id=await admin_user_id(app_client)
     )
@@ -93,7 +115,6 @@ async def test_an_issued_key_authenticates_at_the_edge(
         },
     )
     assert response.status_code == 200
-    # 下游拿到的身份与用账号令牌时完全一样——密钥不是第二套权限体系
     assert response.headers["x-auth-user-id"] == await admin_user_id(app_client)
     assert response.headers["x-auth-permissions"]
 
@@ -101,6 +122,10 @@ async def test_an_issued_key_authenticates_at_the_edge(
 async def test_the_plaintext_is_never_readable_again(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证密钥列表仅暴露前缀而不回传明文密钥。
+
+    Args: app_client。
+    """
     issued = await issue_key(
         app_client, user_id=await admin_user_id(app_client)
     )
@@ -108,7 +133,6 @@ async def test_the_plaintext_is_never_readable_again(
     assert listed.status_code == 200
     body = listed.text
     assert str(issued["secret"]) not in body
-    # 前缀仍在，页面上要靠它指认是哪一枚
     api_key = issued["api_key"]
     assert isinstance(api_key, dict)
     assert str(api_key["prefix"]) in body
@@ -117,6 +141,10 @@ async def test_the_plaintext_is_never_readable_again(
 async def test_revocation_takes_effect_immediately(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证密钥吊销后在后续鉴权请求中立即失效。
+
+    Args: app_client。
+    """
     issued = await issue_key(
         app_client, user_id=await admin_user_id(app_client)
     )
@@ -126,7 +154,6 @@ async def test_revocation_takes_effect_immediately(
         "Authorization": f"Bearer {issued['secret']}",
         **probe(f"{API_PREFIX}/users"),
     }
-    # 先用一次，把 argon2 的校验结果喂进缓存
     assert (await app_client.get(VERIFY, headers=headers)).status_code == 200
 
     revoked = await app_client.post(
@@ -136,7 +163,6 @@ async def test_revocation_takes_effect_immediately(
     assert revoked.status_code == 200
     assert revoked.json()["data"]["is_active"] is False
 
-    # ⚠ 缓存窗口是 60 秒；这里若变绿又变红，说明吊销没清缓存
     after = await app_client.get(VERIFY, headers=headers)
     assert after.status_code == 401
 
@@ -144,6 +170,10 @@ async def test_revocation_takes_effect_immediately(
 async def test_revoking_twice_is_harmless(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证重复吊销同一密钥具有幂等性且保留首次吊销时间。
+
+    Args: app_client。
+    """
     issued = await issue_key(
         app_client, user_id=await admin_user_id(app_client)
     )
@@ -163,6 +193,10 @@ async def test_revoking_twice_is_harmless(
 async def test_a_wrong_secret_under_a_real_prefix_is_rejected(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证使用真实前缀但秘密部分不匹配的密钥被拒绝。
+
+    Args: app_client。
+    """
     issued = await issue_key(
         app_client, user_id=await admin_user_id(app_client)
     )
@@ -182,6 +216,10 @@ async def test_a_wrong_secret_under_a_real_prefix_is_rejected(
 async def test_a_malformed_key_is_rejected_like_any_other_bad_credential(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证格式非法的密钥被边缘鉴权拒绝。
+
+    Args: app_client。
+    """
     response = await app_client.get(
         VERIFY,
         headers={
@@ -195,6 +233,10 @@ async def test_a_malformed_key_is_rejected_like_any_other_bad_credential(
 async def test_issuing_for_an_account_that_does_not_exist_is_404(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证为不存在的账号签发密钥返回 404。
+
+    Args: app_client。
+    """
     response = await app_client.post(
         KEYS,
         headers=await admin_headers(app_client),
@@ -210,6 +252,10 @@ async def test_issuing_for_an_account_that_does_not_exist_is_404(
 async def test_revoking_a_key_that_does_not_exist_is_404(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证吊销不存在的密钥返回 404。
+
+    Args: app_client。
+    """
     response = await app_client.post(
         f"{KEYS}/3fa85f64-5717-4562-b3fc-2c963f66afa6:revoke",
         headers=await admin_headers(app_client),
@@ -220,8 +266,10 @@ async def test_revoking_a_key_that_does_not_exist_is_404(
 async def test_a_key_cannot_reach_the_account_management_face(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 闸 1 会放行（账号有 user:view），闸 2 必须自己挡住——否则一枚被盗的密钥
-    # 可以给自己再签一枚，吊销永远追不上签发
+    """验证 API 密钥无法直接访问账号管理接口。
+
+    Args: app_client。
+    """
     issued = await issue_key(
         app_client, user_id=await admin_user_id(app_client)
     )
@@ -235,6 +283,10 @@ async def test_a_key_cannot_reach_the_account_management_face(
 async def test_a_key_for_a_disabled_account_stops_working(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证所属账号停用后对应密钥立即无法通过鉴权。
+
+    Args: app_client。
+    """
     viewer_id = await make_viewer(app_client, "svc-disabled")
     issued = await issue_key(app_client, user_id=viewer_id)
     headers = {
@@ -254,7 +306,10 @@ async def test_a_key_for_a_disabled_account_stops_working(
 async def test_viewer_forecasts_shutdown_loss_but_cannot_publish(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """已播种的规则允许查看者试算，发布点位仍需管理权限。Args: app_client。"""
+    """验证查看者可执行停机损失试算但无权发布模型点位。
+
+    Args: app_client。
+    """
     viewer = await make_viewer(app_client, "hvac-viewer")
     key = await issue_key(app_client, user_id=viewer)
     credentials = {"Authorization": f"Bearer {key['secret']}"}
@@ -276,6 +331,10 @@ async def test_viewer_forecasts_shutdown_loss_but_cannot_publish(
 async def test_the_key_only_carries_its_owners_permissions(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证密钥仅继承其所属账号的权限范围。
+
+    Args: app_client。
+    """
     viewer_id = await make_viewer(app_client, "svc-scoped")
     issued = await issue_key(app_client, user_id=viewer_id)
     headers = {"Authorization": f"Bearer {issued['secret']}"}
@@ -292,7 +351,10 @@ async def test_the_key_only_carries_its_owners_permissions(
 async def test_issuing_for_a_higher_privileged_account_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # viewer 拿不到 user:manage，这里换一条更贴近的路：用 viewer 的令牌去签发
+    """验证无管理权限的查看者令牌无法签发 API 密钥。
+
+    Args: app_client。
+    """
     viewer_id = await make_viewer(app_client, "svc-climber")
     token = (
         await app_client.post(
@@ -315,6 +377,10 @@ async def test_issuing_for_a_higher_privileged_account_is_refused(
 async def test_listing_hides_revoked_keys_unless_asked(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证密钥列表默认隐藏已吊销项并在显式请求时包含。
+
+    Args: app_client。
+    """
     user_id = await admin_user_id(app_client)
     issued = await issue_key(app_client, user_id=user_id, name="待吊销")
     api_key = issued["api_key"]
@@ -337,7 +403,10 @@ async def test_listing_hides_revoked_keys_unless_asked(
 async def test_an_expiry_must_be_stated_explicitly(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 漏填 expires_in_days 不能默默变成「永不过期」
+    """验证签发密钥时缺少有效期字段会被参数校验拒绝。
+
+    Args: app_client。
+    """
     response = await app_client.post(
         KEYS,
         headers=await admin_headers(app_client),

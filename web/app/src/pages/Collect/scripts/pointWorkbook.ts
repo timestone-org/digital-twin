@@ -1,9 +1,4 @@
-/**
- * @fileoverview 点位 Excel（.xlsx）模板生成、现有点位导出与工作簿解析。
- *
- * ⚠ `exceljs` 必须保持动态 import：保证不进入首屏产物（由 `check_bundle_budget.py` 守住）。
- * ⚠ 读入用户上传的 `.xlsx` 前先走 `checkXlsxArchive` 拦截 ZIP 炸弹与加密/损坏包。
- */
+/** @fileoverview 点位 Excel 工作簿的模板生成、现有点位导出与上传解析。 */
 import type { CollectPoint, CollectProtocol } from '@dt/contracts'
 import type ExcelJS from 'exceljs'
 
@@ -11,17 +6,19 @@ import { checkXlsxArchive } from '@/utils/checkXlsxArchive'
 import { downloadBytes } from '@/utils/downloadJson'
 import { CSV_COLUMNS, parsePointMatrix, type ParseResult } from './pointCsv'
 
-export const POINT_SHEET_NAME = '点位清单'
-const GUIDE_SHEET_NAME = '填写说明'
-const MAX_WORKBOOK_ROWS = 5001
-const MAX_WORKSHEETS = 10
-const VALIDATION_ROW_END = 501
+export const POINT_SHEET_NAME = '点位清单' // 点位清单工作表名
+const GUIDE_SHEET_NAME = '填写说明' // 填写说明工作表名
+const MAX_WORKBOOK_ROWS = 5001 // 单次导入允许的最大工作表行数
+const MAX_WORKSHEETS = 10 // 工作簿允许的最大工作表数量
+const VALIDATION_ROW_END = 501 // 下拉校验覆盖的默认结束行号
 
+// 点位清单各列宽度
 const COLUMN_WIDTHS = [24, 22, 30, 30, 14, 12, 16, 14, 10, 16, 14] as const
-const TEXT_COLUMN_INDICES = [1, 2, 3, 4, 6] as const
-const DATA_TYPE_COLUMN_INDEX = 5
-const ARCHIVE_COLUMN_INDEX = 9
+const TEXT_COLUMN_INDICES = [1, 2, 3, 4, 6] as const // 需设为文本格式的列序号
+const DATA_TYPE_COLUMN_INDEX = 5 // 数据类型列序号
+const ARCHIVE_COLUMN_INDEX = 9 // 归档开关列序号
 
+// 各协议导出模板文件名前缀
 const PROTOCOL_FILE_PREFIX: Record<CollectProtocol, string> = {
   opcua: 'OPCUA-',
   modbus_tcp: 'Modbus-',
@@ -29,6 +26,7 @@ const PROTOCOL_FILE_PREFIX: Record<CollectProtocol, string> = {
   s7: '西门子S7-',
 }
 
+// 各协议的寻址填写说明
 const PROTOCOL_ADDRESS_GUIDE: Record<
   CollectProtocol,
   readonly [string, string][]
@@ -71,6 +69,7 @@ const PROTOCOL_ADDRESS_GUIDE: Record<
   ],
 }
 
+// 各协议的模板示例行
 const WORKBOOK_SAMPLES: Readonly<
   Record<CollectProtocol, readonly (readonly string[])[]>
 > = {
@@ -292,13 +291,23 @@ const WORKBOOK_SAMPLES: Readonly<
   ],
 }
 
-/** 生成与协议匹配的模板示例行，便于工程师直接照格式扩写。 */
+/**
+ * 获取与指定协议匹配的模板示例行。
+ * @param protocol 采集协议类型
+ */
 export function workbookSampleRows(
   protocol?: CollectProtocol,
 ): readonly (readonly string[])[] {
   return WORKBOOK_SAMPLES[protocol ?? 'opcua']
 }
 
+/**
+ * 在工作簿中创建带统一样式表头的工作表。
+ * @param book 目标工作簿
+ * @param name 工作表名称
+ * @param headers 表头列名列表
+ * @param widths 各列宽度列表
+ */
 function createStyledSheet(
   book: ExcelJS.Workbook,
   name: string,
@@ -331,6 +340,11 @@ function createStyledSheet(
   return sheet
 }
 
+/**
+ * 为点位清单工作表应用筛选、样式与下拉校验规则。
+ * @param sheet 点位清单工作表
+ * @param validationUntil 下拉校验覆盖的结束行号
+ */
 function applyPointSheetFormatting(
   sheet: ExcelJS.Worksheet,
   validationUntil: number,
@@ -382,6 +396,11 @@ function applyPointSheetFormatting(
   }
 }
 
+/**
+ * 向工作簿添加与协议对应的填写说明工作表。
+ * @param book 目标工作簿
+ * @param protocol 采集协议类型
+ */
 function addGuideSheet(
   book: ExcelJS.Workbook,
   protocol?: CollectProtocol,
@@ -444,6 +463,11 @@ function addGuideSheet(
   })
 }
 
+/**
+ * 根据给定数据行生成点位 Excel 工作簿字节数据。
+ * @param rows 待写入的点位行数据
+ * @param protocol 采集协议类型
+ */
 async function writePointWorkbook(
   rows: readonly (readonly string[])[],
   protocol?: CollectProtocol,
@@ -465,14 +489,21 @@ async function writePointWorkbook(
   return new Uint8Array(await book.xlsx.writeBuffer())
 }
 
-/** 构建协议定制的 Excel 批量导入模板（含下拉校验与填写说明工作表）。 */
+/**
+ * 生成指定协议的点位导入 Excel 模板数据。
+ * @param protocol 采集协议类型
+ */
 export function buildPointTemplateWorkbook(
   protocol?: CollectProtocol,
 ): Promise<Uint8Array<ArrayBuffer>> {
   return writePointWorkbook(workbookSampleRows(protocol), protocol)
 }
 
-/** 将现有点位导出为可直接修改并重新导入的 Excel 工作簿。 */
+/**
+ * 将现有点位列表构建为可重新导入的 Excel 工作簿数据。
+ * @param points 现有点位列表
+ * @param protocol 采集协议类型
+ */
 export function buildPointsExportWorkbook(
   points: readonly CollectPoint[],
   protocol?: CollectProtocol,
@@ -495,7 +526,10 @@ export function buildPointsExportWorkbook(
   return writePointWorkbook(rows, protocol)
 }
 
-/** 下载协议定制 Excel 模板文件（`.xlsx`）。 */
+/**
+ * 触发下载指定协议的点位导入 Excel 模板。
+ * @param protocol 采集协议类型
+ */
 export async function downloadPointTemplateXlsx(
   protocol?: CollectProtocol,
 ): Promise<void> {
@@ -509,7 +543,12 @@ export async function downloadPointTemplateXlsx(
   )
 }
 
-/** 下载当前数据源全部点位的 Excel 工作簿（`.xlsx`）。 */
+/**
+ * 触发下载当前数据源点位清单 Excel 文件。
+ * @param points 待导出的点位列表
+ * @param sourceCode 数据源编码
+ * @param protocol 采集协议类型
+ */
 export async function downloadPointsExportXlsx(
   points: readonly CollectPoint[],
   sourceCode: string,
@@ -524,6 +563,10 @@ export async function downloadPointsExportXlsx(
   )
 }
 
+/**
+ * 提取对象类型单元格的文本内容。
+ * @param value 对象型单元格值
+ */
 function readObjectCellText(
   value: Exclude<
     ExcelJS.CellValue,
@@ -543,6 +586,10 @@ function readObjectCellText(
   return ''
 }
 
+/**
+ * 将任意单元格值转换为文本字符串。
+ * @param value 单元格原始值
+ */
 function readCellText(value: ExcelJS.CellValue): string {
   if (value === null || value === undefined) return ''
   if (typeof value === 'string') return value
@@ -553,6 +600,10 @@ function readCellText(value: ExcelJS.CellValue): string {
   return ''
 }
 
+/**
+ * 提取工作表的表头与非空数据行。
+ * @param sheet 目标工作表
+ */
 function extractSheetRows(sheet: ExcelJS.Worksheet): {
   headerCells: string[]
   bodyRows: { line: number; cells: string[] }[]
@@ -577,8 +628,8 @@ function extractSheetRows(sheet: ExcelJS.Worksheet): {
 }
 
 /**
- * 解析上传的 Excel（`.xlsx`）点位表，复用与 CSV 相同的字段校验口径。
- * @param buffer `.xlsx` 文件字节
+ * 解析上传的 Excel 点位表字节内容并执行字段校验。
+ * @param buffer 上传文件的二进制内容
  */
 export async function parsePointWorkbookBuffer(
   buffer: ArrayBuffer,
@@ -624,7 +675,10 @@ export async function parsePointWorkbookBuffer(
   return parsePointMatrix(headerCells, bodyRows)
 }
 
-/** 解析用户选择的 `.xlsx` 文件。 */
+/**
+ * 解析用户选择的 Excel 点位文件。
+ * @param file 上传的 Excel 文件
+ */
 export async function parsePointWorkbook(file: File): Promise<ParseResult> {
   return parsePointWorkbookBuffer(await file.arrayBuffer())
 }

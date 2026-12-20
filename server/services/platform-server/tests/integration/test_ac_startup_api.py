@@ -1,8 +1,4 @@
-"""开机事件面的读写口径，打真实 Postgres。
-
-⚠ 两条最容易写错：没算过的房间是**合法的空状态**而不是 404；`:rebuild` 只入队，
-请求路径里一条事件都不许产生。
-"""
+"""验证开机事件查询接口的空状态、分页、排序与过滤契约。"""
 
 import uuid
 from collections.abc import Callable
@@ -32,14 +28,12 @@ from platform_server.apps.hvac.startups import (
     OUTCOME_USABLE,
 )
 
-PREFIX = "/api/v1/platform"
-BASE = datetime(2026, 3, 1, tzinfo=UTC)
-MISSING_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-READINGS = {"K11": {"workshop_temp_avg": 26.5}}
+PREFIX = "/api/v1/platform"  # 平台接口前缀
+BASE = datetime(2026, 3, 1, tzinfo=UTC)  # 测试基准时刻
+MISSING_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"  # 不存在的资源标识
+READINGS = {"K11": {"workshop_temp_avg": 26.5}}  # 默认起始帧读数
 
-# conftest 的 `sign` fixture 形状。⚠ 不从 tests.conftest 导入：`tests` 这个包名
-# 在 workspace 里被每个服务各占一份，跨服务解析到谁全看 sys.path 顺序。
-SignHeaders = Callable[..., dict[str, str]]
+SignHeaders = Callable[..., dict[str, str]]  # 测试鉴权头构造签名
 
 
 def at(minute: int) -> datetime:
@@ -147,7 +141,10 @@ async def seeded_room(session: AsyncSession, label: str) -> uuid.UUID:
 async def test_a_room_that_was_never_extracted_returns_an_empty_page(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """⚠ 还没算过是合法的空状态，不是 404——页面该说「还没算过」。"""
+    """验证从未抽取过的房间返回合法空分页。
+
+    Args: app_client, db_session。
+    """
     room_id = await make_room(db_session, "空房")
     response = await app_client.get(
         f"{PREFIX}/rooms/{room_id}/startup-episodes"
@@ -162,7 +159,10 @@ async def test_a_room_that_was_never_extracted_returns_an_empty_page(
 async def test_a_missing_room_is_a_not_found(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """房间不存在才是 404。"""
+    """验证查询不存在房间时返回 404 与对应错误码。
+
+    Args: app_client。
+    """
     response = await app_client.get(
         f"{PREFIX}/rooms/{MISSING_ID}/startup-episodes"
     )
@@ -173,7 +173,10 @@ async def test_a_missing_room_is_a_not_found(
 async def test_episodes_come_back_newest_first(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """事件列表最新的在前，人最先要看的是刚发生的那次。"""
+    """验证事件列表按起始时刻倒序返回并携带关键字段。
+
+    Args: app_client, db_session。
+    """
     room_id = await seeded_room(db_session, "列表")
     response = await app_client.get(
         f"{PREFIX}/rooms/{room_id}/startup-episodes"
@@ -191,7 +194,10 @@ async def test_episodes_come_back_newest_first(
 async def test_episodes_page_through_a_cursor(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """时序集合只许游标翻页，游标从上一页响应里原样带回。"""
+    """验证事件列表支持基于游标的连续翻页。
+
+    Args: app_client, db_session。
+    """
     room_id = await seeded_room(db_session, "翻页")
     first = await app_client.get(
         f"{PREFIX}/rooms/{room_id}/startup-episodes", params={"limit": 2}
@@ -214,7 +220,10 @@ async def test_episodes_page_through_a_cursor(
 async def test_a_broken_cursor_is_rejected_not_a_crash(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """⚠ 游标是客户端能随手改的入参，解析失败必须是 400 而不是 500。"""
+    """验证非法游标参数返回 400。
+
+    Args: app_client, db_session。
+    """
     room_id = await seeded_room(db_session, "坏游标")
     response = await app_client.get(
         f"{PREFIX}/rooms/{room_id}/startup-episodes",
@@ -226,7 +235,10 @@ async def test_a_broken_cursor_is_rejected_not_a_crash(
 async def test_episodes_filter_by_outcome(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """按结果过滤，页面据此只看可用样本。"""
+    """验证事件列表支持按结果类型过滤。
+
+    Args: app_client, db_session。
+    """
     room_id = await seeded_room(db_session, "结果过滤")
     response = await app_client.get(
         f"{PREFIX}/rooms/{room_id}/startup-episodes",
@@ -241,6 +253,10 @@ async def test_episodes_filter_by_outcome(
 async def test_an_unassessed_filter_is_accepted_before_extraction_writes_it(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证无未评估事件时按未评估过滤返回空列表。
+
+    Args: app_client, db_session。
+    """
     room_id = await seeded_room(db_session, "未评估读取")
     response = await app_client.get(
         f"{PREFIX}/rooms/{room_id}/startup-episodes",
@@ -253,6 +269,10 @@ async def test_an_unassessed_filter_is_accepted_before_extraction_writes_it(
 async def test_reader_returns_a_stored_unassessed_episode(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证列表与过滤接口均正确返回已存储的未评估事件。
+
+    Args: app_client, db_session。
+    """
     room_id = await make_room(db_session, "未评估兼容")
     batch = await make_batch(db_session, room_id)
     await make_episode(
@@ -289,7 +309,10 @@ async def test_reader_returns_a_stored_unassessed_episode(
 async def test_episodes_filter_by_running_set_ignoring_order(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """⚠ 组合按 serial 升序归一：写成「K12,K11」也要能对上库里那份排好序的。"""
+    """验证按运行组合过滤时忽略输入顺序。
+
+    Args: app_client, db_session。
+    """
     room_id = await seeded_room(db_session, "组合过滤")
     response = await app_client.get(
         f"{PREFIX}/rooms/{room_id}/startup-episodes",
@@ -314,7 +337,10 @@ async def test_a_bad_filter_is_rejected(
     params: dict[str, str],
     reason: str,
 ) -> None:
-    """过滤取值不合法直接拒绝，不静默返回空列表。"""
+    """验证非法过滤参数返回 400。
+
+    Args: app_client, db_session, params, reason。
+    """
     room_id = await seeded_room(db_session, f"坏过滤{reason}")
     response = await app_client.get(
         f"{PREFIX}/rooms/{room_id}/startup-episodes", params=params

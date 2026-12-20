@@ -1,22 +1,9 @@
-/**
- * @fileoverview 画布上一批卡片的几何：对齐、等距分布、栅格吸附、与对齐参考线。
- *
- * 全是纯函数——进来一批矩形，出去一张「谁挪到哪」的表。不碰响应式，也不认识
- * 图与算子，于是每一条都能单独测。
- */
+/** @fileoverview 画布卡片的对齐、等距分布、栅格吸附与参考线几何计算。 */
 import type { CanvasPoint } from './useCanvasViewport'
 
-/** 栅格吸附的步长（画布像素）。 */
-export const GRID_STEP = 8
+export const GRID_STEP = 8 // 栅格吸附步长（画布像素）
 
-/**
- * 吸附到别的卡片边线的容差，单位是**屏幕像素**。
- *
- * ⚠ 用之前必须除以当前缩放换成画布像素：直接当画布像素用的话，缩到 25% 时它只
- * 相当于 1.5 个屏幕像素——吸附等于没了；放到 250% 时又变成 15 个，卡片还离得老远
- * 就被吸走。这条本仓的另一块画布已经踩过。
- */
-export const SNAP_TOLERANCE = 6
+export const SNAP_TOLERANCE = 6 // 卡片边线吸附容差（屏幕像素）
 
 /** 一张卡片的外接矩形。 */
 export interface NodeRect extends CanvasPoint {
@@ -25,7 +12,7 @@ export interface NodeRect extends CanvasPoint {
   height: number
 }
 
-/** 六种对齐。 */
+// 支持的对齐方式列表
 export const ALIGN_KINDS = [
   'left',
   'center-x',
@@ -35,15 +22,19 @@ export const ALIGN_KINDS = [
   'bottom',
 ] as const
 
+/** 对齐方式类型。 */
 export type AlignKind = (typeof ALIGN_KINDS)[number]
 
-/** 一条对齐参考线。`at` 是画布坐标上的位置。 */
+/** 对齐参考线的轴向与画布坐标。 */
 export interface GuideLine {
   axis: 'x' | 'y'
   at: number
 }
 
-/** 一批矩形的外接盒。空清单时给一个零盒。 */
+/**
+ * 计算矩形集合的外接边界。
+ * @param rects 矩形列表
+ */
 function boundsOf(rects: readonly NodeRect[]): {
   left: number
   top: number
@@ -58,7 +49,12 @@ function boundsOf(rects: readonly NodeRect[]): {
   }
 }
 
-/** 某一种对齐下，一张卡片该挪到的左上角。 */
+/**
+ * 计算单个矩形在指定对齐方式下的目标左上角坐标。
+ * @param rect 待对齐矩形
+ * @param kind 对齐方式
+ * @param box 整体外接边界
+ */
 function alignedPoint(
   rect: NodeRect,
   kind: AlignKind,
@@ -77,10 +73,9 @@ function alignedPoint(
 }
 
 /**
- * 把一批卡片对齐。少于两张时什么都不做——一张卡片没有「对齐」可言。
- *
- * @param rects 参与对齐的卡片
- * @param kind 对到哪一边
+ * 按指定方式对齐一组卡片，返回各卡片的目标坐标。
+ * @param rects 参与对齐的卡片矩形列表
+ * @param kind 对齐方式
  */
 export function alignTo(
   rects: readonly NodeRect[],
@@ -94,10 +89,9 @@ export function alignTo(
 }
 
 /**
- * 让一批卡片在某个轴上等距：两头不动，中间的匀开。
- *
- * ⚠ 匀的是**间隙**不是中心距：按中心距匀的话，宽窄不一的卡片之间会看着疏密
- * 不均，而用户按下这颗按钮想要的正是「看着一样宽」。
+ * 让一组卡片在指定轴向上等间隙分布，返回各卡片的目标坐标。
+ * @param rects 参与分布的卡片矩形列表
+ * @param axis 分布轴向
  */
 export function distributeAlong(
   rects: readonly NodeRect[],
@@ -105,8 +99,16 @@ export function distributeAlong(
 ): Map<string, CanvasPoint> {
   const moves = new Map<string, CanvasPoint>()
   if (rects.length < 3) return moves
+  /**
+   * 获取矩形在当前轴向的尺寸。
+   * @param rect 目标矩形
+   */
   const sized = (rect: NodeRect): number =>
     axis === 'x' ? rect.width : rect.height
+  /**
+   * 获取矩形在当前轴向的起始坐标。
+   * @param rect 目标矩形
+   */
   const placed = (rect: NodeRect): number =>
     axis === 'x' ? rect.left : rect.top
   const ordered = [...rects].sort((left, right) => placed(left) - placed(right))
@@ -127,7 +129,11 @@ export function distributeAlong(
   return moves
 }
 
-/** 吸到栅格上。 */
+/**
+ * 将坐标吸附到最近的栅格点。
+ * @param at 原始画布坐标
+ * @param step 栅格步长
+ */
 export function snapToGrid(at: CanvasPoint, step = GRID_STEP): CanvasPoint {
   return {
     left: Math.round(at.left / step) * step,
@@ -135,14 +141,24 @@ export function snapToGrid(at: CanvasPoint, step = GRID_STEP): CanvasPoint {
   }
 }
 
-/** 一个轴上，卡片自己的三条候选线（前缘 / 中线 / 后缘）。 */
+/**
+ * 返回矩形在指定轴向上的三条对齐线坐标。
+ * @param rect 目标矩形
+ * @param axis 轴向
+ */
 function edgesOf(rect: NodeRect, axis: 'x' | 'y'): [number, number, number] {
   const start = axis === 'x' ? rect.left : rect.top
   const size = axis === 'x' ? rect.width : rect.height
   return [start, start + size / 2, start + size]
 }
 
-/** 一个轴上离得最近的那条吸附线：给出该轴要挪多少，以及贴上的那条线。 */
+/**
+ * 查找指定轴向上容差范围内最近的吸附偏移与参考线。
+ * @param moving 移动中的矩形
+ * @param others 其他参照矩形
+ * @param axis 轴向
+ * @param tolerance 画布坐标吸附容差
+ */
 function nearestOn(
   moving: NodeRect,
   others: readonly NodeRect[],
@@ -164,11 +180,10 @@ function nearestOn(
 }
 
 /**
- * 拖动中的吸附：算出该额外挪多少，以及要画哪几条参考线。
- *
- * @param moving 拖动中那张卡片当前的矩形
- * @param others 画布上其余卡片
- * @param zoom 当前缩放——容差是屏幕像素，要靠它换算成画布像素
+ * 计算拖动卡片时的吸附偏移与对齐参考线。
+ * @param moving 拖动中的卡片矩形
+ * @param others 画布上其余卡片矩形
+ * @param zoom 当前缩放比例
  */
 export function snapAgainst(
   moving: NodeRect,

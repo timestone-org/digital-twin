@@ -1,4 +1,4 @@
-"""报告闸一权限，下载优先于 GET 读面。"""
+"""定义报告服务接口的路由鉴权规则。"""
 
 from auth_server.apps.auth.catalog.permissions import (
     REPORT_MANAGE,
@@ -8,8 +8,8 @@ from auth_server.apps.auth.catalog.permissions import (
 )
 from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 
-_PREFIX = "/api/v1/platform"
-REPORT_RULES = (
+_PREFIX = "/api/v1/platform"  # 平台服务路由前缀
+REPORT_RULES = (  # 报告业务路由规则
     RouteRuleSpec(
         f"{_PREFIX}/report-*",
         "*",

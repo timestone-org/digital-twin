@@ -15,8 +15,10 @@ import { gunzipSync } from 'node:zlib'
 import { build } from 'vite'
 import { expect, it } from 'vitest'
 
+// Vite 构建配置文件路径
 const CONFIG = fileURLToPath(new URL('../../vite.config.ts', import.meta.url))
 
+/** 验证构建会为 TTF 字体生成可逐字还原的 gzip 副本并保留已压缩格式原件。 */
 it('构建带散列的 TTF 及其 gzip，保留原件，让已压缩格式直接发布', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'dt-font-build-')))
   const original = Buffer.from('normal font . '.repeat(360))

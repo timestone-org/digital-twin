@@ -1,9 +1,4 @@
-"""台账删表的数据探测与按时间窗分批清行契约。
-
-⚠ `dataset_records` 是按 7 天切块、30 天压缩的超表且无外键级联：删表必须避免
-全表 `COUNT(*)` 和无 `ts` 界限的整表 `DELETE`，按 7 天双边界分批清行，并仅在
-PostgreSQL 会话内放宽 `SET LOCAL statement_timeout`。
-"""
+"""验证台账删表的数据探测、分批清行与语句超时设置契约。"""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -43,7 +38,7 @@ from platform_server.apps.dataset.models import (
 from platform_server.apps.dataset.services import table_service
 from platform_server.settings import DB_SCHEMA
 
-BASE_TS = datetime(2026, 1, 1, 0, 0, tzinfo=UTC)
+BASE_TS = datetime(2026, 1, 1, 0, 0, tzinfo=UTC)  # 示例基准时刻
 
 
 def _sqlite_metadata() -> MetaData:
@@ -83,6 +78,11 @@ async def sqlite_engine() -> AsyncIterator[tuple[AsyncEngine, list[str]]]:
         _context: Any,
         _is_executemany: bool,
     ) -> None:
+        """收集执行的 SQL 语句文本。
+
+        Args:
+            _conn, _cursor, statement, _parameters, _context, _is_executemany。
+        """
         statements.append(statement)
 
     event.listen(engine.sync_engine, "before_cursor_execute", record_sql)
@@ -116,6 +116,7 @@ async def _seed_records(
 async def test_has_rows_probes_with_limit_one_without_counting(
     sqlite_engine: tuple[AsyncEngine, list[str]],
 ) -> None:
+    """验证存在性探测使用限制单行查询而非计数。Args: sqlite_engine。"""
     engine, statements = sqlite_engine
     target_id = uuid.uuid4()
     other_id = uuid.uuid4()
@@ -136,6 +137,7 @@ async def test_has_rows_probes_with_limit_one_without_counting(
 async def test_delete_by_table_slices_history_into_bounded_seven_day_windows(
     sqlite_engine: tuple[AsyncEngine, list[str]],
 ) -> None:
+    """验证按表删行切分为带上下界的时间窗口。Args: sqlite_engine。"""
     engine, statements = sqlite_engine
     target_id = uuid.uuid4()
     other_id = uuid.uuid4()
@@ -160,7 +162,6 @@ async def test_delete_by_table_slices_history_into_bounded_seven_day_windows(
     deletes = [
         sql for sql in statements if sql.lstrip().upper().startswith("DELETE")
     ]
-    # 5 行覆盖 4 个 7 天窗口（20 年跨度按真实最老行跳跃，不发上千条空删）
     assert len(deletes) == 4
     for sql in deletes:
         assert "ts >=" in sql
@@ -171,6 +172,7 @@ async def test_delete_by_table_slices_history_into_bounded_seven_day_windows(
 async def test_delete_by_table_handles_max_calendar_boundary_rows(
     sqlite_engine: tuple[AsyncEngine, list[str]],
 ) -> None:
+    """验证删行正确处理接近最大日期边界的记录。Args: sqlite_engine。"""
     engine, _statements = sqlite_engine
     target_id = uuid.uuid4()
     near_max = datetime(9999, 12, 28, 0, 0, tzinfo=UTC)
@@ -187,20 +189,26 @@ async def test_delete_by_table_handles_max_calendar_boundary_rows(
 async def test_delete_by_table_sets_local_statement_timeout_on_postgresql(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证 PostgreSQL 按表删行前设置本地语句超时。Args: monkeypatch。"""
     executed: list[str] = []
     timestamps = iter([BASE_TS, None])
 
     class FakeResult:
+        """模拟单值标量与影响行数的查询结果替身。"""
+
         def __init__(
             self, scalar_value: datetime | None, rowcount: int = 0
         ) -> None:
+            """初始化标量返回值与受影响行数。Args: scalar_value, rowcount。"""
             self._scalar = scalar_value
             self.rowcount = rowcount
 
         def scalars(self) -> "FakeResult":
+            """返回自身作为标量结果集合。"""
             return self
 
         def first(self) -> datetime | None:
+            """返回首行标量值。"""
             return self._scalar
 
     pg_engine = create_async_engine(
@@ -212,6 +220,10 @@ async def test_delete_by_table_sets_local_statement_timeout_on_postgresql(
             async def fake_execute(
                 statement: Any, *_args: Any, **_kwargs: Any
             ) -> Any:
+                """记录语句并按操作类型返回模拟结果。
+
+                Args: statement, _args, _kwargs。
+                """
                 sql = str(statement)
                 executed.append(sql)
                 if sql.lstrip().upper().startswith("SELECT"):
@@ -267,6 +279,7 @@ def _wire_delete_table_mocks(
 async def test_guarded_delete_table_uses_has_rows_instead_of_count(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证非强制删表使用存在性探测并校验外部引用。Args: monkeypatch。"""
     table, fail_count, delete_records, delete_table_row = (
         _wire_delete_table_mocks(monkeypatch)
     )
@@ -331,6 +344,7 @@ async def test_guarded_delete_table_uses_has_rows_instead_of_count(
 async def test_forced_delete_table_deletes_records_without_probing_or_counting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证强制删表直接清行且不执行探测或计数。Args: monkeypatch。"""
     table, fail_count, delete_records, delete_table_row = (
         _wire_delete_table_mocks(monkeypatch)
     )

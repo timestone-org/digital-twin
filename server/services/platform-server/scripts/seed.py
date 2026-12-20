@@ -1,4 +1,4 @@
-"""在迁移之后补种内置素材和库公式，见 docker/README.md。"""
+"""在迁移之后补种内置素材、预设公式与内置特效插件，见 docker/README.md。"""
 
 import asyncio
 from pathlib import Path

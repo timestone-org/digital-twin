@@ -1,8 +1,4 @@
-"""按编码精确找点位时要翻页：模糊匹配排在前面的多于一页，精确那条在后面。
-
-守的是「库里明明有，却说没有」：`q` 是名字/编码的子串匹配，短编码（如 `5`）
-能匹配上几百条，第一页里没有它不等于库里没有。
-"""
+"""验证按编码精确查找点位时的分页查询、上限停止与异常页拦截契约。"""
 
 import httpx
 import pytest
@@ -10,15 +6,17 @@ import pytest
 from ai_assistant.upstream import PlatformClient, PlatformUnavailable
 from ai_assistant.upstream.platform import MAX_FIND_PAGES
 
-SIZE = 3
+SIZE = 3  # 每页测试点位数量
 
 
 def _client(
     pages: dict[int, list[str]], total: int
 ) -> tuple[PlatformClient, list[int]]:
+    """构造返回预设分页数据的测试客户端。Args: pages, total。"""
     asked: list[int] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        """按请求页码返回模拟分页响应。Args: request。"""
         page = int(request.url.params["page"])
         asked.append(page)
         items = [{"code": code} for code in pages.get(page, [])]
@@ -45,6 +43,7 @@ def _client(
 
 
 async def test_the_exact_code_on_page_two_is_found() -> None:
+    """验证位于第二页的精确匹配点位可被查找到。"""
     client, asked = _client({1: ["15", "25", "35"], 2: ["5"]}, total=4)
     got = await client.find_point({}, source_id="s", code="5")
     assert got == {"code": "5"}
@@ -52,12 +51,14 @@ async def test_the_exact_code_on_page_two_is_found() -> None:
 
 
 async def test_paging_stops_at_the_last_page() -> None:
+    """验证未命中目标时分页查询在最后一页正常停止。"""
     client, asked = _client({1: ["15", "25", "35"], 2: ["45"]}, total=4)
     assert await client.find_point({}, source_id="s", code="5") is None
     assert asked == [1, 2]
 
 
 async def test_paging_stops_at_the_cap() -> None:
+    """验证分页查询到达最大页数上限时停止并抛出异常。"""
     pages = {
         page: [f"{page}-{n}" for n in ("15", "25", "35")]
         for page in range(1, 50)
@@ -74,7 +75,10 @@ async def test_paging_stops_at_the_cap() -> None:
 async def test_inconsistent_page_cannot_complete_an_exact_search(
     defect: str,
 ) -> None:
+    """验证分页响应不一致时精确查找会拒绝并抛出异常。Args: defect。"""
+
     def respond(request: httpx.Request) -> httpx.Response:
+        """按缺陷类型构造不一致的分页响应。Args: request。"""
         page = int(request.url.params["page"])
         items = ["first", "second", "third"] if page == 1 else ["last"]
         if defect == "repeated_code" and page > 1:

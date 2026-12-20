@@ -1,4 +1,4 @@
-"""分钟窗口的截止、覆盖、趋势与同站气象去重。"""
+"""验证分钟窗口汇总的截止、覆盖、趋势与气象去重契约。"""
 
 import math
 from datetime import UTC, datetime, timedelta
@@ -7,10 +7,11 @@ from decimal import Decimal
 from platform_server.apps.hvac.services.ac_source_reader import SourceRow
 from platform_server.apps.hvac.services.ac_startup_windows import summarize
 
-AT = datetime(2026, 1, 1, tzinfo=UTC)
+AT = datetime(2026, 1, 1, tzinfo=UTC)  # 基准采样时刻
 
 
 def sample(age: float, temperature: float, outdoor: float = 0) -> SourceRow:
+    """构造指定距今分钟数的采样行。Args: age, temperature, outdoor。"""
     return SourceRow(
         AT - timedelta(minutes=age),
         {"workshop_temp_avg": temperature, "outdoor_temp": outdoor},
@@ -18,6 +19,7 @@ def sample(age: float, temperature: float, outdoor: float = 0) -> SourceRow:
 
 
 def test_windows_use_only_complete_room_minutes_and_latest_bucket_row() -> None:
+    """验证窗口仅汇总完整分钟并取同分钟最新记录。"""
     first = [sample(30, 16), sample(5, 17), sample(1, 18), sample(0.5, 21)]
     second = [sample(31, 15), sample(5, 19), sample(0.5, 23), sample(0, 90)]
     got = summarize(AT, [first, second])
@@ -33,7 +35,7 @@ def test_windows_use_only_complete_room_minutes_and_latest_bucket_row() -> None:
 
 
 def test_windows_accept_decimal_values_and_ignore_booleans() -> None:
-    """窗口特征对 DECIMAL 正常求值，并忽略被 pymssql 映射为 bool 的列。"""
+    """验证窗口特征接受十进制数值并忽略布尔值。"""
     decimal_rows = [
         SourceRow(
             AT - timedelta(minutes=2),

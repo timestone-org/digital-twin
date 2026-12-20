@@ -1,3 +1,4 @@
+/** @fileoverview `@dt/ui` 包的公共出口，集中导出组件、组合式函数、浮层工具与通用类型。 */
 export {
   provideOverlayTheme,
   provideOverlayChrome,

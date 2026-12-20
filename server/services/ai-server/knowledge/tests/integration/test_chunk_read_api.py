@@ -15,6 +15,7 @@ async def test_chunk_windows_preserve_text_and_reject_a_different_base(
     db_stack: DbStack,
     sign: HeaderFactory,
 ) -> None:
+    """验证文本块分段续读完整性及跨库鉴权与参数校验。Args: db_stack, sign。"""
     base_id = uuid.UUID(await _base(db_stack.client))
     document_id = uuid.UUID(await _uploaded(db_stack.client, str(base_id)))
     chunk_id = uuid.uuid4()

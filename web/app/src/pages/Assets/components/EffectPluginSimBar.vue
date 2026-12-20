@@ -16,10 +16,20 @@ const emit = defineEmits<{
   applyPreset: [preset: EffectPluginPreset]
 }>()
 
+/**
+ * 更新指定模拟参数的当前值。
+ * @param key 参数键名
+ * @param val 新的参数数值
+ */
 function setVar(key: string, val: number): void {
   emit('update:modelValue', { ...props.modelValue, [key]: val })
 }
 
+/**
+ * 计算数值滑块的最小、最大值与步长。
+ * @param variable 变量定义
+ * @param current 当前数值
+ */
 function sliderRange(
   variable: ModelEffectVariable,
   current: number,
@@ -32,6 +42,10 @@ function sliderRange(
   return { min, max: safeMax, step }
 }
 
+/**
+ * 将枚举变量选项转换为下拉框选项。
+ * @param variable 变量定义
+ */
 function enumOptions(
   variable: ModelEffectVariable,
 ): { value: string; label: string }[] {
@@ -41,6 +55,11 @@ function enumOptions(
   }))
 }
 
+/**
+ * 处理枚举选项变更并写入对应数值。
+ * @param key 变量键名
+ * @param raw 选中的字符串值
+ */
 function onEnumSelect(key: string, raw: string): void {
   const num = Number(raw)
   setVar(key, Number.isFinite(num) ? num : 0)

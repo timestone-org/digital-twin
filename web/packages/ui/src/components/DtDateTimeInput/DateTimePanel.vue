@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtDateTimeInput 的日历面板：月格 + 时分。
- *
- * 进出都是**本地时**的 `YYYY-MM-DDTHH:mm`，UTC 换算留在外层组件一处做——
- * 面板自己再换一次的话，两处口径迟早会分叉，而症状是整批查询差一个时区。
- */
+/** @fileoverview 日期时间选择器的日历与时分面板组件。 */
 import { computed, ref } from 'vue'
 import type { DtSize } from '@dt/contracts'
 import DtSelect from '../DtSelect/DtSelect.vue'
@@ -23,11 +18,11 @@ import {
   splitLocalMinute,
 } from '../../shared/calendar'
 
-const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
+const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'] // 星期表头标签
 
 const props = withDefaults(
   defineProps<{
-    /** 当前取值，本地时的 `YYYY-MM-DDTHH:mm`；空串表示还没选。 */
+    /** 当前本地日期时间取值；空串表示未选择。 */
     value: string
     min: string
     max: string
@@ -36,16 +31,18 @@ const props = withDefaults(
   { size: 'sm' },
 )
 
-// pick = 选定日子、可以收起；change = 只改了时分，面板留着接着选
 const emit = defineEmits<{ pick: [local: string]; change: [local: string] }>()
 
-// 翻月只改「正在看哪一月」，不动取值；没翻过就跟着取值走，取值也没有才落在当月
 const thisMonth = currentCursor()
 const browsing = ref<MonthCursor | null>(null)
 const cursor = computed(
   () => browsing.value ?? cursorOf(props.value) ?? thisMonth,
 )
 
+/**
+ * 切换当前浏览的月份。
+ * @param delta 相对当前月份的偏移量
+ */
 function goMonth(delta: number): void {
   browsing.value = shiftMonth(cursor.value, delta)
 }
@@ -56,7 +53,7 @@ const minute = computed(() => parts.value?.minute ?? 0)
 const title = computed(() => `${cursor.value.year} 年 ${cursor.value.month} 月`)
 const cells = computed(() => monthCells(cursor.value))
 
-/** 选中的那一天要高亮，但只在它就在当前翻到的这个月时。 */
+/** 计算当前浏览月份内需高亮的已选日期。 */
 const activeDay = computed(() => {
   const found = parts.value
   if (found === null) return 0
@@ -65,6 +62,13 @@ const activeDay = computed(() => {
   return sameMonth ? found.day : 0
 })
 
+/**
+ * 组装并限制在允许范围内的本地日期时间值。
+ * @param targetCursor 目标年月
+ * @param day 日期
+ * @param nextHour 小时
+ * @param nextMinute 分钟
+ */
 function localAt(
   targetCursor: MonthCursor,
   day: number,
@@ -80,11 +84,19 @@ function localAt(
   return clampLocal(local, props.min, props.max)
 }
 
+/**
+ * 选中指定日期并派发确认事件。
+ * @param day 选中的日期
+ */
 function pickDay(day: number): void {
   emit('pick', localAt(cursor.value, day, hour.value, minute.value))
 }
 
-/** 还没选过日子时，改时分就落在当前翻到这个月的 1 号；已选过则保留原日期。 */
+/**
+ * 更新时分并派发变更事件。
+ * @param nextHour 目标小时
+ * @param nextMinute 目标分钟
+ */
 function pickTime(nextHour: number, nextMinute: number): void {
   const current = parts.value
   const targetCursor =
@@ -94,6 +106,10 @@ function pickTime(nextHour: number, nextMinute: number): void {
   emit('change', localAt(targetCursor, current?.day ?? 1, nextHour, nextMinute))
 }
 
+/**
+ * 生成指定日期按钮的可访问名称。
+ * @param day 日期
+ */
 function labelOf(day: number): string {
   return `${cursor.value.year} 年 ${cursor.value.month} 月 ${day} 日`
 }

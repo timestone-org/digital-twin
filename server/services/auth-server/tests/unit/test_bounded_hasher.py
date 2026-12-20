@@ -1,8 +1,4 @@
-"""argon2 通道：散列不许回到事件循环，并发不许超过配置上限。
-
-⚠ 上限是内存预算：每路约 64MiB，走默认执行器时并发随核数涨，
-配了 cgroup 限额的部署会被 OOMKill。
-"""
+"""验证异步口令散列器的线程隔离、并发上限与队列关闭契约。"""
 
 import asyncio
 import threading
@@ -30,20 +26,20 @@ from lib.ratelimit import FixedWindowLimiter
 from lib.testing import FrozenClock, InMemoryCache
 from lib.utils.timeutils import utcnow
 
-PASSWORD = "correct-horse"
-MAX_CONCURRENCY = 2
-CALLERS = 8
-THREAD_WAIT_S = 5.0
+PASSWORD = "correct-horse"  # 测试用明文口令
+MAX_CONCURRENCY = 2  # 测试并发上限
+CALLERS = 8  # 并发调用方数量
+THREAD_WAIT_S = 5.0  # 线程同步等待超时
 
-# 与种子账号同参，理由见 test_auth_service
-HASHER = PasswordHasher()
-STORED = HASHER.hash(PASSWORD)
+HASHER = PasswordHasher()  # 共享口令散列器
+STORED = HASHER.hash(PASSWORD)  # 预计算的测试散列值
 
 
 class SpyHasher(PasswordHasher):
-    """照常算真散列，同时记下所在线程和同时在算的路数。"""
+    """记录执行线程与并发峰值的测试散列器。"""
 
     def __init__(self) -> None:
+        """初始化记录器状态。"""
         super().__init__()
         self._lock = threading.Lock()
         self._active = 0
@@ -51,16 +47,22 @@ class SpyHasher(PasswordHasher):
         self.threads: set[int] = set()
 
     def _enter(self) -> None:
+        """记录进入散列执行时的线程与活跃并发数。"""
         with self._lock:
             self._active += 1
             self.peak = max(self.peak, self._active)
             self.threads.add(threading.get_ident())
 
     def _leave(self) -> None:
+        """递减当前活跃并发计数。"""
         with self._lock:
             self._active -= 1
 
     def hash(self, raw: str) -> str:
+        """计算口令散列并采集并发统计。
+
+        Args: raw。
+        """
         self._enter()
         try:
             return super().hash(raw)
@@ -68,6 +70,10 @@ class SpyHasher(PasswordHasher):
             self._leave()
 
     def verify(self, raw: str, hashed: str) -> bool:
+        """校验口令散列并采集并发统计。
+
+        Args: raw, hashed。
+        """
         self._enter()
         try:
             return super().verify(raw, hashed)
@@ -76,30 +82,47 @@ class SpyHasher(PasswordHasher):
 
 
 class HeldHasher(PasswordHasher):
-    """校验卡在闸上，好让用例摆出「池已占满」的现场。"""
+    """可阻塞校验进度的测试散列器。"""
 
     def __init__(self) -> None:
+        """初始化同步事件。"""
         super().__init__()
         self.started = threading.Event()
         self.released = threading.Event()
 
     def verify(self, raw: str, hashed: str) -> bool:
+        """在收到放行信号前暂停校验执行。
+
+        Args: raw, hashed。
+        """
         self.started.set()
         self.released.wait(THREAD_WAIT_S)
         return super().verify(raw, hashed)
 
 
 def bounded(spy: PasswordHasher, limit: int = MAX_CONCURRENCY) -> BoundedHasher:
+    """构造测试用有界异步散列器。
+
+    Args: spy, limit。
+    """
     return BoundedHasher(spy, max_concurrency=limit, name="test")
 
 
 def assert_off_loop_and_bounded(spy: SpyHasher) -> None:
+    """断言散列未在调用线程执行且未超过并发上限。
+
+    Args: spy。
+    """
     assert spy.threads
     assert threading.get_ident() not in spy.threads
     assert spy.peak <= MAX_CONCURRENCY
 
 
 def build_auth(spy: SpyHasher) -> AuthService:
+    """构造绑定测试散列器的认证服务。
+
+    Args: spy。
+    """
     limiter = FixedWindowLimiter(
         cache=cast("Cache", InMemoryCache()),
         namespace="login",
@@ -120,6 +143,10 @@ def build_auth(spy: SpyHasher) -> AuthService:
 
 
 def build_api_keys(spy: SpyHasher) -> ApiKeyService:
+    """构造绑定测试散列器的 API 密钥服务。
+
+    Args: spy。
+    """
     return ApiKeyService(
         hasher=bounded(spy),
         cache=cast("CacheLike", InMemoryCache()),
@@ -130,6 +157,7 @@ def build_api_keys(spy: SpyHasher) -> ApiKeyService:
 
 
 async def test_round_trip_keeps_the_sync_hasher_semantics() -> None:
+    """验证异步散列器与同步散列器语义一致。"""
     hasher = bounded(HASHER)
     stored = await hasher.hash(PASSWORD)
     assert await hasher.verify(PASSWORD, stored)
@@ -138,6 +166,7 @@ async def test_round_trip_keeps_the_sync_hasher_semantics() -> None:
 
 
 async def test_hashing_runs_off_the_loop_within_the_limit() -> None:
+    """验证并发散列在独立线程且受并发上限约束。"""
     spy = SpyHasher()
     hasher = bounded(spy)
     await asyncio.gather(*(hasher.hash(PASSWORD) for _ in range(CALLERS)))
@@ -154,11 +183,21 @@ async def test_hashing_runs_off_the_loop_within_the_limit() -> None:
 async def test_concurrent_logins_share_the_bounded_lane(
     monkeypatch: pytest.MonkeyPatch, account: User | None
 ) -> None:
+    """验证并发登录共享有界散列通道。
+
+    Args: monkeypatch, account。
+    """
+
     async def find_user(_session: AsyncSession, _login: str) -> User | None:
+        """返回预置测试账号。
+
+        Args: _session, _login。
+        """
         return account
 
     @asynccontextmanager
     async def sessions() -> AsyncIterator[AsyncSession]:
+        """提供空异步会话上下文。"""
         yield cast("AsyncSession", None)
 
     monkeypatch.setattr(user_crud, "get_by_login", find_user)
@@ -180,6 +219,7 @@ async def test_concurrent_logins_share_the_bounded_lane(
 
 
 async def test_api_key_checks_share_the_bounded_lane() -> None:
+    """验证并发 API 密钥校验共享有界散列通道。"""
     spy = SpyHasher()
     service = build_api_keys(spy)
     rows = [
@@ -197,6 +237,7 @@ async def test_api_key_checks_share_the_bounded_lane() -> None:
 
 
 async def test_close_cancels_the_queue_but_not_the_running_hash() -> None:
+    """验证关闭散列器只取消排队任务而不中断执行中任务。"""
     held = HeldHasher()
     hasher = bounded(held, limit=1)
     running = asyncio.ensure_future(hasher.verify(PASSWORD, STORED))
@@ -211,6 +252,7 @@ async def test_close_cancels_the_queue_but_not_the_running_hash() -> None:
 
 
 def test_default_lanes_stay_within_the_memory_budget() -> None:
+    """验证默认并发通道总和处于内存预算范围内。"""
     fields = Settings.model_fields
     password = fields["argon2_password_max_concurrency"].default
     api_key = fields["argon2_api_key_max_concurrency"].default
@@ -218,6 +260,7 @@ def test_default_lanes_stay_within_the_memory_budget() -> None:
 
 
 def test_api_keys_get_their_own_lane() -> None:
+    """验证 API 密钥服务使用独立于口令的散列通道。"""
     settings = Settings(
         jwt_secret="j" * 32,
         edge_signing_secret="s" * 32,

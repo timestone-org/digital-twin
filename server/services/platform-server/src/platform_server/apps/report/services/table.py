@@ -1,4 +1,4 @@
-"""台账表格归并、排序、截断与汇总。"""
+"""提供报告台账表格节点的归并、排序、截断与汇总能力。"""
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -12,7 +12,7 @@ from platform_server.apps.report.services.aggregation import (
 )
 from platform_server.apps.report.services.source import SourceData
 
-_AUTO_FORMATS = {
+_AUTO_FORMATS = {  # 各时间粒度的默认时间格式
     "none": "%Y-%m-%d %H:%M",
     "hour": "%Y-%m-%d %H:00",
     "day": "%Y-%m-%d",
@@ -23,7 +23,10 @@ _AUTO_FORMATS = {
 def build_table(
     found: SourceData, spec: DataNodeSpec, timezone: str
 ) -> NodeValue:
-    """构造报告里的表格，汇总只算可见行。Args: found, spec, timezone。"""
+    """根据取数结果与节点配置构造报告表格节点值。
+
+    Args: found, spec, timezone。
+    """
     columns = {column.key: column.name for column in found.columns}
     kinds = {column.key: column.data_type for column in found.columns}
     if not spec.keys or set(spec.keys) - columns.keys():
@@ -74,6 +77,7 @@ def build_table(
 def _values(
     found: SourceData, spec: DataNodeSpec, timezone: str
 ) -> list[tuple[datetime, list[object]]]:
+    """提取并按需聚合表格的数据行序列。Args: found, spec, timezone。"""
     if spec.bucket == "none":
         zone = ZoneInfo(timezone)
         return [
@@ -102,6 +106,7 @@ def _summary(
     spec: DataNodeSpec,
     kinds: dict[str, str],
 ) -> list[str]:
+    """计算可见数据行的汇总行单元格文本。Args: values, mode, spec, kinds。"""
     labels = {
         "avg": "均值",
         "sum": "合计",
@@ -133,18 +138,21 @@ def _summary(
 def _aggregate_column(
     values: list[object], kind: str, mode: Aggregation
 ) -> object:
+    """按字段类型与汇总方式计算单列聚合值。Args: values, kind, mode。"""
     if kind != "number" and mode not in ("count", "first", "last"):
         return None
     return aggregate(values, mode)
 
 
 def _display_kind(kind: str, spec: DataNodeSpec) -> str:
+    """确定表格单元格格式化时使用的展示数据类型。Args: kind, spec。"""
     return "number" if spec.bucket != "none" and spec.agg == "count" else kind
 
 
 def _groups(
     found: SourceData, spec: DataNodeSpec, timezone: str
 ) -> dict[datetime, dict[str, list[object]]]:
+    """按本地时间桶对数据行进行分组。Args: found, spec, timezone。"""
     grouped: dict[datetime, dict[str, list[object]]] = {}
     for row in found.rows:
         stamp = bucket_start(row.ts.astimezone(ZoneInfo(timezone)), spec.bucket)
@@ -156,7 +164,7 @@ def _groups(
 
 
 def bucket_start(stamp: datetime, bucket: str) -> datetime:
-    """本地时刻所在桶的起点。Args: stamp, bucket。"""
+    """计算本地时刻所属时间桶的起始时刻。Args: stamp, bucket。"""
     if bucket == "none":
         return stamp
     stamp = stamp.replace(minute=0, second=0, microsecond=0)
@@ -167,6 +175,7 @@ def bucket_start(stamp: datetime, bucket: str) -> datetime:
 
 
 def _time_label(stamp: datetime, spec: DataNodeSpec) -> str:
+    """按节点配置格式化时间列文本。Args: stamp, spec。"""
     formats = {
         "datetime": "%Y-%m-%d %H:%M",
         "date": "%Y-%m-%d",

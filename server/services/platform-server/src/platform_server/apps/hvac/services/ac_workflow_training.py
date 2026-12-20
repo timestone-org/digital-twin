@@ -1,4 +1,4 @@
-"""房间训练任务使用所选工作流的冻结运行，并按运行身份取回训练产物。"""
+"""工作流训练任务调度与训练产物应用服务。"""
 
 import asyncio
 import uuid
@@ -32,6 +32,8 @@ from platform_server.apps.modeling.services.run_service import RunContext
 
 @dataclass(frozen=True)
 class WorkflowTrainer:
+    """触发、跟踪并应用空调工作流训练任务的执行器。"""
+
     database: Sessions
     stream: StreamLike
     target: StreamGroup
@@ -49,7 +51,7 @@ class WorkflowTrainer:
             await asyncio.sleep(1)
 
     async def train(self, message: TrainMessage, timezone: str) -> None:
-        """等待冻结版本并核对派发身份，再应用手动训练结果。"""
+        """等待训练产物并按派发身份应用结果。Args: message, timezone。"""
         await self.prepare(message)
         async with self.database.session() as session:
             model = await ac_model_crud.lock(session, message.model_id)

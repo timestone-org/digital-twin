@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import ReportEditorToolbar from '@/pages/Reports/Editor/components/ReportEditorToolbar.vue'
 
+// 报告编辑器顶栏工具条的基础测试属性。
 const BASE_PROPS = {
   period: '2026-08',
   granularity: 'month' as const,
@@ -21,7 +22,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证报告编辑器顶栏工具条在不同宽度下的展示与交互行为。 */
 describe('ReportEditorToolbar', () => {
+  /** 验证宽屏下工具条各控件全部直显并正确触发对应事件。 */
   it('宽屏下报告期、试算、保存模板与生成按钮全部直显并正常抛事件', async () => {
     const wrapper = mount(ReportEditorToolbar, {
       attachTo: document.body,
@@ -48,6 +51,7 @@ describe('ReportEditorToolbar', () => {
     wrapper.unmount()
   })
 
+  /** 验证窄屏下保存与生成保持常驻，报告期与试算收纳到更多浮层且仍可操作。 */
   it('窄屏下保存与生成常驻，报告期步进与试算收进更多浮层可操作', async () => {
     const wrapper = mount(ReportEditorToolbar, {
       attachTo: document.body,

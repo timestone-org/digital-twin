@@ -1,8 +1,5 @@
 /**
- * @fileoverview 锁住图元一族的归一化口径：kind 认不出与缺 id 一律丢弃而不是降级、
- * 深度到顶截断成空数组、摆位五档与图标四来源各自的退路、以及浅补丁只收显式给出的键。
- * 这几条错了都不会报错——降级出来的空盒会占位、寻址不到的补丁「配了没反应」、
- * 名单外的 sprite 让图标静默消失。
+ * @fileoverview 图元及子属性归一化测试，覆盖图元结构、深度限制、摆位、几何、外观、动效、来源与补丁。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -36,28 +33,34 @@ import {
 } from '../src/normalizePrims'
 import type { Twin2dBoxPrim, Twin2dTxtPrim } from '../src/typesPrim'
 
-const BOX = { id: 'root', kind: 'box' }
+const BOX = { id: 'root', kind: 'box' } // 基础盒图元夹具
 
+/** 验证单图元归一化规则。 */
 describe('normalizePrim', () => {
+  /** 验证非对象输入返回空。 */
   it('不是对象的一条不成图元', () => {
     expect(normalizePrim(null, 0)).toBeNull()
     expect(normalizePrim([1], 0)).toBeNull()
   })
 
+  /** 验证未知或缺失类型时丢弃图元。 */
   it('kind 认不出整条丢弃，不许静默降级成 box', () => {
     expect(normalizePrim({ id: 'a', kind: 'gauge' }, 0)).toBeNull()
     expect(normalizePrim({ id: 'a' }, 0)).toBeNull()
   })
 
+  /** 验证缺失或空白标识时丢弃图元。 */
   it('缺 id 整条丢弃——补 id 会让所有补丁寻址不到它', () => {
     expect(normalizePrim({ kind: 'box' }, 0)).toBeNull()
     expect(normalizePrim({ id: '   ', kind: 'box' }, 0)).toBeNull()
   })
 
+  /** 验证数字标识转为字符串保留。 */
   it('数字 id 走 String() 化', () => {
     expect(normalizePrim({ id: 7, kind: 'box' }, 0)?.id).toBe('7')
   })
 
+  /** 验证公共属性在缺省时补齐默认值。 */
   it('公共十六项在没配任何东西时也各有一个值', () => {
     const prim = normalizePrim(BOX, 0)
     expect(prim).not.toBeNull()
@@ -80,6 +83,7 @@ describe('normalizePrim', () => {
     })
   })
 
+  /** 验证显式配置的公共属性均被完整保留。 */
   it('十六项逐个可配，一个都不许在归一化里丢掉', () => {
     const prim = normalizePrim(
       {
@@ -113,12 +117,14 @@ describe('normalizePrim', () => {
     })
   })
 
+  /** 验证不透明度限制在 0 到 1 之间且非法值回退默认值。 */
   it('opacity 夹到 0..1，非有限数回缺省', () => {
     expect(normalizePrim({ ...BOX, opacity: 4 }, 0)?.opacity).toBe(1)
     expect(normalizePrim({ ...BOX, opacity: -2 }, 0)?.opacity).toBe(0)
     expect(normalizePrim({ ...BOX, opacity: Number.NaN }, 0)?.opacity).toBe(1)
   })
 
+  /** 验证非正或无效缩放值回退为 1。 */
   it('⚠ scale 走尺寸类正数：0 与负数回 1，0 会让整枝塌成一个点且一处不报错', () => {
     expect(normalizePrim({ ...BOX, scale: 0 }, 0)?.scale).toBe(1)
     expect(normalizePrim({ ...BOX, scale: -1.5 }, 0)?.scale).toBe(1)
@@ -127,12 +133,15 @@ describe('normalizePrim', () => {
   })
 })
 
+/** 验证图元列表与递归深度归一化规则。 */
 describe('normalizePrims', () => {
+  /** 验证非数组输入返回空数组。 */
   it('非数组收成空数组', () => {
     expect(normalizePrims(undefined, 0)).toEqual([])
     expect(normalizePrims({ id: 'a' }, 0)).toEqual([])
   })
 
+  /** 验证同层重复标识仅保留首次出现的图元。 */
   it('同层重复 id 只留第一条', () => {
     const prims = normalizePrims(
       [
@@ -148,12 +157,14 @@ describe('normalizePrims', () => {
     ])
   })
 
+  /** 验证达到深度上限时返回空数组。 */
   it('深度到上限 6 一律归空数组，不抛错', () => {
     expect(normalizePrims([BOX], 6)).toEqual([])
     expect(normalizePrims([BOX], 7)).toEqual([])
     expect(normalizePrims([BOX], 5)).toHaveLength(1)
   })
 
+  /** 验证深度上限截断子节点而保留父节点。 */
   it('第 6 层的子树被截断，第 5 层还在', () => {
     const leaf = { id: 'l6', kind: 'box' }
     let node: Record<string, unknown> = { id: 'l5', kind: 'box' }
@@ -164,6 +175,7 @@ describe('normalizePrims', () => {
     expect((fifth as Twin2dBoxPrim).children).toEqual([])
   })
 
+  /** 验证嵌套子树独立递归并按层去重。 */
   it('子树逐层递归且各层自己去重', () => {
     const prims = normalizePrims(
       [
@@ -183,7 +195,9 @@ describe('normalizePrims', () => {
   })
 })
 
+/** 验证盒图元归一化规则。 */
 describe('box 图元', () => {
+  /** 验证盒图元外观属性默认值。 */
   it('外观各项都有缺省', () => {
     const prim = normalizePrim(BOX, 0) as Twin2dBoxPrim
     expect(prim).toMatchObject({
@@ -205,6 +219,7 @@ describe('box 图元', () => {
     })
   })
 
+  /** 验证负模糊半径回退为零且光标按白名单过滤。 */
   it('backdropBlur 负数回 0，cursor 走白名单', () => {
     const prim = normalizePrim(
       { ...BOX, backdropBlur: -3, cursor: 'crosshair' },
@@ -218,7 +233,9 @@ describe('box 图元', () => {
   })
 })
 
+/** 验证矢量图元归一化规则。 */
 describe('vec 图元', () => {
+  /** 验证非法或缺失几何时回退为整格矩形。 */
   it('几何画不出来时落回整格矩形而不是丢掉整个图元', () => {
     const prim = normalizePrim({ id: 'v', kind: 'vec' }, 0)
     expect(prim).toMatchObject({
@@ -232,6 +249,7 @@ describe('vec 图元', () => {
     })
   })
 
+  /** 验证坐标系口径与拉伸开关可正常保留。 */
   it('坐标口径与拉伸开关都可配', () => {
     const prim = normalizePrim(
       {
@@ -251,7 +269,9 @@ describe('vec 图元', () => {
   })
 })
 
+/** 验证图标图元归一化规则。 */
 describe('ico 图元', () => {
+  /** 验证图标图元默认空来源与继承前景色。 */
   it('缺省是空档 + currentColor', () => {
     expect(normalizePrim({ id: 'i', kind: 'ico' }, 0)).toMatchObject({
       src: { kind: 'none' },
@@ -259,6 +279,7 @@ describe('ico 图元', () => {
     })
   })
 
+  /** 验证图标颜色去除首尾空白后保留。 */
   it('颜色照收', () => {
     expect(
       normalizePrim({ id: 'i', kind: 'ico', color: ' var(--x) ' }, 0),
@@ -266,7 +287,9 @@ describe('ico 图元', () => {
   })
 })
 
+/** 验证文本图元归一化规则。 */
 describe('txt 图元', () => {
+  /** 验证文本图元默认来源、字体与排版属性。 */
   it('缺省是空字面量、跟随主题的字体与不描边', () => {
     const prim = normalizePrim({ id: 't', kind: 'txt' }, 0) as Twin2dTxtPrim
     expect(prim).toMatchObject({
@@ -282,6 +305,7 @@ describe('txt 图元', () => {
     })
   })
 
+  /** 验证文本排版开关与描边配置保留。 */
   it('排版开关与描边字都可配', () => {
     const prim = normalizePrim(
       {
@@ -307,13 +331,16 @@ describe('txt 图元', () => {
   })
 })
 
+/** 验证摆位方式归一化规则。 */
 describe('normalizePlacement', () => {
+  /** 验证未知摆位类型回退为流式摆位。 */
   it('认不出一律回 flow', () => {
     expect(normalizePlacement(null)).toEqual({ kind: 'flow' })
     expect(normalizePlacement({ kind: 'sticky' })).toEqual({ kind: 'flow' })
     expect(normalizePlacement({ kind: 'flow' })).toEqual({ kind: 'flow' })
   })
 
+  /** 验证铺满摆位的四边内缩默认补零。 */
   it('fill 的内缩四值缺席补 0', () => {
     expect(normalizePlacement({ kind: 'fill' })).toEqual({
       kind: 'fill',
@@ -324,6 +351,7 @@ describe('normalizePlacement', () => {
     ).toEqual({ kind: 'fill', inset: [1, '2%', 'auto', '3em'] })
   })
 
+  /** 验证绝对摆位的四边可选与位移默认值。 */
   it('abs 的四边各自可缺席，位移串缺省 0', () => {
     expect(normalizePlacement({ kind: 'abs', left: 4, bottom: 'zz' })).toEqual({
       kind: 'abs',
@@ -339,6 +367,7 @@ describe('normalizePlacement', () => {
     ).toMatchObject({ tx: '-50%', ty: '-115%' })
   })
 
+  /** 验证锚点摆位的未知锚点回退为中心。 */
   it('anchor 认不出的锚点回中心', () => {
     expect(normalizePlacement({ kind: 'anchor' })).toEqual({
       kind: 'anchor',
@@ -351,6 +380,7 @@ describe('normalizePlacement', () => {
     ).toEqual({ kind: 'anchor', anchor: 'tr', dx: 2, dy: -3 })
   })
 
+  /** 验证周长摆位参数限制在 0 到 1 之间。 */
   it('perim 的周长参数夹到 0..1', () => {
     expect(
       normalizePlacement({ kind: 'perim', t: 1.4, gap: 6, dx: 1, dy: 2 }),
@@ -365,12 +395,15 @@ describe('normalizePlacement', () => {
   })
 })
 
+/** 验证矢量几何形状归一化规则。 */
 describe('normalizeShape', () => {
+  /** 验证非对象或未知几何类型返回空。 */
   it('不是对象与认不出的 kind 都判非法', () => {
     expect(normalizeShape(null)).toBeNull()
     expect(normalizeShape({ kind: 'star' })).toBeNull()
   })
 
+  /** 验证空白路径指令返回空并保留有效路径。 */
   it('path 的 d 为空就没有几何', () => {
     expect(normalizeShape({ kind: 'path', d: '  ' })).toBeNull()
     expect(normalizeShape({ kind: 'path', d: ' M0 0 ' })).toEqual({
@@ -379,6 +412,7 @@ describe('normalizeShape', () => {
     })
   })
 
+  /** 验证矩形要求正宽高且负圆角回退为零。 */
   it('rect 宽高必须为正，圆角负数回 0', () => {
     expect(normalizeShape({ kind: 'rect', w: 0, h: 2 })).toBeNull()
     expect(normalizeShape({ kind: 'rect', w: 2, h: -1 })).toBeNull()
@@ -392,6 +426,7 @@ describe('normalizeShape', () => {
     })
   })
 
+  /** 验证椭圆要求双轴半径为正。 */
   it('ellipse 两个半径必须为正', () => {
     expect(normalizeShape({ kind: 'ellipse', rx: 1 })).toBeNull()
     expect(
@@ -399,6 +434,7 @@ describe('normalizeShape', () => {
     ).toEqual({ kind: 'ellipse', cx: 5, cy: 6, rx: 1, ry: 2 })
   })
 
+  /** 验证直线缺省端点坐标补零。 */
   it('line 四个坐标缺席补 0', () => {
     expect(normalizeShape({ kind: 'line' })).toEqual({
       kind: 'line',
@@ -409,6 +445,7 @@ describe('normalizeShape', () => {
     })
   })
 
+  /** 验证折线过滤无效顶点且少于两点时返回空。 */
   it('poly 丢掉坐标取不到数的点，不足两点就不是一段几何', () => {
     expect(
       normalizeShape({ kind: 'poly', points: [[0, 0], [1, 'x'], 3] }),
@@ -434,13 +471,16 @@ describe('normalizeShape', () => {
   })
 })
 
+/** 验证填充层与描边遍归一化规则。 */
 describe('填充与描边', () => {
+  /** 验证缺失标识或未知填充类型被丢弃。 */
   it('缺 id 或 kind 认不出的一层整条丢弃', () => {
     expect(normalizeFills([{ kind: 'solid' }, 3])).toEqual([])
     expect(normalizeFills([{ id: 'f', kind: 'mesh' }])).toEqual([])
     expect(normalizeFills('nope')).toEqual([])
   })
 
+  /** 验证五种填充类型的默认属性。 */
   it('五档填充各自的缺省', () => {
     expect(
       normalizeFills([
@@ -475,16 +515,19 @@ describe('填充与描边', () => {
     ])
   })
 
+  /** 验证缺少引用的图片填充层被丢弃。 */
   it('底图没有 ref 就整层丢弃', () => {
     expect(normalizeFills([{ id: 'e', kind: 'image' }])).toEqual([])
   })
 
+  /** 验证重复条纹填充的线宽与间距为正数。 */
   it('条纹的线宽与缝隙必须为正', () => {
     expect(
       normalizeFills([{ id: 'd', kind: 'repeat', width: 0, gap: -2 }]),
     ).toMatchObject([{ width: 1, gap: 4 }])
   })
 
+  /** 验证重复标识的填充层仅保留首条。 */
   it('同 id 的填充层只留第一条', () => {
     expect(
       normalizeFills([
@@ -494,6 +537,7 @@ describe('填充与描边', () => {
     ).toMatchObject([{ color: 'red' }])
   })
 
+  /** 验证描边缺省属性。 */
   it('描边缺省成 1px currentColor 的实线', () => {
     expect(normalizeStrokes([{ id: 's' }])).toEqual([
       {
@@ -509,24 +553,29 @@ describe('填充与描边', () => {
     ])
   })
 
+  /** 验证线宽为 0 时回退到默认正线宽。 */
   it('线宽给 0 时落回 1——SVG 什么都不画只像画得难看', () => {
     expect(normalizeStrokes([{ id: 's', width: 0 }])).toMatchObject([
       { width: 1 },
     ])
   })
 
+  /** 验证虚线段长列表过滤非法与负数项。 */
   it('虚线里非有限与负数的段长逐个丢弃', () => {
     expect(
       normalizeStrokes([{ id: 's', dash: [4, -1, 'x', 2, Number.NaN] }]),
     ).toMatchObject([{ dash: [4, 2] }])
   })
 
+  /** 验证非对象或缺失标识的描边遍被丢弃。 */
   it('非对象与缺 id 的描边遍丢弃', () => {
     expect(normalizeStrokes([null, { width: 2 }])).toEqual([])
   })
 })
 
+/** 验证阴影、色标与渐变定义归一化规则。 */
 describe('阴影、色标与渐变', () => {
+  /** 验证阴影缺省值及负模糊半径归零。 */
   it('阴影缺省全 0，模糊半径负数回 0', () => {
     expect(normalizeShadows([{ id: 'sh', blur: -4 }])).toEqual([
       {
@@ -541,6 +590,7 @@ describe('阴影、色标与渐变', () => {
     ])
   })
 
+  /** 验证阴影过滤非法项并按标识去重。 */
   it('阴影非对象与缺 id 的整条丢弃、同 id 只留第一条', () => {
     expect(normalizeShadows(['x', { inset: true }])).toEqual([])
     expect(
@@ -551,12 +601,14 @@ describe('阴影、色标与渐变', () => {
     ).toMatchObject([{ x: 1 }])
   })
 
+  /** 验证色标位置限制在 0 到 1 之间并过滤非法项。 */
   it('色标的 at 夹到 0..1，非对象与缺 id 丢弃', () => {
     expect(normalizeStops([{ id: 'p', at: 3 }, 7, { at: 0.5 }])).toEqual([
       { id: 'p', color: 'currentColor', at: 1 },
     ])
   })
 
+  /** 验证线性与径向渐变的默认参数。 */
   it('渐变两档各自的缺省', () => {
     expect(
       normalizeGradients([
@@ -578,10 +630,12 @@ describe('阴影、色标与渐变', () => {
     ])
   })
 
+  /** 验证无效渐变条目被丢弃。 */
   it('渐变非对象、缺 id、kind 认不出都丢弃', () => {
     expect(normalizeGradients([1, { kind: 'linear' }, { id: 'g' }])).toEqual([])
   })
 
+  /** 验证矢量上色类型的合法化与回退。 */
   it('SVG 上色三档，引不到的渐变退回不上色', () => {
     expect(normalizePaint(null)).toEqual({ kind: 'none' })
     expect(normalizePaint({ kind: 'conic' })).toEqual({ kind: 'none' })
@@ -597,7 +651,9 @@ describe('阴影、色标与渐变', () => {
   })
 })
 
+/** 验证盒布局、边框、圆角与尺寸辅助归一化。 */
 describe('盒零件', () => {
+  /** 验证布局字段按白名单取值且负间距归零。 */
   it('布局走白名单，间距负数回 0', () => {
     expect(normalizeLayout(null)).toEqual({
       flow: 'row',
@@ -626,12 +682,14 @@ describe('盒零件', () => {
     })
   })
 
+  /** 验证非四元内边距回退为零且单格非法值归零。 */
   it('内边距长度不是 4 一律整条回缺省，取不到数的一格回 0', () => {
     expect(normalizePad([1, 2, 3])).toEqual([0, 0, 0, 0])
     expect(normalizePad('x')).toEqual([0, 0, 0, 0])
     expect(normalizePad([-1, 'x', 2, 3])).toEqual([0, 0, 2, 3])
   })
 
+  /** 验证缺省边框配置。 */
   it('边框缺省四边全画、宽度 0', () => {
     expect(normalizeBorder(undefined)).toEqual({
       width: 0,
@@ -641,6 +699,7 @@ describe('盒零件', () => {
     })
   })
 
+  /** 验证边框宽度、线型与单边开关归一化。 */
   it('边框的宽度负数回 0，线型走白名单，单边可关', () => {
     expect(
       normalizeBorder({
@@ -657,6 +716,7 @@ describe('盒零件', () => {
     })
   })
 
+  /** 验证数值、胶囊与四元数组三种圆角形式。 */
   it('圆角三形', () => {
     expect(normalizeRadius('pill')).toBe('pill')
     expect(normalizeRadius([1, 2, 3, -4])).toEqual([1, 2, 3, 0])
@@ -666,11 +726,13 @@ describe('盒零件', () => {
     expect(normalizeRadius('big')).toBe(0)
   })
 
+  /** 验证缺失尺寸默认设为 auto。 */
   it('尺寸缺席即 auto', () => {
     expect(normalizeSize(null)).toEqual({ w: 'auto', h: 'auto' })
     expect(normalizeSize({ w: 24, h: '50%' })).toEqual({ w: 24, h: '50%' })
   })
 
+  /** 验证可选长度的合法格式解析。 */
   it('可缺席长度只认四种口径', () => {
     expect(optionalLen(12)).toBe(12)
     expect(optionalLen(Number.NaN)).toBeNull()
@@ -682,6 +744,7 @@ describe('盒零件', () => {
     expect(optionalLen(undefined)).toBeNull()
   })
 
+  /** 验证比例夹取与颜色默认回退。 */
   it('比例夹取与颜色回落', () => {
     expect(unitOr('0.4', 1)).toBe(0.4)
     expect(unitOr(9, 1)).toBe(1)
@@ -691,12 +754,15 @@ describe('盒零件', () => {
   })
 })
 
+/** 验证字体对象归一化规则。 */
 describe('normalizeFont', () => {
+  /** 验证非对象与空输入不写入字体键。 */
   it('不是对象时一个键都不写，缺席即跟随主题', () => {
     expect(normalizeFont(null)).toEqual({})
     expect('size' in normalizeFont({})).toBe(false)
   })
 
+  /** 验证各项字体字段及多种字重写法。 */
   it('五个键逐个可配，字重收关键字也收数字', () => {
     expect(
       normalizeFont({
@@ -716,6 +782,7 @@ describe('normalizeFont', () => {
     expect(normalizeFont({ weight: 600 })).toEqual({ weight: 600 })
   })
 
+  /** 验证无效字体属性保持缺席。 */
   it('取不到数或非正的字号不写出来，空串键也不写', () => {
     expect(normalizeFont({ size: 0 })).toEqual({})
     expect(normalizeFont({ size: 'x' })).toEqual({})
@@ -724,12 +791,15 @@ describe('normalizeFont', () => {
   })
 })
 
+/** 验证动画、过渡与文本描边归一化规则。 */
 describe('动画与过渡', () => {
+  /** 验证非对象输入返回空。 */
   it('不是对象就是没配', () => {
     expect(normalizeAnim(null)).toBeNull()
     expect(normalizeTransition('x')).toBeNull()
   })
 
+  /** 验证未知动画类型与非正时长回退默认值。 */
   it('动画认不出的档回 none，时长非正回缺省', () => {
     expect(normalizeAnim({ kind: 'spin', durationMs: 0 })).toEqual({
       kind: 'none',
@@ -741,6 +811,7 @@ describe('动画与过渡', () => {
     })
   })
 
+  /** 验证过渡属性按白名单过滤且为空时返回空。 */
   it('过渡属性只收闭合六档，全丢光就是没配过渡', () => {
     expect(normalizeTransition({ props: ['width', 'color'] })).toBeNull()
     expect(normalizeTransition({})).toBeNull()
@@ -749,6 +820,7 @@ describe('动画与过渡', () => {
     ).toEqual({ props: ['opacity'], durationMs: 180, easing: 'ease' })
   })
 
+  /** 验证过渡时长与缓动函数保留。 */
   it('过渡时长与缓动可配', () => {
     expect(
       normalizeTransition({
@@ -759,19 +831,23 @@ describe('动画与过渡', () => {
     ).toEqual({ props: ['transform'], durationMs: 240, easing: 'linear' })
   })
 
+  /** 验证文本描边非对象返回空及默认值补全。 */
   it('描边字不是对象就是不描边', () => {
     expect(normalizeOutline(null)).toBeNull()
     expect(normalizeOutline({})).toEqual({ width: 1, color: 'currentColor' })
   })
 })
 
+/** 验证图标四种来源归一化规则。 */
 describe('图标四来源', () => {
+  /** 验证非法或未知图标来源回退为空档。 */
   it('不是对象与认不出的 kind 都回空档', () => {
     expect(normalizeIcoSrc(null)).toEqual({ kind: 'none' })
     expect(normalizeIcoSrc({ kind: 'emoji' })).toEqual({ kind: 'none' })
     expect(normalizeIcoSrc({ kind: 'none' })).toEqual({ kind: 'none' })
   })
 
+  /** 验证名称与素材来源缺失有效值时回退为空档。 */
   it('name 与 asset 取不到值时回空档', () => {
     expect(normalizeIcoSrc({ kind: 'name', name: '  ' })).toEqual({
       kind: 'none',
@@ -787,6 +863,7 @@ describe('图标四来源', () => {
     })
   })
 
+  /** 验证内置 sprite 标识必须在允许名单内。 */
   it('sprite 的 id 必须在内置名单里，名单外的静默消失所以退空档', () => {
     expect(normalizeIcoSrc({ kind: 'sprite', id: 'ico-nope' })).toEqual({
       kind: 'none',
@@ -797,6 +874,7 @@ describe('图标四来源', () => {
     })
   })
 
+  /** 验证手绘图标无有效笔画时回退空档及默认画框。 */
   it('draw 一笔都没有就回空档，viewBox 缺省 48', () => {
     expect(normalizeIcoSrc({ kind: 'draw', parts: [] })).toEqual({
       kind: 'none',
@@ -819,6 +897,7 @@ describe('图标四来源', () => {
     })
   })
 
+  /** 验证手绘图标非正画框尺寸回退默认值。 */
   it('draw 的 viewBox 非正回缺省', () => {
     expect(
       normalizeIcoSrc({
@@ -829,6 +908,7 @@ describe('图标四来源', () => {
     ).toMatchObject({ viewBox: [240, 48] })
   })
 
+  /** 验证手绘图标过滤无效几何笔画。 */
   it('画不出几何的一笔整条丢弃，其余照留', () => {
     expect(
       normalizeDrawParts([
@@ -846,12 +926,15 @@ describe('图标四来源', () => {
   })
 })
 
+/** 验证文本五种来源归一化规则。 */
 describe('文本五来源', () => {
+  /** 验证非法或未知文本来源回退为空字面量。 */
   it('不是对象与认不出的 kind 都退成空字面量', () => {
     expect(normalizeTxtSrc(null)).toEqual({ kind: 'lit', text: '' })
     expect(normalizeTxtSrc({ kind: 'html' })).toEqual({ kind: 'lit', text: '' })
   })
 
+  /** 验证字面量来源保留空白并把非字符串转为空串。 */
   it('字面量原样保留首尾空白，非字符串收成空串', () => {
     expect(normalizeTxtSrc({ kind: 'lit', text: ' kWh ' })).toEqual({
       kind: 'lit',
@@ -863,6 +946,7 @@ describe('文本五来源', () => {
     })
   })
 
+  /** 验证槽位来源缺失有效槽键时回退为空字面量。 */
   it('取不到槽键的 slot 退成空字面量', () => {
     expect(normalizeTxtSrc({ kind: 'slot', slot: ' ' })).toEqual({
       kind: 'lit',
@@ -874,6 +958,7 @@ describe('文本五来源', () => {
     })
   })
 
+  /** 验证节点属性类文本来源不保留多余字段。 */
   it('label / id / badge 三档没有别的字段', () => {
     expect(normalizeTxtSrc({ kind: 'label' })).toEqual({ kind: 'label' })
     expect(normalizeTxtSrc({ kind: 'id' })).toEqual({ kind: 'id' })
@@ -881,11 +966,14 @@ describe('文本五来源', () => {
   })
 })
 
+/** 验证图元浅补丁归一化规则。 */
 describe('normalizePrimPatch', () => {
+  /** 验证非对象输入返回空补丁。 */
   it('不是对象就是一份空补丁', () => {
     expect(normalizePrimPatch(null)).toEqual({})
   })
 
+  /** 验证未显式提供的补丁字段不会自动补齐。 */
   it('没给的键一个都不许补出来', () => {
     const patch = normalizePrimPatch({ hidden: true })
     expect(patch).toEqual({ hidden: true })
@@ -893,6 +981,7 @@ describe('normalizePrimPatch', () => {
     expect('at' in patch).toBe(false)
   })
 
+  /** 验证位姿相关补丁字段的归一化。 */
   it('位姿一组逐键收，显式的空值也算给过', () => {
     expect(
       normalizePrimPatch({
@@ -919,12 +1008,14 @@ describe('normalizePrimPatch', () => {
     })
   })
 
+  /** 验证补丁中的非正缩放值回退为 1。 */
   it('⚠ 补丁里的 scale 同样挡 0 与负数，落回缺省 1 而不是把这一键丢掉', () => {
     expect(normalizePrimPatch({ scale: 0 })).toEqual({ scale: 1 })
     expect(normalizePrimPatch({ scale: -2 })).toEqual({ scale: 1 })
     expect('scale' in normalizePrimPatch({ rotate: 3 })).toBe(false)
   })
 
+  /** 验证条件与动效相关补丁字段的归一化。 */
   it('条件与动效一组逐键收', () => {
     expect(
       normalizePrimPatch({
@@ -945,6 +1036,7 @@ describe('normalizePrimPatch', () => {
     })
   })
 
+  /** 验证盒外观相关补丁字段的归一化。 */
   it('盒外观一组逐键收', () => {
     const patch = normalizePrimPatch({
       layout: { flow: 'none' },
@@ -968,6 +1060,7 @@ describe('normalizePrimPatch', () => {
     expect(patch.shadows).toHaveLength(1)
   })
 
+  /** 验证矢量相关补丁字段的归一化及非法几何忽略规则。 */
   it('矢量一组逐键收，几何画不出来时当这一键没给过', () => {
     const patch = normalizePrimPatch({
       coord: 'px',
@@ -987,12 +1080,14 @@ describe('normalizePrimPatch', () => {
     expect(patch.gradients).toHaveLength(1)
   })
 
+  /** 验证合法矢量几何补丁被保留。 */
   it('几何合法时 shape 照收', () => {
     expect(normalizePrimPatch({ shape: { kind: 'line' } })).toEqual({
       shape: { kind: 'line', x1: 0, y1: 0, x2: 0, y2: 0 },
     })
   })
 
+  /** 验证文本相关补丁字段的归一化。 */
   it('文本一组逐键收', () => {
     expect(
       normalizePrimPatch({
@@ -1017,6 +1112,7 @@ describe('normalizePrimPatch', () => {
     })
   })
 
+  /** 验证补丁来源字段按合法种类分派归一化。 */
   it('src 按 kind 落在哪张名单里判是图标还是文本', () => {
     expect(normalizePrimPatch({ src: { kind: 'label' } })).toEqual({
       src: { kind: 'label' },
@@ -1026,33 +1122,40 @@ describe('normalizePrimPatch', () => {
     ).toEqual({ src: { kind: 'sprite', id: 'ico-tap' } })
   })
 
+  /** 验证未知来源字段被忽略。 */
   it('两张名单都认不出的 src 当这一键没给过', () => {
     expect('src' in normalizePrimPatch({ src: { kind: 'video' } })).toBe(false)
     expect('src' in normalizePrimPatch({ src: 'label' })).toBe(false)
   })
 })
 
+/** 验证文本图元行高字段归一化规则。 */
 describe('txt 的行高', () => {
-  /** 只取行高那一格，缺席时就是生产缺省 */
+  /**
+   * 归一化文本图元并返回行高值。
+   * @param raw 待测试的原始行高输入
+   */
   function lineHeightOf(raw: unknown): number | null {
     const prim = normalizePrim({ id: 't', kind: 'txt', lineHeight: raw }, 0)
     if (prim === null || prim.kind !== 'txt') throw new Error('夹具建不出图元')
     return prim.lineHeight
   }
 
+  /** 验证缺席、非数字与非正行高回退为空。 */
   it('缺席、非数、非正数一律回 null（= 跟随主题）', () => {
     expect(lineHeightOf(undefined)).toBeNull()
     expect(lineHeightOf('tall')).toBeNull()
-    // ⚠ 0 不当有效值：`line-height: 0` 会把整行压成一条缝而且不报错
     expect(lineHeightOf(0)).toBeNull()
     expect(lineHeightOf(-1)).toBeNull()
   })
 
+  /** 验证正数行高原样保留。 */
   it('正数原样留下，小数不取整', () => {
     expect(lineHeightOf(1)).toBe(1)
     expect(lineHeightOf(1.55)).toBe(1.55)
   })
 
+  /** 验证补丁中的行高值归一化规则。 */
   it('补丁面上同样是一个键：给了才收，收下的非法值成 null', () => {
     expect(normalizePrimPatch({ lineHeight: 1.1 })).toEqual({ lineHeight: 1.1 })
     expect(normalizePrimPatch({ lineHeight: 0 })).toEqual({ lineHeight: null })

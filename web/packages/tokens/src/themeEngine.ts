@@ -1,22 +1,19 @@
 /**
- * @fileoverview 主题引擎：把一套内置主题写成宿主元素的内联 CSS 变量，覆盖
- * tokens.scss 的 :root 默认。纯 DOM 实现，不依赖任何框架；取值在 themePresets.ts。
+ * @fileoverview 提供主题预设查询、颜色转换及全局或局部主题应用能力。
  */
 import { DEFAULT_PRESET, THEME_PRESETS } from './themePresets'
 import type { ThemeDefinition, ThemeTokens } from './themeTokens'
 
 export type { ThemeDefinition, ThemeTokens } from './themeTokens'
 
+/** 语义令牌分组名称联合类型。 */
 type TokenGroup = keyof ThemeTokens
+/** 扁平化语义令牌路径联合类型。 */
 type TokenPath = {
   [G in TokenGroup]: `${G}.${keyof ThemeTokens[G] & string}`
 }[TokenGroup]
 
-/**
- * token 路径 → CSS 变量名。键是全部 token 路径的全集，漏一个 typecheck 就红。
- * 派生变量（`--border-focus`、`--card-bg`…）不在表里：CSS 自定义属性在取用处
- * 解析，写了源变量它们自动跟随。
- */
+// 语义令牌路径与 CSS 变量名的映射。
 export const TOKEN_CSS_VAR: Record<TokenPath, string> = {
   'surface.base': '--surface-base',
   'surface.sunken': '--surface-sunken',
@@ -63,27 +60,27 @@ export const TOKEN_CSS_VAR: Record<TokenPath, string> = {
   'fx.transition': '--fx-transition',
 }
 
-export const DEFAULT_THEME_ID = 'dark-tech'
+export const DEFAULT_THEME_ID = 'dark-tech' // 默认主题标识。
 
-const THEME_BY_ID = new Map(THEME_PRESETS.map((theme) => [theme.id, theme]))
+const THEME_BY_ID = new Map(THEME_PRESETS.map((theme) => [theme.id, theme])) // 按标识索引的内置主题表。
 
-/** 全部内置主题，换肤器下拉直接消费。 */
+/** 返回全部内置主题定义列表。 */
 export function listThemes(): readonly ThemeDefinition[] {
   return THEME_PRESETS
 }
 
 /**
- * 取主题定义；未知 id / null → 回退默认深色。
- * @param id 主题 id
+ * 按标识查找主题定义，未知或空标识回退为默认主题。
+ * @param id 主题标识
  */
 export function getTheme(id?: string | null): ThemeDefinition {
   return (id == null ? undefined : THEME_BY_ID.get(id)) ?? DEFAULT_PRESET
 }
 
-const HEX_PATTERN = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/
+const HEX_PATTERN = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/ // 三位或六位十六进制颜色匹配模式。
 
 /**
- * `#rrggbb` / `#rgb` → `"r, g, b"`；非 hex 返回 null。
+ * 将十六进制颜色字面量解析为 RGB 三元组文本，非十六进制返回 null。
  * @param hex 待解析的颜色字面量
  */
 export function hexToRgbTriplet(hex: string): string | null {
@@ -99,8 +96,8 @@ export function hexToRgbTriplet(hex: string): string | null {
 }
 
 /**
- * 把 ThemeTokens 摊平成 `group.key` → 取值。
- * @param tokens 一套完整的语义 token
+ * 将语义令牌分组对象摊平为路径到取值的映射。
+ * @param tokens 语义令牌集合
  */
 function flattenTokens(tokens: ThemeTokens): Record<string, string> {
   const { surface, border, text, accent, state, fx } = tokens
@@ -122,11 +119,11 @@ function flattenTokens(tokens: ThemeTokens): Record<string, string> {
 }
 
 /**
- * 写一个 token 并同步维护它的 `-rgb` 伴生变量。
- * @param style 宿主元素的内联样式
- * @param cssVar CSS 变量名，含前导 `--`
- * @param value 缺省表示这套主题不覆盖它，回落 :root
- * @param isScoped 是否阻断非 hex 伴生变量的祖先继承
+ * 向样式对象写入或清理令牌及其 RGB 伴生变量。
+ * @param style 宿主元素内联样式对象
+ * @param cssVar CSS 变量名
+ * @param value 目标取值，缺省时清理变量
+ * @param isScoped 是否为局部主题作用域
  */
 function writeToken(
   style: CSSStyleDeclaration,
@@ -141,22 +138,20 @@ function writeToken(
   }
   style.setProperty(cssVar, value)
   const triplet = hexToRgbTriplet(value)
-  // ⚠ 非 hex 必须把伴生变量清掉：留着上一套的三元组，rgba(var(--x-rgb), α)
-  // 就会拿着旧主题的颜色画，页面不报错
   if (triplet === null && isScoped)
     style.setProperty(`${cssVar}-rgb`, 'initial')
   else if (triplet === null) style.removeProperty(`${cssVar}-rgb`)
   else style.setProperty(`${cssVar}-rgb`, triplet)
 }
 
-/** 全部主题 extraVars 键的并集，切主题时以它为宇宙做 set-or-remove。 */
+// 全部内置主题声明的附加变量键并集。
 const EXTRA_VAR_UNIVERSE: readonly string[] = [
   ...new Set(
     THEME_PRESETS.flatMap((theme) => Object.keys(theme.extraVars ?? {})),
   ),
 ]
 
-/** 局部主题的派生别名与附加变量缺省。 */
+// 局部主题需补齐的派生别名与附加变量默认值。
 export const SCOPED_THEME_DEFAULTS: Readonly<Record<string, string>> = {
   '--border-focus': 'var(--accent-primary)',
   '--card-bg': 'var(--surface-panel)',
@@ -172,9 +167,9 @@ export const SCOPED_THEME_DEFAULTS: Readonly<Record<string, string>> = {
 }
 
 /**
- * 幂等写 extraVars：本主题没有的键一律移除，不留上一套的取值。
- * @param el 承载内联变量的宿主元素
- * @param extraVars 本主题的附加变量
+ * 幂等写入主题附加变量并清理上一主题遗留键。
+ * @param el 承载主题变量的宿主元素
+ * @param extraVars 当前主题附加变量集合
  */
 function applyExtraVars(
   el: HTMLElement,
@@ -188,27 +183,24 @@ function applyExtraVars(
 }
 
 /**
- * 把一套主题写成 el 的内联 CSS 变量。幂等，可重复调用。
- * @param el 承载内联变量的宿主元素
- * @param id 主题 id；未知 / null → 默认深色
+ * 将指定主题幂等应用到目标宿主元素。
+ * @param el 承载主题变量的宿主元素
+ * @param id 主题标识，缺省或未知时回退为默认主题
  */
 export function applyTheme(el: HTMLElement, id?: string | null): void {
   const theme = getTheme(id)
-  // isRootDefault 的主题逐项 removeProperty，回落 tokens.scss 的 :root
   const values = theme.isRootDefault ? null : flattenTokens(theme.tokens)
   for (const [path, cssVar] of Object.entries(TOKEN_CSS_VAR)) {
     writeToken(el.style, cssVar, values?.[path])
   }
   applyExtraVars(el, theme.extraVars ?? {})
-  // ⚠ color-scheme 不跟着 mode 走，浅色主题下原生滚动条 / 下拉 / 日期选择器
-  // 与自动填充底色统统还是深色皮肤，而且不报任何错
   el.style.colorScheme = theme.mode
 }
 
 /**
- * 在宿主独立应用主题，或清除覆盖以恢复祖先级联。
+ * 在目标元素上独立应用局部主题，传入 null 时清除覆盖并恢复继承。
  * @param el 承载局部主题的宿主元素
- * @param id 主题 id；null 恢复继承，未知 id 回退默认深色
+ * @param id 主题标识，null 表示恢复祖先主题继承
  */
 export function applyScopedTheme(el: HTMLElement, id: string | null): void {
   const theme = id === null ? null : getTheme(id)
@@ -216,10 +208,8 @@ export function applyScopedTheme(el: HTMLElement, id: string | null): void {
     theme === null ? {} : flattenTokens(theme.tokens)
   for (const [path, cssVar] of Object.entries(TOKEN_CSS_VAR)) {
     const value = values[path]
-    // ⚠ 移除非 hex 的伴生值会继承祖先旧色；initial 才能阻断局部继承。
     writeToken(el.style, cssVar, value, true)
   }
-  // ⚠ :root 的别名在祖先处求值，局部必须重声明才能使用本层主题。
   for (const [name, fallback] of Object.entries(SCOPED_THEME_DEFAULTS)) {
     if (theme === null) el.style.removeProperty(name)
     else el.style.setProperty(name, theme.extraVars?.[name] ?? fallback)

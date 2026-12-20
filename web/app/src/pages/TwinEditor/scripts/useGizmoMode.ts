@@ -1,6 +1,4 @@
-/**
- * @fileoverview 坐标轴手柄的模式，以及它跟着选中自动回落的规则。
- */
+/** @fileoverview 管理变换手柄模式及其随选中目标自动回落的规则。 */
 import type { GizmoMode } from '@dt/three-core'
 import type { TwinConfig } from '@dt/twin-config'
 import { ref, watch, type Ref } from 'vue'
@@ -8,8 +6,9 @@ import { ref, watch, type Ref } from 'vue'
 import type { TwinSelection } from './types'
 
 /**
- * 箭头有朝向、钉死朝向的信息牌有旋转，其余实体旋转档转不出任何效果——
- * 跟随相机那两档的信息牌也一样，朝向每帧被相机接管。
+ * 判断当前选中实体是否支持旋转操作。
+ * @param selection 当前选中目标
+ * @param config 当前孪生配置
  */
 function canRotate(
   selection: TwinSelection | null,
@@ -23,11 +22,9 @@ function canRotate(
 }
 
 /**
- * 装上手柄模式。
- * ⚠ 选中换成转不动的实体时必须退回平移：留在旋转档上，用户会看到三个
- * 转不出任何效果的圆环。信息牌的朝向档改离「钉死」时同理，所以配置也要盯。
- * @param selection 取当前选中
- * @param config 取当前配置，用来判断信息牌的朝向档
+ * 创建随选中目标与配置联动的手柄模式状态。
+ * @param selection 获取当前选中目标
+ * @param config 获取当前孪生配置
  */
 export function useGizmoMode(
   selection: () => TwinSelection | null,

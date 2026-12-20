@@ -60,6 +60,7 @@ WorkflowDep = Annotated[WriteGate, Depends(get_durable_manage_context)]
 async def list_templates(
     session: SessionDep, page: PageDep, _viewer: ViewDep, q: SearchText = None
 ) -> ApiResponse[Page[ModelingTemplateOut]]:
+    """分页列出建模模板。Args: session, page, _viewer, q。"""
     return ok(await template_service.list_templates(session, q, page))
 
 
@@ -75,6 +76,7 @@ async def create_template(
     response: Response,
     write: ManageDep,
 ) -> ApiResponse[ModelingTemplateOut]:
+    """发布新的建模模板。Args: payload, session, response, write。"""
     command = TaskCommand(
         endpoint="modeling.create_template",
         model=ModelingTemplateOut,
@@ -97,6 +99,7 @@ async def create_template(
 async def get_template(
     template_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[ModelingTemplateOut]:
+    """查询指定建模模板详情。Args: template_id, session, _viewer。"""
     return ok(await template_service.get_template(session, template_id))
 
 
@@ -112,6 +115,10 @@ async def create_workflow(
     response: Response,
     write: WorkflowDep,
 ) -> ApiResponse[PipelineOut]:
+    """基于模板创建新的工作流。
+
+    Args: template_id, payload, session, response, write。
+    """
     actor = Actor(str(write.caller.user_id), write.caller.username)
     result = await write.run_once(
         endpoint=f"modeling.create_workflow_from_template.{template_id}",
@@ -134,6 +141,7 @@ async def create_workflow(
 async def get_configuration(
     template_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[ModelingConfigurationOut]:
+    """获取建模模板的配置与模式定义。Args: template_id, session, _viewer。"""
     return ok(await template_service.get_configuration(session, template_id))
 
 
@@ -148,6 +156,7 @@ async def update_template(
     session: SessionDep,
     write: ManageDep,
 ) -> ApiResponse[ModelingTemplateOut]:
+    """启停或更新指定建模模板。Args: template_id, payload, session, write。"""
     return ok(
         await template_service.update_template(
             session, template_id, payload, write.actor
@@ -164,4 +173,5 @@ async def update_template(
 async def delete_template(
     template_id: uuid.UUID, session: SessionDep, write: ManageDep
 ) -> None:
+    """删除指定工作流模板。Args: template_id, session, write。"""
     await template_service.delete_template(session, template_id, write.actor)

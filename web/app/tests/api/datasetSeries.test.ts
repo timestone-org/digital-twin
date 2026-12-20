@@ -1,11 +1,4 @@
-/**
- * @fileoverview 锁住台账序列批量取数：同表同窗的多列并成一次 `:series`、台账那套
- * 线形逐点转成 `HistoryPoint`、触顶砍的是更早那一头。
- * ⚠ 台账编码解不出表时必须诚实报错：清单装不下一页与「没有这张表」是两回事，
- * 说成后者等于把翻页没翻到栽给用户的配置。
- * ⚠ 缓存住的清单会旧：解不出的编码要先作废重取一次再判，否则同一次会话里新建的
- * 台账在绑点面板里挑得到、在图上却一直报解不出。
- */
+/** @fileoverview 台账序列批量取数、目录缓存、结果映射与错误隔离契约测试。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DatasetSeries, DatasetTableSummary, Page } from '@dt/contracts'
 
@@ -17,11 +10,16 @@ import {
   type DatasetSeriesRequest,
 } from '@/api/datasetSeries'
 
-const NOW = Date.parse('2026-08-14T12:00:00Z')
+const NOW = Date.parse('2026-08-14T12:00:00Z') // 测试基准时间戳
 
 let seriesMock: ReturnType<typeof vi.fn<typeof dataset.getDatasetSeries>>
 let tablesMock: ReturnType<typeof vi.fn<typeof dataset.listDatasetTables>>
 
+/**
+ * 构造示例台账摘要数据。
+ * @param code 台账编码
+ * @param id 台账标识
+ */
 function table(code: string, id: string): DatasetTableSummary {
   return {
     id,
@@ -39,6 +37,11 @@ function table(code: string, id: string): DatasetTableSummary {
   }
 }
 
+/**
+ * 构造示例台账分页响应。
+ * @param items 当前页台账列表
+ * @param total 台账总数
+ */
 function tablePage(
   items: DatasetTableSummary[],
   total = items.length,
@@ -46,6 +49,11 @@ function tablePage(
   return { items, page: 1, size: 200, total }
 }
 
+/**
+ * 构造示例台账序列响应。
+ * @param columns 各列时间序列数据
+ * @param isTruncated 是否发生截断
+ */
 function series(
   columns: Record<string, { ts: string; value: unknown }[]>,
   isTruncated = false,
@@ -53,6 +61,12 @@ function series(
   return { series: columns, is_truncated: isTruncated, limit: 20_000 }
 }
 
+/**
+ * 构造示例序列查询请求项。
+ * @param fieldKey 目标字段标识
+ * @param datasetKey 台账列标识
+ * @param range 时间范围配置
+ */
 function request(
   fieldKey: string,
   datasetKey: string,
@@ -78,7 +92,9 @@ afterEach(() => {
   __resetDatasetTables()
 })
 
+/** 验证台账序列请求的批量合并、分片与目录缓存行为。 */
 describe('批量合并', () => {
+  /** 验证自然日台账按指定时区计算当天起止时间。 */
   it('自然日台账按绑定时区把 today 落成服务端可读的 UTC 边界', async () => {
     await readDatasetSeries(
       [
@@ -105,6 +121,7 @@ describe('批量合并', () => {
     )
   })
 
+  /** 验证同表同窗多列合并为一次序列请求。 */
   it('同一张表同一段窗口的 3 列并成一次请求', async () => {
     const found = await readDatasetSeries(
       [
@@ -122,6 +139,7 @@ describe('批量合并', () => {
     expect(found.size).toBe(3)
   })
 
+  /** 验证重复绑定的同一列仅请求一次并复用结果。 */
   it('同一列被两个槽绑着只问一次，两个槽拿到同一条序列', async () => {
     seriesMock.mockResolvedValue(
       series({ kwh: [{ ts: '2026-08-14T11:10:00Z', value: 3 }] }),
@@ -140,6 +158,7 @@ describe('批量合并', () => {
     expect(found.get('b')).toMatchObject({ state: 'ok', points: [point] })
   })
 
+  /** 验证不同时间窗口的列分别发起请求。 */
   it('窗口不同的两列各问各的', async () => {
     await readDatasetSeries(
       [
@@ -153,6 +172,7 @@ describe('批量合并', () => {
     expect(seriesMock).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证超出单次列数上限时拆分为多次请求。 */
   it('超过 50 列切成两次请求', async () => {
     const wanted = Array.from({ length: 60 }, (_, index) =>
       request(`s${index}`, `ds:energy:c${index}`),
@@ -165,6 +185,7 @@ describe('批量合并', () => {
     expect((seriesMock.mock.calls[1]?.[1] as string[]).length).toBe(10)
   })
 
+  /** 验证重复查询复用已缓存的台账目录。 */
   it('台账清单只拉一次，之后的取数吃缓存', async () => {
     await readDatasetSeries([request('a', 'ds:energy:kwh')], undefined, NOW)
     await readDatasetSeries([request('b', 'ds:energy:cost')], undefined, NOW)
@@ -172,6 +193,7 @@ describe('批量合并', () => {
     expect(tablesMock).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证取消信号透传到目录与序列请求。 */
   it('取消信号原样递到台账目录与序列的每一次请求上', async () => {
     const controller = new AbortController()
 
@@ -185,6 +207,7 @@ describe('批量合并', () => {
     expect(seriesMock.mock.calls[0]?.[3]).toBe(controller.signal)
   })
 
+  /** 验证台账总数超出单页容量时自动翻页加载完整目录。 */
   it('超过 200 张台账时全分页拉取目录并解析后续页的台账', async () => {
     const page1 = Array.from({ length: 200 }, (_, index) =>
       table(`tbl_${index}`, `id-${index}`),
@@ -218,6 +241,7 @@ describe('批量合并', () => {
     expect(found.get('a')).toMatchObject({ state: 'ok' })
   })
 
+  /** 验证目录缓存过期后重新拉取最新目录。 */
   it('目录缓存超过 TTL 后失效并重新拉取', async () => {
     await readDatasetSeries([request('a', 'ds:energy:kwh')], undefined, NOW)
     tablesMock.mockResolvedValueOnce(tablePage([table('energy', 't-2')]))
@@ -232,6 +256,7 @@ describe('批量合并', () => {
     expect(seriesMock.mock.calls.at(-1)?.[0]).toBe('t-2')
   })
 
+  /** 验证查询遇 404 时刷新目录缓存并按新标识重试一次。 */
   it('删表重建改 ID 后查序列遇 404 时失效缓存并按新 ID 重试一次', async () => {
     await readDatasetSeries([request('a', 'ds:energy:kwh')], undefined, NOW)
     seriesMock
@@ -257,6 +282,7 @@ describe('批量合并', () => {
     })
   })
 
+  /** 验证无效时间戳点位被过滤。 */
   it('非法时间戳解析为 NaN 时被过滤，不污染时间序列', async () => {
     seriesMock.mockResolvedValue(
       series({
@@ -280,6 +306,7 @@ describe('批量合并', () => {
     })
   })
 
+  /** 验证全部请求均非法时不拉取台账目录。 */
   it('一条都拆不动时连台账清单都不拉', async () => {
     const found = await readDatasetSeries(
       [request('a', '乱写')],
@@ -292,7 +319,9 @@ describe('批量合并', () => {
   })
 })
 
+/** 验证台账序列线形数据到历史序列结构的转换规则。 */
 describe('线形转换', () => {
+  /** 验证时间戳、数值与窗口边界的格式转换。 */
   it('ts 转成 UTC 毫秒、value 转成 v，窗口下发成两个 ISO 串', async () => {
     seriesMock.mockResolvedValue(
       series({
@@ -323,6 +352,7 @@ describe('线形转换', () => {
     })
   })
 
+  /** 验证序列查询忽略不适用的数量上限参数。 */
   it('⚠ limit 在这一支无处可放，显式丢掉而不是拼进查询', async () => {
     await readDatasetSeries(
       [request('a', 'ds:energy:kwh', { lastWindow: '1h', limit: 10 })],
@@ -336,6 +366,7 @@ describe('线形转换', () => {
     })
   })
 
+  /** 验证截断响应标注为早端截断。 */
   it('触顶砍掉的是更早那一段', async () => {
     seriesMock.mockResolvedValue(series({ kwh: [] }, true))
 
@@ -351,6 +382,7 @@ describe('线形转换', () => {
     })
   })
 
+  /** 验证空结果与缺失列均返回正常空序列。 */
   it('窗内 0 行是 ok 加空序列；回参里缺了这一列也一样', async () => {
     seriesMock.mockResolvedValue(series({ kwh: [] }))
 
@@ -370,7 +402,9 @@ describe('线形转换', () => {
   })
 })
 
+/** 验证台账解析失败、目录异常与重试控制行为。 */
 describe('解不出表', () => {
+  /** 验证非法的台账列标识直接返回格式错误。 */
   it('身份串不是 ds:编码:列 的写法时当场说破', async () => {
     const found = await readDatasetSeries(
       [request('a', 'energy:kwh')],
@@ -384,6 +418,7 @@ describe('解不出表', () => {
     })
   })
 
+  /** 验证目录分页不完整时报告目录未加载完整错误。 */
   it('⚠ 台账目录分页提前返回空页且条数不足 total 时报「台账列表未加载完整」', async () => {
     tablesMock
       .mockResolvedValueOnce({
@@ -407,6 +442,7 @@ describe('解不出表', () => {
     })
   })
 
+  /** 验证分页期间收到取消信号时终止翻页并透传取消原因。 */
   it('分页拉取台账目录期间外部信号中止时立即停止翻页并向上抛出取消', async () => {
     const controller = new AbortController()
     tablesMock.mockImplementationOnce(() => {
@@ -430,6 +466,7 @@ describe('解不出表', () => {
     expect(seriesMock).not.toHaveBeenCalled()
   })
 
+  /** 验证删表未重建遇 404 后刷新目录并返回未找到错误。 */
   it('删表后未重建时查序列遇 404 失效缓存并回报未找到该台账', async () => {
     await readDatasetSeries([request('a', 'ds:energy:kwh')], undefined, NOW)
     seriesMock.mockRejectedValueOnce(
@@ -451,6 +488,7 @@ describe('解不出表', () => {
     })
   })
 
+  /** 验证重查目录后标识未变或重试仍失败时不再继续重试。 */
   it('404 重查目录后 ID 未变化或重试再次失败时不再循环重试', async () => {
     await readDatasetSeries([request('a', 'ds:energy:kwh')], undefined, NOW)
     seriesMock.mockRejectedValueOnce(
@@ -483,6 +521,7 @@ describe('解不出表', () => {
     })
   })
 
+  /** 验证非 404 错误不会触发目录缓存失效与重试。 */
   it('非 404 错误（如 500）不失效目录缓存也不重试', async () => {
     await readDatasetSeries([request('a', 'ds:energy:kwh')], undefined, NOW)
     seriesMock.mockRejectedValueOnce(
@@ -500,6 +539,7 @@ describe('解不出表', () => {
     expect(found.get('b')).toEqual({ state: 'error', message: '服务繁忙' })
   })
 
+  /** 验证新拉取的目录中缺失编码时直接报错且不重复请求。 */
   it('⚠ 清单里没有这个编码时不预设原因：可能编码写错、可能没权限，不是必然被删了', async () => {
     const found = await readDatasetSeries(
       [request('a', 'ds:missing:kwh'), request('b', 'ds:energy:kwh')],
@@ -507,7 +547,6 @@ describe('解不出表', () => {
       NOW,
     )
 
-    // 这一拍的清单本来就是刚拉的，不必再重取一次
     expect(tablesMock).toHaveBeenCalledTimes(1)
     expect(found.get('a')).toEqual({
       state: 'error',
@@ -516,6 +555,7 @@ describe('解不出表', () => {
     expect(found.get('b')).toMatchObject({ state: 'ok' })
   })
 
+  /** 验证命中缓存但缺少编码时失效目录并重取一次。 */
   it('⚠ 解不出的编码先作废缓存重取一次：同一次会话里新建的台账当场解得出', async () => {
     await readDatasetSeries([request('a', 'ds:energy:kwh')], undefined, NOW)
     tablesMock.mockResolvedValue(
@@ -533,6 +573,7 @@ describe('解不出表', () => {
     expect(found.get('b')).toMatchObject({ state: 'ok' })
   })
 
+  /** 验证重取后仍未找到编码时报错且不再继续重取。 */
   it('重取过还是没有才报解不出，且只重取一次', async () => {
     await readDatasetSeries([request('a', 'ds:energy:kwh')], undefined, NOW)
 
@@ -546,6 +587,7 @@ describe('解不出表', () => {
     expect(found.get('b')).toMatchObject({ state: 'error' })
   })
 
+  /** 验证目录刷新失败不影响已解析台账正常返回数据。 */
   it('重取失败不改判：解得出的那几条照常出数', async () => {
     await readDatasetSeries([request('a', 'ds:energy:kwh')], undefined, NOW)
     tablesMock.mockRejectedValue(new Error('清单挂了'))
@@ -560,6 +602,7 @@ describe('解不出表', () => {
     expect(found.get('c')).toMatchObject({ state: 'ok' })
   })
 
+  /** 验证首次拉取目录失败时不写入缓存。 */
   it('清单取不到不缓存：抖一次之后下一拍还能解出来', async () => {
     tablesMock.mockRejectedValueOnce(new Error('清单挂了'))
 
@@ -579,6 +622,7 @@ describe('解不出表', () => {
     expect(tablesMock).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证无法识别的相对时间窗口直接返回错误。 */
   it('认不出的相对窗落 invalid-query，不是静默回落一小时', async () => {
     const found = await readDatasetSeries(
       [request('a', 'ds:energy:kwh', { lastWindow: '30min' })],
@@ -594,7 +638,9 @@ describe('解不出表', () => {
   })
 })
 
+/** 验证序列请求失败时的错误隔离与错误文本转换。 */
 describe('取数失败', () => {
+  /** 验证单个分组请求失败不影响其它分组返回结果。 */
   it('一组取不到不拖垮另一组', async () => {
     seriesMock
       .mockRejectedValueOnce(new Error('后端挂了'))
@@ -613,6 +659,7 @@ describe('取数失败', () => {
     expect(found.get('b')).toMatchObject({ state: 'ok' })
   })
 
+  /** 验证非错误对象异常也能转换为可读错误信息。 */
   it('不是 Error 的东西也说得出一句话', async () => {
     seriesMock.mockRejectedValue('说不清')
 

@@ -18,11 +18,11 @@ from platform_server.apps.hvac.services.ac_startup_frames import (
     is_plausible_celsius,
 )
 
-_MAX_HUMIDITY = 100
+_MAX_HUMIDITY = 100  # 湿度上限（百分比）
 
 
 def has_shutdown_readings(values: Mapping[str, float | None]) -> bool:
-    """验证停机观测所需的温湿度。Args: values。"""
+    """验证停机观测所需的温湿度是否有效。Args: values。"""
     temperature = values.get(METRIC_WORKSHOP_TEMP)
     humidity = values.get(METRIC_WORKSHOP_HUMIDITY)
     return (
@@ -36,7 +36,7 @@ def has_shutdown_readings(values: Mapping[str, float | None]) -> bool:
 
 @dataclass(frozen=True)
 class ShutdownSnapshot:
-    """同一采样时刻可核对的运行组合与各机组读数。"""
+    """同一采样时刻的运行组合与各机组实测读数。"""
 
     sampled_at: datetime
     running_set: tuple[str, ...]
@@ -44,7 +44,7 @@ class ShutdownSnapshot:
 
     @classmethod
     def from_live(cls, live: LiveReadingsOut) -> Self | None:
-        """核对时窗、采样时刻、运行位和各机组温湿度。Args: live。"""
+        """从实时读数构建停机快照。Args: live。"""
         if not live.units:
             return None
         sampled_at = live.units[0].sampled_at
@@ -72,7 +72,7 @@ class ShutdownSnapshot:
     def for_room(
         self, members: Sequence[str], *, at: datetime
     ) -> StartConditions | None:
-        """全房机组均有观测时构造指定关机时刻的推理工况。Args: members, at。"""
+        """当全房机组读数齐全时构造指定时刻的推理工况。Args: members, at。"""
         if set(self.readings) != set(members):
             return None
         return StartConditions(at, self.running_set, None, self.readings)

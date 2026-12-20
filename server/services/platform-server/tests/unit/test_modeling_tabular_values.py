@@ -30,6 +30,10 @@ from unit.tabular_fakes import run, table
 def test_text_operations_are_literal_and_keep_missing(
     method: str, expected: str | float
 ) -> None:
+    """验证文本变换按字面语义执行并保留缺失值。
+
+    Args: method, expected。
+    """
     result = run(
         "text_transform",
         {
@@ -51,6 +55,7 @@ def test_text_operations_are_literal_and_keep_missing(
 def test_text_rejects_invalid_columns_empty_needle_and_excessive_result() -> (
     None
 ):
+    """验证文本变换拒绝非文本列、空查找串及超长结果。"""
     with pytest.raises(OperatorError, match="不是文本"):
         run("text_transform", {"columns": ["x"]})
     with pytest.raises(ValidationError, match="查找文本"):
@@ -82,6 +87,10 @@ def test_text_rejects_invalid_columns_empty_needle_and_excessive_result() -> (
 def test_numeric_transform_has_real_math_and_preserves_missing(
     method: str, expected: float
 ) -> None:
+    """验证数值变换计算正确并保留缺失值与单位语义。
+
+    Args: method, expected。
+    """
     source = replace(table(), rows=(("a", 4.0, None, None),), index=(1000,))
     result = run(
         "numeric_transform",
@@ -110,6 +119,10 @@ def test_numeric_transform_has_real_math_and_preserves_missing(
 def test_numeric_domain_and_overflow_follow_explicit_strategy(
     method: str, value: float
 ) -> None:
+    """验证数值定义域越界与溢出遵循配置的错误处理策略。
+
+    Args: method, value。
+    """
     source = replace(table(), rows=(("a", value, 1.0, None),), index=(1000,))
     with pytest.raises(OperatorError):
         run("numeric_transform", {"columns": ["x"], "method": method}, source)
@@ -122,6 +135,7 @@ def test_numeric_domain_and_overflow_follow_explicit_strategy(
 
 
 def test_replace_is_exact_and_missing_is_only_filled_when_enabled() -> None:
+    """验证值替换执行精确匹配且仅在启用时填充缺失值。"""
     result = run(
         "replace_values", {"columns": ["x"], "match": 1.0, "replacement": 0.0}
     )
@@ -153,6 +167,10 @@ def test_replace_is_exact_and_missing_is_only_filled_when_enabled() -> None:
 def test_column_math_creates_a_feature_and_never_overwrites(
     method: str, expected: float
 ) -> None:
+    """验证列运算新增特征列且禁止覆盖已有列名。
+
+    Args: method, expected。
+    """
     result = run(
         "column_math",
         {
@@ -184,6 +202,7 @@ def test_column_math_creates_a_feature_and_never_overwrites(
 def test_column_math_requires_right_column_and_handles_zero_and_overflow() -> (
     None
 ):
+    """验证列运算校验右列配置并处理除零与数值溢出。"""
     with pytest.raises(ValidationError, match="右侧"):
         registry.build(
             "column_math", {"left_column": "x", "right_mode": "column"}
@@ -213,6 +232,7 @@ def test_column_math_requires_right_column_and_handles_zero_and_overflow() -> (
 
 
 def ordered_values() -> Frame:
+    """构造带时间索引与缺失值的单列测试数据帧。"""
     return Frame(
         columns=(
             FrameColumn(key="x", name="用量", dtype="number", unit="kWh"),
@@ -233,6 +253,10 @@ def ordered_values() -> Frame:
 def test_difference_respects_gaps_previous_zero_and_index(
     method: str, values: list[float | None]
 ) -> None:
+    """验证差分算子保留缺失间隔、前值为零及时间索引语义。
+
+    Args: method, values。
+    """
     source = ordered_values()
     result = run("difference", {"columns": ["x"], "method": method}, source)
     assert result.values_of("x_change") == values
@@ -246,6 +270,7 @@ def test_difference_respects_gaps_previous_zero_and_index(
 
 
 def test_difference_rejects_zero_when_requested_and_unordered_time() -> None:
+    """验证差分算子按策略拒绝零分母与非递增时间索引。"""
     with pytest.raises(OperatorError, match="前值为零"):
         run(
             "difference",
@@ -276,6 +301,10 @@ def test_difference_rejects_zero_when_requested_and_unordered_time() -> None:
 def test_cumulative_never_uses_future_values_and_skips_missing(
     method: str, expected: list[float | None]
 ) -> None:
+    """验证累计统计仅依赖历史前缀并跳过缺失值。
+
+    Args: method, expected。
+    """
     result = run(
         "cumulative_stats",
         {"columns": ["x"], "method": method},
@@ -297,6 +326,7 @@ def test_cumulative_never_uses_future_values_and_skips_missing(
 def test_cumulative_propagates_missing_and_rejects_nonchronological_input() -> (
     None
 ):
+    """验证累计统计支持缺失传播并拒绝非时间序输入。"""
     assert run(
         "cumulative_stats",
         {"columns": ["x"], "missing_policy": "propagate"},
@@ -322,6 +352,10 @@ def test_cumulative_propagates_missing_and_rejects_nonchronological_input() -> (
 def test_rank_ties_are_explicit_and_keep_row_order(
     method: str, expected: list[float | None]
 ) -> None:
+    """验证排名算子按并列策略计算并保持原始行序。
+
+    Args: method, expected。
+    """
     result = run("rank_rows", {"column": "x", "method": method})
     assert result.values_of("rank") == expected
     assert result.index == table().index
@@ -331,6 +365,7 @@ def test_rank_ties_are_explicit_and_keep_row_order(
 
 
 def test_describe_has_real_count_quartiles_and_sample_deviation() -> None:
+    """验证描述统计正确输出计数、分位数与样本标准差。"""
     result = run("describe_stats", {"columns": ["x"]})
     assert result.rows[0][:3] == ("x", 3.0, 1.0)
     assert result.rows[0][3] == pytest.approx(5 / 3)
@@ -341,6 +376,7 @@ def test_describe_has_real_count_quartiles_and_sample_deviation() -> None:
 
 
 def test_describe_empty_singleton_and_extreme_values_stay_finite() -> None:
+    """验证描述统计在空帧、单行与极端值下保持有限结果。"""
     empty = replace(ordered_values(), rows=(), index=())
     assert run("describe_stats", {}, empty).rows == (
         ("x", 0.0, 0.0, None, None, None, None, None, None, None),
@@ -356,6 +392,10 @@ def test_describe_empty_singleton_and_extreme_values_stay_finite() -> None:
 def test_correlation_reports_pairwise_counts_and_constant_unknown(
     method: str,
 ) -> None:
+    """验证相关性算子输出成对计数并将常量列相关性置空。
+
+    Args: method。
+    """
     source = Frame(
         columns=(
             FrameColumn(key="x", name="x", dtype="number"),
@@ -379,6 +419,7 @@ def test_correlation_reports_pairwise_counts_and_constant_unknown(
 
 
 def test_correlation_missing_pairs_limits_and_large_values() -> None:
+    """验证相关性算子处理缺失对、列数上限及极端数值。"""
     assert run("correlation", {"columns": ["x", "y"]}).rows[1] == (
         "x",
         "y",
@@ -408,6 +449,10 @@ def test_correlation_missing_pairs_limits_and_large_values() -> None:
 def test_bins_include_extremes_and_explicit_boundary_side(
     is_right_closed: bool, expected: list[float | None]
 ) -> None:
+    """验证分箱算子涵盖极值并按开闭边配置归档。
+
+    Args: is_right_closed, expected。
+    """
     source = replace(
         ordered_values(), rows=((-1.0,), (0.0,), (10.0,), (100.0,), (None,))
     )
@@ -431,6 +476,10 @@ def test_bins_include_extremes_and_explicit_boundary_side(
 def test_binning_rejects_nonfinite_duplicate_and_unsorted_boundaries(
     boundaries: list[float],
 ) -> None:
+    """验证分箱配置拒绝非有限、重复及未排序边界。
+
+    Args: boundaries。
+    """
     with pytest.raises(ValidationError):
         registry.build("binning", {"boundaries": boundaries})
 
@@ -448,6 +497,10 @@ def test_binning_rejects_nonfinite_duplicate_and_unsorted_boundaries(
     ],
 )
 def test_automatic_numeric_selection_excludes_target(code: str) -> None:
+    """验证自动选择数值列时排除目标角色列。
+
+    Args: code。
+    """
     source = replace(
         table(),
         columns=tuple(
@@ -464,6 +517,7 @@ def test_automatic_numeric_selection_excludes_target(code: str) -> None:
 
 
 def test_derived_names_are_bounded_and_do_not_overwrite() -> None:
+    """验证派生列名受长度限制且禁止覆盖已有列。"""
     source = Frame(
         columns=(FrameColumn(key="x" * 256, name="long", dtype="number"),),
         rows=((1.0,),),
@@ -475,6 +529,7 @@ def test_derived_names_are_bounded_and_do_not_overwrite() -> None:
 
 
 def test_text_and_numeric_auto_selection_reject_inapplicable_frames() -> None:
+    """验证文本与数值自动选列拒绝不适配的输入帧。"""
     numeric = ordered_values()
     with pytest.raises(OperatorError, match="没有文本列"):
         run("text_transform", {}, numeric)

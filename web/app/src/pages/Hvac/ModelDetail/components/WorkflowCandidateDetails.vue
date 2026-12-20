@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 候选版本的发布评估及对应工作流入口。 */
+
 import { computed } from 'vue'
 import type { AcWorkflowCandidate } from '@dt/contracts'
 

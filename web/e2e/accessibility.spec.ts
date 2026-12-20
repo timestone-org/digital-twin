@@ -6,6 +6,7 @@ import type { AxeResults, Result } from 'axe-core'
 import { previewOrigin, targets, useRouteFixtures } from './routes'
 
 declare global {
+  /** 注入页面的无障碍检测全局对象。 */
   interface Window {
     axe: { run(): Promise<AxeResults> }
   }
@@ -16,6 +17,10 @@ const themes = [
   { id: 'light', scheme: 'light' },
 ] as const
 
+/**
+ * 提取单条无障碍规则的违规摘要。
+ * @param result 单条检测结果
+ */
 function evidence(result: Result) {
   return {
     rule: result.id,
@@ -29,6 +34,7 @@ function evidence(result: Result) {
 
 for (const target of targets) {
   for (const theme of themes) {
+    /** 验证目标页面在指定主题下无阻塞性无障碍问题。 */
     test(`${target.name} · ${theme.id}`, async ({ page }, info) => {
       const errors: string[] = []
       page.on('pageerror', (error) => errors.push(error.message))
@@ -70,6 +76,7 @@ for (const target of targets) {
 }
 
 for (const theme of themes) {
+  /** 验证长标题与连续编码不会挤压弹窗表单控件。 */
   test(`长标题和连续编码不挤压表单控件 · ${theme.id}`, async ({ page }) => {
     const unexpected = await useRouteFixtures(page, theme.id, true)
     await page.goto(`${previewOrigin}/ai/modeling/pipelines`)

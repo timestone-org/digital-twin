@@ -1,4 +1,4 @@
-"""用实际查询批次的空间读取已发布索引，换档时明确拒绝向量召回。"""
+"""根据查询内容执行向量召回并校验目标知识库的活动向量空间。"""
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,7 +33,7 @@ async def retrieve_vectors(
     indexes: IndexPair,
     limit: int,
 ) -> list[Scored]:
-    """在查询返回后重新确认库的活动空间与代次。
+    """按知识库当前活动向量空间执行向量检索并返回命中结果。
 
     Args: session, request, embedder, indexes, limit。
     """
@@ -78,12 +78,11 @@ async def retrieve_vectors(
             ),
         )
     except VectorDimensionMismatch as error:
-        # ⚠ 不支持该维数物理布局时退化为关键词检索并说明原因，不抛未捕获 500
         raise RetrievalUnavailable(str(error)) from error
 
 
 def _encoder_for(base: KnowledgeBase, embedder: Embedder) -> SnapshotEmbedder:
-    """为当前库选出能够读取已发布空间的模型。Args: base, embedder。"""
+    """为指定知识库选取匹配其活动空间的向量编码器。Args: base, embedder。"""
     encoder = space.for_base(base, embedder)
     if encoder is None:
         status = space.status(base, embedder)

@@ -1,21 +1,16 @@
-/**
- * @fileoverview 把运行参数的线形钉在 platform-server 的 openapi.json 上。
- *
- * 这道闸此前不存在，代价是真实事故：线形写的 `default` / `overridden` 与后端
- * 的 `default_value` / `is_overridden` 从未一致，弹窗里默认值恒空、「已覆盖」
- * 徽标永远不亮，而 typecheck、lint、单测全绿。
- */
+/** @fileoverview 验证运行参数前端线形与各服务端 OpenAPI 规范的字段一致性。 */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import type { RuntimeParamItemWire } from '@/api/runtimeParamsWire'
 
+/** OpenAPI 模型定义精简结构。 */
 interface OpenApiSchema {
   properties?: Record<string, unknown>
 }
 
-// ⚠ 用 process.cwd()（= web/）而不是 import.meta.url：happy-dom 下后者不是 file URL
+// platform-server OpenAPI 规范文件路径
 const SPEC_PATH = join(
   process.cwd(),
   '..',
@@ -29,8 +24,10 @@ const spec = JSON.parse(readFileSync(SPEC_PATH, 'utf8')) as {
   components: { schemas: Record<string, OpenApiSchema> }
 }
 
+/** 对象属性键集合的类型映射。 */
 type Keys<T> = Record<keyof T, true>
 
+// 运行参数线形字段集合
 const WIRE_KEYS = {
   section: true,
   key: true,
@@ -54,7 +51,9 @@ const WIRE_KEYS = {
   updated_at: true,
 } satisfies Keys<RuntimeParamItemWire>
 
+/** 校验运行参数前端线形与 platform 规范一致。 */
 describe('运行参数线形与 openapi 一致', () => {
+  /** 校验运行参数项字段集合与规范出参一致。 */
   it('RuntimeParamItemWire 的键与 RuntimeParamOut 逐字相等', () => {
     const schema = spec.components.schemas['RuntimeParamOut']
     expect(schema).toBeDefined()
@@ -74,6 +73,7 @@ describe('运行参数线形与 openapi 一致', () => {
   })
 })
 
+/** 校验助手与知识库服务的运行参数字段集合一致。 */
 it.each([
   'ai-server/assistant/openapi.json',
   'ai-server/knowledge/openapi.json',
@@ -87,6 +87,7 @@ it.each([
   )
 })
 
+/** 校验 OPC UA 推送参数字段集合与运行参数一致。 */
 it('OPC UA 推送参数与运行参数页面字段一致', () => {
   const schema = JSON.parse(
     readFileSync(

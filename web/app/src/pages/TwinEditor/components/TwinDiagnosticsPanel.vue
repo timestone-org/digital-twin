@@ -1,8 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 诊断清单：把 `collectTwinConfigIssues` 的产出逐条列出来，
- * 点一条跳到出问题的实体。它只报不修——静默清理悬空引用会让用户以为
- * 自己配的东西凭空消失了（ADR-0012 四）。
+ * @fileoverview 配置诊断问题清单面板，展示当前场景的配置问题并支持点击跳转至对应实体。
  */
 import type { TwinConfigIssue } from '@dt/twin-config'
 import { DtIcon } from '@dt/ui'
@@ -14,11 +12,18 @@ defineProps<{ issues: readonly TwinConfigIssue[] }>()
 
 const emit = defineEmits<{ focus: [TwinSelection] }>()
 
-/** 落不到任何实体上的问题只显示、不可点。 */
+/**
+ * 判断指定配置问题是否可跳转至对应实体。
+ * @param issue 待判断的配置问题
+ */
 function canFocus(issue: TwinConfigIssue): boolean {
   return twinIssueSelection(issue) !== null
 }
 
+/**
+ * 触发跳转至指定配置问题所属实体。
+ * @param issue 目标配置问题
+ */
 function focus(issue: TwinConfigIssue): void {
   const selection = twinIssueSelection(issue)
   if (selection !== null) emit('focus', selection)

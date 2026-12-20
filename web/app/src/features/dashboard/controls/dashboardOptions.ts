@@ -1,20 +1,14 @@
-/**
- * @fileoverview `dashboard-ref` 控件的候选来源：某个项目下的大屏列表，按项目缓存。
- * 一张大屏上可以有好几个这种字段，缓存放在模块作用域里让它们共用同一次请求。
- * ⚠ 失败**不留在缓存里**：一次网络或鉴权抖动会把「查不到」钉死整个会话，
- * 之后每个控件都拿着同一份空结果，且再也不会重试。
- */
+/** @fileoverview `dashboard-ref` 配置控件的大屏候选列表加载与按项目缓存管理。 */
 import { listDashboards } from '@/api/dashboard'
 import type { DashboardSummary } from '@/api/dashboardWire'
 
-/** 一次拉多少张。够挑就行，属性面板里不做翻页。 */
-const PAGE_SIZE = 100
+const PAGE_SIZE = 100 // 单次拉取的大屏数量上限
 
 const cache = new Map<string, Promise<DashboardSummary[]>>()
 
 /**
- * 取某个项目下的大屏，同项目只拉一次。
- * @param projectId 项目 id
+ * 获取指定项目下的大屏列表，失败时不保留缓存。
+ * @param projectId 项目标识
  */
 export function loadProjectDashboards(
   projectId: string,
@@ -31,7 +25,7 @@ export function loadProjectDashboards(
   return pending
 }
 
-/** 丢掉全部缓存。大屏另存、改名之后重新挂载编辑器时用得上。 */
+/** 清空全部项目的大屏列表缓存。 */
 export function resetProjectDashboards(): void {
   cache.clear()
 }

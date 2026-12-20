@@ -1,11 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview 大屏网格的两种空：搜不到，和这个项目还没有屏。
- *
- * ⚠ 「还没有屏」这一种必须把新建与导入两个入口摆在空态里。空态是新用户第一眼
- * 看到的地方，让他为了建第一张屏再去右上角找按钮，是把最需要引导的那一刻
- * 留给了最没有引导的界面。搜不到那一种则**不给**入口——那时候他要的是改词。
- */
+/** @fileoverview 大屏网格为空或无搜索结果时的空状态视图。 */
+
 import { computed } from 'vue'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtEmpty } from '@dt/ui'
@@ -13,15 +8,15 @@ import { DtButton, DtEmpty } from '@dt/ui'
 import PermGuard from '@/components/PermGuard.vue'
 
 const props = defineProps<{
-  /** 当前搜索词，非空即「搜不到」那一种。 */
+  /** 当前搜索关键词。 */
   search: string
-  /** 有没有建屏的权限，决定文案是引导还是解释。 */
+  /** 当前用户是否具备大屏管理权限。 */
   canManage: boolean
 }>()
 
 const emit = defineEmits<{ create: []; import: [] }>()
 
-const MANAGE_CODES = [PERMISSION_CODES.dashboardManage]
+const MANAGE_CODES = [PERMISSION_CODES.dashboardManage] // 大屏管理权限码
 
 const isSearching = computed(() => props.search.trim() !== '')
 

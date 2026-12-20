@@ -1,14 +1,10 @@
-"""建模域的异常（错误码领域号 14，见 docs/agents/api-contract.md §4.1）。
-
-每个异常自带错误码与 HTTP 状态，处理器不做 `isinstance` 长链分派。
-message 面向最终用户，不含表名、SQL、内网地址等内部信息。
-"""
+"""建模领域的异常定义。"""
 
 from lib.errors import AppError
 
 
 class PipelineNotFound(AppError):
-    """流水线不存在，或存在但调用者无权看见。"""
+    """流水线不存在或调用者无权访问。"""
 
     code = 41401
     http_status = 404
@@ -22,14 +18,14 @@ class PipelineCodeTaken(AppError):
 
 
 class GraphInvalid(AppError):
-    """图不合法。逐条问题挂在 `details` 上，界面按它定位到节点或连线。"""
+    """工作流图定义不合法。"""
 
     code = 41403
     http_status = 400
 
 
 class PipelineHasVersions(AppError):
-    """这条流水线下还有模型版本，删之前要先退役它们。"""
+    """流水线下仍存在模型版本，无法删除。"""
 
     code = 41404
     http_status = 409
@@ -43,25 +39,21 @@ class RunNotFound(AppError):
 
 
 class RunAlreadyActive(AppError):
-    """这条流水线已经有一次运行在途。
-
-    ⚠ 它对应的是数据库上那条部分唯一索引，不是应用层的抢锁：并发发起时由
-    Postgres 直接拒掉第二次（docs/MODELING_DESIGN.md D17）。
-    """
+    """流水线已有正在进行中的运行。"""
 
     code = 41406
     http_status = 409
 
 
 class RunNotCancellable(AppError):
-    """已经是终态的运行取消不了。"""
+    """终态运行无法取消。"""
 
     code = 41407
     http_status = 409
 
 
 class NodeRunNotFound(AppError):
-    """这次运行里没有这个节点的记录。"""
+    """运行中不存在指定节点的记录。"""
 
     code = 41408
     http_status = 404
@@ -75,28 +67,28 @@ class ModelVersionNotFound(AppError):
 
 
 class RunNotPublishable(AppError):
-    """只有成功跑完、且产出了模型的运行才能发布成版本。"""
+    """仅成功且产出模型的运行可发布为版本。"""
 
     code = 41410
     http_status = 409
 
 
 class RunAlreadyPublished(AppError):
-    """一次运行至多发布一个版本。"""
+    """单次运行仅能发布一个版本。"""
 
     code = 41411
     http_status = 409
 
 
 class ModelVersionUnservable(AppError):
-    """这个版本不可上线，绑不到公式条目上。原因在 message 里。"""
+    """模型版本不可上线或无法绑定。"""
 
     code = 41412
     http_status = 409
 
 
 class ModelVersionInUse(AppError):
-    """还有绑定指着这个版本，退役之前要先解绑。"""
+    """模型版本仍被绑定引用，无法退役。"""
 
     code = 41413
     http_status = 409
@@ -110,79 +102,70 @@ class BindingNotFound(AppError):
 
 
 class BindingCodeTaken(AppError):
-    """这条公式条目已经绑过一个模型版本了。"""
+    """公式条目已绑定模型版本。"""
 
     code = 41415
     http_status = 409
 
 
 class BindingParamsMismatch(AppError):
-    """公式条目的形参与模型的特征列对不上。"""
+    """公式形参与模型特征列不匹配。"""
 
     code = 41416
     http_status = 409
 
 
 class DeploymentNotFound(AppError):
-    """部署不存在。
-
-    ⚠ 对外面拿不到部署时也用它：`code` 打错与「这个部署被删了」对调用方是
-    同一件事，分开报等于送一个「哪些 code 存在」的枚举接口。
-    """
+    """部署不存在。"""
 
     code = 41417
     http_status = 404
 
 
 class DeploymentCodeTaken(AppError):
-    """这个对外标识已经被别的部署占了。"""
+    """对外部署标识已被占用。"""
 
     code = 41418
     http_status = 409
 
 
 class DeploymentDisabled(AppError):
-    """部署已停用。⚠ 403 而不是静默返回旧值。"""
+    """部署已停用。"""
 
     code = 41419
     http_status = 403
 
 
 class DeploymentUnservable(AppError):
-    """这个部署钉的版本上不了线（产物没了、跨版本、或本来就不可服务）。"""
+    """部署绑定的版本不可服务。"""
 
     code = 41420
     http_status = 410
 
 
 class ApiKeyNotFound(AppError):
-    """管理面按 id 找不到这把密钥。"""
+    """密钥不存在。"""
 
     code = 41422
     http_status = 404
 
 
 class PredictRequestInvalid(AppError):
-    """对外预测请求的形状不对：行数超限、缺列、或值不是数。"""
+    """对外预测请求格式或取值不合法。"""
 
     code = 41423
     http_status = 400
 
 
 class BindingEntryChanged(AppError):
-    """新版本的入口契约与这条绑定当初对上的不一样，要用户确认过再换。
-
-    ⚠ 不自动重映射：按名字自动映射会在「两个版本恰好都有两个入口列、名字
-    不同」时把甲的值喂给乙，而结果看着完全正常
-    （docs/MODELING_PLATFORM_DESIGN.md D18）。
-    """
+    """新版本入口契约变化，需确认后替换绑定。"""
 
     code = 41424
     http_status = 409
 
 
 class FrameExportMissing(AppError):
-    """这次运行没有留下这个端口的全量结果，或者它已经过了保留期。"""
+    """运行结果端口的导出数据不存在或已过期。"""
 
     code = 41425
     http_status = 404
@@ -196,7 +179,7 @@ class TemplateNotFound(AppError):
 
 
 class TemplateUnavailable(AppError):
-    """模板停用或不能由实例发布。"""
+    """模板已停用或不可用于实例发布。"""
 
     code = 41427
     http_status = 409
@@ -210,7 +193,7 @@ class InstanceNotFound(AppError):
 
 
 class InstanceRevisionConflict(AppError):
-    """实例参数修订冲突或仍有在途训练。"""
+    """实例参数修订冲突或存在在途训练。"""
 
     code = 41429
     http_status = 409
@@ -231,7 +214,7 @@ class ModelFolderNotFound(AppError):
 
 
 class ModelFolderNameTaken(AppError):
-    """模型文件夹名称已使用。"""
+    """模型文件夹名称已被占用。"""
 
     code = 41465
     http_status = 409
@@ -245,28 +228,28 @@ class PipelineFolderNotFound(AppError):
 
 
 class PipelineFolderNameTaken(AppError):
-    """当前父文件夹下已有同名文件夹。"""
+    """当前父文件夹下已存在同名文件夹。"""
 
     code = 41467
     http_status = 409
 
 
 class PipelineFolderNotEmpty(AppError):
-    """有工作流或子文件夹时不能删除文件夹。"""
+    """文件夹非空，无法删除。"""
 
     code = 41468
     http_status = 409
 
 
 class GraphRevisionConflict(AppError):
-    """旧图版本或陈旧修订试图覆盖当前图。"""
+    """图修订版本冲突，无法覆盖当前图。"""
 
     code = 41469
     http_status = 409
 
 
 class TemplateInUse(AppError):
-    """工作流模板仍被历史模型实例引用。"""
+    """工作流模板仍被模型实例引用。"""
 
     code = 41470
     http_status = 409

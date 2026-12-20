@@ -1,11 +1,5 @@
 /**
- * @fileoverview 契约：`installAiAssistant()` 是整个 AI 子系统的**唯一总开关**。
- *
- * 不调它，`aiPorts()` 恒空、`isAiInstalled()` 恒假、入口不出现——某些现场根本
- * 部署不了 ai-server，那时这一行就是唯一要改的地方。
- *
- * 另守幂等：重复调不出错，但也不许把口子反复覆盖，否则「到底装的是哪一份」
- * 在多入口的页面上说不清。
+ * @fileoverview AI 助手启动装配开关与幂等行为测试。
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
@@ -23,12 +17,15 @@ afterEach(() => {
   __resetAiPorts()
 })
 
+/** AI 助手装配开关测试。 */
 describe('总开关', () => {
+  /** 验证未装配时助手状态为未安装且端口为空。 */
   it('没装之前一个口子都没有', () => {
     expect(isAiInstalled()).toBe(false)
     expect(aiPorts()).toBeNull()
   })
 
+  /** 验证装配后探测与推进端口均已注册。 */
   it('装上之后探测与推进两个口子都在', () => {
     installAiAssistant()
     expect(isAiInstalled()).toBe(true)
@@ -36,11 +33,11 @@ describe('总开关', () => {
     expect(aiPorts()?.advance).toBe(advanceTurn)
   })
 
+  /** 验证重复装配保持首次注册的端口实例。 */
   it('重复调只做第一次', () => {
     installAiAssistant()
     const first = aiPorts()
     installAiAssistant()
-    // 反复覆盖会让「到底装的是哪一份」在多入口的页面上说不清
     expect(aiPorts()).toBe(first)
   })
 })

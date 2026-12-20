@@ -1,4 +1,4 @@
-"""将授权 BDM 目录映射成算子选择器可使用的分页目录。"""
+"""提供 BDM 目录、指标与系统选项的查询映射能力。"""
 
 from pydantic import JsonValue
 
@@ -32,7 +32,7 @@ from platform_server.apps.modeling.services.bdm_frame import MAX_REQUESTS
 
 
 def capabilities(connection: BdmConnection | None) -> BdmCapabilitiesOut:
-    """返回本地配置与算子边界，不探测上游连通性。Args: connection。"""
+    """返回当前 BDM 连接配置与算子能力边界。Args: connection。"""
     return BdmCapabilitiesOut(
         is_configured=connection is not None,
         timezone=connection.timezone if connection else None,
@@ -47,7 +47,7 @@ def capabilities(connection: BdmConnection | None) -> BdmCapabilitiesOut:
 async def read_indicators(
     connection: BdmConnection | None, query: BdmIndicatorQuery
 ) -> BdmIndicatorsOut:
-    """读取指标的可选属性绑定。Args: connection, query。"""
+    """分页查询指标及其可选属性绑定来源。Args: connection, query。"""
     if connection is None:
         raise BdmReadFailed("BDM 接口未启用，请联系管理员配置连接")
     params: dict[str, str | int] = {"page": query.page, "pageSize": query.size}
@@ -88,7 +88,7 @@ async def read_indicators(
 async def read_catalog(
     connection: BdmConnection | None, query: BdmCatalogQuery
 ) -> BdmCatalogOut:
-    """获取单页目录，不扫描全库。Args: connection, query。"""
+    """分页查询指定类别的 BDM 目录条目。Args: connection, query。"""
     if connection is None:
         raise BdmReadFailed("BDM 接口未启用，请联系管理员配置连接")
     params = _params(query)
@@ -111,7 +111,7 @@ async def read_catalog(
 
 
 async def read_systems(connection: BdmConnection | None) -> BdmSystemsOut:
-    """读取点位系统选项及筛选能力。Args: connection。"""
+    """查询点位所属系统选项及上游筛选能力。Args: connection。"""
     if connection is None:
         raise BdmReadFailed("BDM 接口未启用，请联系管理员配置连接")
     async with BdmClient(connection) as client:
@@ -123,6 +123,7 @@ async def read_systems(connection: BdmConnection | None) -> BdmSystemsOut:
 
 
 def _params(query: BdmCatalogQuery) -> dict[str, str | int]:
+    """校验目录筛选条件并组装查询参数。Args: query。"""
     if query.kind != "point" and (query.keyword or query.code):
         raise ValidationFailed(
             "属性与公式目录不支持关键词或编码过滤，请翻页或直接填写标识"
@@ -152,6 +153,7 @@ def _params(query: BdmCatalogQuery) -> dict[str, str | int]:
 
 
 def _text(item: dict[str, JsonValue], key: str) -> str:
+    """提取目录条目中的字符串字段值。Args: item, key。"""
     value = item.get(key)
     if value is None:
         return ""
@@ -161,6 +163,7 @@ def _text(item: dict[str, JsonValue], key: str) -> str:
 
 
 def _item(item: dict[str, JsonValue], kind: str) -> BdmCatalogItemOut:
+    """将上游目录条目转换为标准输出模型。Args: item, kind。"""
     key = (
         "pointId"
         if kind == "point"

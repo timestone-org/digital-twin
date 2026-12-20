@@ -4,6 +4,10 @@ import { withSource } from '@/features/ai/bindingSource'
 import { createBinding } from '@/features/dashboard/editorDoc'
 
 const base = createBinding('n', 'values[0].series')
+/**
+ * 以写入工具参数构造绑定来源转换结果。
+ * @param args 写入绑定的工具参数
+ */
 function write(args: Record<string, unknown>) {
   return withSource(
     base,
@@ -12,7 +16,9 @@ function write(args: Record<string, unknown>) {
   )
 }
 
+/** 历史绑定写入与切换行为测试。 */
 describe('历史绑定', () => {
+  /** 验证归档绑定完整保存取数窗口与聚合方式。 */
   it('归档绑定完整落下取数窗口', () => {
     expect(
       write({
@@ -32,6 +38,7 @@ describe('历史绑定', () => {
       },
     })
   })
+  /** 验证台账绑定身份写入明细字段。 */
   it('台账身份写在 detail 而不是实时点位键', () => {
     expect(
       write({
@@ -48,6 +55,7 @@ describe('历史绑定', () => {
       },
     })
   })
+  /** 验证无效的历史范围或聚合参数会被拒绝。 */
   it.each([
     { range: { last_window: '7d', limit: 500 } },
     { range: {} },
@@ -61,6 +69,7 @@ describe('历史绑定', () => {
       write({ source_kind: 'archive', node_key: 's:p', ...patch }),
     ).toThrow()
   })
+  /** 验证切回实时来源时清理历史与派生配置并保留标识与变换。 */
   it('切回实时清除旧历史与派生配置，保留 id 和定值变换', () => {
     const old = {
       ...base,
@@ -79,6 +88,7 @@ describe('历史绑定', () => {
   })
 })
 
+/** 验证归档绝对时间窗、分桶间隔与时区完整保存。 */
 it('归档的绝对窗、分桶与时区完整保存', () => {
   expect(
     write({
@@ -96,6 +106,7 @@ it('归档的绝对窗、分桶与时区完整保存', () => {
   })
 })
 
+/** 验证无效历史来源参数会被拒绝。 */
 it.each([
   { source_kind: 'dataset', dataset_key: 'bad' },
   { source_kind: 'dataset', dataset_key: 'ds:table:column', aggregate: 'max' },
@@ -117,6 +128,7 @@ it.each([
   ).toThrow()
 })
 
+/** 验证未开放历史写入的工作面拒绝历史来源。 */
 it('孪生工作面未开放历史写入时仍拒绝', () => {
   expect(() =>
     withSource(base, {

@@ -2,8 +2,13 @@
 import { resolve } from 'node:path'
 import ts from 'typescript'
 
+/** 导出的 JSON Schema 对象结构。 */
 type Schema = Record<string, unknown>
 
+/**
+ * 提取包内具名文档类型的导出名称。
+ * @param type TypeScript 类型节点
+ */
 function namedType(type: ts.Type): string | undefined {
   const symbol = type.aliasSymbol ?? type.symbol
   if (!symbol || !/^[A-Z][a-zA-Z0-9]*$/.test(symbol.name)) return undefined
@@ -14,6 +19,11 @@ function namedType(type: ts.Type): string | undefined {
     : undefined
 }
 
+/**
+ * 将字面量或基础类型转换为 JSON Schema 片段。
+ * @param type TypeScript 类型节点
+ * @param checker 类型检查器
+ */
 function primitive(type: ts.Type, checker: ts.TypeChecker): Schema | undefined {
   if (type.isStringLiteral() || type.isNumberLiteral())
     return { const: type.value }
@@ -30,9 +40,18 @@ function primitive(type: ts.Type, checker: ts.TypeChecker): Schema | undefined {
   return undefined
 }
 
+/** 将 TypeScript 类型结构转换为含共享定义的 JSON Schema。 */
 class SchemaWriter {
   readonly definitions: Record<string, Schema> = {}
+  /**
+   * 初始化 Schema 写入器。
+   * @param checker 类型检查器
+   */
   constructor(private readonly checker: ts.TypeChecker) {}
+  /**
+   * 导出指定类型的 JSON Schema 或共享引用。
+   * @param type TypeScript 类型节点
+   */
   schema(type: ts.Type): Schema {
     const name = namedType(type)
     if (!name) return this.expand(type)
@@ -42,6 +61,10 @@ class SchemaWriter {
     }
     return { $ref: '#/$defs/' + name }
   }
+  /**
+   * 展开类型节点为对应的 JSON Schema 描述。
+   * @param type TypeScript 类型节点
+   */
   private expand(type: ts.Type): Schema {
     const value = primitive(type, this.checker)
     if (value) return value
@@ -58,12 +81,20 @@ class SchemaWriter {
     if (type.flags & ts.TypeFlags.Object) return this.object(type)
     return { description: this.checker.typeToString(type) }
   }
+  /**
+   * 导出数组或元组类型的 JSON Schema。
+   * @param type 数组或元组类型引用
+   */
   private array(type: ts.TypeReference): Schema {
     const args = this.checker.getTypeArguments(type)
     if (this.checker.isTupleType(type))
       return { type: 'array', prefixItems: args.map((v) => this.schema(v)) }
     return { type: 'array', items: args[0] ? this.schema(args[0]) : {} }
   }
+  /**
+   * 导出对象类型的属性、必填项与索引签名。
+   * @param type 对象类型节点
+   */
   private object(type: ts.Type): Schema {
     const properties: Record<string, Schema> = {}
     const required: string[] = []
@@ -89,7 +120,7 @@ class SchemaWriter {
   }
 }
 
-/** 共用编译宿主，各文档独立解析，保持联合类型的导出顺序。 */
+/** 创建文档类型 Schema 读取器，按根类型名独立导出结构定义。 */
 export function createDocumentSchemaReader() {
   const options: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2022,
@@ -115,6 +146,12 @@ export function createDocumentSchemaReader() {
   }
 }
 
+/**
+ * 从编译程序提取指定根类型的 JSON Schema 及共享定义。
+ * @param program TypeScript 编译程序
+ * @param path 目标源文件路径
+ * @param root 根类型名称
+ */
 function schemaFromProgram(
   program: ts.Program,
   path: string,

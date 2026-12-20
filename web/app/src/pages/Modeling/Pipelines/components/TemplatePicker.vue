@@ -18,6 +18,7 @@ import { PIPELINE_TEMPLATES } from '../scripts/templates'
 
 const selectedKey = defineModel<string>({ required: true })
 const props = defineProps<{ disabled: boolean }>()
+/** 内置模板用途筛选分类。 */
 type Category = NonNullable<
   Parameters<typeof listBuiltinTemplates>[0]['category']
 >
@@ -37,11 +38,16 @@ const list = useAsyncList((query, signal) =>
     signal,
   ),
 )
+/** 按当前关键词从第一页重新查询设计模板。 */
 async function search(): Promise<void> {
   if (props.disabled) return
   appliedKeyword.value = keyword.value.trim()
   await list.reloadFromFirstPage()
 }
+/**
+ * 切换模板用途筛选分类。
+ * @param value 目标分类标识
+ */
 function setCategory(value: string): void {
   if (props.disabled) return
   if (
@@ -53,6 +59,10 @@ function setCategory(value: string): void {
   )
     category.value = value
 }
+/**
+ * 选中指定键对应的内置设计模板。
+ * @param key 模板唯一键
+ */
 function select(key: string): void {
   if (!props.disabled && !list.loading.value) selectedKey.value = key
 }

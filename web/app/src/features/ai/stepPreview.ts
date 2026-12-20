@@ -1,20 +1,14 @@
-/**
- * @fileoverview 助手步骤的有界预览与展示文字；真实回执保持独立。
- * 约束见 docs/AI_ASSISTANT_DESIGN.md。
- */
+/** @fileoverview 生成助手步骤的有界预览文本、一行概要与标准步骤标题。 */
 
-/** 一个入参值最多留多少字。 */
-export const MAX_VALUE_CHARS = 200
-/** 一步最多摊几个入参。 */
-export const MAX_KEYS = 20
-/** 产出预览的上限。 */
-export const MAX_OUTPUT_CHARS = 1_500
+export const MAX_VALUE_CHARS = 200 // 单个入参值最大字符数
+export const MAX_KEYS = 20 // 单步最多展示的字段或行数
+export const MAX_OUTPUT_CHARS = 1_500 // 产出预览最大字符数
 
-const ELLIPSIS = '…'
-/** 内嵌图片的 data URI 前缀。⚠ 与服务端 `vision.is_image` 同一条判定。 */
-const IMAGE_PREFIX = 'data:image/'
-const MAX_SUMMARY_CHARS = 80
-const MAX_DISPLAY_DEPTH = 3
+const ELLIPSIS = '…' // 截断省略符
+const IMAGE_PREFIX = 'data:image/' // 内嵌图片前缀
+const MAX_SUMMARY_CHARS = 80 // 折叠概要最大字符数
+const MAX_DISPLAY_DEPTH = 3 // 结构化预览最大展开深度
+// 优先排在前部的元信息字段集合
 const PRIORITY_FIELDS = new Set([
   'metadata',
   'pagination',
@@ -30,8 +24,7 @@ const PRIORITY_FIELDS = new Set([
 ])
 
 /**
- * 这个产出是不是一张内嵌的图。
- * ⚠ 图要单拎出来：混在文本产出里的话，界面上会出现几十万字符的一坨 base64。
+ * 判断工具产出是否为内嵌图片。
  * @param given 工具产出
  */
 export function isImageOutput(given: unknown): given is string {
@@ -39,8 +32,8 @@ export function isImageOutput(given: unknown): given is string {
 }
 
 /**
- * 入参摊成一张键值表；没有入参给 `null`。
- * @param given 原始入参（对象），或服务端已经摊平的那一份
+ * 将原始入参转换为有界键值预览表；无可用入参返回 null。
+ * @param given 原始入参
  */
 export function inputPreview(given: unknown): Record<string, string> | null {
   const body = asObject(given)
@@ -58,12 +51,8 @@ export function inputPreview(given: unknown): Record<string, string> | null {
 }
 
 /**
- * 产出摊成一段文字；没有产出、或产出是一张图，都给 `null`。
- *
- * ⚠ 认得出 `{ body: … }` 就只取那一格：服务端落库时把结果包了一层，
- * 连壳一起显示的话，回放出来的每一步产出前面都顶着一个 `{"body":"`。
- *
- * @param given 工具产出，或库里存的那一份
+ * 将工具产出转换为有界文本预览；无文本产出或为图片时返回 null。
+ * @param given 工具产出
  */
 export function outputPreview(given: unknown): string | null {
   const text = outputText(given)
@@ -71,7 +60,7 @@ export function outputPreview(given: unknown): string | null {
 }
 
 /**
- * 从完整回执生成展示载体，避免先截断 JSON 再解析。
+ * 基于完整工具产出生成展示正文与折叠概要。
  * @param given 完整工具产出
  */
 export function outputDisplay(given: unknown): {
@@ -88,12 +77,22 @@ export function outputDisplay(given: unknown): {
   }
 }
 
+/**
+ * 提取工具产出的可展示文本；为空或图片时返回 null。
+ * @param given 工具产出
+ * @param keepSiblingFields 存在同级字段时是否保留外层对象
+ */
 function outputText(given: unknown, keepSiblingFields = false): string | null {
   if (given === undefined || given === null || isImageOutput(given)) return null
   const text = asText(displayBody(given, keepSiblingFields))
   return text === '' ? null : text
 }
 
+/**
+ * 提取工具产出对象中的正文内容。
+ * @param given 工具产出
+ * @param keepSiblingFields 存在同级字段时是否保留外层对象
+ */
 function displayBody(given: unknown, keepSiblingFields: boolean): unknown {
   const object = asObject(given)
   if (object === null || typeof object.body !== 'string') return given
@@ -102,8 +101,8 @@ function displayBody(given: unknown, keepSiblingFields: boolean): unknown {
 }
 
 /**
- * 将旧 JSON 预览转换为可读正文，新文本直接保留。
- * @param given 步骤的产出文字
+ * 将步骤产出文本格式化为可读预览。
+ * @param given 步骤产出文本
  */
 export function toolOutputPreview(given: string | undefined): string | null {
   if (given === undefined || given.trim() === '' || isImageOutput(given))
@@ -113,6 +112,11 @@ export function toolOutputPreview(given: string | undefined): string | null {
   return displayClamped(displayValue(parsed.value, '', 0).join('\n'), false)
 }
 
+/**
+ * 按预览长度上限截断展示文本并附加提示。
+ * @param text 原始展示文本
+ * @param completeLines 是否优先在行边界截断
+ */
 function displayClamped(text: string, completeLines: boolean): string {
   if (text.length <= MAX_OUTPUT_CHARS) return text
   const boundary = text.lastIndexOf('\n', MAX_OUTPUT_CHARS)
@@ -126,7 +130,7 @@ function displayClamped(text: string, completeLines: boolean): string {
 
 /**
  * 提取折叠步骤的一行概要。
- * @param given 步骤的产出文字
+ * @param given 步骤产出文本
  */
 export function toolOutputSummary(given: string | undefined): string | null {
   if (given === undefined || given === '') return null
@@ -144,6 +148,10 @@ export function toolOutputSummary(given: string | undefined): string | null {
     : `${first.slice(0, MAX_SUMMARY_CHARS)}…`
 }
 
+/**
+ * 尝试将文本解析为 JSON 值。
+ * @param text 待解析文本
+ */
 function parsedOutput(text: string): { isJson: boolean; value: unknown } {
   try {
     const value: unknown = JSON.parse(text)
@@ -153,6 +161,10 @@ function parsedOutput(text: string): { isJson: boolean; value: unknown } {
   }
 }
 
+/**
+ * 提取结果集数组；不包含数组结果时返回 null。
+ * @param value 解析后的产出值
+ */
 function resultRows(value: unknown): unknown[] | null {
   if (Array.isArray(value)) {
     const rows: unknown[] = value
@@ -164,6 +176,12 @@ function resultRows(value: unknown): unknown[] | null {
   return rows
 }
 
+/**
+ * 将结构化值格式化为可读的多行文本。
+ * @param value 待格式化的值
+ * @param path 当前字段路径
+ * @param depth 当前嵌套深度
+ */
 function displayValue(value: unknown, path: string, depth: number): string[] {
   if (Array.isArray(value)) return displayRows(value, path, depth)
   const object = asObject(value)
@@ -188,12 +206,23 @@ function displayValue(value: unknown, path: string, depth: number): string[] {
   return lines
 }
 
+/**
+ * 计算字段在预览输出中的排序权重。
+ * @param key 字段名
+ * @param value 字段值
+ */
 function displayOrder(key: string, value: unknown): number {
   if (PRIORITY_FIELDS.has(key)) return -1
   if (Array.isArray(value)) return 2
   return asObject(value) === null ? 0 : 1
 }
 
+/**
+ * 将数组结果格式化为可读列表或表格行。
+ * @param rows 数组条目
+ * @param path 当前字段路径
+ * @param depth 当前嵌套深度
+ */
 function displayRows(rows: unknown[], path: string, depth: number): string[] {
   const heading =
     path === '' ? `返回 ${rows.length} 条结果` : `${path}: ${rows.length} 条`
@@ -210,6 +239,10 @@ function displayRows(rows: unknown[], path: string, depth: number): string[] {
   return [heading, '', ...lines, '']
 }
 
+/**
+ * 在条目结构一致且为标量字段时生成 Markdown 表格行。
+ * @param rows 数组条目
+ */
 function rowsTable(rows: unknown[]): string[] | null {
   const objects = rows.map(asObject)
   const first = objects[0]
@@ -228,11 +261,20 @@ function rowsTable(rows: unknown[]): string[] | null {
   ]
 }
 
+/**
+ * 将值格式化为适合 Markdown 展示的单段文本。
+ * @param value 待格式化的值
+ */
 function displayText(value: unknown): string {
   const text = asText(value)
   return /[*_~[\]]/.test(text) && !/[`\r\n]/.test(text) ? `\`${text}\`` : text
 }
 
+/**
+ * 判断对象行是否与给定键集合匹配且全部为标量值。
+ * @param row 待检查的对象行
+ * @param keys 基准键集合
+ */
 function matchingRow(
   row: Record<string, unknown> | null,
   keys: string[],
@@ -247,6 +289,10 @@ function matchingRow(
   )
 }
 
+/**
+ * 将未知值复制为普通对象；非普通对象返回 null。
+ * @param given 待转换的值
+ */
 function asObject(given: unknown): Record<string, unknown> | null {
   if (typeof given !== 'object' || given === null || Array.isArray(given)) {
     return null
@@ -255,29 +301,32 @@ function asObject(given: unknown): Record<string, unknown> | null {
 }
 
 /**
- * 一个值摊成文字。裸串原样，其余走 JSON。
- * ⚠ 裸串不走 JSON：走了的话每个字符串值都被套上一对引号，而那是给机器看的。
+ * 将任意值转为文本；无法序列化时返回占位提示。
+ * @param value 待转换的值
  */
 function asText(value: unknown): string {
   if (typeof value === 'string') return value
   try {
     return JSON.stringify(value) ?? String(value)
   } catch {
-    // 循环引用一类：说清楚它画不出来，而不是让整张卡片空着
     return '（无法展开此值）'
   }
 }
 
-/** 钳到上限内，截断要说出来——静默截断会让人把半份产出当成全部。 */
+/**
+ * 将文本截断到指定长度上限并附加长度说明。
+ * @param text 原始文本
+ * @param limit 字符数上限
+ */
 function clamped(text: string, limit: number): string {
   if (text.length <= limit) return text
   return `${text.slice(0, limit)}${ELLIPSIS}（共 ${text.length} 字，已截断）`
 }
 
 /**
- * 客户端工具一步的标题；直播与回放共用这一套措辞。
+ * 生成客户端工具步骤的展示标题。
  * @param name 工具名
- * @param state 这一步的结局
+ * @param state 步骤终态
  */
 export function clientStepTitle(
   name: string,

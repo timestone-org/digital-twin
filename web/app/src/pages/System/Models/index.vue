@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 模型供应商、用途分配和消费方的生效状态（ADR-0041）。 */
+/** @fileoverview 模型管理页面，提供供应商配置、用途分配与当前生效状态管理。 */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import type {
@@ -30,6 +30,7 @@ import ProviderWorkspace from './components/ProviderWorkspace.vue'
 import PurposeBoard from './components/PurposeBoard.vue'
 import { useModelCatalog } from './scripts/useModelCatalog'
 
+// 页面顶部分区页签配置
 const SECTIONS: readonly DtSegmentedOption[] = [
   { value: 'providers', label: '供应商', icon: 'server' },
   { value: 'purposes', label: '用途分配', icon: 'link' },
@@ -83,6 +84,7 @@ watch(
   { immediate: true },
 )
 
+/** 打开新建供应商弹窗。 */
 function openCreate(): void {
   section.value = 'providers'
   creatingEmbedding.value = false
@@ -90,32 +92,46 @@ function openCreate(): void {
   formOpen.value = true
 }
 
+/** 打开新建嵌入模型供应商弹窗。 */
 function openEmbeddingProvider(): void {
   creatingEmbedding.value = true
   editing.value = null
   formOpen.value = true
 }
 
+/**
+ * 打开编辑供应商弹窗。
+ * @param provider 待编辑的供应商
+ */
 function openEdit(provider: LlmProvider): void {
   creatingEmbedding.value = false
   editing.value = provider
   formOpen.value = true
 }
 
+/**
+ * 提示操作结果并刷新模型目录。
+ * @param message 提示消息
+ */
 async function afterWrite(message: string): Promise<void> {
   toast.success(message)
   await catalog.reload()
 }
 
-/** 保存后选中该供应商，再刷新目录。
- * @param message 保存结果
- * @param providerId 已保存的供应商
+/**
+ * 保存后选中该供应商并刷新目录。
+ * @param message 提示消息
+ * @param providerId 已保存的供应商 ID
  */
 async function afterSave(message: string, providerId: string): Promise<void> {
   selectedId.value = providerId
   await afterWrite(message)
 }
 
+/**
+ * 探测指定供应商的连接状态并提示结果。
+ * @param provider 待探测的供应商
+ */
 async function probe(provider: LlmProvider): Promise<void> {
   if (probing.value !== null) return
   probing.value = provider.id
@@ -130,9 +146,12 @@ async function probe(provider: LlmProvider): Promise<void> {
   }
 }
 
+/**
+ * 删除指定供应商，存在关联用途时提示拦截。
+ * @param provider 待删除的供应商
+ */
 async function remove(provider: LlmProvider): Promise<void> {
   const inUse = provider.assigned_purposes.length
-  // 删不掉时只说原因，与角色页「下面还有账号」同一个说法；不弹一个两颗键同义的框
   if (inUse > 0) {
     toast.warning(
       `供应商「${provider.name}」仍用于 ${inUse} 个用途。请先调整用途分配，再删除供应商。`,
@@ -154,9 +173,14 @@ async function remove(provider: LlmProvider): Promise<void> {
   }
 }
 
-/** 在途的用途写入；连点保存时第二下直接丢掉，不发两个 PUT。 */
 const assigning = new Set<string>()
 
+/**
+ * 保存用途的供应商与模型分配并更新生效状态。
+ * @param purpose 用途标识
+ * @param providerId 供应商 ID
+ * @param modelName 模型名称
+ */
 async function assign(
   purpose: string,
   providerId: string,
@@ -191,6 +215,10 @@ async function assign(
   }
 }
 
+/**
+ * 清除指定用途的模型分配。
+ * @param purpose 用途标识
+ */
 async function clear(purpose: string): Promise<void> {
   try {
     await catalog.clear(purpose)
@@ -201,6 +229,10 @@ async function clear(purpose: string): Promise<void> {
   }
 }
 
+/**
+ * 触发点位语义向量重建或失败重试。
+ * @param mode 重建模式
+ */
 async function rebuildPoints(mode: PointEmbeddingRebuildMode): Promise<void> {
   if (mode === 'full') {
     const current = catalog.pointEmbedding.value
@@ -299,7 +331,6 @@ onUnmounted(() => catalog.dispose())
           @account-changed="catalog.reloadEffective()"
         />
 
-        <!-- 切换页签时保留用途草稿。 -->
         <div
           v-if="!catalog.isDisabled.value"
           v-show="section === 'purposes'"

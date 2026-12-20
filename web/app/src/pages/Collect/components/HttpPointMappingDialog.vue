@@ -29,7 +29,7 @@ const emit = defineEmits<{
   imported: []
 }>()
 const sample = ref('')
-const RESPONSE_SAMPLE = '{"data":{"temperature":23.5,"running":true}}'
+const RESPONSE_SAMPLE = '{"data":{"temperature":23.5,"running":true}}' // JSON 响应样例占位文本
 const rows = ref<HttpPointDraft[]>([])
 const selected = ref(new Set<string>())
 const parseError = ref<string | null>(null)
@@ -120,7 +120,7 @@ watch(
 )
 onUnmounted(state.cancel)
 
-/** 中文键名按拼音推编码；字典按需加载，加载不动就退回不转写。 */
+/** 解析 JSON 响应样例并刷新字段预览与默认勾选状态。 */
 async function parse(): Promise<void> {
   const result = parseHttpSample(sample.value, await loadRomanize())
   rows.value = result.rows
@@ -130,12 +130,23 @@ async function parse(): Promise<void> {
   unsafeIntegers.value = result.unsafeIntegers
   state.outcome.value = null
 }
+/**
+ * 切换指定字段路径的勾选状态。
+ * @param address 字段路径
+ * @param enabled 是否选中
+ */
 function select(address: string, enabled: boolean): void {
   const next = new Set(selected.value)
   if (enabled) next.add(address)
   else next.delete(address)
   selected.value = next
 }
+/**
+ * 更新指定字段的草稿属性。
+ * @param address 字段路径
+ * @param key 待更新的属性键
+ * @param value 新属性值
+ */
 function change(
   address: string,
   key: 'name' | 'code' | 'fieldType',
@@ -151,6 +162,7 @@ function change(
     return { ...row, [key]: value }
   })
 }
+/** 校验并批量提交已选字段的点位创建请求。 */
 async function submit(): Promise<void> {
   if (!canSubmit.value) return
   if (chosen.value.some((row) => row.name.trim() === '')) {
@@ -166,7 +178,6 @@ async function submit(): Promise<void> {
   })
   await state.submit(items, () => emit('imported'))
   const outcome = state.outcome.value
-  // 全部进去了就关弹窗报喜；结果写在正文底部，用户多半已滚到别处看不见
   if (
     outcome !== null &&
     outcome.created > 0 &&
@@ -190,7 +201,6 @@ async function submit(): Promise<void> {
     "
   >
     <div class="flex flex-col gap-3">
-      <!-- 部分批次失败时弹窗留着：结果放最上面，不压在滚动区底部 -->
       <DtNotice
         v-if="state.outcome.value"
         :intent="state.outcome.value.failures.length ? 'danger' : 'success'"

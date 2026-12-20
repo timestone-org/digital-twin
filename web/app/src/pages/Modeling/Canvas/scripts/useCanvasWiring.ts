@@ -1,11 +1,4 @@
-/**
- * @fileoverview 连线规则：契约是否相符、落点归一、自动选口、连接前置校验。
- *
- * ⚠ 校验放在**连线手势结束的那一刻**，不是等运行时才报：长流水线里一个笔误
- * 要跑到那一步才炸，而那时用户已经等了几十秒（MODELING_DESIGN §8.2）。
- * ⚠ 松手落在卡片上也算数：只认那个十来像素的圆点的话，用户得瞄准一个比光标
- * 大不了多少的靶子，十次里落空七次——现象与「连线根本用不了」无从区分。
- */
+/** @fileoverview 提供建模画布连线的端口契约匹配、落点解析与连接校验规则。 */
 import type {
   ModelingGraph,
   ModelingGraphEdge,
@@ -15,16 +8,23 @@ import type {
 import type { WireEnd } from './portHits'
 import { nodeIdOf, portHitOf } from './portHits'
 
+/** 端口所在方向。 */
 type Side = 'in' | 'out'
+/** 按算子标识索引的算子定义映射。 */
 type Operators = ReadonlyMap<string, ModelingOperator>
 
-/** 一次连接尝试的结论。不合法时 `reason` 是给用户看的人话。 */
+/** 连线校验结论及不可连原因说明。 */
 export interface WireVerdict {
   ok: boolean
   reason: string
 }
 
-/** 一个口的数据契约。认不出这个口时给 null。 */
+/**
+ * 查询指定端口的数据契约名称。
+ * @param graph 当前建模图
+ * @param operators 算子定义映射
+ * @param at 目标端口端点
+ */
 export function contractOf(
   graph: ModelingGraph,
   operators: Operators,
@@ -36,7 +36,11 @@ export function contractOf(
   return ports?.find((item) => item.name === at.port)?.contract ?? null
 }
 
-/** 这个入口已经接了线吗。出口可以一对多，不受此限。 */
+/**
+ * 判断指定输入端口是否已被连线占用。
+ * @param graph 当前建模图
+ * @param at 待检查的端口端点
+ */
 function isTaken(graph: ModelingGraph, at: WireEnd): boolean {
   if (at.side !== 'in') return false
   return graph.edges.some(
@@ -45,10 +49,11 @@ function isTaken(graph: ModelingGraph, at: WireEnd): boolean {
 }
 
 /**
- * 落在某张卡片上时替用户选一个口：契约相符、还空着、排在最前的那个。
- *
- * @param source 手势起点那一端
- * @param nodeId 松手落在的那张卡片
+ * 在目标节点上挑选与起点契约兼容且空闲的端口端点。
+ * @param graph 当前建模图
+ * @param operators 算子定义映射
+ * @param source 连线起点端点
+ * @param nodeId 目标节点标识
  */
 export function autoEndOf(
   graph: ModelingGraph,
@@ -69,10 +74,11 @@ export function autoEndOf(
 }
 
 /**
- * 松手落在哪一端上：先认接点，认不出再退到整张卡片替用户选口。
- *
- * @param source 手势起点那一端
- * @param element 松手时指针底下的元素
+ * 根据松手位置解析目标连线端点。
+ * @param graph 当前建模图
+ * @param operators 算子定义映射
+ * @param source 连线起点端点
+ * @param element 松手时命中的元素
  */
 export function dropEndOf(
   graph: ModelingGraph,
@@ -88,10 +94,9 @@ export function dropEndOf(
 }
 
 /**
- * 把两端归一成「出口 → 入口」。
- *
- * ⚠ 从入口反着往回拉也要认：只支持一个方向的话，用户接第二个输入时得先绕到
- * 上游那张卡片上去起手，而两张卡片往往不在同一屏里。
+ * 将一对端点规范化为出口到入口的方向。
+ * @param from 起始端点
+ * @param to 目标端点
  */
 export function orderEnds(
   from: WireEnd,
@@ -103,10 +108,11 @@ export function orderEnds(
 }
 
 /**
- * 这条线能不能连。
- *
- * ⚠ 四条判据缺一不可：接到自己身上、契约不等、输入口已经被占、以及成环。
- * 参考实现零前置校验，全部错误都要等运行时才知道。
+ * 校验从输出端口连接到输入端口是否合法。
+ * @param graph 当前建模图
+ * @param operators 算子定义映射
+ * @param out 输出端口端点
+ * @param into 输入端口端点
  */
 export function verdictOf(
   graph: ModelingGraph,
@@ -132,7 +138,11 @@ export function verdictOf(
   return { ok: true, reason: '' }
 }
 
-/** 查找已接到该输入端口的现有连线。 */
+/**
+ * 查找指定输入端口当前连接的入边。
+ * @param graph 当前建模图
+ * @param into 输入端口端点
+ */
 export function existingIncomingEdge(
   graph: ModelingGraph,
   into: WireEnd,
@@ -143,7 +153,13 @@ export function existingIncomingEdge(
   )
 }
 
-/** 校验把现有输入连线替换为新上游端口时是否合法（忽略被替换的旧边再判环）。 */
+/**
+ * 校验将输入端口现有连线替换为新上游端口时是否合法。
+ * @param graph 当前建模图
+ * @param operators 算子定义映射
+ * @param out 新的输出端口端点
+ * @param into 待替换的输入端口端点
+ */
 export function replaceVerdictOf(
   graph: ModelingGraph,
   operators: Operators,
@@ -159,7 +175,13 @@ export function replaceVerdictOf(
   return verdictOf(withoutOld, operators, out, into)
 }
 
-/** 从起点拉过来的线，能不能接在这个口上。拉线期间照它给端口染色。 */
+/**
+ * 判断目标端口是否可与当前连线起点建立合法连接。
+ * @param graph 当前建模图
+ * @param operators 算子定义映射
+ * @param source 连线起点端点或空值
+ * @param target 候选目标端口端点
+ */
 export function isReachableFrom(
   graph: ModelingGraph,
   operators: Operators,
@@ -172,7 +194,11 @@ export function isReachableFrom(
   return verdictOf(graph, operators, ends.out, ends.into).ok
 }
 
-/** 造一条新边。id 由两端拼出来，天然唯一且可读。 */
+/**
+ * 根据出口与入口端点构造连线对象。
+ * @param out 输出端口端点
+ * @param into 输入端口端点
+ */
 export function edgeOf(out: WireEnd, into: WireEnd): ModelingGraphEdge {
   return {
     id: `${out.node}:${out.port}->${into.node}:${into.port}`,
@@ -183,7 +209,12 @@ export function edgeOf(out: WireEnd, into: WireEnd): ModelingGraphEdge {
   }
 }
 
-/** 从 `start` 顺着边走，够不够得到 `target`。够得到就说明会成环。 */
+/**
+ * 判断从起始节点沿现有有向边是否可到达目标节点。
+ * @param graph 当前建模图
+ * @param start 起始节点标识
+ * @param target 目标节点标识
+ */
 function reaches(graph: ModelingGraph, start: string, target: string): boolean {
   const seen = new Set<string>()
   const queue = [start]

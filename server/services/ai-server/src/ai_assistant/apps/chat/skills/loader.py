@@ -1,4 +1,4 @@
-"""助手的兼容导出；共享技能机制由 llmcore 维护。"""
+"""助手技能与配套资源的读取接口导出。"""
 
 from llmcore.skills.loader import (
     MAX_RESOURCE_BYTES,

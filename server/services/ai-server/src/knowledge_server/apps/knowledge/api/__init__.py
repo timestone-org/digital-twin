@@ -1,8 +1,4 @@
-"""对外路由。
-
-⚠ 顺序即 openapi 里的顺序，也影响读代码的人先看到什么。能力面排在最前：
-它是前端进这套知识库的第一道门，取不到它就什么都不摆。
-"""
+"""导出知识库功能包的全部对外 HTTP 路由集合。"""
 
 from knowledge_server.apps.knowledge.api import (
     bases,
@@ -14,7 +10,7 @@ from knowledge_server.apps.knowledge.api import (
     sources,
 )
 
-ROUTERS = (
+ROUTERS = (  # 知识库对外路由注册顺序
     capabilities.router,
     bases.router,
     reembeddings.router,

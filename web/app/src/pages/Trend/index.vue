@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 趋势分析：点位历史与数据台账的曲线在同一页里看。
- *
- * ⚠ 两个源的读码互不蕴含——点位历史读的是采集面（`collect:view`），台账读的是
- * `dataset:view`。路由按两者的**下界**放行（任一即可），只有一个码的账号在这里
- * 看得到自己那一半，而不是被整页挡在门外。
- * 地址里的预选跟随路由，统一走 `readTrendDeepLink()`：键名的字面量归
- * `features/trend/trendLink.ts` 独占，两端各写一份时写歪了不报错，只是跳过来
- * 什么都没预选中（features/trend/trendLink.ts）。
- */
+/** @fileoverview 趋势分析主页面，按权限切换展示点位历史与数据台账视图并支持深链预选。 */
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
@@ -39,10 +30,7 @@ const options = computed<DtSegmentedOption[]>(() => [
     : []),
 ])
 
-/**
- * 一进来看哪一面：深链说了算，深链要的那一面没权限就落到看得见的那一面。
- * ⚠ 类型是 string 不是联合：DtSegmented 发出来的是 string，收窄了过不了类型闸。
- */
+/** 当前选中的数据源标识。 */
 const source = ref('')
 watch(
   () => route.fullPath,

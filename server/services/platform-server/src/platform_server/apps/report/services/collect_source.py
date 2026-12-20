@@ -1,8 +1,4 @@
-"""报告采集点位取数适配：支持 Redis 实时快照与跨 schema 归档历史读取。
-
-仅经 `apps/collect/services` 公开面与独立只读连接池读取，不建立现场连接，
-且全部 Redis 与归档读操作在主事务外执行（ADR-0001 / ADR-0003 / 平台 ADR-0019）。
-"""
+"""报告采集点位实时快照与历史归档数据读取。"""
 
 import math
 import uuid
@@ -36,13 +32,13 @@ from platform_server.apps.report.services.period import (
 from platform_server.apps.report.services.source import SourceData
 from timeseries import InvalidNodeKey, compose_node_key, split_node_key
 
-MAX_COLLECT_ROWS = 20_000
-_BUCKET_WIDTHS: dict[str, timedelta] = {
+MAX_COLLECT_ROWS = 20_000  # 归档查询最大返回行数
+_BUCKET_WIDTHS: dict[str, timedelta] = {  # 归档时间桶宽度映射
     "minute": timedelta(minutes=1),
     "hour": timedelta(hours=1),
     "day": timedelta(days=1),
 }
-_NUMERIC_AGG_SQL: dict[Aggregation, str] = {
+_NUMERIC_AGG_SQL: dict[Aggregation, str] = {  # 数值列聚合表达式白名单
     "avg": "AVG(value_num)",
     "min": "MIN(value_num)",
     "max": "MAX(value_num)",
@@ -55,31 +51,35 @@ _NUMERIC_AGG_SQL: dict[Aggregation, str] = {
         "- first(value_num, ts) FILTER (WHERE value_num IS NOT NULL))"
     ),
 }
-_TEXT_AGG_SQL: dict[Aggregation, str] = {
+_TEXT_AGG_SQL: dict[Aggregation, str] = {  # 文本列聚合表达式白名单
     "first": "first(value_text, ts) FILTER (WHERE value_text IS NOT NULL)",
     "last": "last(value_text, ts) FILTER (WHERE value_text IS NOT NULL)",
 }
 
 
 class HistoryReader(Protocol):
-    """跨 schema 只读执行器窄协议（真实现为 `ReadOnlyHistorySource`）。"""
+    """历史归档只读查询协议。"""
 
     async def fetch_all(
         self, sql: str, params: Mapping[str, object]
-    ) -> list[dict[str, object]]: ...
+    ) -> list[dict[str, object]]:
+        """执行只读查询并返回记录列表。Args: sql, params。"""
+        ...
 
 
 class OnlineSourcesReader(Protocol):
-    """采集数据源在线态只读窄协议（真实现为 `SourceStateSource`）。"""
+    """采集数据源在线状态只读协议。"""
 
     async def online_ids(
         self, source_ids: Sequence[uuid.UUID]
-    ) -> frozenset[uuid.UUID]: ...
+    ) -> frozenset[uuid.UUID]:
+        """返回指定数据源中处于在线状态的标识集合。Args: source_ids。"""
+        ...
 
 
 @dataclass(frozen=True)
 class CollectPorts:
-    """报告侧消费采集运行态与归档历史的只读端口集合。"""
+    """采集实时与历史数据的只读端口集合。"""
 
     snapshots: SnapshotSource | None = None
     history: HistoryReader | None = None
@@ -89,7 +89,7 @@ class CollectPorts:
 async def load_collect_specs(
     session: AsyncSession, sources: Sequence[ReportCollectSource]
 ) -> dict[str, PointSpec]:
-    """在平台短事务内批量读取所有引用点位的元数据。Args: session, sources。"""
+    """批量读取引用点位的元数据。Args: session, sources。"""
     keys = [point.node_key for source in sources for point in source.points]
     if not keys:
         return {}
@@ -97,6 +97,7 @@ async def load_collect_specs(
 
 
 def _column_type(spec: PointSpec | None) -> str:
+    """将点位数据类型映射为报告列类型。Args: spec。"""
     if spec is None:
         return "number"
     if spec.data_type in ("float", "int"):
@@ -109,6 +110,7 @@ def _column_type(spec: PointSpec | None) -> str:
 def _columns_for(
     source: ReportCollectSource, specs: Mapping[str, PointSpec]
 ) -> tuple[ColumnSpec, ...]:
+    """生成采集来源的列定义列表。Args: source, specs。"""
     return tuple(
         ColumnSpec(
             key=point.key,
@@ -122,6 +124,7 @@ def _columns_for(
 
 
 def _coerce_number(raw: object) -> Decimal | None:
+    """将原始值收敛为有限十进制数。Args: raw。"""
     if isinstance(raw, bool):
         return None
     if isinstance(raw, Decimal):
@@ -134,6 +137,7 @@ def _coerce_number(raw: object) -> Decimal | None:
 
 
 def _coerce_bool(raw: object) -> bool | None:
+    """将原始值收敛为布尔值。Args: raw。"""
     if isinstance(raw, bool):
         return raw
     if isinstance(raw, str):
@@ -149,6 +153,7 @@ def _coerce_bool(raw: object) -> bool | None:
 
 
 def _coerce_value(raw: object, data_type: str) -> object:
+    """按目标列类型转换原始值。Args: raw, data_type。"""
     if raw is None:
         return None
     if data_type == "number":
@@ -164,6 +169,7 @@ def _parse_pairs(
     list[tuple[uuid.UUID, str]],
     dict[tuple[uuid.UUID, str], list[ReportCollectPoint]],
 ]:
+    """解析点位身份并按来源与编码分组。Args: points。"""
     pairs: list[tuple[uuid.UUID, str]] = []
     by_pair: dict[tuple[uuid.UUID, str], list[ReportCollectPoint]] = {}
     for point in points:
@@ -185,6 +191,7 @@ async def _fetch_live(
     specs: Mapping[str, PointSpec],
     ports: CollectPorts,
 ) -> SourceData:
+    """读取采集点位实时快照。Args: source, specs, ports。"""
     if ports.snapshots is None:
         raise ReportInvalid("当前运行环境未装配采集实时快照读侧")
     pairs, _ = _parse_pairs(source.points)
@@ -236,6 +243,10 @@ def _archive_sql(
     until: datetime,
     timezone: str,
 ) -> tuple[str, dict[str, object]]:
+    """构造归档查询语句与绑定参数。
+
+    Args: pairs, bucket, agg, since, until, timezone。
+    """
     params: dict[str, object] = {
         "since": since,
         "until": until,
@@ -248,7 +259,6 @@ def _archive_sql(
         predicates.append(f"(source_id = :s{index} AND point_code = :c{index})")
     where_points = " OR ".join(predicates)
     if bucket == "raw":
-        # 占位符名与固定表名由代码生成，取值全走参数绑定
         sql = (
             "SELECT ts AS bucket_ts, source_id, point_code, "  # noqa: S608
             "value_num, value_text "
@@ -270,7 +280,6 @@ def _archive_sql(
         )
     num_expr = _NUMERIC_AGG_SQL[agg]
     text_expr = _TEXT_AGG_SQL.get(agg, "NULL::text")
-    # 聚合表达式来自代码白名单，用户取值均参数绑定
     sql = (
         f"SELECT {bucket_expr} AS bucket_ts, "  # noqa: S608
         "source_id, point_code, "
@@ -292,6 +301,10 @@ async def _fetch_archive(
     granularity: Granularity,
     timezone: str,
 ) -> SourceData:
+    """读取时间窗口内的归档历史数据。
+
+    Args: source, specs, ports, period, granularity, timezone。
+    """
     if ports.history is None:
         raise ReportInvalid("当前运行环境未装配采集归档历史只读连接")
     zone = ZoneInfo(timezone)
@@ -359,7 +372,7 @@ async def fetch_collect_sources(
     granularity: Granularity,
     timezone: str,
 ) -> dict[str, SourceData]:
-    """在业务事务外批量获取采集实时快照或归档历史数据。
+    """批量获取采集实时快照或归档历史数据。
 
     Args: sources, specs, ports, period, granularity, timezone。
     """
@@ -384,5 +397,5 @@ async def fetch_collect_sources(
 
 
 def point_node_key(source_id: uuid.UUID, code: str) -> str:
-    """拼装点位身份，供测试与外部调用保持统一口径。Args: source_id, code。"""
+    """拼装采集点位唯一身份标识。Args: source_id, code。"""
     return compose_node_key(source_id, code)

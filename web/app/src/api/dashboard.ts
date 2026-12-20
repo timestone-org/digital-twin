@@ -1,11 +1,5 @@
 /**
- * @fileoverview 大屏组态面的接口封装：项目、大屏、整树替换与自检。
- * 组件不直接发请求，一律经这里；出参的线形映射在 `dashboardWire.ts`。
- *
- * ⚠ 这一组打的是 platform-server，每个函数都要给 `baseUrl`：漏给会打到
- * `/api/v1/auth/...`，边缘按前缀反代，拿回来的是一个 404 信封。
- * ⚠ `:replace-layout` **必带 `expected_version`**：不带版本断言的整树替换就是
- * 「最后写入者获胜」，人与 Agent 同时在场时一方的改动被静默抹掉（ADR-0012 二）。
+ * @fileoverview 大屏与项目管理接口封装，提供项目及大屏增删改查、布局整体替换与引用自检能力。
  */
 import type {
   BindingSourceKind,
@@ -26,13 +20,9 @@ import type {
 import { toDashboard, toDashboardSummary, toProject } from './dashboardWire'
 import { newIdempotencyKey } from './idempotency'
 
-/**
- * 行版本与库里不符的错误码（领域 10）。
- * ⚠ 按码分支，不按 message：文案会改、会翻译。
- */
-export const DASHBOARD_VERSION_CONFLICT_CODE = 41007
+export const DASHBOARD_VERSION_CONFLICT_CODE = 41007 // 大屏行版本冲突错误码
 
-/** 整树替换里的一条绑定。缺 `id` 表示新增，服务端分配后永不再变。 */
+/** 布局整体替换中的单条绑定输入。 */
 export interface LayoutBindingInput {
   id?: string
   field_key: string
@@ -40,16 +30,12 @@ export interface LayoutBindingInput {
   node_key?: string | null
   static_value_json?: unknown
   compute_json?: Record<string, unknown> | null
-  /** ⚠ 键是 snake_case，服务端要读里面的 `node_key`（见 dashboardWire.ts）。 */
+  /** 序列或历史绑定的取数明细配置。 */
   detail_json?: Record<string, unknown> | null
   transform_json?: BindingTransform | null
 }
 
-/**
- * 整树替换里的一个节点。
- * ⚠ `id` 总是给：新节点的 id 由前端先生成，同一次替换里的子节点才写得出
- * `parent_id`，而服务端按 id 三路比对、不重新生成。
- */
+/** 布局整体替换中的单个画布节点输入。 */
 export interface LayoutNodeInput {
   id: string
   parent_id: string | null
@@ -65,11 +51,13 @@ export interface LayoutNodeInput {
   bindings: LayoutBindingInput[]
 }
 
+/** 布局整体替换请求参数。 */
 export interface ReplaceLayoutInput {
   expectedVersion: number
   nodes: readonly LayoutNodeInput[]
 }
 
+/** 大屏列表查询参数。 */
 export interface DashboardListQuery {
   signal?: AbortSignal | undefined
   projectId?: string | undefined
@@ -78,6 +66,7 @@ export interface DashboardListQuery {
   size?: number | undefined
 }
 
+/** 创建大屏的请求参数。 */
 export interface DashboardCreateInput {
   projectId: string
   name: string
@@ -86,48 +75,61 @@ export interface DashboardCreateInput {
   designHeight?: number | undefined
 }
 
+/** 更新大屏的请求参数。 */
 export interface DashboardPatchInput {
   name?: string | undefined
   description?: string | null | undefined
   designWidth?: number | undefined
   designHeight?: number | undefined
-  /** 大屏主题覆盖；整包替换，不是逐键合并。 */
+  /** 大屏主题覆盖配置。 */
   themeJson?: Record<string, unknown> | undefined
-  /** 页面级外观袋子（卡片缺省/屏幕特效/编辑器吸附等段都住这里）；整包替换。 */
+  /** 大屏页面级外观与编辑选项配置。 */
   chromeJson?: Record<string, unknown> | undefined
-  /** 版本断言：给了就要求库里还是这一版，否则 409（ADR-0012）；不给是旧口径的直接覆盖。 */
+  /** 期望的大屏版本号，用于并发冲突检测。 */
   expectedVersion?: number | undefined
 }
 
-/** 自检发现的一处悬空引用。`field` 用点号与方括号表达路径。 */
+/** 布局自检发现的单条引用问题。 */
 export interface LayoutIssue {
   field: string
   code: string
   message: string
 }
 
+/** 大屏布局自检报告。 */
 export interface ValidationReport {
   dashboardId: string
   isValid: boolean
   issues: LayoutIssue[]
 }
 
+/** 大屏布局自检报告传输对象结构。 */
 export interface ValidationReportWire {
   dashboard_id: string
   is_valid: boolean
   issues: LayoutIssue[]
 }
 
-/** 给一次调用补上 platform 前缀。打 platform 的每个 api 模块都用它。 */
+/**
+ * 为请求补充平台服务基础地址。
+ * @param options 原始请求选项
+ */
 export function onPlatform(options: RequestOptions = {}): RequestOptions {
   return { ...options, baseUrl: PLATFORM_BASE_URL }
 }
 
-/** 写操作的幂等头：网络抖动导致的重试不该建出第二张大屏。 */
+/**
+ * 构造写操作所需的幂等键请求头。
+ * @param key 幂等键
+ */
 export function idempotent(key: string): Record<'Idempotency-Key', string> {
   return { 'Idempotency-Key': key }
 }
 
+/**
+ * 分页查询大屏项目列表。
+ * @param query 关键词与分页参数
+ */
 export async function listProjects(
   query: { q?: string | undefined; page?: number; size?: number } = {},
 ): Promise<Page<ProjectSummary>> {
@@ -138,6 +140,11 @@ export async function listProjects(
   return { ...page, items: page.items.map(toProject) }
 }
 
+/**
+ * 创建大屏项目。
+ * @param input 项目名称与描述
+ * @param key 幂等键
+ */
 export async function createProject(
   input: { name: string; description?: string | undefined },
   key: string = newIdempotencyKey(),
@@ -153,11 +160,7 @@ export async function createProject(
   return toProject(created)
 }
 
-/**
- * 改项目的可改字段。
- * ⚠ `description` 的 `null` 与 `undefined` 不是一回事：`null` 是「清空描述」，
- * `undefined` 是「这次不动它」。合并成一个会让清空描述这件事做不到。
- */
+/** 更新大屏项目的可修改字段。 */
 export interface ProjectPatchInput {
   name?: string | undefined
   description?: string | null | undefined
@@ -165,6 +168,12 @@ export interface ProjectPatchInput {
   brandJson?: Record<string, unknown> | undefined
 }
 
+/**
+ * 更新指定大屏项目配置。
+ * @param projectId 项目标识
+ * @param patch 待更新字段
+ * @param key 幂等键
+ */
 export async function updateProject(
   projectId: string,
   patch: ProjectPatchInput,
@@ -182,7 +191,10 @@ export async function updateProject(
   return toProject(wire)
 }
 
-/** 删项目。⚠ 级联删掉它下面的全部大屏，调用方必须先做二次确认。 */
+/**
+ * 删除指定大屏项目及其下属大屏。
+ * @param projectId 项目标识
+ */
 export async function deleteProject(projectId: string): Promise<void> {
   await request<null>(
     `/dashboard-projects/${projectId}`,
@@ -190,6 +202,10 @@ export async function deleteProject(projectId: string): Promise<void> {
   )
 }
 
+/**
+ * 分页查询大屏列表摘要。
+ * @param query 项目、关键词、分页与取消信号
+ */
 export async function listDashboards(
   query: DashboardListQuery = {},
 ): Promise<Page<DashboardSummary>> {
@@ -209,9 +225,9 @@ export async function listDashboards(
 }
 
 /**
- * 加载一张大屏，运行时与编辑器共用。
- * @param dashboardId 大屏 id
- * @param signal 取消信号；快速切换大屏时用它掐掉在途请求
+ * 获取指定大屏完整数据。
+ * @param dashboardId 大屏标识
+ * @param signal 请求取消信号
  */
 export async function getDashboard(
   dashboardId: string,
@@ -224,6 +240,11 @@ export async function getDashboard(
   return toDashboard(wire)
 }
 
+/**
+ * 在指定项目下创建大屏。
+ * @param input 大屏创建参数
+ * @param key 幂等键
+ */
 export async function createDashboard(
   input: DashboardCreateInput,
   key: string = newIdempotencyKey(),
@@ -242,6 +263,12 @@ export async function createDashboard(
   return toDashboard(wire)
 }
 
+/**
+ * 更新指定大屏属性与外观配置。
+ * @param dashboardId 大屏标识
+ * @param patch 待更新字段
+ * @param key 幂等键
+ */
 export async function updateDashboard(
   dashboardId: string,
   patch: DashboardPatchInput,
@@ -263,6 +290,10 @@ export async function updateDashboard(
   return toDashboard(wire)
 }
 
+/**
+ * 删除指定大屏。
+ * @param dashboardId 大屏标识
+ */
 export async function deleteDashboard(dashboardId: string): Promise<void> {
   await request<null>(
     `/dashboards/${dashboardId}`,
@@ -271,11 +302,9 @@ export async function deleteDashboard(dashboardId: string): Promise<void> {
 }
 
 /**
- * 整棵树替换。
- * ⚠ `expected_version` 与库里不符时后端回 41007 / HTTP 409，调用方必须真的处理
- * 「你的版本旧了，重新加载」这条路径，不许静默重试或覆盖。
- * @param dashboardId 大屏 id
- * @param input 版本断言与全部节点
+ * 整体替换指定大屏的节点树与绑定配置。
+ * @param dashboardId 大屏标识
+ * @param input 期望版本号与完整节点列表
  * @param key 幂等键
  */
 export async function replaceLayout(
@@ -294,7 +323,10 @@ export async function replaceLayout(
   return toDashboard(wire)
 }
 
-/** 自检：列出这张大屏上全部悬空引用，不改任何东西。 */
+/**
+ * 执行大屏引用自检并返回问题报告。
+ * @param dashboardId 大屏标识
+ */
 export async function validateDashboard(
   dashboardId: string,
 ): Promise<ValidationReport> {

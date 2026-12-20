@@ -1,7 +1,4 @@
-"""自锁保护的集成用例：系统任何时刻都要留下一个**可用的**全权账号。
-
-⚠ 已停用的全权账号不算数：它登录不了，也没人能再把它启用回来。
-"""
+"""验证系统始终保留至少一个可用全权账号的自锁保护与并发冲突处理契约。"""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -20,15 +17,19 @@ from lib.testing import deferred_commit_failure
 
 pytestmark = pytest.mark.requires_postgres
 
-SEED_PASSWORD = "Admin123456"
-NEW_PASSWORD = "Passw0rd12345"
-SELF_LOCKOUT = 40109
-GUARD_CODES = ["role:manage", "user:grant", "user:view"]
+SEED_PASSWORD = "Admin123456"  # 种子管理员测试口令
+NEW_PASSWORD = "Passw0rd12345"  # 新建测试账号口令
+SELF_LOCKOUT = 40109  # 自锁保护业务错误码
+GUARD_CODES = ["role:manage", "user:grant", "user:view"]  # 权限管理关键码
 
 
 async def login(
     client: httpx.AsyncClient, username: str, password: str
 ) -> dict[str, str]:
+    """登录指定账号并返回携带访问令牌的请求头。
+
+    Args: client, username, password。
+    """
     response = await client.post(
         f"{API_PREFIX}/sessions",
         json={"username": username, "password": password},
@@ -39,10 +40,18 @@ async def login(
 
 
 async def admin(client: httpx.AsyncClient) -> dict[str, str]:
+    """登录种子管理员并返回认证请求头。
+
+    Args: client。
+    """
     return await login(client, "admin", SEED_PASSWORD)
 
 
 async def role_id(client: httpx.AsyncClient, name: str) -> str:
+    """按名称查找并返回角色标识。
+
+    Args: client, name。
+    """
     body = (
         await client.get(f"{API_PREFIX}/roles", headers=await admin(client))
     ).json()["data"]["items"]
@@ -52,6 +61,10 @@ async def role_id(client: httpx.AsyncClient, name: str) -> str:
 async def new_role(
     client: httpx.AsyncClient, name: str, codes: list[str]
 ) -> str:
+    """创建包含指定权限码的角色并返回其标识。
+
+    Args: client, name, codes。
+    """
     response = await client.post(
         f"{API_PREFIX}/roles",
         headers=await admin(client),
@@ -62,6 +75,10 @@ async def new_role(
 
 
 async def new_user(client: httpx.AsyncClient, username: str, role: str) -> str:
+    """创建指定角色的测试用户并返回其标识。
+
+    Args: client, username, role。
+    """
     response = await client.post(
         f"{API_PREFIX}/users",
         headers=await admin(client),
@@ -77,11 +94,19 @@ async def new_user(client: httpx.AsyncClient, username: str, role: str) -> str:
 
 
 async def my_id(client: httpx.AsyncClient, headers: dict[str, str]) -> str:
+    """获取当前认证用户的标识。
+
+    Args: client, headers。
+    """
     response = await client.get(f"{API_PREFIX}/users/me", headers=headers)
     return response.json()["data"]["id"]
 
 
 async def all_codes(client: httpx.AsyncClient) -> list[str]:
+    """获取种子管理员持有的全部权限码列表。
+
+    Args: client。
+    """
     response = await client.get(
         f"{API_PREFIX}/users/me", headers=await admin(client)
     )
@@ -91,6 +116,10 @@ async def all_codes(client: httpx.AsyncClient) -> list[str]:
 async def test_a_disabled_super_admin_does_not_count_as_a_spare(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证已停用的全权账号不计入备用管理员且无法绕过自锁保护。
+
+    Args: app_client。
+    """
     headers = await admin(app_client)
     dormant = await new_user(
         app_client, "sa-dormant", await role_id(app_client, "admin")
@@ -112,6 +141,10 @@ async def test_a_disabled_super_admin_does_not_count_as_a_spare(
 async def test_a_disabled_super_admin_can_still_be_deleted(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证已停用的备用全权账号仍允许被删除。
+
+    Args: app_client。
+    """
     headers = await admin(app_client)
     dormant = await new_user(
         app_client, "sa-retired", await role_id(app_client, "admin")
@@ -128,6 +161,10 @@ async def test_a_disabled_super_admin_can_still_be_deleted(
 async def test_editing_own_role_cannot_drop_the_codes_needed_to_manage(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证编辑自身角色时不允许移除权限管理所需的关键权限码。
+
+    Args: app_client。
+    """
     own = await new_role(app_client, "sa_ops_admin", GUARD_CODES)
     await new_user(app_client, "sa-ops", own)
     headers = await login(app_client, "sa-ops", NEW_PASSWORD)
@@ -143,6 +180,10 @@ async def test_editing_own_role_cannot_drop_the_codes_needed_to_manage(
 async def test_stripping_the_last_super_admins_custom_role_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证缩减最后全权账号自定义角色权限会被拒绝且完整回滚。
+
+    Args: app_client。
+    """
     headers = await admin(app_client)
     codes = await all_codes(app_client)
     everything = await new_role(app_client, "sa_everything", codes)
@@ -160,7 +201,6 @@ async def test_stripping_the_last_super_admins_custom_role_is_refused(
     assert moved.status_code == 200, moved.text
     assert response.status_code == 400, response.text[:300]
     assert response.json()["code"] == SELF_LOCKOUT
-    # ⚠ 拒绝发生在 flush 之后：整笔必须回滚，角色上的码一条都不能少
     stored = await app_client.get(
         f"{API_PREFIX}/roles/{everything}", headers=headers
     )
@@ -170,6 +210,10 @@ async def test_stripping_the_last_super_admins_custom_role_is_refused(
 async def test_editing_a_role_nobody_privileged_holds_still_works(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证编辑普通角色权限不受自锁保护限制。
+
+    Args: app_client。
+    """
     role = await new_role(app_client, "sa_plain", ["user:view"])
     await new_user(app_client, "sa-plain-holder", role)
     response = await app_client.put(
@@ -182,6 +226,8 @@ async def test_editing_a_role_nobody_privileged_holds_still_works(
 
 @dataclass(frozen=True)
 class AuthorizationTargets:
+    """封装授权并发测试所需的客户端与目标对象标识。"""
+
     client: httpx.AsyncClient
     user_id: str
     role_id: str
@@ -194,6 +240,10 @@ async def authorization_targets(
     _database_required: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[AuthorizationTargets]:
+    """准备授权变更测试所需的隔离用户、角色与认证客户端。
+
+    Args: container, _database_required, monkeypatch。
+    """
     name = f"sa_lock_{uuid.uuid4().hex[:12]}"
     password = await container.hasher.hash(NEW_PASSWORD)
     async with container.database.session() as session:
@@ -255,6 +305,10 @@ async def test_authorization_mutations_report_contention(
     path: str,
     success: int,
 ) -> None:
+    """验证授权变更在并发冲突时返回 409 且不写入审计记录。
+
+    Args: authorization_targets, container, method, path, success。
+    """
     client = authorization_targets.client
     target = authorization_targets.user_id
     role = authorization_targets.role_id
@@ -299,6 +353,10 @@ async def test_role_change_and_audit_roll_back_on_failed_commit(
     container: Container,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证角色权限变更在提交失败时连同审计记录一并回滚。
+
+    Args: authorization_targets, container, monkeypatch。
+    """
     client = authorization_targets.client
     url = f"{API_PREFIX}/roles/{authorization_targets.role_id}"
     with monkeypatch.context() as patch:
@@ -321,6 +379,10 @@ async def test_role_change_and_audit_roll_back_on_failed_commit(
 async def _authorization_audit_count(
     container: Container, targets: AuthorizationTargets
 ) -> int:
+    """统计指定测试用户与角色关联的审计记录数量。
+
+    Args: container, targets。
+    """
     async with container.database.session() as session:
         count = await session.scalar(
             select(func.count())
@@ -334,6 +396,10 @@ async def _authorization_audit_count(
 def _authorization_mutation_body(
     method: str, path: str, role: str
 ) -> dict[str, str | list[str]] | None:
+    """按请求方法与路径构造对应的授权变更请求体。
+
+    Args: method, path, role。
+    """
     if path.endswith(":assign-role"):
         return {"role_id": role}
     if method == "PUT":

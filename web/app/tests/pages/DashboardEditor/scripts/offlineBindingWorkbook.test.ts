@@ -1,5 +1,8 @@
 // @vitest-environment node
-/** @fileoverview 本地绑定表的格式往返、文本编码与拒绝路径。 */
+/**
+ * @fileoverview 验证本地绑定表模板导出与导入解析在工作簿和表格格式中的
+ * 文本编码保留、往返一致性以及非法输入拒绝行为。
+ */
 import ExcelJS from 'exceljs'
 import { expect, it } from 'vitest'
 import type {
@@ -13,9 +16,13 @@ import {
   readOfflineBindingFile,
 } from '@/pages/DashboardEditor/scripts/offlineBindingWorkbook'
 
+// 测试用大屏标识
 const DASHBOARD_ID = '0192f0c0-0000-7000-8000-00000000dc00'
+// 测试用节点标识
 const NODE_ID = '0192f0c0-0000-7000-8000-00000000dc01'
+// 测试用已有绑定点位键
 const EXISTING_NODE_KEY = '0192f0c0-0000-7000-8000-00000000abcd:existing'
+// 测试用待绑定槽位样本
 const SLOT: OfflineBindingSlot = {
   nodeId: NODE_ID,
   fieldKey: 'anchorValues[0].value',
@@ -27,6 +34,7 @@ const SLOT: OfflineBindingSlot = {
   currentNodeKey: EXISTING_NODE_KEY,
   currentDatasetKey: null,
 }
+// 测试用点位目录样本
 const POINT: OfflineBindingPoint = {
   sourceCode: 'line-1',
   sourceName: '一号线',
@@ -38,6 +46,7 @@ const POINT: OfflineBindingPoint = {
   archiveEnabled: true,
   nodeKey: '0192f0c0-0000-7000-8000-00000000abcd:001',
 }
+// 测试用台账列目录样本
 const DATASET_COLUMN: OfflineDatasetColumn = {
   tableCode: 'energy',
   tableName: '能耗日报',
@@ -48,12 +57,14 @@ const DATASET_COLUMN: OfflineDatasetColumn = {
   source: 'formula',
   datasetKey: 'ds:energy:sum',
 }
+// 测试用点位模板导出输入
 const TEMPLATE = {
   dashboardId: DASHBOARD_ID,
   dashboardVersion: 2,
   slots: [SLOT],
   points: [POINT],
 }
+// 测试用台账模板导出输入
 const DATASET_TEMPLATE = {
   ...TEMPLATE,
   slots: [
@@ -67,6 +78,10 @@ const DATASET_TEMPLATE = {
   datasetColumns: [DATASET_COLUMN],
 }
 
+/**
+ * 导出并重新读取绑定工作簿对象。
+ * @param input 模板导出参数
+ */
 async function openExport(
   input: Parameters<typeof exportOfflineBindingWorkbook>[0] = TEMPLATE,
 ) {
@@ -76,6 +91,11 @@ async function openExport(
   return book
 }
 
+/**
+ * 基于导出的工作簿执行修改并封装为待导入文件。
+ * @param edit 对待绑定工作表的编辑回调
+ * @param input 模板导出参数
+ */
 async function editExport(
   edit: (sheet: ExcelJS.Worksheet) => void,
   input?: Parameters<typeof exportOfflineBindingWorkbook>[0],
@@ -88,6 +108,7 @@ async function editExport(
   return new File([buffer], '绑定表.xlsx')
 }
 
+/** 验证导出工作簿包含点位目录、识别信息与原绑定。 */
 it('导出点位目录和空白待绑定列，保留识别信息与原绑定供核对', async () => {
   const book = await openExport()
   expect(book.worksheets.map((sheet) => sheet.name)).toEqual([
@@ -113,6 +134,7 @@ it('导出点位目录和空白待绑定列，保留识别信息与原绑定供�
   expect(await readOfflineBindingFile(await editExport(() => {}))).toEqual([])
 })
 
+/** 验证解析工作簿中的文本编码和原始实体标识。 */
 it('读取 XLSX 中的文本编码和锁定的原始实体 ID', async () => {
   const file = await editExport((sheet) => {
     sheet.getCell('K2').value = 'line-1'
@@ -133,6 +155,7 @@ it('读取 XLSX 中的文本编码和锁定的原始实体 ID', async () => {
   ])
 })
 
+/** 验证台账列目录导出与工作簿往返解析。 */
 it('导出服务器台账列目录，支持 Excel 最新值绑定的往返', async () => {
   const book = await openExport(DATASET_TEMPLATE)
   const sheet = book.getWorksheet('待绑定')
@@ -171,6 +194,7 @@ it('导出服务器台账列目录，支持 Excel 最新值绑定的往返', asy
   ])
 })
 
+/** 验证空目录仍导出对应工作表列头。 */
 it('只导出调用方提供的目录，空目录仍有列头', async () => {
   const book = await openExport({
     dashboardId: DASHBOARD_ID,
@@ -188,6 +212,7 @@ it('只导出调用方提供的目录，空目录仍有列头', async () => {
   expect(book.getWorksheet('服务器台账列')?.rowCount).toBe(1)
 })
 
+/** 验证缺少台账列的旧工作簿模板仍可导入点位。 */
 it('识别旧 Excel 模板，缺少台账列时仍可导入点位', async () => {
   const file = await editExport((sheet) => {
     sheet.spliceColumns(13, 2)
@@ -208,6 +233,12 @@ it('识别旧 Excel 模板，缺少台账列时仍可导入点位', async () => 
   ])
 })
 
+/**
+ * 验证工作簿指定单元格存在非法值时被拒绝。
+ * @param cell 目标单元格地址
+ * @param value 注入的非法单元格值
+ * @param message 预期报错匹配模式
+ */
 it.each([
   ['L2', 1, /第 2 行.*目标点位编码.*文本/],
   ['L2', { formula: '"001"', result: '001' }, /第 2 行.*目标点位编码.*文本/],
@@ -228,6 +259,7 @@ it.each([
   },
 )
 
+/** 验证逗号分隔模板防公式转义与特殊字符往返解析。 */
 it('CSV 模板防公式并保留引号、换行与目标点位编码文本', async () => {
   const csv = exportOfflineBindingCsv(TEMPLATE)
   expect(csv).toMatch(/^\uFEFF大屏ID,大屏版本,节点ID,绑定槽,实体ID,/)
@@ -249,6 +281,14 @@ it('CSV 模板防公式并保留引号、换行与目标点位编码文本', asy
   ])
 })
 
+/**
+ * 验证解析逗号分隔模板中的台账列或混填记录供预览。
+ * @param _ 用例标签
+ * @param cells 待替换的目标列文本
+ * @param targetSourceCode 预期数据源编码
+ * @param targetPointCode 预期点位编码
+ * @param targetColumnKey 预期台账列标识
+ */
 it.each([
   ['台账列', ',,,energy,sum', '', '', 'sum'],
   ['混填或未填完整', ',line-1,001,energy,', 'line-1', '001', ''],
@@ -277,6 +317,7 @@ it.each([
   },
 )
 
+/** 验证逗号分隔文件按列名匹配并保留不完整操作供预检。 */
 it('按列名读 CSV，可省略说明列并保留未填完整的操作供预检', async () => {
   const csv = [
     '目标点位编码,节点ID,大屏ID,目标数据源编码,绑定槽,实体ID,大屏版本',
@@ -299,6 +340,11 @@ it('按列名读 CSV，可省略说明列并保留未填完整的操作供预检
   )
 })
 
+/**
+ * 验证格式、大小或编码异常的绑定文件被拒绝。
+ * @param file 待测绑定文件对象
+ * @param message 预期报错匹配模式
+ */
 it.each([
   [new File(['x'], '绑定表.xls'), /请选择/],
   [new File([new Uint8Array(5_000_001)], '绑定表.csv'), /不能超过 5 MB/],

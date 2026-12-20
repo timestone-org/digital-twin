@@ -1,6 +1,5 @@
 /**
- * @fileoverview 报告可用的数据来源目录：台账（按 code 引用）、采集实时/归档来源与模板第三方 API 来源，
- * 列清单按需加载并缓存；失败不写缓存，避免一次网络抖动永久毒化下拉。
+ * @fileoverview 报告可用数据来源目录与字段清单的按需加载管理。
  */
 import { computed, onBeforeUnmount, ref, type Ref } from 'vue'
 import type { DatasetTableSummary, ReportBody } from '@dt/contracts'
@@ -8,23 +7,28 @@ import { listDatasetColumns, listDatasetTables } from '@/api/dataset'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
+/** 模板中的第三方接口数据来源列表。 */
 type ApiSources = NonNullable<ReportBody['api_sources']>
+/** 模板中的采集点位数据来源列表。 */
 type CollectSources = NonNullable<ReportBody['collect_sources']>
 
+/** 数据来源字段描述。 */
 export interface SourceColumn {
   key: string
   name: string
   dataType: string
 }
 
+/** 数据来源下拉选项。 */
 export interface SourceOption {
   value: string
   label: string
 }
 
-const MAX_CATALOG_PAGES = 50
-const PAGE_SIZE = 200
+const MAX_CATALOG_PAGES = 50 // 台账目录分页加载上限
+const PAGE_SIZE = 200 // 台账目录每页条数
 
+/** 分页拉取全部台账目录摘要。 */
 async function loadCatalog(): Promise<DatasetTableSummary[]> {
   const result: DatasetTableSummary[] = []
   for (let page = 1; page <= MAX_CATALOG_PAGES; page += 1) {
@@ -35,6 +39,11 @@ async function loadCatalog(): Promise<DatasetTableSummary[]> {
   throw new Error('台账目录超过加载上限')
 }
 
+/**
+ * 提取指定第三方接口来源的字段列表。
+ * @param sources 接口来源清单
+ * @param source 目标来源取值
+ */
 function apiColumns(sources: ApiSources, source: string): SourceColumn[] {
   const found = sources.find((item) => `api:${item.code}` === source)
   return (found?.columns ?? []).map((column) => ({
@@ -44,6 +53,11 @@ function apiColumns(sources: ApiSources, source: string): SourceColumn[] {
   }))
 }
 
+/**
+ * 提取指定采集来源的字段列表。
+ * @param sources 采集来源清单
+ * @param source 目标来源取值
+ */
 function collectColumns(
   sources: CollectSources,
   source: string,
@@ -56,12 +70,21 @@ function collectColumns(
   }))
 }
 
+/**
+ * 管理台账来源字段列表的按需加载状态。
+ * @param tables 台账目录列表引用
+ * @param error 错误消息引用
+ */
 function useColumnCache(
   tables: Ref<DatasetTableSummary[]>,
   error: Ref<string>,
 ) {
   const columns: Ref<Record<string, SourceColumn[]>> = ref({})
   const loading = new Set<string>()
+  /**
+   * 按需加载指定台账来源的字段清单。
+   * @param source 来源取值
+   */
   async function ensure(source: string): Promise<void> {
     if (
       !source ||
@@ -95,9 +118,9 @@ function useColumnCache(
 }
 
 /**
- * 数据来源目录与列清单（台账 + 采集实时/归档 + 第三方 API）。
- * @param apiSources 模板当前草稿里的 API 来源
- * @param collectSources 模板当前草稿里的采集来源
+ * 提供报告数据来源目录选项与字段查询能力。
+ * @param apiSources 模板草稿中的接口来源读取函数
+ * @param collectSources 模板草稿中的采集来源读取函数
  */
 export function useReportSources(
   apiSources: () => ApiSources,
@@ -124,6 +147,7 @@ export function useReportSources(
     })),
   ])
 
+  /** 触发台账来源目录加载。 */
   function start(): void {
     if (started) return
     started = true
@@ -141,7 +165,10 @@ export function useReportSources(
     })
   }
 
-  /** @param source 来源取值 */
+  /**
+   * 获取指定来源对应的字段列表。
+   * @param source 来源取值
+   */
   function columnsOf(source: string): SourceColumn[] {
     if (source.startsWith('collect:'))
       return collectColumns(collectSources(), source)
@@ -151,7 +178,10 @@ export function useReportSources(
       : []
   }
 
-  /** @param source 来源取值 */
+  /**
+   * 获取指定来源对应的显示名称。
+   * @param source 来源取值
+   */
   function labelOf(source: string): string {
     return options.value.find((item) => item.value === source)?.label ?? source
   }

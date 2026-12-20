@@ -1,4 +1,4 @@
-"""把可编辑旧开机源的隐式筛选展开为独立节点，冻结运行继续按原图回放。"""
+"""将旧开机源配置中的隐式筛选展开为独立节点，同时保留原图回放语义。"""
 
 from platform_server.apps.modeling.errors import GraphInvalid
 from platform_server.apps.modeling.operators.hvac_source import (
@@ -17,6 +17,7 @@ from platform_server.apps.modeling.schemas.graph import (
 
 
 def _fresh_id(prefix: str, occupied: set[str]) -> str:
+    """生成不与已有标识冲突的新节点或连线标识。Args: prefix, occupied。"""
     index = 1
     while f"{prefix}{index}" in occupied:
         index += 1
@@ -73,6 +74,7 @@ def explicit_event_filters(graph: PipelineGraph) -> PipelineGraph:
 
 
 def _expand_node(n: GraphNode, sid: str) -> tuple[GraphNode, GraphNode]:
+    """将单个旧开机源节点拆分为事件源节点和筛选节点。Args: n, sid。"""
     config = {
         k: v
         for k, v in n.config.items()
@@ -108,6 +110,7 @@ def _make_space(graph: PipelineGraph) -> PipelineGraph:
     )
 
     def shifted(point: NodePosition) -> NodePosition:
+        """计算预留间隔后的节点或观察位置。Args: point。"""
         return point.model_copy(
             update={
                 "left": point.left + 320 * sum(x <= point.left for x in columns)

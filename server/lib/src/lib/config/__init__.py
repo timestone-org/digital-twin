@@ -1,4 +1,4 @@
-"""配置装载。规范见 docs/agents/config-and-secrets.md。"""
+"""导出应用配置基类、连接配置组与装载函数。"""
 
 from lib.config.base import (
     AppSettings,

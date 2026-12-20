@@ -1,9 +1,4 @@
-"""台账 → 特征帧：本模块**唯一**的跨模块取数处。
-
-⚠ 取值口径不自己拼：人工修正优先、公式结果覆盖同名键这一份实现只在台账那边有
-一份，自己拼一份的现象是「模型训练用的是原值、界面上看的是修正值」，两边各自
-自洽，排查时几乎不会怀疑到取值口径上（docs/MODELING_DESIGN.md §3.3）。
-"""
+"""提供从台账数据加载并预取建模特征帧的能力。"""
 
 import math
 import re
@@ -35,24 +30,21 @@ from platform_server.apps.modeling.operators import (
 from platform_server.apps.modeling.operators.frame import DataPeriod
 from platform_server.apps.modeling.schemas.graph import PipelineGraph
 
-# 相对时刻的写法：`-90d` / `-12h` / `-30m` / `-4w`
-_RELATIVE = re.compile(r"^-(\d{1,6})([mhdw])$")
-_UNITS = {
+_RELATIVE = re.compile(r"^-(\d{1,6})([mhdw])$")  # 相对时间表达式模式
+_UNITS = {  # 相对时间单位对应的时长
     "m": timedelta(minutes=1),
     "h": timedelta(hours=1),
     "d": timedelta(days=1),
     "w": timedelta(weeks=1),
 }
-# 行来源参数里的「全都要」。⚠ 它落到台账那边是空元组而不是四种都列上
-ROW_SOURCE_ALL = "all"
+ROW_SOURCE_ALL = "all"  # 表示不限行来源的参数值
 
-# 台账的列类型 → 帧的列类型。两边同名，映射写出来是为了改一边时另一边会红
-_DTYPES = {"number": "number", "bool": "bool", "string": "string"}
+_DTYPES = {"number": "number", "bool": "bool", "string": "string"}  # 列类型映射
 
 
 @dataclass(frozen=True)
 class SourceRequest:
-    """一次取数要的全部参数，取自取数节点的配置。"""
+    """单次台账取数的请求参数。"""
 
     table_code: str
     columns: tuple[str, ...]
@@ -65,12 +57,7 @@ class SourceRequest:
 async def load_frame(
     session: AsyncSession, *, request: SourceRequest, now: datetime
 ) -> Frame:
-    """按一份取数请求造出特征帧。
-
-    ⚠ `is_truncated` 一路如实往上传：触顶而不说的话，用户会拿一段被截过的数据
-    当成整段来解释模型。
-    Args: session, request, now。
-    """
+    """按取数请求从台账加载特征帧。Args: session, request, now。"""
     table_id = await table_service.resolve_table_code(
         session, request.table_code
     )
@@ -107,7 +94,10 @@ async def load_frame(
 def _period_of_rows(
     interval_ms: int, rows: tuple[EffectiveRow, ...]
 ) -> DataPeriod | None:
-    """仅在完整历史与当前采集周期一致时声明周期。Args: interval_ms, rows。"""
+    """在采样行与给定周期完全一致时返回固定数据周期。
+
+    Args: interval_ms, rows。
+    """
     if len(rows) <= 1:
         return None
     interval = timedelta(milliseconds=interval_ms)
@@ -120,7 +110,7 @@ def _period_of_rows(
 
 @dataclass(frozen=True)
 class _Window:
-    """这一次实际取到的那一段，连同触顶与否。"""
+    """本次查询的实际时间范围与截断状态。"""
 
     since: datetime | None
     until: datetime
@@ -135,7 +125,7 @@ def _build(
     request: SourceRequest,
     window: _Window,
 ) -> Frame:
-    """把取到的行折成等宽矩阵，并统计每列转不动的格数。
+    """将台账有效行组装为特征帧并统计转换失败数。
 
     Args: columns, rows, request, window。
     """
@@ -175,10 +165,7 @@ def _build(
 def _selected(
     specs: tuple[ColumnSpec, ...], wanted: tuple[str, ...]
 ) -> tuple[ColumnSpec, ...]:
-    """按配置挑列；留空取当前全部列，指定了不存在的列即 400。
-
-    Args: specs, wanted。
-    """
+    """校验并挑选取数列配置。Args: specs, wanted。"""
     if not wanted:
         return specs
     if len(set(wanted)) != len(wanted):
@@ -210,19 +197,12 @@ def _selected(
 
 
 def _sources(row_source: str) -> tuple[str, ...]:
-    """行来源参数落到台账那边的形态。
-
-    Args: row_source。
-    """
+    """将行来源参数转换为台账筛选元组。Args: row_source。"""
     return () if row_source == ROW_SOURCE_ALL else (row_source,)
 
 
 def _coerce(value: object, column: ColumnSpec) -> tuple[CellValue, bool]:
-    """按列定义的类型转一个格；转不动就当缺失并记一笔。
-
-    ⚠ 转不动**不能**当 0：那会把「没测到」变成「测到 0」，而模型学得津津有味。
-    Args: value, column。
-    """
+    """按列类型转换单元格值并标记是否转换失败。Args: value, column。"""
     if value is None:
         return None, False
     if column.data_type == "number":
@@ -236,11 +216,7 @@ def _coerce(value: object, column: ColumnSpec) -> tuple[CellValue, bool]:
 
 
 def _as_number(value: object) -> tuple[CellValue, bool]:
-    """转成有限浮点数；转不动或不是有限值都记成转不动。
-
-    ⚠ 'NaN' / 'inf' 文本放过去会让摘要统计变成 NaN，落不进 JSONB。
-    Args: value。
-    """
+    """将值转换为有限浮点数并标记是否失败。Args: value。"""
     try:
         number = (
             float(value)
@@ -253,10 +229,7 @@ def _as_number(value: object) -> tuple[CellValue, bool]:
 
 
 def resolve_moment(raw: str, now: datetime, field: str) -> datetime | None:
-    """把一个时刻参数解析成 UTC 时刻。空串表示不限。
-
-    Args: raw, now, field。
-    """
+    """将时间参数解析为 UTC 时刻，空串表示不限。Args: raw, now, field。"""
     text = raw.strip()
     if not text:
         return None
@@ -281,7 +254,7 @@ def resolve_moment(raw: str, now: datetime, field: str) -> datetime | None:
 
 @dataclass(frozen=True)
 class Prefetched:
-    """预取的结果：取到的帧，以及取不到的那些节点各自的原因。"""
+    """图上取数节点的预取帧与失败原因汇总。"""
 
     frames: dict[str, Frame]
     failures: dict[str, str]
@@ -290,14 +263,8 @@ class Prefetched:
 async def prefetch(
     session: AsyncSession, *, graph: PipelineGraph, now: datetime
 ) -> Prefetched:
-    """给图里每个取数节点先把数据取好，按节点 id 交给执行引擎。
+    """为图中全部取数节点预取数据帧并收集单节点失败原因。
 
-    ⚠ 取数不在算子里跑：算子将来要整体挪进没有数据库连接的子进程
-    （docs/MODELING_DESIGN.md D17b）。
-    ⚠ **取不到数不许抛成 HTTP 错**：抛出去的话请求事务回滚，那次运行的记录整个
-    消失——用户点了运行、拿到一个 404，而运行历史里什么都没有，看不到为什么。
-    台账被删、列被改名都是运行期才知道的事，它们属于「这个源节点失败了」，
-    照 D18 落 `failed` + 原因，下游落 `skipped`。
     Args: session, graph, now。
     """
     frames: dict[str, Frame] = {}
@@ -319,10 +286,7 @@ async def prefetch(
 async def _load_ledger(
     session: AsyncSession, config: dict[str, object], now: datetime
 ) -> Frame:
-    """`ledger_source` 的加载器。
-
-    Args: session, config, now。
-    """
+    """按台账源算子配置加载特征帧。Args: session, config, now。"""
     return await load_frame(
         session,
         request=SourceRequest(
@@ -337,16 +301,11 @@ async def _load_ledger(
     )
 
 
-# 哪个取数算子由哪份加载器负责。⚠ 显式登记：加取数算子时在这里加一行，
-# 不做「按分类猜」——不同的取数算子参数形状不同，猜不出来
-_LOADERS = {"ledger_source": _load_ledger}
+_LOADERS = {"ledger_source": _load_ledger}  # 取数算子到加载函数的映射
 
 
 def _str_tuple(raw: object) -> tuple[str, ...]:
-    """把一个来自参数的列表还原成字符串元组。
-
-    Args: raw。
-    """
+    """将列表参数转换为字符串元组。Args: raw。"""
     if not isinstance(raw, list):
         return ()
     return tuple(str(item) for item in cast("list[object]", raw))

@@ -1,22 +1,4 @@
-"""publisher 角色的进程装配、发布循环与关停编排。
-
-一个循环带**两条推送链路**：大屏（`dashboard:{id}`）与采集配置页
-（`collect:{source_id}`）。合用一个进程与一把租约，是因为两者的单活理由完全
-相同，而拆成两个角色会多出一份部署单元与一把互不相干的租约。
-⚠ 两条链路各自兜错：一条出问题不许把另一条一起带走——现场大屏比配置页重要
-得多，而配置页的一次读库失败没有理由让整屏停更。
-
-**全局单活**：靠 Redis 租约选主（ARCHITECTURE §2.2），热备只是在等租约。
-⚠ Redis 不可达一律判非 leader（runtime-resilience §6.2）——宁可这一拍没人推，
-也不要两个进程对同一个主题各推各的。
-
-⚠ 本角色**不挂任何探针**：它不接流量，「摘掉它」没有意义。能不能干活由租约
-与推送日志说话，而不是由一个没人调的 `/ready` 说话。
-
-⚠ 关停顺序 = 停收新活 → drain → **让租约** → 关资源，不是启动顺序的逆序
-（runtime-resilience §8）。让租约排在关资源之前：让位比等它自然过期快一个
-TTL，热备能立刻接管，而不是让大屏静默一整个 TTL。
-"""
+"""实时发布角色进程装配、发布循环与关停编排。"""
 
 import asyncio
 import contextlib
@@ -50,9 +32,6 @@ from platform_server.apps.dashboard.services.public_grants import (
     DatabasePublishedIndex,
     PublicGrantReconciler,
 )
-
-# ⚠ 按子模块 import 而不是走 services 清单：发布面反向依赖 apps/collect 的
-# 快照公开面，进清单就是一个 import 期的环（见该清单的文件头）
 from platform_server.apps.dashboard.services.publish_plan import (
     DatabaseDashboardIndex,
     DatabasePlanSource,
@@ -69,28 +48,25 @@ from platform_server.settings import Settings
 
 _logger = get_logger("platform.publisher")
 
-MS_PER_S = 1000
-# 跨度的一半：trace_id 与 span_id 各取一段十六进制
-_TRACE_ID_LENGTH = 32
-_SPAN_ID_LENGTH = 16
+MS_PER_S = 1000  # 秒到毫秒换算系数
+_TRACE_ID_LENGTH = 32  # trace_id 十六进制长度
+_SPAN_ID_LENGTH = 16  # span_id 十六进制长度
 
 Wait = Callable[[], Awaitable[None]]
 
-
-# 一拍的预算占租约 TTL 的比例：留出余量给续租那次往返
-_TICK_BUDGET_SHARE = 0.8
+_TICK_BUDGET_SHARE = 0.8  # 单拍预算占租约 TTL 比例
 
 
 @dataclass(frozen=True)
 class LoopOptions:
-    """循环的节奏。`lease_ttl_s` 给了才给一拍设预算。"""
+    """发布循环节拍与单拍预算配置。"""
 
     window_s: float
     reconcile_interval_s: float
     lease_ttl_s: float | None = None
 
     def tick_budget_s(self) -> float | None:
-        """一拍最多跑多久：跑完再等一个窗口，下一次续租仍要落在 TTL 之内。"""
+        """计算单拍允许执行的最长秒数。"""
         if self.lease_ttl_s is None:
             return None
         return max(
@@ -103,30 +79,23 @@ ReadKnobs = Callable[[], Awaitable[PublishKnobs]]
 
 
 def _no_resize(max_items: int) -> None:
-    """不分片的链路用的空实现。Args: max_items。"""
+    """不支持动态分片的链路空操作。Args: max_items。"""
     del max_items
 
 
 @dataclass(frozen=True)
 class Lane:
-    """一条推送链路：一个对账器 + 一个发布器，共用循环的节奏与租约。
-
-    ⚠ `name` 进日志字段而不是拼进 `event`：`event` 必须是稳定字面量，拼了
-    变量就再也 group by 不了（observability §1）。
-    """
+    """单条推送链路的对账、发布与重置契约。"""
 
     name: str
     reconcile: Callable[[], Awaitable[object]]
-    # ⚠ 不叫 `publish`：可观测性闸把 `.publish(` 一律当成「往队列投消息」，
-    # 于是这一层会被要求带 traceparent，而真正投递发生在发布器内部
     tick: Callable[[], Awaitable[None]]
     forget_all: Callable[[], None]
-    # 改单帧条目上限；运行参数页改了它要在下一次对账时生效
     resize: Callable[[int], None] = _no_resize
 
 
 class PublisherRuntime:
-    """发布循环：持租约后，两条链路各自对账和批推。"""
+    """单活实时发布循环运行时。"""
 
     def __init__(
         self,
@@ -136,10 +105,7 @@ class PublisherRuntime:
         options: LoopOptions,
         read_knobs: ReadKnobs | None = None,
     ) -> None:
-        """按租约与各条链路初始化，构造时不做 IO。
-
-        Args: lease, lanes, options（出厂节奏）, read_knobs（运行参数读口）。
-        """
+        """初始化发布循环运行时。Args: lease, lanes, options, read_knobs。"""
         self._lease = lease
         self._lanes = lanes
         self._options = options
@@ -152,15 +118,11 @@ class PublisherRuntime:
 
     @property
     def is_leader(self) -> bool:
-        """此刻是否持有租约。"""
+        """返回当前是否持有发布租约。"""
         return self._is_leader
 
     async def run(self) -> None:
-        """主循环。
-
-        ⚠ 一拍出错不许带走整个循环：带走了就再也不续租约、也不再推送，而进程
-        还活着——这是最难察觉的一种停摆。
-        """
+        """持续执行发布循环直至收到停止信号。"""
         while not self._stopped.is_set():
             self._idle.clear()
             try:
@@ -176,11 +138,7 @@ class PublisherRuntime:
             await self._pause(self._options.window_s)
 
     async def tick(self) -> None:
-        """跑一拍：续租约 → 每条链路各自对账并推一批。
-
-        ⚠ 每一拍开头换一条 trace：一条几天不停的循环共用一个 trace_id，等于
-        没有 trace（observability §3.2）。
-        """
+        """执行单拍续约、对账与推送。"""
         token = _bind_tick_trace()
         try:
             if not await self._hold_lease():
@@ -190,13 +148,7 @@ class PublisherRuntime:
             reset_log_context(token)
 
     async def _run_lanes(self, *, is_reconcile_due: bool) -> None:
-        """在一拍的预算内跑完每条链路。
-
-        ⚠ 一拍只续一次租约：hub 卡住时逐个 2s 超时能把一拍拖过 TTL，热备接手
-        而我们还在推，就是同一个主题两份值。超了预算就截断并丢掉缓存。重读
-        运行参数也是一次库 IO，一并算在预算里。
-        Args: is_reconcile_due。
-        """
+        """在单拍预算内运行全部推送链路。Args: is_reconcile_due。"""
         try:
             async with asyncio.timeout(self._options.tick_budget_s()):
                 if is_reconcile_due:
@@ -215,10 +167,7 @@ class PublisherRuntime:
             )
 
     async def _refresh_knobs(self) -> None:
-        """跟对账同节奏重读运行参数，推给循环与每条链路。
-
-        ⚠ 读失败沿用上一份、不往外抛：一次读库抖动不该让这一拍不推。
-        """
+        """重读运行参数并更新循环与链路配置。"""
         if self._read_knobs is None:
             return
         try:
@@ -239,12 +188,7 @@ class PublisherRuntime:
             lane.resize(knobs.max_items)
 
     async def _run_lane(self, lane: Lane, *, is_reconcile_due: bool) -> None:
-        """跑一条链路。
-
-        ⚠ 就地兜错、不往外抛：抛出去就是「配置页那条链路读库失败，顺带让全
-        厂大屏这一拍不更新」。哪条链路坏了由 `lane` 字段说清。
-        Args: lane, is_reconcile_due。
-        """
+        """执行单条推送链路的对账与发布。Args: lane, is_reconcile_due。"""
         try:
             if is_reconcile_due:
                 await lane.reconcile()
@@ -258,19 +202,16 @@ class PublisherRuntime:
             )
 
     def stop(self) -> None:
-        """停收新活。⚠ 只置位，不等待——等在 `drain` 里做。"""
+        """标记发布循环停止接收新拍次。"""
         self._stopped.set()
 
     async def drain(self, timeout_s: float) -> None:
-        """等手上这一拍跑完。超时就不等了，让租约那一步照常进行。
-
-        Args: timeout_s。
-        """
+        """等待当前拍次在超时内结束。Args: timeout_s。"""
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self._idle.wait(), timeout=timeout_s)
 
     async def release(self) -> None:
-        """让租约。持有才让，且让完就不再是 leader。"""
+        """主动释放持有的发布租约。"""
         if not self._is_leader:
             return
         self._is_leader = False
@@ -279,16 +220,12 @@ class PublisherRuntime:
         _logger.info("publisher_lease_released", "已让出发布租约")
 
     def _forget_all(self) -> None:
-        """丢掉每条链路的进程内缓存。"""
+        """清空全部推送链路的缓存状态。"""
         for lane in self._lanes:
             lane.forget_all()
 
     async def _hold_lease(self) -> bool:
-        """续或抢租约，返回此刻是不是 leader。
-
-        ⚠ renew-or-die：续不上立刻判非 leader 并丢掉进程内缓存——接任者会从
-        全量帧重新开始，而我们手上那份「已经推过什么」对它没有意义。
-        """
+        """续约或尝试获取发布租约。"""
         if self._is_leader:
             if await self._lease.renew():
                 return True
@@ -305,7 +242,7 @@ class PublisherRuntime:
         return is_acquired
 
     def _is_reconcile_due(self) -> bool:
-        """到该对账的时候了吗。"""
+        """判断当前拍次是否到达对账周期。"""
         now_s = asyncio.get_running_loop().time()
         if now_s - self._reconciled_at_s < self._options.reconcile_interval_s:
             return False
@@ -313,19 +250,13 @@ class PublisherRuntime:
         return True
 
     async def _pause(self, delay_s: float) -> None:
-        """等一个合并窗口，被叫停就提前醒。
-
-        Args: delay_s。
-        """
+        """等待合并窗口时间或提前响应停止信号。Args: delay_s。"""
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self._stopped.wait(), timeout=delay_s)
 
 
 def build_runtime(container: Container) -> PublisherRuntime:
-    """按配置装出发布循环。
-
-    Args: container。
-    """
+    """按依赖容器装配发布循环运行时。Args: container。"""
     settings = container.settings
     return PublisherRuntime(
         lease=container.lease,
@@ -340,10 +271,7 @@ def build_runtime(container: Container) -> PublisherRuntime:
 
 
 def _dashboard_lane(container: Container) -> Lane:
-    """大屏那条链路。
-
-    Args: container。
-    """
+    """装配大屏实时推送链路。Args: container。"""
     settings = container.settings
     publisher = DashboardPublisher(
         plans=DatabasePlanSource(database=container.database),
@@ -363,6 +291,7 @@ def _dashboard_lane(container: Container) -> Lane:
     )
 
     def resize(max_items: int) -> None:
+        """更新大屏发布单帧条目上限。Args: max_items。"""
         publisher.options = PublishOptions(max_items=max_items)
 
     return Lane(
@@ -375,10 +304,7 @@ def _dashboard_lane(container: Container) -> Lane:
 
 
 def _collect_lane(container: Container) -> Lane:
-    """采集配置页那条链路。
-
-    Args: container。
-    """
+    """装配采集配置页实时推送链路。Args: container。"""
     settings = container.settings
     publisher = SourceLivePublisher(
         plans=DatabaseLivePlanSource(database=container.database),
@@ -398,6 +324,7 @@ def _collect_lane(container: Container) -> Lane:
     )
 
     def resize(max_items: int) -> None:
+        """更新采集发布单帧条目上限。Args: max_items。"""
         publisher.options = replace(publisher.options, max_items=max_items)
 
     return Lane(
@@ -412,22 +339,13 @@ def _collect_lane(container: Container) -> Lane:
 async def _reconcile_dashboards(
     topics: TopicReconciler, grants: PublicGrantReconciler
 ) -> None:
-    """大屏那条链路的对账：先主题、后匿名授权。
-
-    ⚠ 顺序不能反：授权指向的主题必须先登记，否则 hub 以「主题未登记」拒掉
-    这次登记，新发布的公开链接要多等一轮才订得上。
-
-    Args: topics, grants。
-    """
+    """执行大屏主题与匿名授权对账。Args: topics, grants。"""
     await topics.reconcile()
     await grants.reconcile()
 
 
 async def _publish_dashboards(publisher: DashboardPublisher) -> None:
-    """推一拍大屏并记账。
-
-    Args: publisher。
-    """
+    """执行一次大屏实时值推送。Args: publisher。"""
     report = await publisher.publish_once()
     if report.items:
         _logger.info(
@@ -439,10 +357,7 @@ async def _publish_dashboards(publisher: DashboardPublisher) -> None:
 
 
 async def _publish_collect(publisher: SourceLivePublisher) -> None:
-    """推一拍采集实时值并记账。
-
-    Args: publisher。
-    """
+    """执行一次采集实时值推送。Args: publisher。"""
     report = await publisher.publish_once()
     if report.items:
         _logger.info(
@@ -454,12 +369,7 @@ async def _publish_collect(publisher: SourceLivePublisher) -> None:
 
 
 async def selfcheck(container: Container) -> None:
-    """启动自检：把依赖可达性写进日志，不可达不阻断启动。
-
-    ⚠ 不可达也要起来：hub 或 Redis 抖动时本角色的降级方向是「没有实时通道」，
-    不是「进程起不来」。
-    Args: container。
-    """
+    """检查发布角色依赖可达性并记录日志。Args: container。"""
     settings = container.settings
     _logger.info(
         "publisher_selfcheck",
@@ -473,7 +383,7 @@ async def selfcheck(container: Container) -> None:
 
 @dataclass(frozen=True)
 class PublisherProcess:
-    """一次 publisher 运行：跑什么、等什么信号、到点关谁。"""
+    """发布角色运行上下文。"""
 
     runtime: PublisherRuntime
     container: Container
@@ -483,14 +393,7 @@ class PublisherProcess:
 async def run_until_stopped(
     process: PublisherProcess, *, drain_timeout_s: float
 ) -> None:
-    """跑起发布循环，收到信号后按顺序收摊。
-
-    ⚠ 顺序不能换：停收新活 → drain → 让租约 → 关资源。让租约排在关资源之前，
-    热备才能在我们还连得上 Redis 的时候接过去；排在 drain 之后，是因为让位时
-    手上那一拍必须已经推完，否则接任者与我们会同时推同一个主题。
-    Args: process, drain_timeout_s。
-    """
-    # ⚠ 强引用：事件循环只持有任务的弱引用，丢了引用的任务可能随时消失
+    """运行发布循环直至停止并按序释放资源。Args: process, drain_timeout_s。"""
     task = asyncio.create_task(process.runtime.run())
     try:
         await process.wait()
@@ -498,7 +401,6 @@ async def run_until_stopped(
         process.runtime.stop()
         await process.runtime.drain(drain_timeout_s)
         task.cancel()
-        # ⚠ 取消之后要等它真的停：不等就可能在它还握着连接的时候关掉连接池
         with contextlib.suppress(asyncio.CancelledError):
             await task
         await process.runtime.release()
@@ -507,15 +409,12 @@ async def run_until_stopped(
 
 
 async def _release(container: Container) -> None:
-    """关掉长生命周期资源。连接池最后关：前面几件收尾时还要用它。
-
-    Args: container。
-    """
+    """关闭容器持有的长生命周期资源。Args: container。"""
     await container.close()
 
 
 def _bind_tick_trace() -> Token[LogContext]:
-    """给这一拍绑一条新的 trace，返回还原用的 token。"""
+    """为当前发布拍次绑定链路上下文。"""
     return bind_log_context(
         trace_id=uuid7().hex[:_TRACE_ID_LENGTH],
         span_id=uuid7().hex[:_SPAN_ID_LENGTH],
@@ -524,10 +423,7 @@ def _bind_tick_trace() -> Token[LogContext]:
 
 
 async def serve(settings: Settings, *, wait: Wait) -> None:
-    """装配并跑到收到终止信号为止。
-
-    Args: settings, wait。
-    """
+    """装配发布角色并运行至收到终止信号。Args: settings, wait。"""
     container = build_container(settings)
     try:
         await selfcheck(container)
@@ -548,10 +444,7 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
 
 
 def run(settings: Settings) -> None:  # pragma: no cover - 进程入口
-    """publisher 角色的入口。
-
-    Args: settings。
-    """
+    """发布角色进程入口。Args: settings。"""
     configure_logging(
         service=settings.app_name,
         role=settings.app_role,

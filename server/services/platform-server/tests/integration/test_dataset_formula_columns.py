@@ -1,9 +1,6 @@
-"""保存一个公式列时的整表试编译：依赖落库、环被拒、坏列不连坐。
+"""公式列保存与整表校验集成测试。
 
-⚠ 保存一列**必定编译整张表**——环是整表的性质，只编这一列看不出来。
-⚠ 反过来，编译不过的**别的**列不许让整表编译失败：一次 `force` 删列会让引用
-它的那几列同时坏掉，若整表随之编不过，用户连挨个修都做不到
-（docs/DATASET_DESIGN.md §5.8）。
+验证公式依赖解析、语法与引用校验、循环依赖拦截、删除保护及坏列隔离行为。
 """
 
 from typing import Any
@@ -26,13 +23,13 @@ from integration.dataset_helpers import (
 
 pytestmark = pytest.mark.requires_postgres
 
-COLUMN_IN_USE = 41206
-COLUMN_INVALID = 41211
-FORMULA_INVALID = 41212
+COLUMN_IN_USE = 41206  # 列被引用冲突错误码
+COLUMN_INVALID = 41211  # 列配置无效错误码
+FORMULA_INVALID = 41212  # 公式无效错误码
 
 
 async def a_table_with_inputs(client: httpx.AsyncClient) -> dict[str, Any]:
-    """建一张带进水、出水两列录入的台账。"""
+    """创建包含进水与出水两列人工录入的台账。Args: client。"""
     table = await create_table(client)
     await create_column(client, table["id"], key="进水", name="进水量")
     await create_column(client, table["id"], key="出水", name="出水量")
@@ -42,7 +39,7 @@ async def a_table_with_inputs(client: httpx.AsyncClient) -> dict[str, Any]:
 async def add_formula(
     client: httpx.AsyncClient, table_id: str, key: str, formula: str
 ) -> httpx.Response:
-    """尝试加一个公式列，回原始响应。"""
+    """尝试新增公式列并返回响应对象。Args: client, table_id, key, formula。"""
     return await client.post(
         columns_url(table_id),
         json=column_body(key=key, name=key, source="formula", formula=formula),
@@ -52,6 +49,7 @@ async def add_formula(
 async def test_saving_a_formula_column_stores_what_it_depends_on(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证保存公式列时会持久化同行依赖关系。Args: app_client。"""
     table = await a_table_with_inputs(app_client)
 
     response = await add_formula(
@@ -65,6 +63,7 @@ async def test_saving_a_formula_column_stores_what_it_depends_on(
 async def test_the_stored_dependencies_carry_every_reference_kind(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证保存公式列会记录全部引用类型及汇总键列表。Args: app_client。"""
     table = await a_table_with_inputs(app_client)
 
     response = await add_formula(
@@ -80,13 +79,13 @@ async def test_the_stored_dependencies_carry_every_reference_kind(
         {"func": "SUM_OVER", "key": "出水", "window": "1h"}
     ]
     assert deps["whole"] == [{"func": "SUM_ALL", "key": "出水"}]
-    # ⚠ 反查用的扁平索引要把三类都收进来
     assert deps["referenced_keys"] == ["出水", "进水"]
 
 
 async def test_an_input_column_carries_no_dependencies(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证人工录入列的公式依赖为空。Args: app_client。"""
     table = await create_table(app_client)
 
     column = await create_column(app_client, table["id"], key="录入")
@@ -97,7 +96,7 @@ async def test_an_input_column_carries_no_dependencies(
 async def test_a_formula_column_without_a_formula_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 不拦的话这一列永远算不出数，而它看起来只是一列空数据
+    """验证新建公式列缺少表达式时会被拒绝。Args: app_client。"""
     table = await create_table(app_client)
 
     response = await app_client.post(
@@ -112,7 +111,7 @@ async def test_a_formula_column_without_a_formula_is_refused(
 async def test_turning_an_input_column_into_a_formula_column_needs_a_formula(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 只看入参会漏掉这一路：改了 source 没给 formula，入参层看不出问题
+    """验证将录入列切换为公式列时必须提供表达式。Args: app_client。"""
     table = await create_table(app_client)
     column = await create_column(app_client, table["id"], key="录入")
 
@@ -128,6 +127,7 @@ async def test_turning_an_input_column_into_a_formula_column_needs_a_formula(
 async def test_a_formula_referencing_a_column_that_does_not_exist_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证公式引用不存在列时保存会被拒绝。Args: app_client。"""
     table = await a_table_with_inputs(app_client)
 
     response = await add_formula(app_client, table["id"], "净水", "{没这列}")
@@ -140,6 +140,7 @@ async def test_a_formula_referencing_a_column_that_does_not_exist_is_refused(
 async def test_a_syntax_error_is_refused_on_save(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证存在语法错误的公式保存会被拒绝。Args: app_client。"""
     table = await a_table_with_inputs(app_client)
 
     response = await add_formula(app_client, table["id"], "净水", "{进水} +")
@@ -151,6 +152,7 @@ async def test_a_syntax_error_is_refused_on_save(
 async def test_a_column_referencing_itself_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证同行自引用公式保存会被拒绝。Args: app_client。"""
     table = await a_table_with_inputs(app_client)
 
     response = await add_formula(app_client, table["id"], "自环", "{自环} + 1")
@@ -162,6 +164,7 @@ async def test_a_column_referencing_itself_is_refused(
 async def test_closing_a_ring_across_two_columns_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证跨两列形成循环引用时保存会被拒绝。Args: app_client。"""
     table = await a_table_with_inputs(app_client)
     await add_formula(app_client, table["id"], "甲", "{进水} + 1")
     first = data_of(await app_client.get(columns_url(table["id"])))
@@ -180,7 +183,7 @@ async def test_closing_a_ring_across_two_columns_is_refused(
 async def test_a_ring_drawn_through_time_windows_is_refused_too(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 窗口含当前行，故 X=SUM_OVER({Y}) 与 Y=SUM_OVER({X}) 是货真价实的环
+    """验证通过时间窗口形成的跨列循环引用同样被拒绝。Args: app_client。"""
     table = await a_table_with_inputs(app_client)
     await add_formula(app_client, table["id"], "甲", "{进水} + 1")
     columns = data_of(await app_client.get(columns_url(table["id"])))
@@ -199,7 +202,7 @@ async def test_a_ring_drawn_through_time_windows_is_refused_too(
 async def test_a_window_over_its_own_column_is_allowed(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 当前行还没算出这一列的值，故它不贡献进自己的窗口——不构成环
+    """验证时间窗口引用自身列允许保存。Args: app_client。"""
     table = await a_table_with_inputs(app_client)
 
     response = await add_formula(
@@ -212,7 +215,7 @@ async def test_a_window_over_its_own_column_is_allowed(
 async def test_a_column_read_only_through_prev_still_blocks_its_deletion(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 只看同行引用会放行一次让那一列从此算不出数的删除
+    """验证仅被前值函数引用的列默认禁止删除。Args: app_client。"""
     table = await a_table_with_inputs(app_client)
     await add_formula(app_client, table["id"], "增量", "PREV({进水})")
     columns = data_of(await app_client.get(columns_url(table["id"])))
@@ -229,7 +232,7 @@ async def test_a_column_read_only_through_prev_still_blocks_its_deletion(
 async def test_a_forced_delete_leaves_the_rest_of_the_table_editable(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 坏列不连坐：整表随之编不过的话，用户连挨个修都做不到
+    """验证强制删列留下失效公式后仍可编辑其他列。Args: app_client。"""
     table = await a_table_with_inputs(app_client)
     await add_formula(app_client, table["id"], "净水", "{进水} - {出水}")
     columns = data_of(await app_client.get(columns_url(table["id"])))
@@ -249,6 +252,7 @@ async def test_a_forced_delete_leaves_the_rest_of_the_table_editable(
 async def test_the_broken_column_can_be_repaired_one_at_a_time(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证失效公式列可以逐列更新修复并刷新依赖。Args: app_client。"""
     table = await a_table_with_inputs(app_client)
     await add_formula(app_client, table["id"], "净水", "{进水} - {出水}")
     columns = data_of(await app_client.get(columns_url(table["id"])))
@@ -270,6 +274,7 @@ async def test_the_broken_column_can_be_repaired_one_at_a_time(
 async def test_a_column_that_stops_being_a_formula_drops_its_dependencies(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证公式列改为人工列后会清除原有依赖信息。Args: app_client。"""
     table = await a_table_with_inputs(app_client)
     created = data_of(
         await add_formula(app_client, table["id"], "净水", "{进水} - {出水}")
@@ -286,6 +291,7 @@ async def test_a_column_that_stops_being_a_formula_drops_its_dependencies(
 async def test_a_free_formula_column_is_deleted_without_force(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证未被其他列引用的公式列可直接删除。Args: app_client。"""
     table = await a_table_with_inputs(app_client)
     created = data_of(
         await add_formula(app_client, table["id"], "净水", "{进水} - {出水}")

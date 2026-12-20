@@ -1,4 +1,4 @@
-"""知识库各异步入口在读取目录快照前必须按 TTL 刷新目录。"""
+"""验证知识库各异步入口在读取模型目录快照前按 TTL 刷新目录。"""
 
 from __future__ import annotations
 
@@ -48,16 +48,21 @@ from llmcore import CatalogCache, DynamicRerankAdapter, ModelCatalog
 
 
 class _UpdatingCatalogClient:
+    """可动态替换返回目录并统计拉取次数的模拟客户端。"""
+
     def __init__(self) -> None:
+        """初始化模拟目录客户端与调用计数。"""
         self.calls = 0
         self.current = ModelCatalog(providers=(), assignments=())
 
     async def fetch(self) -> ModelCatalog:
+        """返回当前配置的模型目录并累加调用次数。"""
         self.calls += 1
         return self.current
 
 
 def _populated_catalog() -> ModelCatalog:
+    """构造包含对话、嵌入与重排分配的测试模型目录。"""
     return ModelCatalog.from_wire(
         {
             "providers": [
@@ -112,6 +117,7 @@ def _populated_catalog() -> ModelCatalog:
 
 
 async def _stale_cache() -> tuple[CatalogCache, _UpdatingCatalogClient]:
+    """构造已过期且上游已更新的模型目录缓存与客户端。"""
     now = [0.0]
     client = _UpdatingCatalogClient()
     cache = CatalogCache(client, ttl_s=10.0, clock=lambda: now[0])
@@ -122,6 +128,7 @@ async def _stale_cache() -> tuple[CatalogCache, _UpdatingCatalogClient]:
 
 
 async def test_get_advance_deps_refreshes_stale_catalog() -> None:
+    """验证装配对话依赖前会刷新已过期的模型目录。"""
     cache, client = await _stale_cache()
     settings = SimpleNamespace(
         chat_endpoint=lambda: None,
@@ -163,6 +170,10 @@ async def test_get_advance_deps_refreshes_stale_catalog() -> None:
 async def test_agentic_refreshes_catalog_before_checking_can_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证智能体检索在校验可用性前刷新过期目录。
+
+    Args: monkeypatch。
+    """
     cache, client = await _stale_cache()
     settings = SimpleNamespace(chat_endpoint=lambda: None, model_timeout_s=10.0)
     adapter = CatalogChatAdapter(
@@ -194,6 +205,10 @@ async def test_agentic_refreshes_catalog_before_checking_can_answer(
     async def _gathered(
         _self: Agentic, _session: object, _request: RetrievalRequest
     ) -> tuple[list[Any], int, bool, str]:
+        """返回空收集结果的占位方法。
+
+        Args: _self, _session, _request。
+        """
         return ([], 1, True, "")
 
     monkeypatch.setattr(Agentic, "_gathered", _gathered)
@@ -207,14 +222,18 @@ async def test_agentic_refreshes_catalog_before_checking_can_answer(
 
 
 async def test_vector_search_refreshes_stale_catalog() -> None:
+    """验证向量检索入口会刷新已过期的模型目录。"""
     cache, client = await _stale_cache()
     embedder = CatalogEmbedder(
         CatalogTransport(cache, lambda: None, 10.0), 8192
     )
 
     class _FakeSession:
+        """始终返回空记录的模拟异步会话。"""
+
         async def get(self, *_args: object, **_kwargs: object) -> None:
-            return None
+            """模拟查询不到知识库记录。Args: _args, _kwargs。"""
+            return None  # noqa: RET501
 
     with pytest.raises(Exception, match="知识库不存在"):
         await retrieve_vectors(
@@ -230,6 +249,7 @@ async def test_vector_search_refreshes_stale_catalog() -> None:
 
 
 async def test_hybrid_refreshes_stale_reranker_catalog() -> None:
+    """验证混合检索入口会刷新已过期的重排目录。"""
     cache, client = await _stale_cache()
     reranker = build_reranker(
         DynamicRerankAdapter(
@@ -243,18 +263,24 @@ async def test_hybrid_refreshes_stale_reranker_catalog() -> None:
     )
 
     class _Keyword:
+        """返回空命中的模拟关键词检索器。"""
+
         async def search(
             self, _session: object, _query: object
         ) -> list[Scored]:
+            """返回空的关键词命中列表。Args: _session, _query。"""
             return []
 
     class _NoEmbedder:
+        """标示不可用的模拟嵌入器。"""
+
         can_embed = False
         dimensions = 0
         model = None
         id = "none"
 
         async def embed(self, _texts: object) -> list[list[float]]:
+            """返回空向量列表。Args: _texts。"""
             return []
 
     hybrid = Hybrid(
@@ -266,13 +292,18 @@ async def test_hybrid_refreshes_stale_reranker_catalog() -> None:
     )
 
     class _EmptySession:
+        """模拟无记录且无事务的空数据库会话。"""
+
         async def get(self, *_args: object, **_kwargs: object) -> None:
-            return None
+            """模拟空查询结果。Args: _args, _kwargs。"""
+            return None  # noqa: RET501
 
         async def rollback(self) -> None:
-            return None
+            """模拟空回滚操作。"""
+            return None  # noqa: RET501
 
         def in_transaction(self) -> bool:
+            """返回未开启事务状态。"""
             return False
 
     await hybrid.retrieve(
@@ -287,10 +318,14 @@ async def test_hybrid_refreshes_stale_reranker_catalog() -> None:
 async def test_bases_routes_refresh_catalog(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证知识库管理路由在执行前刷新模型目录。Args: monkeypatch。"""
     refreshed = 0
 
     class _Catalog:
+        """累计目录刷新次数的模拟目录对象。"""
+
         async def refresh(self) -> None:
+            """累加刷新次数。"""
             nonlocal refreshed
             refreshed += 1
 
@@ -301,11 +336,13 @@ async def test_bases_routes_refresh_catalog(
     )
 
     async def _noop(*_args: object, **_kwargs: object) -> object:
+        """返回成功占位的模拟服务函数。Args: _args, _kwargs。"""
         return "ok"
 
     async def _empty_list(
         *_args: object, **_kwargs: object
     ) -> tuple[list[Any], int]:
+        """返回空分页列表的模拟查询函数。Args: _args, _kwargs。"""
         return ([], 0)
 
     monkeypatch.setattr(bases_api.library_service, "create_base", _noop)
@@ -353,16 +390,21 @@ async def test_bases_routes_refresh_catalog(
 async def test_search_routes_refresh_catalog(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证检索与问答路由在执行前刷新模型目录。Args: monkeypatch。"""
     refreshed = 0
 
     class _Catalog:
+        """累计目录刷新次数的模拟目录对象。"""
+
         async def refresh(self) -> None:
+            """累加刷新次数。"""
             nonlocal refreshed
             refreshed += 1
 
     container = SimpleNamespace(catalog=_Catalog())
 
     async def _fake_search(*_args: object) -> RetrievalResult:
+        """返回空命中检索结果。Args: _args。"""
         return RetrievalResult(hits=(), strategy="hybrid")
 
     monkeypatch.setattr(search_api, "_lanes", lambda _c: ())

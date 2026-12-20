@@ -1,4 +1,4 @@
-"""真实事务与 HTTP 验收：自动压缩只改变模型视图，历史与摘要按协议持久化。"""
+"""验证自动上下文压缩仅改变模型视图且完整保留历史与摘要契约。"""
 
 import uuid
 from dataclasses import replace
@@ -24,17 +24,20 @@ from llmcore.ports import ModelChoice
 from llmcore.testing import ScriptedChat
 
 pytestmark = pytest.mark.requires_postgres
-CAPACITY = 16_384
+CAPACITY = 16_384  # 测试上下文容量上限
+# 测试摘要文本
 SUMMARY = "用户要求保留 T001 温度点位，已读取的结论仍适用，继续完成当前要求。"
 
 
 def _install_context(
     stack: DbStack, chat: ScriptedChat, folder: ScriptedChat
 ) -> None:
+    """注入带摘要能力的推进依赖。Args: stack, chat, folder。"""
     install(stack, chat)
     original = stack.app.dependency_overrides[get_advance_deps]()
 
     async def source(choice: ModelChoice) -> BaseChatModel:
+        """按请求类型选择对话或摘要模型。Args: choice。"""
         return folder if choice.kind == "summary" else chat
 
     guarded = GuardedModel(
@@ -53,6 +56,7 @@ def _install_context(
 async def _seed_history(
     stack: DbStack, session_id: str, *, is_long_request: bool
 ) -> list[str]:
+    """写入超长测试历史消息。Args: stack, session_id, is_long_request。"""
     texts = [
         "用户要求：保留 T001 温度点位。",
         "助手已核验 T001。",
@@ -78,6 +82,7 @@ async def _seed_history(
 
 
 async def _stored_summary(stack: DbStack, session_id: str) -> dict[str, object]:
+    """读取指定会话持久化的摘要内容。Args: stack, session_id。"""
     async with stack.sessions() as session:
         stored = await session.get(ChatSession, uuid.UUID(session_id))
         assert stored is not None
@@ -89,6 +94,7 @@ async def _stored_summary(stack: DbStack, session_id: str) -> dict[str, object]:
 async def test_budget_summary_is_persisted_and_http_history_remains_complete(
     db_stack: DbStack,
 ) -> None:
+    """验证预算触发摘要落库且接口历史保持完整。Args: db_stack。"""
     chat = ScriptedChat(
         reply=AIMessage(
             content="已按既定要求完成。",
@@ -140,6 +146,7 @@ async def test_budget_summary_is_persisted_and_http_history_remains_complete(
 async def test_runtime_compression_streams_state_without_erasing_user_history(
     db_stack: DbStack,
 ) -> None:
+    """验证运行时压缩推送状态事件且不删除用户历史。Args: db_stack。"""
     chat = ScriptedChat(reply=AIMessage(content="已继续执行。"))
     folder = ScriptedChat(reply=AIMessage(content=SUMMARY))
     _install_context(db_stack, chat, folder)

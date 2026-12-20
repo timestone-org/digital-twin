@@ -5,6 +5,7 @@ import { PanelCompositor } from '../src/panelCompositor'
 import { createHeadlessRenderer } from '../src/testing/createHeadlessRenderer'
 import { nativeSurface } from '../src/testing/nativePanelFixture'
 
+/** 构造包含信息牌合成器、场景与辅助回调的测试夹具。 */
 function fixture() {
   const renderer = createHeadlessRenderer()
   const context = { drawImage: vi.fn(), clearRect: vi.fn() }
@@ -19,7 +20,9 @@ function fixture() {
   labels.add(surface)
   const camera = new THREE.PerspectiveCamera(45, 2, 0.1, 100)
   camera.position.z = 5
+  /** 触发一帧合成渲染。 */
   const render = () => compositor.render(scene, labels, camera, model)
+  /** 释放测试牌面与合成器资源。 */
   const dispose = () => {
     surface.dispose()
     compositor.dispose()
@@ -44,6 +47,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** 验证缺乏 randomUUID 能力时仍能为各视口生成独立裁剪标识。 */
 it('没有 randomUUID 时仍能渲染，多个视口的裁剪引用互不干扰', () => {
   vi.stubGlobal('crypto', {})
   const first = fixture()
@@ -66,6 +70,7 @@ it('没有 randomUUID 时仍能渲染，多个视口的裁剪引用互不干扰'
   }
 })
 
+/** 验证模型仅渲染一次并单独绘制深度代理且保持自动清屏状态。 */
 it('模型只渲染一遍，复制场景缓冲后单独绘制透明深度代理', () => {
   const f = fixture()
   const encode = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL')
@@ -88,6 +93,7 @@ it('模型只渲染一遍，复制场景缓冲后单独绘制透明深度代理'
   f.dispose()
 })
 
+/** 验证静态牌面复用裁剪区域且隐藏后移除深度代理。 */
 it('静态牌面复用 SVG 范围，隐藏后移除深度代理', () => {
   const f = fixture()
   f.render()
@@ -102,6 +108,7 @@ it('静态牌面复用 SVG 范围，隐藏后移除深度代理', () => {
   f.dispose()
 })
 
+/** 验证代理绘制异常时仍恢复剖切面与自动清屏状态。 */
 it('剖切面和自动清屏状态在代理绘制失败后恢复', () => {
   const f = fixture()
   const clipping = [new THREE.Plane(new THREE.Vector3(1, 0, 0), 0)]
@@ -117,6 +124,7 @@ it('剖切面和自动清屏状态在代理绘制失败后恢复', () => {
   f.dispose()
 })
 
+/** 验证前景辅助对象单独绘制且不被卡片覆盖或重复释放材质。 */
 it('编辑手柄等前景单独绘制，不被卡片覆盖，也不重复叠加透明度', () => {
   const f = fixture()
   const material = new THREE.MeshBasicMaterial({
@@ -147,6 +155,7 @@ it('编辑手柄等前景单独绘制，不被卡片覆盖，也不重复叠加�
   material.dispose()
 })
 
+/** 验证主场景渲染异常后恢复前景辅助对象的显隐状态。 */
 it('场景渲染失败也恢复手柄显隐', () => {
   const f = fixture()
   const helper = new THREE.Mesh(
@@ -164,6 +173,7 @@ it('场景渲染失败也恢复手柄显隐', () => {
   helper.material.dispose()
 })
 
+/** 验证缺少 2D 上下文时跳过额外深度绘制并可正常释放。 */
 it('没有 2D 缓冲上下文时不做额外场景绘制', () => {
   const renderer = createHeadlessRenderer()
   const compositor = new PanelCompositor(renderer, null)
@@ -177,6 +187,7 @@ it('没有 2D 缓冲上下文时不做额外场景绘制', () => {
   expect(compositor.canvas.width).toBe(0)
 })
 
+/** 验证释放合成器不会重新显示调用方已隐藏的前景对象。 */
 it('释放合成器不会把调用方已隐藏的前景重新显示', () => {
   const f = fixture()
   const helper = new THREE.Mesh(
@@ -192,6 +203,7 @@ it('释放合成器不会把调用方已隐藏的前景重新显示', () => {
   helper.material.dispose()
 })
 
+/** 验证包围框前景副本同步原对象世界变换并随显隐复用或移除。 */
 it('选中包围框使用原对象的世界变换，不复制失去 box 引用的辅助器', () => {
   const f = fixture()
   const box = new THREE.Box3(

@@ -1,7 +1,4 @@
-"""登录与探测两条路在等上游之前放掉只读事务（database-standard §6）。
-
-忘了放不报错：表现只是上游变慢时连接停在 idle in transaction，小连接池被耗尽。
-"""
+"""验证登录校验与密钥读取在等待上游前释放只读事务的契约。"""
 
 import uuid
 from dataclasses import dataclass
@@ -22,19 +19,20 @@ from ai_server.apps.llm_providers.models import LlmProvider
 from ai_server.apps.llm_providers.services import provider_service
 from lib.crypto import SecretCipher
 
-PROVIDER = uuid.UUID("0192f0aa-0000-7000-8000-000000000004")
-BASE_URL = "https://llm.example.test/v1"
-CIPHER = SecretCipher("k" * 32, label="test")
+PROVIDER = uuid.UUID("0192f0aa-0000-7000-8000-000000000004")  # 测试供应商标识
+BASE_URL = "https://llm.example.test/v1"  # 测试端点地址
+CIPHER = SecretCipher("k" * 32, label="test")  # 测试加密器
 
 
 @dataclass
 class RecordingSession:
-    """记下 rollback，并像真 session 那样让读过的行随之过期。"""
+    """记录回滚次数并清空行字段的会话替身。"""
 
     row: LlmProvider
     rollbacks: int = 0
 
     async def rollback(self) -> None:
+        """累计回滚次数并模拟行对象过期。"""
         self.rollbacks += 1
         self.row.base_url = None
         self.row.api_key_enc = None
@@ -43,7 +41,16 @@ class RecordingSession:
 def session_over(
     monkeypatch: pytest.MonkeyPatch, row: LlmProvider
 ) -> RecordingSession:
+    """注入返回指定供应商行的查询桩并返回记录会话。
+
+    Args: monkeypatch, row。
+    """
+
     async def found(_session: object, _provider_id: uuid.UUID) -> LlmProvider:
+        """返回预置的供应商行。
+
+        Args: _session, _provider_id。
+        """
         return row
 
     monkeypatch.setattr(crud.provider, "get", found)
@@ -53,6 +60,10 @@ def session_over(
 async def test_a_login_provider_check_lets_go_of_its_transaction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证登录形态供应商校验通过后释放事务。
+
+    Args: monkeypatch。
+    """
     session = session_over(
         monkeypatch, LlmProvider(kind=PROVIDER_KIND_CODEX_OAUTH)
     )
@@ -66,6 +77,10 @@ async def test_a_login_provider_check_lets_go_of_its_transaction(
 async def test_a_rejected_login_provider_leaves_the_session_alone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证非登录形态供应商被拒绝时不提前回滚事务。
+
+    Args: monkeypatch。
+    """
     session = session_over(
         monkeypatch, LlmProvider(kind=PROVIDER_KIND_OPENAI_COMPAT)
     )
@@ -79,6 +94,10 @@ async def test_a_rejected_login_provider_leaves_the_session_alone(
 async def test_a_stored_key_is_read_out_before_the_transaction_ends(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证读取已存密钥时在事务释放前提取出字段值。
+
+    Args: monkeypatch。
+    """
     row = LlmProvider(
         kind=PROVIDER_KIND_OPENAI_COMPAT,
         base_url=BASE_URL,
@@ -90,6 +109,5 @@ async def test_a_stored_key_is_read_out_before_the_transaction_ends(
         cast(Any, session), PROVIDER, cipher=CIPHER
     )
 
-    # ⚠ 先放事务后取值的话，读到的是已过期的行
     assert stored == (PROVIDER_KIND_OPENAI_COMPAT, BASE_URL, "sk-stored")
     assert session.rollbacks == 1

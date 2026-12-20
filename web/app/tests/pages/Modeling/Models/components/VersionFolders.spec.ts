@@ -16,6 +16,7 @@ import * as modeling from '@/api/modeling'
 import VersionFolders from '@/pages/Modeling/Models/components/VersionFolders.vue'
 import { useAuthStore } from '@/stores/auth'
 
+// 测试用的模型版本文件夹示例
 const FOLDER_A = {
   id: 'vf-1',
   name: '冷站预测',
@@ -23,6 +24,7 @@ const FOLDER_A = {
   updated_at: '2026-01-01T00:00:00Z',
 }
 
+// 测试用的模型版本摘要示例
 const VERSION: ModelingVersionSummary = {
   id: 'ver-1',
   pipeline_id: 'p-1',
@@ -41,6 +43,7 @@ const VERSION: ModelingVersionSummary = {
   folder_id: null,
 }
 
+// 具备发布权限的测试管理员账户
 const ADMIN_USER: AuthUser = {
   id: 'u-1',
   username: 'admin',
@@ -68,11 +71,18 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/**
+ * 按精确文案查找组件内的按钮。
+ * @param wrapper 组件包装器
+ * @param text 目标按钮文案
+ */
 function findButton(wrapper: ReturnType<typeof mount>, text: string) {
   return wrapper.findAll('button').find((b) => b.text().trim() === text)
 }
 
+/** 校验模型版本文件夹浏览、维护与移动版本流程。 */
 describe('VersionFolders', () => {
+  /** 校验文件夹筛选、翻页、新建、重命名与保存失败处理。 */
   it('浏览、按文件夹与未归类/全部筛选、新建及重命名文件夹并处理保存失败', async () => {
     vi.spyOn(modeling, 'listModelingVersionFolders').mockResolvedValue({
       items: [FOLDER_A],
@@ -98,7 +108,6 @@ describe('VersionFolders', () => {
     await wrapper.get('button[aria-label="模型文件夹"]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('冷站预测')
-    // 激活文件夹筛选时使用主色 soft 态；默认全部模型为中性 outline 态
     expect(wrapper.get('button[aria-label="模型文件夹"]').classes()).toContain(
       'dt-btn--soft',
     )
@@ -131,6 +140,7 @@ describe('VersionFolders', () => {
     wrapper.unmount()
   })
 
+  /** 校验移动版本进出文件夹时的错误重试与弹窗关闭行为。 */
   it('移动模型版本进出文件夹，覆盖加载失败重试、移动失败与弹窗关闭', async () => {
     const listSpy = vi
       .spyOn(modeling, 'listModelingVersionFolders')

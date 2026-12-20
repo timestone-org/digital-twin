@@ -34,7 +34,7 @@ from platform_server.apps.modeling.services.serving import compile_model
 from unit.anomaly_fakes import normal_frame
 from unit.modeling_fakes import DirectRunner, edge, execution_of, node
 
-_SPLIT_PLAN = {
+_SPLIT_PLAN = {  # 默认切分计划样例
     PLAN_TARGET: "y",
     PLAN_METHOD: "sequential",
     PLAN_TEST_RATIO: 0.2,
@@ -43,6 +43,7 @@ _SPLIT_PLAN = {
 
 
 def _records_of(outcome: RunOutcome) -> dict[str, NodeRecord]:
+    """将运行结果转换为节点记录映射。Args: outcome。"""
     return {
         item.node_id: NodeRecord(
             preview=dict(item.preview), fitted=item.fitted, io=dict(item.io)
@@ -52,6 +53,7 @@ def _records_of(outcome: RunOutcome) -> dict[str, NodeRecord]:
 
 
 def _numeric_frame(*, is_target_role: bool) -> Frame:
+    """构造数值测试数据帧。Args: is_target_role。"""
     return Frame(
         columns=(
             FrameColumn(key="x", name="x", dtype=DTYPE_NUMBER),
@@ -68,6 +70,7 @@ def _numeric_frame(*, is_target_role: bool) -> Frame:
 
 
 def _string_frame(*, is_target_role: bool) -> Frame:
+    """构造字符串测试数据帧。Args: is_target_role。"""
     return Frame(
         columns=(
             FrameColumn(key="tag", name="tag", dtype=DTYPE_STRING),
@@ -99,7 +102,10 @@ def _string_frame(*, is_target_role: bool) -> Frame:
 def test_feature_numeric_operators_reject_explicit_target_column(
     code: str, config: dict[str, object], is_target_role: bool
 ) -> None:
-    """特征数值算子无论切分前后均拒绝显式选择目标列。"""
+    """验证特征数值算子无论切分前后均拒绝显式选择目标列。
+
+    Args: code, config, is_target_role。
+    """
     operator, _ = registry.build(code, config)
     operator.bind_runtime(
         tz_offset_minutes=0,
@@ -124,7 +130,10 @@ def test_evaluate_operators_still_allow_explicit_target_column() -> None:
 def test_text_transform_excludes_auto_target_and_rejects_explicit_target(
     is_target_role: bool,
 ) -> None:
-    """文本处理自动选列排除目标列，显式选目标列则拒绝。"""
+    """验证文本处理自动选列排除目标列且显式选目标列被拒绝。
+
+    Args: is_target_role。
+    """
     frame = _string_frame(is_target_role=is_target_role)
     plan = None if is_target_role else dict(_SPLIT_PLAN)
 
@@ -154,7 +163,10 @@ def test_text_transform_excludes_auto_target_and_rejects_explicit_target(
 def test_column_math_rejects_target_as_left_or_right_operand(
     is_target_role: bool, config: dict[str, object]
 ) -> None:
-    """列间计算在左右操作数任一侧引用目标列时均应拒绝。"""
+    """验证列间计算在左右操作数任一侧引用目标列时均被拒绝。
+
+    Args: is_target_role, config。
+    """
     frame = _numeric_frame(is_target_role=is_target_role)
     operator, _ = registry.build("column_math", config)
     operator.bind_runtime(
@@ -174,6 +186,10 @@ def test_fit_columns_excludes_planned_target_when_explicit() -> None:
 def _anomaly_split_transform_graph(
     transform_code: str, transform_config: dict[str, object]
 ) -> PipelineGraph:
+    """构造含切分后变换的异常检测流水线图。
+
+    Args: transform_code, transform_config。
+    """
     return PipelineGraph(
         nodes=[
             node(
@@ -213,7 +229,6 @@ async def test_anomaly_serving_excludes_test_branch_single_transform() -> None:
     step_ops = [step["operator"] for step in verdict.serving["steps"]]
     assert step_ops == ["standardize", "anomaly_distance"]
 
-    # 线上单行打分应与单独做一次 standardize 后的模型打分一致
     compiled = compile_model(verdict.serving)
     served_score = compiled.predict([33.65, 40.0, 71.0])
     assert served_score is not None

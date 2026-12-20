@@ -1,8 +1,4 @@
-"""装配本服务的 FastAPI 实例。
-
-⚠ **无业务 HTTP 面**：这里只有 `/health` 与 `/ready`。采集的输入是计划
-（内部 HTTP）与命令总线（Redis），输出是快照与 `collect` schema。
-"""
+"""装配采集服务应用实例，仅暴露健康与就绪探针接口。"""
 
 from fastapi import FastAPI
 
@@ -20,32 +16,26 @@ from lib.web import ReadinessProbe, Runtime, create_app
 
 _logger = get_logger("collect.app")
 
-# 关停顺序：停收新命令 → 心跳/租约与会话 → sink 与归档缓冲各冲尾帧 →
-# 归档 writer 把流排干 → 连接池。
-# ⚠ **不是启动的逆序**：两个缓冲必须比会话晚停（它们要接住拆会话时补交的
-# 尾帧），writer 又比缓冲晚停（它要把那一帧排进库），而连接池最后关（前面
-# 几件收尾时还要用它）。见 runtime-resilience §8。
-SHUTDOWN_COMMAND_BUS = 10
-SHUTDOWN_PLAN_NOTIFICATIONS = 15
-SHUTDOWN_SUPERVISOR = 20
-SHUTDOWN_SINK = 30
-SHUTDOWN_ARCHIVE_BUFFER = 40
-SHUTDOWN_ARCHIVE_WRITER = 50
-SHUTDOWN_DATABASE = 90
-SHUTDOWN_REDIS = 95
+SHUTDOWN_COMMAND_BUS = 10  # 停收新命令顺序
+SHUTDOWN_PLAN_NOTIFICATIONS = 15  # 停计划通知顺序
+SHUTDOWN_SUPERVISOR = 20  # 停会话管理顺序
+SHUTDOWN_SINK = 30  # 停快照缓冲顺序
+SHUTDOWN_ARCHIVE_BUFFER = 40  # 停归档缓冲顺序
+SHUTDOWN_ARCHIVE_WRITER = 50  # 停归档写入顺序
+SHUTDOWN_DATABASE = 90  # 关数据库顺序
+SHUTDOWN_REDIS = 95  # 关 Redis 顺序
 
-STARTUP_SELFCHECK = 10
-# writer 先起：上一次崩溃残留在流里的行要先排出去，不必等这一轮采到新值
-STARTUP_ARCHIVE_WRITER = 15
-STARTUP_SINK = 20
-STARTUP_ARCHIVE_BUFFER = 25
-STARTUP_SUPERVISOR = 30
-STARTUP_PLAN_NOTIFICATIONS = 35
-STARTUP_COMMAND_BUS = 40
+STARTUP_SELFCHECK = 10  # 启动自检顺序
+STARTUP_ARCHIVE_WRITER = 15  # 起归档写入顺序
+STARTUP_SINK = 20  # 起快照缓冲顺序
+STARTUP_ARCHIVE_BUFFER = 25  # 起归档缓冲顺序
+STARTUP_SUPERVISOR = 30  # 起会话管理顺序
+STARTUP_PLAN_NOTIFICATIONS = 35  # 起计划通知顺序
+STARTUP_COMMAND_BUS = 40  # 起命令总线顺序
 
 
 def build_app(settings: Settings) -> FastAPI:
-    """按配置造出应用。测试可传入自造的 Settings。
+    """按给定配置构造采集服务应用实例。
 
     Args: settings。
     """
@@ -71,7 +61,7 @@ def build_app(settings: Settings) -> FastAPI:
 
 
 def hooks_of(container: Container) -> tuple[LifespanHook, ...]:
-    """启停钩子。顺序由常量显式声明，并由契约测试锁死。
+    """返回服务启停生命周期钩子列表。
 
     Args: container。
     """
@@ -100,7 +90,6 @@ def hooks_of(container: Container) -> tuple[LifespanHook, ...]:
             name="command_bus",
             startup=container.consumer.start,
             startup_order=STARTUP_COMMAND_BUS,
-            # 最先停：停收新活排在 drain 之前（runtime-resilience §8）
             shutdown=container.consumer.stop,
             shutdown_order=SHUTDOWN_COMMAND_BUS,
         ),
@@ -118,10 +107,7 @@ def hooks_of(container: Container) -> tuple[LifespanHook, ...]:
 
 
 def _buffer_hooks(container: Container) -> tuple[LifespanHook, ...]:
-    """三个缓冲组件的启停。
-
-    ⚠ 它们都比会话早起、比会话晚停：早起是因为会话一连上就会有值进缓冲，
-    晚停是因为要接住拆会话时补交的尾帧。
+    """返回快照与归档缓冲相关组件的启停钩子。
 
     Args: container。
     """
@@ -142,10 +128,8 @@ def _buffer_hooks(container: Container) -> tuple[LifespanHook, ...]:
         ),
         LifespanHook(
             name="archive_writer",
-            # 先起：上一次崩溃残留在流里的行不必等这一轮采到新值才排出去
             startup=container.writer.start,
             startup_order=STARTUP_ARCHIVE_WRITER,
-            # 最后停：它要把两个缓冲补交的尾帧排进库（runtime-resilience §8）
             shutdown=container.writer.stop,
             shutdown_order=SHUTDOWN_ARCHIVE_WRITER,
         ),
@@ -153,10 +137,9 @@ def _buffer_hooks(container: Container) -> tuple[LifespanHook, ...]:
 
 
 def _probes(container: Container) -> tuple[ReadinessProbe, ...]:
-    """就绪探针。
+    """返回与主备身份无关的依赖就绪探针列表。
 
-    ⚠ 只看依赖，**与是不是 leader 无关**（observability §5）：热备副本没有
-    任何会话，但它随时准备接管，把它判成未就绪会让编排器一直重启它。
+    Args: container。
     """
     return (
         ReadinessProbe(name="postgres", check=container.database.ping),
@@ -165,7 +148,7 @@ def _probes(container: Container) -> tuple[ReadinessProbe, ...]:
 
 
 async def _close_redis(container: Container) -> None:
-    """关掉四条 Redis 连接。漏关一条就是泄一个连接池。
+    """关闭服务持有的全部 Redis 连接。
 
     Args: container。
     """
@@ -176,13 +159,9 @@ async def _close_redis(container: Container) -> None:
 
 
 async def selfcheck(container: Container) -> None:
-    """启动自检：依赖可达性 + 首份计划 + 工控网可达性。
+    """执行启动依赖可达性、首份计划与工控网可达性自检。
 
-    ⚠ 连不通要**响亮**：静默退化成一个连不上现场的采集器，是这条链路上最难
-    察觉的故障（ARCHITECTURE §7）。这里不结束进程——采集本来就靠退避重连，
-    崩溃重启只会把原因埋进重启循环里。
-
-    Args: container.
+    Args: container。
     """
     is_database_reachable = await container.database.ping()
     is_redis_reachable = await container.redis.lease.ping()
@@ -200,7 +179,7 @@ async def selfcheck(container: Container) -> None:
 
 
 async def _probe_plant(container: Container) -> None:
-    """按首份计划探一遍工控网。
+    """按首份采集计划探测数据源网络可达性。
 
     Args: container。
     """

@@ -1,4 +1,4 @@
-"""客户端信任证书的数据访问。"""
+"""提供客户端信任证书的数据访问能力。"""
 
 import uuid
 
@@ -10,15 +10,16 @@ from opcua_server.apps.instance.models import TrustedCertificate
 
 
 class TrustedCertificateCrud(CrudBase[TrustedCertificate]):
-    """`opcua_instance_trusted_certs` 的数据访问。"""
+    """提供信任证书记录的读写接口。"""
 
     def __init__(self) -> None:
+        """初始化信任证书数据访问对象。"""
         super().__init__(TrustedCertificate)
 
     async def get_by_fingerprint(
         self, session: AsyncSession, *, instance_id: uuid.UUID, fingerprint: str
     ) -> TrustedCertificate | None:
-        """按实例内的指纹取证书。指纹就是这张证书的身份。
+        """按实例与证书指纹查询信任证书。
 
         Args: session, instance_id, fingerprint。
         """
@@ -33,7 +34,7 @@ class TrustedCertificateCrud(CrudBase[TrustedCertificate]):
     async def list_of_instance(
         self, session: AsyncSession, instance_id: uuid.UUID
     ) -> list[TrustedCertificate]:
-        """取某实例的全部信任证书，供启动时装配白名单。
+        """列出指定实例的全部信任证书。
 
         Args: session, instance_id。
         """

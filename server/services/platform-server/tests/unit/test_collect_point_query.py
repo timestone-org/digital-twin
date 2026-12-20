@@ -38,13 +38,20 @@ from unit.publish_fakes import FakeSnapshotSource
 def test_old_sample_timestamps_and_falsey_values_are_still_good(
     value: object,
 ) -> None:
+    """验证旧时间戳与假值读数在良好质量下仍判定为 good。
+
+    Args: value。
+    """
     reading = PointReading(value=value, timestamp_ms=1, quality="good")
     assert point_status(reading, replace(UNKNOWN, state="online")) == "good"
 
 
 @pytest.mark.parametrize("literal", ["NaN", "Infinity", "-Infinity"])
 def test_a_non_finite_reading_keeps_its_status(literal: str) -> None:
-    # 状态只看快照在不在、源在不在线、质量位；读数能不能推是推送线形的事
+    """验证非有限数值读数仍保留原有质量状态判定。
+
+    Args: literal。
+    """
     raw = (
         f'{{"{FIELD_VALUE}": {literal}, "{FIELD_TIMESTAMP_MS}": 1, '
         f'"{FIELD_QUALITY}": "good"}}'
@@ -54,6 +61,7 @@ def test_a_non_finite_reading_keeps_its_status(literal: str) -> None:
 
 
 async def test_strict_runtime_read_preserves_dependency_failures() -> None:
+    """验证严格模式下运行态读取失败时保留原始依赖异常。"""
     source = SourceStateSource(
         history=FakeHistorySource(failure=HistoryUnavailable("暂时不可用"))
     )
@@ -64,10 +72,18 @@ async def test_strict_runtime_read_preserves_dependency_failures() -> None:
 async def test_query_budget_cancels_pending_database_work(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证查询超时时会取消尚未完成的数据库操作。
+
+    Args: monkeypatch。
+    """
     canceled = asyncio.Event()
     blocked = asyncio.Event()
 
     async def execute(*_arguments: object, **_options: object) -> Never:
+        """阻塞直至被取消并标记取消事件。
+
+        Args: _arguments, _options。
+        """
         try:
             await blocked.wait()
         finally:
@@ -92,6 +108,7 @@ async def test_query_budget_cancels_pending_database_work(
 
 
 def test_point_query_tokenizer_normalizes_and_bounds_tokens() -> None:
+    """验证点位查询分词器会归一化空白、去重并限制词数上限。"""
     normalized, compact, tokens = tokenize_query(
         "  空压系统，循环水箱 / 液位 液位 1#机组  "
     )

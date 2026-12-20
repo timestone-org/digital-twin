@@ -1,4 +1,4 @@
-"""路由规则面。改动即改变全系统鉴权矩阵，是最高危的系统权限。"""
+"""提供路由权限规则的查询与增删改接口。"""
 
 import uuid
 from typing import Annotated
@@ -53,7 +53,7 @@ async def list_rules(
     is_enabled: bool | None = None,
     sort: str | None = None,
 ) -> ApiResponse[Page[RouteRuleOut]]:
-    """默认按判定顺序排列。
+    """分页查询路由权限规则，默认按判定顺序排列。
 
     Args: session, page, _viewer, q, is_enabled, sort。
     """
@@ -80,7 +80,7 @@ async def create_rule(
     operation: OperationDep,
     _manager: ManageDep,
 ) -> ApiResponse[RouteRuleOut]:
-    """新增规则。引用未登记的权限码直接 400。
+    """新增路由权限规则，拒绝未登记的权限码。
 
     Args: payload, session, container, operation, _manager。
     """
@@ -98,7 +98,7 @@ async def create_rule(
 async def read_rule(
     rule_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[RouteRuleOut]:
-    """规则详情。
+    """获取路由权限规则详情。
 
     Args: rule_id, session, _viewer。
     """
@@ -118,7 +118,7 @@ async def update_rule(
     operation: OperationDep,
     _manager: ManageDep,
 ) -> ApiResponse[RouteRuleOut]:
-    """修改规则。
+    """更新路由权限规则。
 
     Args: rule_id, payload, session, container, operation, _manager。
     """
@@ -144,7 +144,7 @@ async def delete_rule(
     operation: OperationDep,
     _manager: ManageDep,
 ) -> Response:
-    """删除规则。
+    """删除路由权限规则。
 
     Args: rule_id, session, container, operation, _manager。
     """

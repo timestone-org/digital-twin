@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest'
 import { categoryOption } from '../../../src/modules/category-combo-chart/options'
 
+/** 类目组合图选项构建测试。 */
 describe('类目组合图', () => {
+  /** 验证缺测占位与双数值轴系列映射。 */
   it('缺测占原类目位置，两条系列可使用不同数值轴', () => {
     const option = categoryOption({
       categories: '初诊\n复诊|周二\n结案',
@@ -32,6 +34,7 @@ describe('类目组合图', () => {
       ],
     })
   })
+  /** 验证单轴布局与超长系列截断行为。 */
   it('只有左轴时留出单轴布局，长系列截到类目数', () => {
     expect(
       categoryOption({
@@ -45,6 +48,7 @@ describe('类目组合图', () => {
   })
 })
 
+/** 验证右轴虚线样式、轴线色与渐变偏移修正。 */
 it('右轴虚线沿用显式轴线颜色，渐变终点不早于起点', () => {
   const option = categoryOption({
     categories: '甲\n乙',
@@ -99,6 +103,7 @@ it('右轴虚线沿用显式轴线颜色，渐变终点不早于起点', () => {
   })
 })
 
+/** 验证主题色变量解析与空值默认色回退。 */
 it('解析 CSS 变量色值并在清空颜色时回退默认有效色，不把裸变量传给 Canvas', () => {
   const vars: Record<string, string> = {
     '--accent-primary': '#00d4ff',

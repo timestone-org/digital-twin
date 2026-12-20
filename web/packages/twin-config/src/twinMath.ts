@@ -1,7 +1,4 @@
-/**
- * @fileoverview 把绑定值缝合回配置的纯数学：数组行按文档序对齐成 id 映射、
- * 锚点读数格式化。无 Vue、无 three、无 DOM。
- */
+/** @fileoverview 绑定值向孪生配置实体的对齐缝合与读数文本格式化。 */
 import type { ModuleSlotMeta } from '@dt/contracts'
 
 import {
@@ -42,36 +39,56 @@ import type {
   TwinValueState,
 } from './types'
 
-/**
- * 无值时的稳定空引用。
- * ⚠ 每帧新建一个空对象，会让下游 watch 每帧都触发一次——大屏其它槽有新值时，
- * 一个一个绑定都没配的孪生模块也会跟着空转重算。
- */
+// 空锚点值映射
 export const EMPTY_ANCHOR_VALUES: TwinAnchorValues = Object.freeze({})
+// 空信息牌值映射
 export const EMPTY_PANEL_VALUES: TwinPanelValues = Object.freeze({})
+// 空箭头值映射
 export const EMPTY_ARROW_VALUES: TwinArrowValues = Object.freeze({})
+// 空能量流值映射
 export const EMPTY_FLOW_VALUES: TwinFlowValues = Object.freeze({})
+// 空部件详情字段值映射
 export const EMPTY_PART_FIELD_VALUES: TwinPartFieldValues = Object.freeze({})
+// 空部件状态染色值映射
 export const EMPTY_PART_VALUES: TwinPartValues = Object.freeze({})
+// 空部件效果值映射
 export const EMPTY_PART_EFFECT_VALUES: TwinPartEffectValues = Object.freeze({})
 
-/** 第 index 行的 sub 子槽；行不是对象一律按无值处理。 */
+/**
+ * 读取指定数组行与子槽位的有效值。
+ * @param rows 数组行数据
+ * @param index 目标行下标
+ * @param sub 子槽键名
+ */
 function readRowSlot(rows: unknown, index: number, sub: TwinRowSlot): unknown {
   const row = toArray(rows)[index]
   return isRecord(row) ? finiteValue(row[sub]) : undefined
 }
 
-/** 实时通道处于非 open 状态时，依赖实时推送的采样值均视为最后已知陈旧值。 */
+/**
+ * 判断实时通道元数据是否处于断开状态。
+ * @param meta 场景值元数据
+ */
 function isChannelDisconnected(meta: TwinSceneValueMeta | undefined): boolean {
   const connection = meta?.connectionState
   return connection !== undefined && connection !== 'open'
 }
 
-/** HTTP 台账标量显式声明 dependsOnRealtime=false，不随 WebSocket 断连而过期。 */
+/**
+ * 判断槽位是否依赖实时连接推送。
+ * @param slot 槽位元数据
+ */
 function isRealtimeSlot(slot: ModuleSlotMeta): boolean {
   return slot.timestampMs !== undefined && slot.dependsOnRealtime !== false
 }
 
+/**
+ * 判断单槽位读数是否陈旧。
+ * @param slot 槽位元数据
+ * @param hasRawValue 是否存在原始读数
+ * @param disconnected 通道是否断开
+ * @param hasSlots 元数据是否包含逐槽状态表
+ */
 function isSlotStale(
   slot: ModuleSlotMeta | undefined,
   hasRawValue: boolean,
@@ -84,8 +101,10 @@ function isSlotStale(
 }
 
 /**
- * 解析单值绑定槽；未绑定且无读数返回 null（保留下游静态文案），
- * 已绑定但 pending/error 时保留条目并清掉无效读数，防止下游误判为未绑定。
+ * 解析单值绑定槽读数与运行态状态。
+ * @param rawValue 原始槽位读数
+ * @param meta 场景值元数据
+ * @param fieldKey 槽位字段键
  */
 function resolveSingleEntry(
   rawValue: unknown,
@@ -109,6 +128,11 @@ function resolveSingleEntry(
     : { value: rawValue, state: 'ok' }
 }
 
+/**
+ * 合并能量流两个子槽的聚合状态。
+ * @param intensitySlot 强度子槽元数据
+ * @param activeSlot 激活子槽元数据
+ */
 function combinedFlowState(
   intensitySlot: ModuleSlotMeta | undefined,
   activeSlot: ModuleSlotMeta | undefined,
@@ -123,6 +147,11 @@ function combinedFlowState(
   return 'ok'
 }
 
+/**
+ * 按槽位状态提取能量流子槽值，异常或待定状态清空读数。
+ * @param slot 子槽元数据
+ * @param raw 原始子槽读数
+ */
 function flowSlotValue(
   slot: ModuleSlotMeta | undefined,
   raw: unknown,
@@ -130,6 +159,15 @@ function flowSlotValue(
   return slot !== undefined && slot.state !== 'ok' ? undefined : raw
 }
 
+/**
+ * 判断能量流条目是否包含陈旧读数。
+ * @param state 聚合状态
+ * @param intensitySlot 强度子槽元数据
+ * @param activeSlot 激活子槽元数据
+ * @param intensityRaw 原始强度值
+ * @param activeRaw 原始激活值
+ * @param meta 场景值元数据
+ */
 function isFlowStale(
   state: TwinValueState | undefined,
   intensitySlot: ModuleSlotMeta | undefined,
@@ -152,6 +190,13 @@ function isFlowStale(
   )
 }
 
+/**
+ * 解析单条能量流的强度、激活状态与陈旧标记。
+ * @param intensityRaw 原始强度读数
+ * @param activeRaw 原始激活读数
+ * @param meta 场景值元数据
+ * @param index 能量流文档序下标
+ */
 function resolveFlowEntry(
   intensityRaw: unknown,
   activeRaw: unknown,
@@ -185,12 +230,10 @@ function resolveFlowEntry(
 }
 
 /**
- * 部件数组行 → 部件 id 映射，第 i 行对应**配了状态染色的**第 i 个部件。
- * ⚠ 行号必须走 `tintedParts` 过滤后的序号，不是 `config.parts` 的下标：
- * 派生绑定行那边正是这么数的，两边不同口径会让每一行都接错部件。
+ * 将部件状态染色绑定行按启用顺序缝合为部件标识映射。
  * @param parts 归一化后的全部部件
- * @param rows 模块 values 里 `partValues` 槽的整个数组
- * @param meta 运行态逐槽状态与通道连接态
+ * @param rows 部件绑定行数组
+ * @param meta 运行态逐槽状态与连接态
  */
 export function stitchPartValues(
   parts: readonly TwinPart[] | undefined,
@@ -210,7 +253,12 @@ export function stitchPartValues(
   return Object.keys(out).length === 0 ? EMPTY_PART_VALUES : out
 }
 
-/** 配置效果的部件按独立槽文档序缝合，关闭配置仍保留行；透传 meta 时过滤失效/过期槽。 */
+/**
+ * 将部件效果绑定行按顺序缝合为部件标识映射。
+ * @param parts 归一化后的全部部件
+ * @param rows 部件效果绑定行数组
+ * @param meta 运行态逐槽状态与连接态
+ */
 export function stitchPartEffectValues(
   parts: readonly TwinPart[] | undefined,
   rows: unknown,
@@ -226,12 +274,10 @@ export function stitchPartEffectValues(
 }
 
 /**
- * 锚点数组行 → 锚点 id 映射，第 i 行对应文档序第 i 个锚点。
- * ⚠ `anchors` 必须是 `normalizeTwinConfig` 的输出：派生绑定行与这里读值用同一个下标，
- * 喂原始配置会因为脏条目被丢弃而整体错位一格。
+ * 将锚点绑定行按文档序缝合为锚点标识映射。
  * @param anchors 归一化后的锚点
- * @param rows 模块 values 里 `anchorValues` 槽的整个数组
- * @param meta 运行态逐槽状态与通道连接态
+ * @param rows 锚点绑定行数组
+ * @param meta 运行态逐槽状态与连接态
  */
 export function stitchAnchorValues(
   anchors: readonly TwinAnchor[] | undefined,
@@ -252,10 +298,10 @@ export function stitchAnchorValues(
 }
 
 /**
- * 箭头数组行 → 箭头 id 映射，第 i 行对应文档序第 i 个箭头。
+ * 将箭头绑定行按文档序缝合为箭头标识映射。
  * @param arrows 归一化后的箭头
- * @param rows 模块 values 里 `arrowValues` 槽的整个数组
- * @param meta 运行态逐槽状态与通道连接态
+ * @param rows 箭头绑定行数组
+ * @param meta 运行态逐槽状态与连接态
  */
 export function stitchArrowValues(
   arrows: readonly TwinArrow[] | undefined,
@@ -276,12 +322,10 @@ export function stitchArrowValues(
 }
 
 /**
- * 信息牌字段数组行 → `<牌 id>::<字段 key>` 映射。
- * ⚠ 行号是**扁平化后**的文档序，必须喂 `flattenPanelFields` 的输出：
- * 按「第 i 张牌」对齐会让多字段的牌之后的每一行整体错位。
- * @param fields `flattenPanelFields` 的输出
- * @param rows 模块 values 里 `panelValues` 槽的整个数组
- * @param meta 运行态逐槽状态与通道连接态
+ * 将信息牌字段绑定行按扁平化文档序缝合为取值键映射。
+ * @param fields 扁平化后的信息牌字段列表
+ * @param rows 信息牌绑定行数组
+ * @param meta 运行态逐槽状态与连接态
  */
 export function stitchPanelValues(
   fields: readonly FlatPanelField[] | undefined,
@@ -302,12 +346,10 @@ export function stitchPanelValues(
 }
 
 /**
- * 能量流数组行 → 流 id 映射，第 i 行对应文档序第 i 条流。
- * ⚠ 两个子槽只要有一个有值或已绑定就产出条目：只绑了强度没绑激活是常见配法，
- * 要求两个都有会让那条流永远静止。
+ * 将能量流绑定行按文档序缝合为能量流标识映射。
  * @param flows 归一化后的能量流
- * @param rows 模块 values 里 `flowValues` 槽的整个数组
- * @param meta 运行态逐槽状态与通道连接态
+ * @param rows 能量流绑定行数组
+ * @param meta 运行态逐槽状态与连接态
  */
 export function stitchFlowValues(
   flows: readonly TwinFlowLink[] | undefined,
@@ -329,12 +371,10 @@ export function stitchFlowValues(
 }
 
 /**
- * 部件详情字段数组行 → `<部件 id>::<字段 key>` 映射。
- * ⚠ 行号是**扁平化后**的文档序，必须喂 `flattenPartFields` 的输出：
- * 按「第 i 个部件」对齐会让多字段的部件之后的每一行整体错位。
- * @param fields `flattenPartFields` 的输出
- * @param rows 模块 values 里 `partFieldValues` 槽的整个数组
- * @param meta 运行态逐槽状态与通道连接态
+ * 将部件详情字段绑定行按扁平化文档序缝合为取值键映射。
+ * @param fields 扁平化后的部件详情字段列表
+ * @param rows 部件详情绑定行数组
+ * @param meta 运行态逐槽状态与连接态
  */
 export function stitchPartFieldValues(
   fields: readonly FlatPartField[] | undefined,
@@ -354,20 +394,23 @@ export function stitchPartFieldValues(
   return Object.keys(out).length === 0 ? EMPTY_PART_FIELD_VALUES : out
 }
 
+/**
+ * 将原始读数按可选小数位格式化为显示文本。
+ * @param value 原始读数
+ * @param decimals 保留小数位数，空值保留原始精度
+ */
 function formatReading(value: unknown, decimals: number | null): string {
   if (typeof value === 'boolean') return String(value)
   const parsed = toFiniteNumber(value)
   if (parsed === null) return typeof value === 'string' ? value.trim() : ''
-  // ⚠ 后端的精确小数是字符串：不定位数时原样上屏，走一趟 Number 会丢精度
   if (decimals === null) {
     return typeof value === 'string' ? value.trim() : String(parsed)
   }
-  // 绝对值达到 10²¹ 时，toFixed 会忽略小数位并输出完整指数尾数。
   if (Math.abs(parsed) >= 1e21) return parsed.toExponential(2)
   return parsed.toFixed(decimals)
 }
 
-/** 拼一段读数所需的三样：前缀、单位、小数位。 */
+/** 读数文本格式化配置。 */
 export interface ValueFormat {
   prefix: string
   unit: string
@@ -375,9 +418,8 @@ export interface ValueFormat {
 }
 
 /**
- * `前缀 数值 单位` 三段按需拼接，空的那段不占位。
- * ⚠ 先过 `finiteValue`：NaN / ±Infinity 会被原样上屏分支逐字打印成 "NaN"。
- * @param format 前缀、单位与小数位
+ * 按前缀、读数与单位顺序拼接非空文本片段。
+ * @param format 前缀、单位与小数位配置
  * @param value 实时值
  */
 export function formatValueText(format: ValueFormat, value: unknown): string {
@@ -388,9 +430,9 @@ export function formatValueText(format: ValueFormat, value: unknown): string {
 }
 
 /**
- * 箭头标签文本：固定文案与读数之间空一格，两者都空时给空串。
+ * 格式化箭头标签与实时读数文本。
  * @param arrow 归一化后的箭头
- * @param value 该箭头的实时值
+ * @param value 箭头实时值
  */
 export function formatArrowText(arrow: TwinArrow, value: unknown): string {
   const reading = formatValueText(arrow, value)
@@ -398,13 +440,11 @@ export function formatArrowText(arrow: TwinArrow, value: unknown): string {
 }
 
 /**
- * 锚点标签文本，`label 数值 unit` 三段按需拼接。
- * ⚠ 先过 `finiteValue`：NaN / ±Infinity 会被下面的原样上屏分支逐字打印成 "NaN"。
+ * 格式化锚点标签与实时读数文本。
  * @param anchor 归一化后的锚点
- * @param value 该锚点的实时值
+ * @param value 锚点实时值
  */
 export function formatAnchorText(anchor: TwinAnchor, value: unknown): string {
-  // 锚点的 label 就是别处的 prefix：同一套拼装，两处各写一份必漂
   return formatValueText(
     { prefix: anchor.label, unit: anchor.unit, decimals: anchor.decimals },
     value,

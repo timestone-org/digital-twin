@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview trend-chart 的渲染：读一次配置与注入袋收成 `SeriesView[]`，
- * 再把「出 option」这件事交给 `option.ts`，本文件只做接线。
- *
- * ⚠ 绑定槽键要在本文件里字面读一遍：「声明的槽与渲染侧真读的槽逐一对上」那条闸
- * 只扫模块目录本身、不跟着 import 走，写在 `series.ts` 里不算数。
- * ⚠ `watchValues` 收的是**函数**，配 `valuesDeep: false` 用：传解包后的整袋值是
- * 类型错，而缺省的深度 watch 会把 6 条 × 几百个点逐键遍历一遍。
- * ⚠ 时间的格式化一律在 `option.ts` 里：组件里禁 `new Date(` 与 `toLocaleString(`。
- */
+/** @fileoverview 趋势曲线模块渲染组件，将配置与时序数据转换为图表配置并处理系列点击联动。 */
 import type { InteractionEvent, ModuleMeta } from '@dt/contracts'
 import { DtHelpTip } from '@dt/ui'
 import { computed } from 'vue'
@@ -24,8 +15,7 @@ import {
   signatureOf,
 } from './series'
 
-/** 值变时替换这三个键：曲线、图例与坐标轴（含参考线范围/左右轴增减）均随值走。 */
-const PARTIAL_MERGE = ['series', 'legend', 'yAxis']
+const PARTIAL_MERGE = ['series', 'legend', 'yAxis'] // 值变化时替换的图表配置键
 
 const props = defineProps<{
   config: Record<string, unknown>
@@ -45,7 +35,6 @@ const views = computed(() =>
 
 const signature = computed(() => signatureOf(views.value))
 
-// 一条都画不出来才算空；配了 6 条接了 2 条是常态，那不是空态
 const empty = computed(() => emptyStateOf(props.config, views.value))
 
 const stackWarning = computed(() => stackWarningOf(props.config, views.value))
@@ -56,22 +45,25 @@ const ariaSummary = computed(() =>
     .join('；'),
 )
 
+/**
+ * 生成趋势曲线渲染配置。
+ * @param theme 当前主题色配置
+ * @param resolve 颜色变量解析函数
+ */
 const build: ChartBuild = (theme, resolve) =>
   buildTrendOption(props.config, views.value, theme, resolve)
 
 /**
- * 点某一条线时上抛的值。
- * @param params echarts 的图元点击回调参数
+ * 获取点击曲线对应的系列联动值。
+ * @param params 图元点击回调参数
  */
 function pickValue(params: unknown): string {
   return pickedSeriesValue(views.value, params)
 }
 
 /**
- * 点某一条线时上抛它配置里的名称。
- * ⚠ 冒泡由 `useEChart` 的图元点击一处吞掉：这块图不开「整块可点」，但缩放条上的
- * 拖拽仍会落在同一棵 DOM 上，吞掉最省事也最不会互相打架。
- * @param event 图元点击派生的联动事件
+ * 转发图元点击产生的联动事件。
+ * @param event 联动事件对象
  */
 function onPick(event: InteractionEvent): void {
   emit('interaction', event)

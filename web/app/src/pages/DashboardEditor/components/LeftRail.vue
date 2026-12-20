@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 左栏：模块库与图层树分页签。只做转发，动作判定全在页面层。
+ * @fileoverview 编辑器左栏容器，在模块库与图层树页签之间切换并转发节点操作事件。
  */
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
 import type { DesignSize, GetModuleManifest } from '@dt/runtime'
@@ -31,6 +31,7 @@ const emit = defineEmits<{
   center: [nodeId: string]
 }>()
 
+// 左栏页签选项
 const TABS = [
   { value: 'library', label: '模块库' },
   { value: 'layers', label: '图层' },

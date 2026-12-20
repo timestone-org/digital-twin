@@ -9,6 +9,7 @@ import {
   withoutRemovedBindings,
 } from '@/features/dashboard/missingPointBindings'
 
+/** 卡片编辑页的资源状态集合。 */
 export interface CardPageState {
   doc: DocState
   missing: Ref<boolean>
@@ -19,7 +20,11 @@ export interface CardPageState {
   loadedNodeId: string | null
 }
 
-/** 跨资源先隔离旧草稿；同资源重载仍可保留已确认的草稿。 */
+/**
+ * 校验并准备指定大屏节点的加载，跨资源时清理旧草稿。
+ * @param state 页面状态
+ * @param dashboardId 目标大屏 ID
+ */
 export function prepareCardLoad(
   state: CardPageState,
   dashboardId: string,
@@ -36,7 +41,10 @@ export function prepareCardLoad(
   return forNode
 }
 
-/** 只返回当前路由已成功加载且可保存的文档。 */
+/**
+ * 返回当前可安全保存的文档快照，条件不满足时返回空。
+ * @param state 页面状态
+ */
 export function cardSaveSnapshot(
   state: CardPageState,
 ): DashboardPayload | null {
@@ -54,7 +62,13 @@ export function cardSaveSnapshot(
   return current
 }
 
-/** 回填当前资源的保存版本，同时保留请求期间新增的草稿。 */
+/**
+ * 应用保存回执版本，同时保留提交期间新增的本地草稿。
+ * @param state 页面状态
+ * @param current 提交时的文档快照
+ * @param saved 保存后的文档
+ * @param generation 加载代数
+ */
 export function acceptSavedCard(
   state: CardPageState,
   current: DashboardPayload,

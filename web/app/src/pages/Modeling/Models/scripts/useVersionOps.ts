@@ -1,10 +1,4 @@
-/**
- * @fileoverview 版本上的两个动作：下线、一键注册为公式。
- *
- * 与绑定那一组分开：这两个动作的对象是**版本**，爆炸半径也不同——下线是归档，
- * 仍被部署或公式引用的版本由服务端拒绝；注册则是往公式库里写一条新东西
- * （docs/MODELING_PLATFORM_DESIGN.md D17）。
- */
+/** @fileoverview 提供模型版本的改名、删除、下线与公式注册操作。 */
 import type { ModelingVersionSummary } from '@dt/contracts'
 import { useConfirm, useToast } from '@dt/ui'
 import { ref } from 'vue'
@@ -15,7 +9,11 @@ import { deleteModelingVersion } from '@/api/modelingWorkflow'
 import { useModelingDeletion } from '../../scripts/useModelingDeletion'
 import { attempt } from './useBindingOps'
 
-/** 下线前的问话。⚠ 要说清仍被引用时会被拒绝、下线后可恢复。 */
+/**
+ * 生成模型版本下线前的确认弹窗配置。
+ * @param name 模型名称
+ * @param version 模型版本号
+ */
 function retireAsk(
   name: string,
   version: number,
@@ -34,12 +32,20 @@ function retireAsk(
   }
 }
 
+/**
+ * 管理模型版本的改名、删除、下线与公式注册操作。
+ * @param onDone 操作成功后的回调
+ */
 export function useVersionOps(onDone: () => void) {
   const isBusy = ref(false)
   const toast = useToast()
   const confirm = useConfirm()
   const confirmRemoval = useModelingDeletion('version', deleteModelingVersion)
 
+  /**
+   * 执行带繁忙状态控制的异步操作。
+   * @param task 待执行的异步任务
+   */
   async function run<T>(task: () => Promise<T>): Promise<T | null> {
     isBusy.value = true
     const done = await attempt(task, toast)
@@ -65,18 +71,11 @@ export function useVersionOps(onDone: () => void) {
       )
       if (done) toast.success('模型已删除')
     },
-    /** 下线（归档）一个版本。 */
     retire: async (row: ModelingVersionSummary) => {
       if (!(await confirm.ask(retireAsk(row.name, row.version)))) return
       const done = await run(() => modeling.archiveModelingVersion(row.id))
       if (done !== null) toast.success('已下线')
     },
-    /**
-     * 一键注册为公式：一步建条目 + 建绑定。
-     *
-     * ⚠ 要**同时**有 `modeling:publish` 与 `dataset:manage`；缺后者时按钮由
-     * `PermGuard` 禁用并说明原因，不是点下去才报错。
-     */
     register: async (versionId: string, fxCode: string) => {
       const done = await run(() =>
         modeling.registerModelingFormula(versionId, fxCode),

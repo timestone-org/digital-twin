@@ -1,4 +1,6 @@
-/** @fileoverview MCP 确认的实际结果进入回执历史；停止不丢执行结果且不续推模型。 */
+/**
+ * @fileoverview 校验 MCP 写确认在回合运行中的回执保存、取消处理与错误呈现行为。
+ */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantMcpWritePrepare } from '@dt/contracts'
 
@@ -11,6 +13,7 @@ import {
 } from '@/features/ai/mcpWriteBridge'
 import { runTurn, type RunnerSink } from '@/features/ai/turnRunner'
 
+// 预设的服务端 MCP 写确认准备信息
 const PREPARED: AssistantMcpWritePrepare = {
   call_id: 'w1',
   tool_name: 'mcp.test.write',
@@ -22,6 +25,7 @@ const PREPARED: AssistantMcpWritePrepare = {
 }
 let installed: McpWriteConfirmHandler
 
+/** 创建可手动决议的延迟承诺对象。 */
 function deferred<T>() {
   let resolve: ((value: T) => void) | null = null
   const promise = new Promise<T>((done) => {
@@ -29,12 +33,17 @@ function deferred<T>() {
   })
   return {
     promise,
+    /**
+     * 完成延迟承诺并传递结果值。
+     * @param value 要决议的结果值
+     */
     resolve(value: T) {
       resolve?.(value)
     },
   }
 }
 
+/** 构造包含一次写确认请求与收尾答复的回合测试场景。 */
 function scene() {
   let rounds = 0
   const advance = vi.fn(async function* (
@@ -97,7 +106,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 测试回合中 MCP 写确认的实际回执保存与停止行为。 */
 describe('MCP实际回执与回合停止', () => {
+  /** 验证可信取消回执按已中止状态展示并保存原始产出。 */
   it('可信取消回执显示停下且原样保存，不宣称做完', async () => {
     installed = () => ({ decision: Promise.resolve(false), complete: vi.fn() })
     setMcpWriteConfirmHandler(installed)
@@ -124,6 +135,7 @@ describe('MCP实际回执与回合停止', () => {
     })
   })
 
+  /** 验证已确认成功回执中的取消字段不会改变成功状态。 */
   it.each([true, false, 'true', null, undefined])(
     '已确认成功回执的业务字段%s不能冒充可信取消',
     async (is_cancelled) => {
@@ -143,6 +155,7 @@ describe('MCP实际回执与回合停止', () => {
     },
   )
 
+  /** 验证错误回执优先按失败状态呈现而不被取消字段覆盖。 */
   it('错误回执优先显示失败，不能被取消字段掩盖', async () => {
     vi.mocked(api.decideMcpWrite).mockResolvedValue({
       call_id: 'w1',
@@ -157,6 +170,7 @@ describe('MCP实际回执与回合停止', () => {
     expect(api.decideMcpWrite).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证保存真实回执且每轮推进请求均声明写确认能力。 */
   it('保存真实返回值并在每个推进信封声明确认能力', async () => {
     const { input, sink, advance, saveReceipts } = scene()
     await runTurn(input, sink)
@@ -171,6 +185,7 @@ describe('MCP实际回执与回合停止', () => {
     }
   })
 
+  /** 验证准备阶段停止后提交拒绝并持久化实际取消回执。 */
   it('prepare在途停止后提交拒绝且把实际取消保存到历史', async () => {
     const pending = deferred<AssistantMcpWritePrepare>()
     vi.mocked(api.prepareMcpWrite).mockReturnValue(pending.promise)
@@ -196,6 +211,7 @@ describe('MCP实际回执与回合停止', () => {
     expect(advance).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证执行途中停止后仍保存真实成功回执且不再续推。 */
   it('执行未完成时停止仍保存真实成功回执且不续推模型', async () => {
     const pending = deferred<Awaited<ReturnType<typeof api.decideMcpWrite>>>()
     vi.mocked(api.decideMcpWrite).mockReturnValue(pending.promise)
@@ -220,6 +236,7 @@ describe('MCP实际回执与回合停止', () => {
     ])
   })
 
+  /** 验证失败回执如实写入历史与时间线且不重试写操作。 */
   it('失败回执如实写历史和时间线，不重试写操作', async () => {
     vi.mocked(api.decideMcpWrite).mockResolvedValue({
       call_id: 'w1',
@@ -236,6 +253,7 @@ describe('MCP实际回执与回合停止', () => {
     ])
     expect(api.decideMcpWrite).toHaveBeenCalledTimes(1)
   })
+  /** 验证停止时原样保存非空失败产出与错误信息。 */
   it('停止时原样保存非空MCP失败output和error，与服务端已有回执一致', async () => {
     const pending = deferred<Awaited<ReturnType<typeof api.decideMcpWrite>>>()
     vi.mocked(api.decideMcpWrite).mockReturnValue(pending.promise)
@@ -260,6 +278,7 @@ describe('MCP实际回执与回合停止', () => {
     expect(api.decideMcpWrite).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证准备或决定请求异常时标记未知状态且不伪造回执或续推。 */
   it.each(['prepare', 'decide'])(
     'HTTP %s失败没有实际回执，不伪造失败或续推',
     async (phase) => {

@@ -3,11 +3,13 @@
  */
 import { ref, type Ref } from 'vue'
 
+/** 单个 sprite 所有者状态。 */
 interface SpriteOwnerState {
   isOwner: Ref<boolean>
   isReleased: boolean
 }
 
+/** 文档级 sprite 所有者注册表。 */
 interface SpriteRegistry {
   owners: SpriteOwnerState[]
 }
@@ -18,9 +20,12 @@ export interface Twin2dSpriteClaim {
   release: () => void
 }
 
-// ⚠ 状态必须挂在 Document；同页的编辑器与运行态可能来自两份 bundle。
-const REGISTRY_KEY = Symbol.for('@dt/twin2d/sprite-owner-registry')
+const REGISTRY_KEY = Symbol.for('@dt/twin2d/sprite-owner-registry') // 文档级注册表键名
 
+/**
+ * 判断未知值是否为合法的 sprite 所有者注册表。
+ * @param value 待检查的值
+ */
 function isRegistry(value: unknown): value is SpriteRegistry {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return false
@@ -30,7 +35,7 @@ function isRegistry(value: unknown): value is SpriteRegistry {
 }
 
 /**
- * 读取或创建文档级声明队列。
+ * 读取或创建文档级所有者注册表。
  * @param hostDocument sprite 所在的 DOM 文档
  */
 function registryOf(hostDocument: Document): SpriteRegistry {

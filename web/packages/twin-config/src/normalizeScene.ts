@@ -1,7 +1,4 @@
-/**
- * @fileoverview 场景层的归一化：模型摆放、内置动画、场景特效、视点、切换控件与
- * 自动漫游轨迹。
- */
+/** @fileoverview 场景层配置的归一化：模型摆放、动画、特效、视点、切换控件与漫游轨迹。 */
 import { normalizeAnimationControls } from './animationControl'
 import { normalizeModelEffect } from './modelEffectControl'
 import { MODEL_VARIANTS } from '@dt/contracts'
@@ -41,29 +38,29 @@ import {
   type TwinViewpointSwitcher,
 } from './types'
 
-const ASSET_REF_PREFIX = 'asset:'
-const DEFAULT_SCALE = 1
-const MIN_SCALE = 0.001
-const MAX_SCALE = 1000
-/** 动画速度：0 = 定格，负数是倒放，上限防手滑输成 1000 倍 */
-const MIN_ANIM_SPEED = -4
-const MAX_ANIM_SPEED = 4
-/** 特效的强度类倍率一律收在 [0,2]：超过 2 只会糊成一片白 */
-const MAX_EFFECT_SCALE = 2
-/** 底座占地相对模型底面的倍数 */
-const MIN_PEDESTAL_RADIUS = 0.5
-const MAX_PEDESTAL_RADIUS = 8
-/** 光柱高度相对模型高度的倍数 */
-const MIN_COLUMN_HEIGHT = 0.2
-const MAX_COLUMN_HEIGHT = 4
-const DEFAULT_ACCENT = '#00d5ff'
-/** 视点下拉选择框宽度范围，px；超出夹回区间，未配给 null 走布局默认。 */
-const MIN_VIEWPOINT_DROPDOWN_WIDTH = 96
-const MAX_VIEWPOINT_DROPDOWN_WIDTH = 480
-/** 视点下拉菜单宽度范围，px；未配给 null 走按内容自适应。 */
-const MIN_VIEWPOINT_MENU_WIDTH = 120
-const MAX_VIEWPOINT_MENU_WIDTH = 560
+const ASSET_REF_PREFIX = 'asset:' // 素材引用前缀
+const DEFAULT_SCALE = 1 // 默认模型缩放倍率
+const MIN_SCALE = 0.001 // 最小模型缩放倍率
+const MAX_SCALE = 1000 // 最大模型缩放倍率
+const MIN_ANIM_SPEED = -4 // 最小动画播放速度（支持倒放）
+const MAX_ANIM_SPEED = 4 // 最大动画播放速度
+const MAX_EFFECT_SCALE = 2 // 特效强度与速度类倍率上限
+const MIN_PEDESTAL_RADIUS = 0.5 // 底座相对模型底面的最小半径倍率
+const MAX_PEDESTAL_RADIUS = 8 // 底座相对模型底面的最大半径倍率
+const MIN_COLUMN_HEIGHT = 0.2 // 光柱相对模型高度的最小倍率
+const MAX_COLUMN_HEIGHT = 4 // 光柱相对模型高度的最大倍率
+const DEFAULT_ACCENT = '#00d5ff' // 特效默认强调色
+const MIN_VIEWPOINT_DROPDOWN_WIDTH = 96 // 视点下拉选择框最小宽度（px）
+const MAX_VIEWPOINT_DROPDOWN_WIDTH = 480 // 视点下拉选择框最大宽度（px）
+const MIN_VIEWPOINT_MENU_WIDTH = 120 // 视点下拉菜单最小宽度（px）
+const MAX_VIEWPOINT_MENU_WIDTH = 560 // 视点下拉菜单最大宽度（px）
 
+/**
+ * 归一化可选像素宽度，非正数或非法值返回空值。
+ * @param value 原始宽度输入
+ * @param min 允许最小宽度
+ * @param max 允许最大宽度
+ */
 function optionalWidthPx(
   value: unknown,
   min: number,
@@ -74,15 +71,14 @@ function optionalWidthPx(
   return clampedOr(Math.round(parsed), min, min, max)
 }
 
-/**
- * 透视视野的合法区间。
- * ⚠ three 要求 fov ∈ (0,180)：取到端点时取景距离的公式除零或塌缩成 0，
- * 表现是「切到这个视点画面整个消失」，而没有任何一处报错。
- */
-export const MIN_CAMERA_FOV = 1
-export const MAX_CAMERA_FOV = 179
-export const DEFAULT_CAMERA_FOV = 45
+export const MIN_CAMERA_FOV = 1 // 透视视野最小值（度）
+export const MAX_CAMERA_FOV = 179 // 透视视野最大值（度）
+export const DEFAULT_CAMERA_FOV = 45 // 默认透视视野（度）
 
+/**
+ * 归一化模型内置动画配置。
+ * @param raw 原始动画配置
+ */
 function normalizeAnimations(raw: unknown): TwinModelAnimations {
   const source = isRecord(raw) ? raw : {}
   return {
@@ -93,6 +89,10 @@ function normalizeAnimations(raw: unknown): TwinModelAnimations {
   }
 }
 
+/**
+ * 归一化星空背景特效配置。
+ * @param raw 原始星空配置
+ */
 function normalizeStarfield(raw: unknown): TwinStarfield {
   const source = isRecord(raw) ? raw : {}
   return {
@@ -103,12 +103,15 @@ function normalizeStarfield(raw: unknown): TwinStarfield {
   }
 }
 
+/**
+ * 归一化模型底座特效配置。
+ * @param raw 原始底座配置
+ */
 function normalizePedestal(raw: unknown): TwinPedestal {
   const source = isRecord(raw) ? raw : {}
   return {
     enabled: source.enabled === true,
     color: normalizeColorSpec(source.color) ?? DEFAULT_ACCENT,
-    // ⚠ 这四项缺省开：底座一旦开了，用户要的是「一整套」而不是一个空圆盘
     ring: boolOr(source.ring, true),
     grid: boolOr(source.grid, true),
     gradientGround: boolOr(source.gradientGround, true),
@@ -123,6 +126,10 @@ function normalizePedestal(raw: unknown): TwinPedestal {
   }
 }
 
+/**
+ * 归一化光柱特效配置。
+ * @param raw 原始光柱配置
+ */
 function normalizeLightColumn(raw: unknown): TwinLightColumn {
   const source = isRecord(raw) ? raw : {}
   return {
@@ -131,7 +138,6 @@ function normalizeLightColumn(raw: unknown): TwinLightColumn {
     color: normalizeColorSpec(source.color) ?? DEFAULT_ACCENT,
     intensity: clampedOr(source.intensity, 1, 0, MAX_EFFECT_SCALE),
     speed: clampedOr(source.speed, 1, 0, MAX_EFFECT_SCALE),
-    // 略高于模型 = 包裹感；等高会把顶盖切平
     height: clampedOr(
       source.height,
       1.15,
@@ -142,6 +148,10 @@ function normalizeLightColumn(raw: unknown): TwinLightColumn {
   }
 }
 
+/**
+ * 归一化场景特效配置。
+ * @param raw 原始场景特效配置
+ */
 function normalizeSceneEffects(raw: unknown): TwinSceneEffects {
   const source = isRecord(raw) ? raw : {}
   return {
@@ -151,20 +161,19 @@ function normalizeSceneEffects(raw: unknown): TwinSceneEffects {
   }
 }
 
-/** 模型引用与摆放。 */
+/**
+ * 归一化模型引用与摆放配置。
+ * @param raw 原始模型配置
+ */
 export function normalizeModel(raw: unknown): TwinModelRef {
   const source = isRecord(raw) ? raw : {}
   const asset = trimmedString(source.asset)
   return {
     asset: asset.startsWith(ASSET_REF_PREFIX) ? asset : '',
-    // ⚠ 存量配置里没有这个字段，缺省必须是 `original`：给成别的档，既有大屏
-    // 会在这次发布之后集体去取一份可能还不存在的派生件
     variant: oneOf<ModelVariant>(source.variant, MODEL_VARIANTS, 'original'),
     scale: clampedOr(source.scale, DEFAULT_SCALE, MIN_SCALE, MAX_SCALE),
     position: vec3(source.position, ORIGIN),
     rotation: vec3(source.rotation, ORIGIN),
-    // ⚠ 存量配置里没有这个字段，缺省必须是 `model`：`model` + 缺省摆放下基准原点
-    // 就是世界原点，读数与这次发布之前逐字节一致
     coordFrame: oneOf(source.coordFrame, TWIN_COORD_FRAMES, 'model'),
     autoRotate: source.autoRotate === true,
     background: normalizeColorSpec(source.background) ?? '',
@@ -176,7 +185,11 @@ export function normalizeModel(raw: unknown): TwinModelRef {
   }
 }
 
-/** 一个视点。 */
+/**
+ * 归一化单个视点配置，非对象输入返回空值。
+ * @param raw 原始视点配置
+ * @param index 原始数组下标，用于生成默认标识
+ */
 export function normalizeCamera(
   raw: unknown,
   index: number,
@@ -193,9 +206,8 @@ export function normalizeCamera(
 }
 
 /**
- * 取景快照；不是对象就当没配。
- * ⚠ 视野落到 0 或 180 时取景距离的公式会除零或塌缩，表现是「飞过去画面整个
- * 消失」而不报错，所以这里按视点同一套区间夹住。
+ * 归一化取景快照，非对象输入返回空值。
+ * @param raw 原始取景快照
  */
 export function normalizeFocusView(raw: unknown): TwinFocusView | null {
   if (!isRecord(raw)) return null
@@ -206,7 +218,10 @@ export function normalizeFocusView(raw: unknown): TwinFocusView | null {
   }
 }
 
-/** 视点切换控件。 */
+/**
+ * 归一化视点切换控件配置。
+ * @param raw 原始切换控件配置
+ */
 export function normalizeViewpoints(raw: unknown): TwinViewpointSwitcher {
   const source = isRecord(raw) ? raw : {}
   return {
@@ -227,28 +242,28 @@ export function normalizeViewpoints(raw: unknown): TwinViewpointSwitcher {
   }
 }
 
+export const DEFAULT_ROAM_TOUR_SEGMENT_MS = 1800 // 默认漫游单段时长（ms）
+export const MAX_ROAM_TOUR_SEGMENT_MS = 30000 // 最大漫游单段时长（ms）
+export const DEFAULT_ROAM_TOUR_PAUSE_MS = 0 // 默认漫游站点停留时长（ms）
+export const MAX_ROAM_TOUR_PAUSE_MS = 10000 // 最大漫游站点停留时长（ms）
+export const DEFAULT_ROAM_TOUR_IDLE_DELAY_MS = 180000 // 默认闲置自动漫游延时（ms）
+export const MAX_ROAM_TOUR_IDLE_DELAY_MS = 3600000 // 最大闲置自动漫游延时（ms）
+export const MIN_ROAM_TOUR_STOPS = 2 // 漫游轨迹所需最少可用视点数
+
 /**
- * 漫游的两段时长与闲置延时的缺省与上限，ms。
- * ⚠ 上限不是排版洁癖：一段配到几分钟时，用户只会看到「镜头卡住不动了」，
- * 而画面上没有任何东西说明它其实正在以极慢的速度飞。
+ * 归一化可选毫秒时长，合法值取整并夹取到上限。
+ * @param value 原始时长输入
+ * @param max 允许最大时长
  */
-export const DEFAULT_ROAM_TOUR_SEGMENT_MS = 1800
-export const MAX_ROAM_TOUR_SEGMENT_MS = 30000
-export const DEFAULT_ROAM_TOUR_PAUSE_MS = 0
-export const MAX_ROAM_TOUR_PAUSE_MS = 10000
-export const DEFAULT_ROAM_TOUR_IDLE_DELAY_MS = 180000
-export const MAX_ROAM_TOUR_IDLE_DELAY_MS = 3600000
-
-/** 一条轨迹至少要这么多个可用视点才飞得起来。 */
-export const MIN_ROAM_TOUR_STOPS = 2
-
-/** 可缺省的毫秒数：取不到给 null（= 用全局值），取到就取整并夹进 [0, max]。 */
 function optionalMs(value: unknown, max: number): number | null {
   const parsed = toFiniteNumber(value)
   return parsed === null ? null : clampedOr(Math.round(parsed), 0, 0, max)
 }
 
-/** 一段的时长覆盖；两项都没配返回 null，让这条覆盖整个从表里消失。 */
+/**
+ * 归一化单段漫游时长覆盖配置。
+ * @param raw 原始单段配置
+ */
 function normalizeRoamSegment(raw: unknown): TwinRoamTourSegment | null {
   if (!isRecord(raw)) return null
   const segmentMs = optionalMs(raw.segmentMs, MAX_ROAM_TOUR_SEGMENT_MS)
@@ -256,6 +271,10 @@ function normalizeRoamSegment(raw: unknown): TwinRoamTourSegment | null {
   return segmentMs === null && pauseMs === null ? null : { segmentMs, pauseMs }
 }
 
+/**
+ * 归一化漫游逐段时长覆盖表。
+ * @param raw 原始覆盖表配置
+ */
 function normalizeSegmentSettings(
   raw: unknown,
 ): Record<string, TwinRoamTourSegment> {
@@ -270,13 +289,8 @@ function normalizeSegmentSettings(
 }
 
 /**
- * 自动漫游轨迹。
- * ⚠ `items` 里指向已删视点的 id **不在这里剔除**：归一化只管形状，悬空引用一律
- * 留着由 `collectTwinConfigIssues` 报出来，与视点切换、信息牌锚点同一个口径。
- * 静默清掉的话，用户只会看到轨迹凭空少了两站而没有任何提示。
- * ⚠ 逐段覆盖的键同样不与 `items` 对账：把一个视点暂时挪出轨迹，不该顺手抹掉
- * 它那一段配好的时长。
- * @param raw 落库的 roamTour 块
+ * 归一化自动漫游轨迹配置，保留站点引用与逐段覆盖供诊断与编辑。
+ * @param raw 原始漫游配置
  */
 export function normalizeRoamTour(raw: unknown): TwinRoamTour {
   const source = isRecord(raw) ? raw : {}
@@ -290,11 +304,8 @@ export function normalizeRoamTour(raw: unknown): TwinRoamTour {
       0,
       MAX_ROAM_TOUR_IDLE_DELAY_MS,
     ),
-    // 这两项缺省开：轨迹配出来就是要循环播、要能让人按停的
     loop: boolOr(source.loop, true),
     showControls: boolOr(source.showControls, true),
-    // ⚠ 同一个视点在轨迹里只留第一次出现：逐段覆盖按视点 id 索引，
-    // 允许重复会让两段抢同一条覆盖
     items: stringList(source.items),
     segmentMs: clampedOr(
       source.segmentMs,

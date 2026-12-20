@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 助手交上来、等用户点头的一条公式。
- *
- * ⚠ 这张卡是台账页与大屏编辑器的分界：那边助手直接改草稿（一次 Ctrl+Z 撤得掉），
- * 这边**每一次写入都是真实落库、没有撤销栈**，所以最后那一下必须由人来按。
- * 「填进编辑器」也只是把表达式带进弹窗，保存仍是用户自己点。
- */
+/** @fileoverview 助手公式提议卡片，展示建议公式并供用户选择填入编辑器或忽略。 */
 import FormulaDisplay from '@/features/dataset-formula/FormulaDisplay.vue'
 import { DtButton, DtTag } from '@dt/ui'
 

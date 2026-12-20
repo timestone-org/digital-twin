@@ -1,9 +1,4 @@
-/**
- * @fileoverview 文档态：撤销栈，以及「写配置必定重派绑定」这条不变量。
- *
- * ⚠ 重派那条是本页最要紧的一条：漏了之后删一个实体，它后面每一条绑定都会
- * 改喂前一个实体——界面上一切正常、读数照常刷新，只是全接错了对象。
- */
+/** @fileoverview 验证孪生编辑文档的配置写入、绑定重排、撤销重做、脏状态、历史上限与合并帧行为。 */
 import type { BindingPayload } from '@dt/contracts'
 import {
   missingAnimationNames,
@@ -17,6 +12,10 @@ import {
   createTwinDoc,
 } from '@/pages/TwinEditor/scripts/twinDoc'
 
+/**
+ * 构造测试用的绑定记录。
+ * @param fieldKey 绑定槽位键
+ */
 function binding(fieldKey: string): BindingPayload {
   return {
     id: fieldKey,
@@ -33,10 +32,12 @@ function binding(fieldKey: string): BindingPayload {
   }
 }
 
+// 包含三个锚点的基础测试配置
 const CONFIG = normalizeTwinConfig({
   anchors: [{ id: 'a1' }, { id: 'a2' }, { id: 'a3' }],
 })
 
+/** 创建包含三个锚点及其对应绑定的测试文档实例。 */
 function docWithThreeAnchors() {
   return createTwinDoc({
     config: CONFIG,
@@ -48,7 +49,9 @@ function docWithThreeAnchors() {
   })
 }
 
+/** 验证配置提交时的更新、保存读回与同引用忽略行为。 */
 describe('写入', () => {
+  /** 验证提交新配置后文档当前配置同步更新。 */
   it('commit 之后配置换成新的', () => {
     const doc = docWithThreeAnchors()
     const next = normalizeTwinConfig({ anchors: [{ id: 'a1' }] })
@@ -58,6 +61,7 @@ describe('写入', () => {
     expect(doc.config.value.anchors).toHaveLength(1)
   })
 
+  /** 验证信息牌和部件详情的多状态列表在保存读回及撤销重做后保持完整。 */
   it('信息牌和部件详情的多状态列表在保存读回及撤销重做后保留', () => {
     const states = [
       { id: 'on', value: '1', label: '运行', tone: 'success' },
@@ -100,7 +104,7 @@ describe('写入', () => {
     expect(doc.isDirty.value).toBe(false)
   })
 
-  // 同一个引用再 commit 一次不该白占一格撤销栈
+  /** 验证提交未发生引用变化的配置不会产生撤销记录或脏标记。 */
   it('引用没变的 commit 直接忽略', () => {
     const doc = docWithThreeAnchors()
 
@@ -111,7 +115,9 @@ describe('写入', () => {
   })
 })
 
+/** 验证实体增删及撤销时绑定的同步重排与恢复行为。 */
 describe('绑定跟着实体走', () => {
+  /** 验证删除中间锚点后其后的绑定整体前移且保留原来源。 */
   it('删掉中间那个锚点，后面的绑定整体前移', () => {
     const doc = docWithThreeAnchors()
 
@@ -121,10 +127,10 @@ describe('绑定跟着实体走', () => {
       'anchorValues[0].value',
       'anchorValues[1].value',
     ])
-    // 原来喂 a3 的那条现在在第 1 行，来源不变
     expect(doc.bindings.value[1]?.nodeKey).toBe('anchorValues[2].value')
   })
 
+  /** 验证删除锚点实体时移除其对应的绑定记录。 */
   it('被删实体自己那条绑定整条丢掉', () => {
     const doc = docWithThreeAnchors()
 
@@ -133,6 +139,7 @@ describe('绑定跟着实体走', () => {
     expect(doc.bindings.value).toHaveLength(2)
   })
 
+  /** 验证撤销配置删除后对应绑定一并恢复。 */
   it('撤销之后绑定也跟着回到上一帧', () => {
     const doc = docWithThreeAnchors()
     doc.commit(normalizeTwinConfig({ anchors: [{ id: 'a1' }] }))
@@ -143,7 +150,9 @@ describe('绑定跟着实体走', () => {
   })
 })
 
+/** 验证文档的撤销、重做、边界无操作与分支截断行为。 */
 describe('撤销与重做', () => {
+  /** 验证撤销可回退至上一状态且重做可恢复。 */
   it('撤销回到上一帧，重做再回来', () => {
     const doc = docWithThreeAnchors()
     doc.commit(normalizeTwinConfig({ anchors: [{ id: 'a1' }] }))
@@ -155,6 +164,7 @@ describe('撤销与重做', () => {
     expect(doc.config.value.anchors).toHaveLength(1)
   })
 
+  /** 验证在历史首尾边界执行撤销或重做不会改变状态。 */
   it('第一帧上撤销无效，末帧上重做无效', () => {
     const doc = docWithThreeAnchors()
 
@@ -166,7 +176,7 @@ describe('撤销与重做', () => {
     expect(doc.canRedo.value).toBe(false)
   })
 
-  // 所有编辑器的既定行为：撤销之后再改，被撤掉的那些帧就此丢弃
+  /** 验证撤销后继续提交新改动会截断重做历史。 */
   it('撤销之后再写一次，重做链断掉', () => {
     const doc = docWithThreeAnchors()
     doc.commit(normalizeTwinConfig({ anchors: [{ id: 'a1' }] }))
@@ -179,7 +189,9 @@ describe('撤销与重做', () => {
   })
 })
 
+/** 验证文档在保存、并发换绑、分支切换及撤销重做时的脏状态判定。 */
 describe('脏标记', () => {
+  /** 验证保存回执会清除旧绑定并保留在途期间重新绑定的新点位。 */
   it('保存回执清除旧点位，但保留在途期间换绑到的新点位', () => {
     const removed = binding('anchorValues[0].value')
     const retained = binding('anchorValues[1].value')
@@ -206,6 +218,7 @@ describe('脏标记', () => {
     expect(doc.bindings.value).toEqual([rebound, retained])
   })
 
+  /** 验证已保存的未来状态被新编辑分支替换后文档保持未保存状态。 */
   it('已保存的未来帧被新分支替换后仍为未保存', () => {
     const doc = docWithThreeAnchors()
     doc.commit(normalizeTwinConfig({ anchors: [{ id: 'saved' }] }))
@@ -219,6 +232,7 @@ describe('脏标记', () => {
     expect(doc.isDirty.value).toBe(true)
   })
 
+  /** 验证保存操作结束配置合并段，使后续同键修改可独立撤销回已保存状态。 */
   it('保存结束配置合并段，后续同 key 修改可独立撤销回已保存帧', () => {
     const doc = docWithThreeAnchors()
     doc.commitMerged(
@@ -237,6 +251,7 @@ describe('脏标记', () => {
     expect(doc.isDirty.value).toBe(false)
   })
 
+  /** 验证保存操作结束绑定合并段，使后续绑定修改可独立撤销回已保存状态。 */
   it('保存结束绑定合并段，后续绑定可撤销回已保存帧', () => {
     const doc = docWithThreeAnchors()
     doc.commitBindings([binding('anchorValues[0].value')], 'binding:n1:slot')
@@ -249,6 +264,7 @@ describe('脏标记', () => {
     expect(doc.isDirty.value).toBe(false)
   })
 
+  /** 验证修改后标记为脏且撤销回已保存状态后恢复干净。 */
   it('写一次就脏，撤销回已保存那一帧就不脏', () => {
     const doc = docWithThreeAnchors()
     doc.commit(normalizeTwinConfig({ anchors: [{ id: 'a1' }] }))
@@ -259,6 +275,7 @@ describe('脏标记', () => {
     expect(doc.isDirty.value).toBe(false)
   })
 
+  /** 验证标记已保存后当前状态成为新的干净基准。 */
   it('markSaved 之后当前帧成为新的干净基准', () => {
     const doc = docWithThreeAnchors()
     doc.commit(normalizeTwinConfig({ anchors: [{ id: 'a1' }] }))
@@ -271,7 +288,9 @@ describe('脏标记', () => {
   })
 })
 
+/** 验证历史记录数量达到上限时的裁剪与脏状态兜底行为。 */
 describe('撤销栈封顶', () => {
+  /** 验证历史记录超过上限时移除最早记录以限制深度。 */
   it('超过上限时从头砍，栈不再增长', () => {
     const doc = docWithThreeAnchors()
     for (let index = 0; index < TWIN_HISTORY_LIMIT + 20; index += 1) {
@@ -287,7 +306,7 @@ describe('撤销栈封顶', () => {
     expect(depth).toBe(TWIN_HISTORY_LIMIT - 1)
   })
 
-  // 「已保存」那一帧被挤掉之后，无从判断还脏不脏——只能一律算脏，不许假装干净
+  /** 验证已保存基准状态被挤出历史后文档始终视为脏。 */
   it('已保存的那一帧被挤出栈之后一律算脏', () => {
     const doc = docWithThreeAnchors()
     doc.markSaved()
@@ -301,7 +320,9 @@ describe('撤销栈封顶', () => {
   })
 })
 
+/** 验证仅更新绑定列表时的独立性与可撤销性。 */
 describe('只改绑定', () => {
+  /** 验证单独提交绑定会替换绑定、保持配置不变且支持撤销。 */
   it('commitBindings 换掉绑定、不动配置，并且可撤销', () => {
     const doc = docWithThreeAnchors()
 
@@ -315,7 +336,9 @@ describe('只改绑定', () => {
   })
 })
 
+/** 验证连续动作合并及撤销重做对合并段的打断行为。 */
 describe('连续动作的并帧', () => {
+  /** 验证撤销会打断配置合并段，避免后续同键写入吞并初始状态。 */
   it('撤销打断合并段，再写同 key 不会吞掉初始帧', () => {
     const doc = docWithThreeAnchors()
     doc.commitMerged(
@@ -335,6 +358,7 @@ describe('连续动作的并帧', () => {
     expect(doc.bindings.value).toHaveLength(3)
   })
 
+  /** 验证重做会打断配置合并段，使后续同键写入可撤销回重做状态。 */
   it('重做打断合并段，后续同 key 写入可撤销回重做帧', () => {
     const doc = docWithThreeAnchors()
     doc.commitMerged(
@@ -354,6 +378,7 @@ describe('连续动作的并帧', () => {
     expect(doc.config.value).toBe(CONFIG)
   })
 
+  /** 验证撤销会打断绑定合并段并保留可撤销起点。 */
   it('撤销打断绑定合并段，新绑定保留可撤销的起点', () => {
     const doc = docWithThreeAnchors()
     doc.commitBindings([], 'binding:n1:slot')
@@ -366,6 +391,7 @@ describe('连续动作的并帧', () => {
     expect(doc.bindings.value).toHaveLength(3)
   })
 
+  /** 验证相同合并键的连续配置提交合并为单步撤销记录。 */
   it('同 key 的 commitMerged 替换当前帧，一次撤销回到拖动前', () => {
     const doc = docWithThreeAnchors()
 
@@ -379,6 +405,7 @@ describe('连续动作的并帧', () => {
   })
 })
 
+/** 验证绑定写入的合并规则及各类操作对合并段的打断行为。 */
 describe('绑定写入的并帧', () => {
   const ONE = [binding('anchorValues[0].value')]
   const TWO = [
@@ -386,7 +413,10 @@ describe('绑定写入的并帧', () => {
     binding('anchorValues[1].value'),
   ]
 
-  /** 一路撤到底要几步。 */
+  /**
+   * 计算文档可连续撤销的总步数。
+   * @param doc 待统计的文档实例
+   */
   function undoDepth(doc: ReturnType<typeof docWithThreeAnchors>): number {
     let depth = 0
     while (doc.canUndo.value) {
@@ -396,6 +426,7 @@ describe('绑定写入的并帧', () => {
     return depth
   }
 
+  /** 验证相同合并键的连续绑定写入合并为单步撤销。 */
   it('同 key 的连续写入替换当前帧，一次撤销整段回退', () => {
     const doc = docWithThreeAnchors()
 
@@ -408,6 +439,7 @@ describe('绑定写入的并帧', () => {
     expect(doc.canUndo.value).toBe(false)
   })
 
+  /** 验证不同合并键的绑定写入各自独立记录。 */
   it('换 key 断段另起一帧，各成一笔撤销', () => {
     const doc = docWithThreeAnchors()
 
@@ -417,8 +449,7 @@ describe('绑定写入的并帧', () => {
     expect(undoDepth(doc)).toBe(2)
   })
 
-  // ⚠ 不带 key 也要断段：它还得把 mergeKey 清掉，否则随后的同 key
-  //   commitMerged 会把这笔绑定写入连同它自己的帧一起并掉
+  /** 验证未指定合并键的绑定写入各自独立成帧。 */
   it('不带 key 的写入永远各成一帧', () => {
     const doc = docWithThreeAnchors()
 
@@ -428,6 +459,7 @@ describe('绑定写入的并帧', () => {
     expect(undoDepth(doc)).toBe(2)
   })
 
+  /** 验证无合并键写入会打断前后相同合并键的绑定段。 */
   it('同 key 段被一笔不带 key 的写入打断后，再写同 key 是新的一帧', () => {
     const doc = docWithThreeAnchors()
 
@@ -438,6 +470,7 @@ describe('绑定写入的并帧', () => {
     expect(undoDepth(doc)).toBe(3)
   })
 
+  /** 验证普通配置提交会打断前后相同合并键的绑定段。 */
   it('普通 commit 打断绑定并帧段', () => {
     const doc = docWithThreeAnchors()
 
@@ -448,6 +481,7 @@ describe('绑定写入的并帧', () => {
     expect(undoDepth(doc)).toBe(3)
   })
 
+  /** 验证显式结束合并段后再次写入同键会开启新记录。 */
   it('endMerge 结束一段，再写同 key 另起一帧', () => {
     const doc = docWithThreeAnchors()
 
@@ -458,8 +492,7 @@ describe('绑定写入的并帧', () => {
     expect(undoDepth(doc)).toBe(2)
   })
 
-  // ⚠ gizmo 连拖是 commitMerged 的合并段；中途插进一笔绑定写入必须把它打断，
-  //   否则随后的拖动帧会把绑定改动一起并掉——撤销一步连绑定也没了
+  /** 验证连续配置合并期间插入绑定写入会将前后合并段切分为独立记录。 */
   it('gizmo 拖动中插一笔绑定写入，随后的拖动帧不并进原段', () => {
     const doc = docWithThreeAnchors()
 
@@ -467,10 +500,10 @@ describe('绑定写入的并帧', () => {
     doc.commitBindings(ONE, 'binding:n1:slot')
     doc.commitMerged(normalizeTwinConfig({ anchors: [{ id: 'g2' }] }), 'gizmo')
 
-    // 三帧各自独立：拖动一 / 绑定写入 / 拖动二
     expect(undoDepth(doc)).toBe(3)
   })
 
+  /** 验证合并写入仅替换当前帧而不丢失更早的历史记录。 */
   it('并帧只替换当前帧，不吃掉更早的历史', () => {
     const doc = docWithThreeAnchors()
     doc.commit(normalizeTwinConfig({ anchors: [{ id: 'x' }] }))
@@ -485,6 +518,7 @@ describe('绑定写入的并帧', () => {
   })
 })
 
+/** 验证保存前清理缺失动画会同步删除并重排绑定且支持撤销。 */
 it('保存前清理缺失动画，同时删除并重排绑定，支持撤销', () => {
   const config = normalizeTwinConfig({
     model: {

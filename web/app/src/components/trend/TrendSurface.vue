@@ -1,22 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 趋势图的公共面：顶上一条时间范围工具条，左边一栏勾选清单，
- * 右边一张占满剩余高度的折线图。点位历史与数据台账两个来源共用它，各自只管
- * 取数，各自的筛选控件从 `filters` 插槽塞进左栏。
- *
- * ⚠ 勾选清单**必须自己滚**，不能跟着页面一路铺下去：现场一个数据源几十上百个
- * 点位，平铺开就是一堵墙，把下面那张图挤成一条缝——而图才是这一页的正事。
- * ⚠ 曲线只在点「查询」之后变，不跟着勾选实时变。不说破的话，新勾的那一列
- * 要么画成一条空曲线（看着像「这列没数据」）、要么干脆不出现（看着像「没生效」），
- * 两种都会把人引去查采集，而实际上只是还没重查。
- * ⚠ 截断必须说清砍掉的是哪一头：曲线**开头**凭空少一截最容易被读成
- * 「那阵子采集坏了」（docs/DATASET_DESIGN.md §6.2）。
- * ⚠ 取数失败时**不画图**：一张空图与「这段时间确实没有数据」长得一模一样。
- * ⚠ 范围不合法的那句话摆在工具条**下面**，不走 `DtSelect` 的 `error`：
- * `DtField` 把错误渲染在控件底下，而这一行是 `items-end` 对齐的——一格长高
- * 就把它自己的控件顶上去，整条工具条当场错位。同理，这一行里任何控件都不许
- * 带 `error` / `hint`。
- */
+/** @fileoverview 趋势图通用面板，提供时间范围工具条、指标勾选栏、外部筛选插槽与折线图展示区域。 */
 import { computed, ref } from 'vue'
 
 import {
@@ -43,19 +26,19 @@ import {
 } from '@/features/trend/trendRange'
 
 const props = defineProps<{
-  /** 可勾的项；空数组即这一面眼下没有画得出的东西。 */
+  /** 可选指标列表。 */
   items: readonly TrendItem[]
   selected: readonly string[]
   series: readonly DtChartSeries[]
   loading: boolean
-  /** 勾选或查询条件已经与上一次查询对不上。 */
+  /** 查询条件是否相对上次查询已更改。 */
   dirty: boolean
-  /** 截断的那一句，没截断给 null。 */
+  /** 截断提示文案，未截断时为 null。 */
   truncation: string | null
-  /** 取数失败的那一句，有它就不画图。 */
+  /** 查询失败提示文案，为空时不显示错误态。 */
   failure: string | null
   range: TrendRangeValue
-  /** 一条可勾的都没有时的引导语。 */
+  /** 无可选指标时的空态提示语。 */
   blankHint: string
   caption: { completedAt: string; footnote: string }
 }>()
@@ -86,7 +69,6 @@ const chartSeries = computed(() =>
 )
 const isCustom = computed(() => props.range.preset === TREND_RANGE_CUSTOM)
 const isFull = computed(() => props.selected.length >= MAX_TREND_SERIES)
-// ⚠ 传 0 当「现在」：预设档不看时钟就定得下合不合法，自定义档也只比两端的先后
 const rangeProblem = computed(() => resolveTrendRange(props.range, 0).problem)
 const canQuery = computed(
   () => props.selected.length > 0 && rangeProblem.value === null,
@@ -99,6 +81,10 @@ const selectedItems = computed(() => {
   }))
 })
 
+/**
+ * 合并更新当前时间范围并通知父级。
+ * @param patch 待更新的时间范围字段
+ */
 function patchRange(patch: Partial<TrendRangeValue>): void {
   emit('update:range', { ...props.range, ...patch })
 }
@@ -203,7 +189,6 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
           class="min-h-0 max-h-48 flex-1 overflow-y-auto rounded-md border border-border-subtle bg-surface-sunken/40 p-2 xl:max-h-none"
         >
           <legend class="sr-only">趋势指标选择</legend>
-          <!-- 竖排档：这一栏只有 20rem 宽，行式空态会把标题挤成两行 -->
           <DtEmpty
             v-if="items.length === 0"
             icon="chart-line"
@@ -264,7 +249,6 @@ function patchRange(patch: Partial<TrendRangeValue>): void {
         <DtNotice v-if="failure" intent="danger" icon="alert-circle">
           {{ failure }}
         </DtNotice>
-        <!-- 失败时图的位置也要有东西占着，否则右边整块空白像没渲染完 -->
         <DtEmpty
           v-if="failure"
           class="min-h-0 flex-1"

@@ -1,4 +1,4 @@
-"""回合落库的序号分配：同一对话的两个回合并发落库都留得下。"""
+"""验证对话回合并发落库的序号分配与重复回执拒绝契约。"""
 
 import asyncio
 import uuid
@@ -24,18 +24,20 @@ from knowledge_server.apps.chat.services.advance_persist import (
 )
 from llmcore.turn import TurnOutcome
 
-CHAT = uuid.UUID("00000000-0000-7000-8000-000000000001")
+CHAT = uuid.UUID("00000000-0000-7000-8000-000000000001")  # 测试对话会话 ID
 
 
 class _Database:
-    """已提交的消息行、会话行锁与 `(session_id, seq)` 唯一键。"""
+    """模拟已提交消息存储、会话行锁与唯一键约束。"""
 
     def __init__(self) -> None:
+        """初始化模拟数据库状态。"""
         self.committed: list[ChatMessage] = []
         self.row_lock = asyncio.Lock()
 
     @asynccontextmanager
     async def session(self) -> AsyncGenerator[AsyncSession]:
+        """打开模拟事务并在结束时提交或释放锁。"""
         opened = _Transaction(self)
         try:
             yield cast("AsyncSession", opened)
@@ -47,14 +49,16 @@ class _Database:
 
 
 class _Transaction:
-    """一个事务：读已提交，写在提交时才碰唯一键。"""
+    """模拟单个数据库事务的读写与唯一键校验行为。"""
 
     def __init__(self, database: _Database) -> None:
+        """初始化绑定到指定模拟数据库的事务。Args: database。"""
         self.database = database
         self.pending: list[ChatMessage] = []
         self.holds_lock = False
 
     async def execute(self, statement: ClauseElement) -> SimpleNamespace:
+        """模拟执行语句并处理行锁请求。Args: statement。"""
         text = str(statement.compile(dialect=postgresql.dialect()))
         if "FOR UPDATE" in text:
             await self.database.row_lock.acquire()
@@ -63,18 +67,22 @@ class _Transaction:
         return SimpleNamespace()
 
     async def scalar(self, _statement: ClauseElement) -> ChatMessage | None:
+        """返回当前已提交的最大序号消息。Args: _statement。"""
         await asyncio.sleep(0)
         return max(
             self.database.committed, key=lambda row: row.seq, default=None
         )
 
     def add(self, row: ChatMessage) -> None:
+        """暂存待提交的消息行。Args: row。"""
         self.pending.append(row)
 
     async def flush(self) -> None:
+        """模拟刷新挂起变更。"""
         await asyncio.sleep(0)
 
     def commit(self) -> None:
+        """校验序号唯一性后提交挂起的消息行。"""
         taken = {row.seq for row in self.database.committed}
         for row in self.pending:
             if row.seq in taken:
@@ -83,6 +91,7 @@ class _Transaction:
 
 
 def _turn(question: str) -> TurnRecord:
+    """构造仅含一问一答的测试回合记录。Args: question。"""
     return TurnRecord(
         incoming=[HumanMessage(content=question)],
         outcome=TurnOutcome(messages=[AIMessage(content="好")]),
@@ -91,7 +100,7 @@ def _turn(question: str) -> TurnRecord:
 
 
 async def test_two_concurrent_turns_are_both_kept_in_order() -> None:
-    """⚠ 撞唯一键的那一轮模型已经答完，却整轮不落库，而且流上没有 error 帧。"""
+    """验证同一对话并发落库的两个回合均按序保留。"""
     database = _Database()
 
     await asyncio.gather(
@@ -105,7 +114,7 @@ async def test_two_concurrent_turns_are_both_kept_in_order() -> None:
 async def test_concurrent_duplicate_tool_receipts_reject_second_persist(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """并发携带同一 tool_call_id 回执落库时，锁内二次校验拒掉后到达的一笔。"""
+    """验证并发提交重复工具回执时仅保留一笔并拒绝另一笔。Args: monkeypatch。"""
     database = _Database()
     waiting_message = ChatMessage(
         id=uuid.uuid4(),
@@ -130,12 +139,14 @@ async def test_concurrent_duplicate_tool_receipts_reject_second_persist(
     async def _last_context_id(
         _session: AsyncSession, _chat_id: uuid.UUID
     ) -> uuid.UUID | None:
+        """返回最新上下文消息 ID。Args: _session, _chat_id。"""
         latest = max(database.committed, key=lambda row: row.seq, default=None)
         return latest.id if latest is not None else None
 
     async def _steps_of(
         _session: AsyncSession, message_ids: list[uuid.UUID]
     ) -> dict[uuid.UUID, list[ChatStep]]:
+        """返回指定消息对应的步骤映射。Args: _session, message_ids。"""
         if waiting_message.id in message_ids:
             return {waiting_message.id: [waiting_step]}
         return {}
@@ -182,12 +193,13 @@ async def test_concurrent_duplicate_tool_receipts_reject_second_persist(
 async def test_duplicate_receipt_error_frame_does_not_overwrite_session_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """并发重复回执在流尾落败时发出 error 帧，不污染健康会话的 last_error。"""
+    """验证重复回执错误帧不会覆盖会话既有错误状态。Args: monkeypatch。"""
     recorded: list[str] = []
 
     async def _boom(
         *_args: object, **_kwargs: object
     ) -> AsyncGenerator[object]:
+        """模拟推进时抛出重复回执异常。Args: _args, _kwargs。"""
         if False:
             yield None
         raise ChatToolResultMismatch("重复回执")
@@ -195,6 +207,7 @@ async def test_duplicate_receipt_error_frame_does_not_overwrite_session_error(
     async def _remember(
         _deps: object, _session_id: uuid.UUID, reason: str
     ) -> None:
+        """记录被写入的会话错误原因。Args: _deps, _session_id, reason。"""
         recorded.append(reason)
 
     monkeypatch.setattr(advance_api.advance_service, "advance", _boom)

@@ -33,6 +33,7 @@ import PublicDashboard from '@/pages/PublicDashboard/index.vue'
 const routeToken = ref('test-ticket')
 vi.mock('vue-router', () => ({
   useRoute: () => ({
+    /** 返回当前路由对应的公开票据参数。 */
     get params() {
       return { publicToken: routeToken.value }
     },
@@ -46,6 +47,7 @@ vi.mock('@/composables/useRealtimeChannel', () => ({
   closeRealtimeChannel: vi.fn(),
 }))
 
+/** 创建测试用实时通道对象。 */
 function channel() {
   return {
     isConnected: ref(true),
@@ -65,10 +67,15 @@ vi.mock('@/api/dashboardShare', () => ({
     getPublicDashboard(token, signal),
 }))
 
-const TS = '2026-11-03T01:00:00Z'
-const VALUE = 36.5
+const TS = '2026-11-03T01:00:00Z' // 测试固定时间戳
+const VALUE = 36.5 // 默认台账标量读数
 let fetchMock: MockInstance<typeof globalThis.fetch>
 
+/**
+ * 构造统一信封格式的 HTTP 响应。
+ * @param data 响应数据载荷。
+ * @param status HTTP 状态码。
+ */
 function response(data: unknown, status = 200): Response {
   return new Response(
     JSON.stringify({
@@ -81,6 +88,10 @@ function response(data: unknown, status = 200): Response {
   )
 }
 
+/**
+ * 构造公开台账最新值列表载荷。
+ * @param value 标量读数。
+ */
 function publicLatest(value = VALUE) {
   return {
     items: [
@@ -96,6 +107,10 @@ function publicLatest(value = VALUE) {
   }
 }
 
+/**
+ * 模拟台账与公开读数接口请求响应。
+ * @param input 请求地址或请求对象。
+ */
 function fetchDataset(input: string | URL | Request): Promise<Response> {
   const path =
     typeof input === 'string'
@@ -129,6 +144,7 @@ function fetchDataset(input: string | URL | Request): Promise<Response> {
     )
   return Promise.reject(new Error(`未预期的请求：${path}`))
 }
+// 包含台账绑定的测试 2D 节点视图
 const NODE: DashboardNodeView = {
   id: 'twin-module',
   parentId: null,
@@ -179,6 +195,7 @@ const NODE: DashboardNodeView = {
   ],
 }
 
+// 公开大屏测试文档载荷
 const PUBLIC_PAYLOAD: PublicDashboardPayload = {
   name: '能源系统 2D',
   description: null,
@@ -191,6 +208,7 @@ const PUBLIC_PAYLOAD: PublicDashboardPayload = {
   nodes: [NODE],
 }
 
+// 编辑器测试节点载荷
 const EDITOR_NODE: DashboardNodePayload = {
   ...NODE,
   dashboardId: 'dashboard',
@@ -204,8 +222,10 @@ const EDITOR_NODE: DashboardNodePayload = {
   })),
 }
 
+/** 创建用于挂载编辑器预览的宿主组件。 */
 function editorHost() {
   return defineComponent({
+    /** 初始化编辑器数据源并返回预览渲染函数。 */
     setup() {
       installDashboardModules()
       const dashboard = ref<DashboardPayload | null>({
@@ -252,6 +272,7 @@ afterEach(() => {
   configureApiClient({ getToken: () => null })
 })
 
+/** 挂载公开大屏页面并等待节点渲染完成。 */
 async function openPublic() {
   const wrapper = mount(PublicDashboard)
   await flushPromises()
@@ -259,7 +280,9 @@ async function openPublic() {
   return wrapper
 }
 
+/** 验证 2D 台账标量在编辑器预览与公开页的一致性。 */
 describe('2D 台账标量的页面一致性', () => {
+  /** 验证编辑器预览展示台账列最新值。 */
   it('编辑器预览显示台账列已有的最新值', async () => {
     const wrapper = mount(editorHost())
     await flushPromises()
@@ -268,6 +291,7 @@ describe('2D 台账标量的页面一致性', () => {
     expect(wrapper.get('.t2-node').text()).toBe('36.5')
   })
 
+  /** 验证公开页展示同一已发布绑定的台账最新值。 */
   it('公开页显示同一已发布绑定的台账最新值', async () => {
     const wrapper = await openPublic()
 
@@ -284,6 +308,7 @@ describe('2D 台账标量的页面一致性', () => {
     expect(options?.signal).toBeInstanceOf(AbortSignal)
   })
 
+  /** 验证授权失效后清除既有读数并提示失败。 */
   it.each([401, 403, 404])('授权失效%s后清掉既有读数', async (status) => {
     const wrapper = await openPublic()
     expect(wrapper.get('.t2-node').text()).toBe('36.5')
@@ -296,6 +321,7 @@ describe('2D 台账标量的页面一致性', () => {
     expect(wrapper.text()).not.toContain('数据可能过期')
   })
 
+  /** 验证切屏等待新文档期间清空旧值且不发起无效查询。 */
   it('切屏等待新文档时清掉旧值且不以旧绑定查询新票据', async () => {
     const wrapper = await openPublic()
     expect(wrapper.get('.t2-node').text()).toBe('36.5')
@@ -317,6 +343,7 @@ describe('2D 台账标量的页面一致性', () => {
     expect(wrapper.get('.t2-node').text()).toBe('42')
   })
 
+  /** 验证暂态故障时保留最后值并展示陈旧标记。 */
   it.each([503, 0])('暂态故障%s保留最后值并显示陈旧标记', async (status) => {
     const wrapper = await openPublic()
     if (status === 0) fetchMock.mockRejectedValueOnce(new Error('断网'))
@@ -328,6 +355,7 @@ describe('2D 台账标量的页面一致性', () => {
     expect(wrapper.text()).toContain('数据可能过期')
   })
 
+  /** 验证切换票据时取消旧读取并忽略迟到结果。 */
   it('切换票据立即取消旧读取，迟到结果不能写入新屏', async () => {
     let resolveOld: ((value: Response) => void) | undefined
     fetchMock.mockImplementationOnce(

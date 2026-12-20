@@ -1,4 +1,4 @@
-"""知识库那一路工具：列库、检索、看整块。全部只读，出处三样一个不少。"""
+"""验证知识库对话工具的注册契约、参数校验与范围隔离能力。"""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -29,24 +29,37 @@ from llmcore.tools.ports import RunsElsewhere, UnknownTool
 
 @dataclass
 class _Session:
-    """不连库的假会话：这一层的用例只验入参与出参的形状。"""
+    """禁止触达数据库的占位会话。"""
 
     async def execute(self, *_a: Any, **_k: Any) -> Any:
+        """拒绝任何数据库执行请求。
+
+        Args: *_a, **_k。
+        """
         raise AssertionError("这条用例不该碰库")
 
 
 @asynccontextmanager
 async def _sessions() -> AsyncIterator[_Session]:
+    """提供占位会话的异步上下文管理器。"""
     yield _Session()
 
 
 def _tools(scope: BaseScope = ALL_BASES) -> KnowledgeTools:
+    """构造指定知识库范围的工具集合。
+
+    Args: scope。
+    """
     return KnowledgeTools(
         sessions=_sessions, strategies=(), scope=scope, ledger=Ledger()
     )
 
 
 def _scope(*base_ids: uuid.UUID) -> BaseScope:
+    """按给定标识列表构造知识库访问范围。
+
+    Args: *base_ids。
+    """
     return BaseScope(
         bases=tuple(
             ScopeBase(base_id=one, name=f"库{index}", is_missing=False)
@@ -56,7 +69,7 @@ def _scope(*base_ids: uuid.UUID) -> BaseScope:
 
 
 def test_the_registry_offers_three_read_tools_and_one_ask() -> None:
-    """⚠ 顺序是契约：知识库那一路在前，客户端那一路在后。"""
+    """验证工具注册表按约定顺序暴露全部工具。"""
     made = build_registry(
         ToolDeps(
             sessions=_sessions,
@@ -77,7 +90,7 @@ def test_the_registry_offers_three_read_tools_and_one_ask() -> None:
 
 
 def test_every_knowledge_tool_is_read_only_by_name() -> None:
-    """⚠ 一期不给写工具：让模型能改库里的东西没有撤销栈。"""
+    """验证知识库工具名称均为只读语义。"""
     names = [one.name for one in _tools().specs()]
 
     assert all(
@@ -87,7 +100,7 @@ def test_every_knowledge_tool_is_read_only_by_name() -> None:
 
 
 async def test_the_ask_tool_never_runs_on_the_server() -> None:
-    """⚠ 静默成功会让模型以为问过了，按它自己猜的选项答。"""
+    """验证追问工具拒绝在服务端执行。"""
     made = build_registry(
         ToolDeps(
             sessions=_sessions,
@@ -102,17 +115,19 @@ async def test_the_ask_tool_never_runs_on_the_server() -> None:
 
 
 async def test_an_unknown_tool_name_is_refused() -> None:
+    """验证未知工具名称会被拒绝。"""
     with pytest.raises(UnknownTool):
         await _tools().run("kb.delete_everything", {})
 
 
 async def test_search_requires_a_real_uuid_for_the_base() -> None:
-    """⚠ 模型凭印象填的库 id 要在这里被拒，而不是打到库上变成 500。"""
+    """验证检索工具要求合法的知识库标识。"""
     with pytest.raises(UnknownTool, match="base_id"):
         await _tools().run(SEARCH, {"base_id": "不是id", "query": "锅炉"})
 
 
 async def test_search_requires_a_query() -> None:
+    """验证检索工具拒绝空白查询词。"""
     with pytest.raises(UnknownTool, match="query"):
         await _tools().run(
             SEARCH, {"base_id": str(uuid.uuid4()), "query": "   "}
@@ -120,6 +135,7 @@ async def test_search_requires_a_query() -> None:
 
 
 async def test_read_chunk_requires_a_real_uuid() -> None:
+    """验证读取片段工具要求合法的片段标识。"""
     with pytest.raises(UnknownTool, match="chunk_id"):
         await _tools().run(READ_CHUNK, {"chunk_id": "c1"})
 
@@ -127,10 +143,7 @@ async def test_read_chunk_requires_a_real_uuid() -> None:
 async def test_search_outside_the_scope_is_refused_before_touching_the_db() -> (
     None
 ):
-    """⚠ 抛而不是回空表：空表与「这个库里确实没这句话」长得一模一样。
-
-    假会话一碰就抛，所以这条同时钉住「拦在开事务之前」。
-    """
+    """验证越界检索会在访问数据库前抛出范围错误。"""
     inside = uuid.uuid4()
     outside = uuid.uuid4()
 
@@ -141,7 +154,7 @@ async def test_search_outside_the_scope_is_refused_before_touching_the_db() -> (
 
 
 async def test_search_inside_the_scope_gets_through_to_the_db() -> None:
-    """范围里的库照常放行——拦截不许顺手把合法的那条也拦了。"""
+    """验证范围内的检索会正常进入数据库执行阶段。"""
     inside = uuid.uuid4()
 
     with pytest.raises(AssertionError, match="不该碰库"):
@@ -151,7 +164,7 @@ async def test_search_inside_the_scope_gets_through_to_the_db() -> None:
 
 
 async def test_the_default_scope_lets_every_base_through() -> None:
-    """不限库时任何一个 id 都过得去。"""
+    """验证默认范围允许访问任意知识库。"""
     with pytest.raises(AssertionError, match="不该碰库"):
         await _tools().run(
             SEARCH, {"base_id": str(uuid.uuid4()), "query": "锅炉"}
@@ -159,7 +172,7 @@ async def test_the_default_scope_lets_every_base_through() -> None:
 
 
 def test_a_missing_base_stays_in_the_scope() -> None:
-    """⚠ 库被删了也留在范围里：抹掉等于替用户把边界改宽。"""
+    """验证缺失的知识库仍保留在访问范围内。"""
     gone = uuid.uuid4()
     scope = BaseScope(
         bases=(ScopeBase(base_id=gone, name="", is_missing=True),)
@@ -170,6 +183,7 @@ def test_a_missing_base_stays_in_the_scope() -> None:
 
 
 def test_empty_search_note_guides_retry_and_cross_source_fallback() -> None:
+    """验证空检索提示会保留既有说明并引导跨源排查。"""
     assert search_note("已有说明", True, False) == "已有说明"
     degraded = search_note("本次仅作关键词检索", False, False)
     assert "本次仅作关键词检索；" in degraded

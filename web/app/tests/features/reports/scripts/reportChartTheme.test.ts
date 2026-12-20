@@ -1,4 +1,4 @@
-/** @fileoverview 编辑器图表与 Word 原生图表同一口径：类目来自服务端、图例规则、饼图与缺值。 */
+/** @fileoverview 验证报告图表主题配置的坐标轴、图例、饼图与缺失值口径。 */
 import { expect, it } from 'vitest'
 import {
   REPORT_PRINT_COLORS,
@@ -10,12 +10,14 @@ import {
 } from '@/features/reports/scripts/reportChartTheme'
 import { paperFontStack } from '@/pages/Reports/Editor/scripts/paperFont'
 
+// 测试用折线图节点样例。
 const LINE = {
   kind: 'line',
   categories: ['2026-01', '2026-02'],
   series: [{ name: '电量', points: [], values: ['1.5', null] }],
 }
 
+/** 验证横轴类目直接透传且缺失值保留断点。 */
 it('横轴直接使用服务端格式化好的类目，缺值保留断点', () => {
   const option = reportChartOption(LINE, REPORT_PRINT_COLORS)
   expect(option.xAxis).toMatchObject({
@@ -28,6 +30,7 @@ it('横轴直接使用服务端格式化好的类目，缺值保留断点', () =
   expect(option.legend).toMatchObject({ show: false })
 })
 
+/** 验证仅多序列与饼图显示图例。 */
 it('多序列与饼图才显示图例，与 Word 一致', () => {
   expect(hasLegend(LINE)).toBe(false)
   expect(hasLegend({ ...LINE, series: [...LINE.series, ...LINE.series] })).toBe(
@@ -36,6 +39,7 @@ it('多序列与饼图才显示图例，与 Word 一致', () => {
   expect(hasLegend({ kind: 'pie', series: LINE.series })).toBe(true)
 })
 
+/** 验证饼图仅渲染正值扇区并显示百分比标签。 */
 it('饼图只画正值扇区并显示百分比', () => {
   const option = reportChartOption(
     {
@@ -54,6 +58,7 @@ it('饼图只画正值扇区并显示百分比', () => {
   ])
 })
 
+/** 验证缺少类目的历史数据按时间并集对齐。 */
 it('缺类目的旧回执按时刻并集对齐', () => {
   const frame = chartFrame({
     kind: 'line',
@@ -73,6 +78,7 @@ it('缺类目的旧回执按时刻并集对齐', () => {
   expect(hasChartData({ kind: 'line', series: [] })).toBe(false)
 })
 
+/** 验证中文字体名补齐回退字体且缺省为宋体。 */
 it('中文字体名补上系统同款回落，缺省为宋体', () => {
   expect(paperFontStack('')).toBe(
     '"宋体", "SimSun", "Songti SC", "STSong", serif',
@@ -80,6 +86,7 @@ it('中文字体名补上系统同款回落，缺省为宋体', () => {
   expect(paperFontStack('Arial')).toBe('"Arial", sans-serif')
 })
 
+/** 验证横轴标签间隔与纵轴缩放配置符合报告口径。 */
 it('横轴标签间隔、柱宽与饼图百分比位数按 Word 口径', () => {
   expect([1, 6, 7, 30].map(labelStep)).toEqual([1, 1, 2, 5])
   const option = reportChartOption(
@@ -90,6 +97,7 @@ it('横轴标签间隔、柱宽与饼图百分比位数按 Word 口径', () => {
   expect(option.yAxis).not.toHaveProperty('scale')
 })
 
+/** 验证空字符串与空白串按缺失值处理且保留真实零值。 */
 it('空串与纯空白串按断档 null 处理，真实零值保持为 0', () => {
   const frame = chartFrame({
     kind: 'line',

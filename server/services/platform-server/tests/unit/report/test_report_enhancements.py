@@ -49,18 +49,26 @@ from platform_server.apps.report.services.table_layout import (
 
 
 def _sample_png() -> bytes:
+    """生成测试用 PNG 图片字节。"""
     buf = io.BytesIO()
     Image.new("RGB", (20, 10), color=(40, 100, 180)).save(buf, format="PNG")
     return buf.getvalue()
 
 
 class _ChunkedByteStream(httpx.AsyncByteStream):
+    """提供按固定块大小吐出字节的异步响应流替身。"""
+
     def __init__(self, payload: bytes, chunk_size: int = 1024) -> None:
+        """初始化待分块字节数据与块大小。
+
+        Args: payload, chunk_size。
+        """
         self._payload = payload
         self._chunk_size = chunk_size
         self.chunks_read = 0
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
+        """异步逐块产出字节数据。"""
         for start in range(0, len(self._payload), self._chunk_size):
             self.chunks_read += 1
             yield self._payload[start : start + self._chunk_size]
@@ -70,10 +78,18 @@ class _ChunkedByteStream(httpx.AsyncByteStream):
 async def test_api_request_supports_gzip_and_blocks_gzip_bomb(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证接口请求支持 gzip 解压并拦截超限压缩响应。
+
+    Args: monkeypatch。
+    """
     raw = b'{"value": 42}'
     gz = gzip.compress(raw)
 
     async def _fake_pinned(_endpoint: str) -> list[httpx.URL]:
+        """返回预设直连地址列表。
+
+        Args: _endpoint。
+        """
         return [httpx.URL("https://93.184.216.34/data")]
 
     monkeypatch.setattr(
@@ -128,7 +144,16 @@ async def test_api_request_supports_gzip_and_blocks_gzip_bomb(
 async def test_api_source_filter_flexible_ts_and_missing_fields(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证弹性时间戳解析、时间窗口过滤与缺失字段容错。
+
+    Args: monkeypatch。
+    """
+
     async def _fake_pinned(_endpoint: str) -> list[httpx.URL]:
+        """返回预设直连地址列表。
+
+        Args: _endpoint。
+        """
         return [httpx.URL("https://93.184.216.34/rows")]
 
     monkeypatch.setattr(
@@ -174,7 +199,6 @@ async def test_api_source_filter_flexible_ts_and_missing_fields(
         [src], "2026-11", "month", "Asia/Shanghai"
     )
     rows = fetched["api:flex"].rows
-    # 10 月的记录在 filter 模式下被安静滤除，11 月两行保留且缺失字段按 None 处理
     assert len(rows) == 2
     assert rows[0].values["energy"] == Decimal("1234.5")
     assert rows[0].values["flag"] is True
@@ -182,6 +206,7 @@ async def test_api_source_filter_flexible_ts_and_missing_fields(
 
 
 def test_category_chart_uses_each_series_own_rows() -> None:
+    """验证分类图表各系列独立基于自身数据行聚合。"""
     cols = [
         ColumnSpec(key="shop", name="车间", data_type="text", unit=None),
         ColumnSpec(key="val", name="数值", data_type="number", unit=None),
@@ -241,6 +266,7 @@ def test_category_chart_uses_each_series_own_rows() -> None:
 
 
 def test_table_hide_time_column_and_computes_summary() -> None:
+    """验证隐藏时间列时仍正确输出表格汇总行。"""
     cols = [
         ColumnSpec(key="shop", name="车间", data_type="text", unit=None),
         ColumnSpec(key="kwh", name="电量", data_type="number", unit="kWh"),
@@ -281,6 +307,7 @@ def test_table_hide_time_column_and_computes_summary() -> None:
 def test_table_layout_visual_weights_give_wider_share_to_long_cjk_column() -> (
     None
 ):
+    """验证表格列宽按视觉宽度分配且长中文列占比更大。"""
     assert visual_width("电量") == 4.0
     assert visual_width("123.4") < visual_width("这是一个很长的中文备注说明列")
     weights = compute_column_weights(
@@ -294,7 +321,6 @@ def test_table_layout_visual_weights_give_wider_share_to_long_cjk_column() -> (
     assert abs(sum(weights) - 1.0) < 1e-6
     assert weights[2] > weights[1] > weights[0]
 
-    # 10 列宽表自动启用超紧凑字号且正常成文
     doc = Document()
     table = doc.add_table(rows=2, cols=10)
     for col in range(10):
@@ -305,6 +331,10 @@ def test_table_layout_visual_weights_give_wider_share_to_long_cjk_column() -> (
 
 
 def _sample_rich_doc(img_url: str) -> DocumentNode:
+    """构造包含目录、分页、引用、代码、任务列表与图片的文档。
+
+    Args: img_url。
+    """
     return DocumentNode(
         type="doc",
         content=[
@@ -359,6 +389,7 @@ def _sample_rich_doc(img_url: str) -> DocumentNode:
 
 
 def test_docx_builder_restores_toc_page_break_image_and_rich_blocks() -> None:
+    """验证 Word 导出还原富文本块与页眉页脚并支持导入回读。"""
     asset_key = "00000000-0000-4000-8000-000000000001.png"
     img_url = f"/api/v1/platform/report-assets/{asset_key}"
     doc_node = _sample_rich_doc(img_url)
@@ -401,7 +432,6 @@ def test_docx_builder_restores_toc_page_break_image_and_rich_blocks() -> None:
     assert "PAGE" in footer_xml
     assert "NUMPAGES" in footer_xml
 
-    # 导入回读也能识别分页符与标题层级
     imported = import_docx(docx_bytes)
     node_types = [node.type for node in imported.doc_json.content]
     assert "pageBreak" in node_types

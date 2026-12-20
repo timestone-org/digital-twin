@@ -23,9 +23,8 @@ from platform_server.apps.assets.services.plugin_security import (
     validate_plugin_archive,
 )
 
-# ZIP 确定性时间戳与标准普通文件权限位（0o100644）
-_DETERMINISTIC_TIME = (1980, 1, 1, 0, 0, 0)
-_FILE_EXTERNAL_ATTR = 0o100644 << 16
+_DETERMINISTIC_TIME = (1980, 1, 1, 0, 0, 0)  # 固定压缩包条目时间戳
+_FILE_EXTERNAL_ATTR = 0o100644 << 16  # 普通文件默认权限属性
 
 
 def _collect_plugin_files(source_dir: Path) -> list[tuple[str, Path]]:
@@ -58,7 +57,10 @@ def _collect_plugin_files(source_dir: Path) -> list[tuple[str, Path]]:
 
 
 def pack_directory(source_dir: Path) -> bytes:
-    """将源码目录打成确定性 ZIP 字节。Args: source_dir。"""
+    """将源码目录打包为可复现的压缩包内容。
+
+    Args: source_dir。
+    """
     if not source_dir.is_dir():
         raise FileNotFoundError(f"插件目录不存在：{source_dir}")
     buf = io.BytesIO()
@@ -72,7 +74,7 @@ def pack_directory(source_dir: Path) -> bytes:
 
 
 def main() -> int:
-    """CLI 入口：打包并用服务端同源安检闸门校验。"""
+    """执行插件打包与安全校验命令行入口。"""
     parser = argparse.ArgumentParser(
         description="打包并校验 DigitalTwin 三维特效插件（.dtefx.zip）"
     )

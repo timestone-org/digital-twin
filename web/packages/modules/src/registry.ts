@@ -1,33 +1,28 @@
 /**
- * @fileoverview 模块注册中心。`registerModule` 是**机制**——任何来源的清单都能在运行期
- * 注册进来；`registerBuiltins.ts` 里那条 `import.meta.glob` 只是它的第一个调用方，
- * 是便利不是入口。第三方模块因此不必住进本包的目录（DASHBOARD_DESIGN §5.3 陷阱 ①）。
+ * @fileoverview 模块注册中心，提供模块清单的运行期注册、查询、列举与重置能力。
  */
 import type { ModuleManifest } from '@dt/contracts'
 
 /** 注册期告警的接收端。 */
 export type ModuleWarn = (message: string) => void
 
-// ⚠ 不打 console：本仓 lint 禁 console，且「开发态才响」是按环境改**行为**，
-// 而环境差异只能落在取值上——装不装这个槽由应用壳决定（config-and-secrets §4）
+/** 默认的静默告警接收端。 */
 const DISCARD: ModuleWarn = () => undefined
 
 const registry = new Map<string, ModuleManifest>()
 let warn: ModuleWarn = DISCARD
 
 /**
- * 装上注册期告警的接收端；不装即静默。
- * @param sink 收告警文本的函数
+ * 设置注册期告警的接收端；未设置时保持静默。
+ * @param sink 接收告警文本的回调函数
  */
 export function setModuleWarn(sink: ModuleWarn): void {
   warn = sink
 }
 
 /**
- * 注册一个模块清单。**公开 API**：内置模块、应用壳、第三方清单走的是同一条路。
- * 同 type 重复注册按后来者生效（HMR 与热替换友好），只经告警槽提一句；
- * 同一个清单对象重复注册静默跳过。
- * @param manifest 任意来源的模块清单
+ * 注册模块清单；同一清单对象重复注册时静默跳过，不同清单覆盖同一类型时发出告警并以后者为准。
+ * @param manifest 待注册的模块清单
  */
 export function registerModule(manifest: ModuleManifest): void {
   const type = typeof manifest.type === 'string' ? manifest.type.trim() : ''
@@ -42,27 +37,26 @@ export function registerModule(manifest: ModuleManifest): void {
 }
 
 /**
- * 按类型取清单；没注册过返回 undefined。
- * @param type 模块类型 id
+ * 按类型标识获取模块清单；未注册时返回 undefined。
+ * @param type 模块类型标识
  */
 export function getModule(type: string): ModuleManifest | undefined {
   return registry.get(type)
 }
 
-/** 全部已注册清单，顺序即注册先后。 */
+/** 返回全部已注册模块清单，按注册顺序排列。 */
 export function listModules(): readonly ModuleManifest[] {
   return [...registry.values()]
 }
 
-/** 清空注册表与告警槽，供测试与组件展示隔离。 */
+/** 清空已注册模块并恢复静默告警接收端。 */
 export function __resetModules(): void {
   registry.clear()
   warn = DISCARD
 }
 
 /**
- * 纯身份函数：只给对象字面量提供类型收窄，**零副作用**——注册永远是显式的一步，
- * 免得「import 了某个文件」变成一种隐式注册。
+ * 原样返回模块清单字面量，不产生注册副作用。
  * @param manifest 模块清单字面量
  */
 export function defineModule(manifest: ModuleManifest): ModuleManifest {

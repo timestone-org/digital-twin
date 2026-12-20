@@ -1,7 +1,8 @@
-/** @fileoverview 全局命令面板（⌘K / Ctrl+K）条目构建、模糊检索与键盘下标循环。 */
+/** @fileoverview 全局命令面板的候选条目构建、关键词过滤与高亮索引循环。 */
 import type { WorkspaceTab } from '@/features/workspace/context'
 import type { NavItem } from './navItems'
 
+/** 命令面板中的单个可跳转条目。 */
 export interface CommandEntry {
   id: string
   kind: 'tab' | 'nav'

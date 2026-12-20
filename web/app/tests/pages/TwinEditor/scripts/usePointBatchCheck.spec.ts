@@ -10,7 +10,8 @@ import {
 vi.mock('@/pages/TwinEditor/scripts/pointBatchValidation', () => ({
   validateReplacementPoints: vi.fn(),
 }))
-const SOURCE = '0192f0aa-0000-7000-8000-000000000001'
+const SOURCE = '0192f0aa-0000-7000-8000-000000000001' // 测试用数据源标识
+/** 验证替换计划变更或弹窗关闭会使在途校验结果失效。 */
 it('慢校验返回不能批准已修改的替换计划', async () => {
   const plan = ref([
     {
@@ -22,6 +23,7 @@ it('慢校验返回不能批准已修改的替换计划', async () => {
     },
   ])
   const open = ref(true)
+  /** 结束当前模拟校验请求。 */
   let finish: (value: PointValidation[]) => void = () => undefined
   vi.mocked(validateReplacementPoints).mockImplementationOnce(
     () =>
@@ -34,6 +36,7 @@ it('慢校验返回不能批准已修改的替换计划', async () => {
   }
   const wrapper = mount(
     defineComponent({
+      /** 初始化测试宿主组件。 */
       setup() {
         holder.check = usePointBatchCheck(
           () => plan.value,

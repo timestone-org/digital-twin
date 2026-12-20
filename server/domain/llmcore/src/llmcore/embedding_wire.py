@@ -1,4 +1,4 @@
-"""按向量空间标识批量嵌入的请求与响应。"""
+"""定义按向量空间标识批量嵌入的协议载荷模型。"""
 
 from typing import Annotated
 
@@ -10,7 +10,7 @@ Vector = Annotated[list[FiniteFloat], Field(min_length=1, max_length=16384)]
 
 
 class _Signed(BaseModel):
-    """仅公开不可逆的空间指纹。"""
+    """带空间签名指纹的载荷基类。"""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     signature: Signature
@@ -27,8 +27,12 @@ class Space(_Signed):
 
 
 class EmbeddingRequest(_Signed):
+    """批量嵌入请求载荷。"""
+
     texts: list[Text] = Field(min_length=1, max_length=32)
 
 
 class EmbeddingResult(_Signed):
+    """批量嵌入响应载荷。"""
+
     vectors: list[Vector] = Field(min_length=1, max_length=32)

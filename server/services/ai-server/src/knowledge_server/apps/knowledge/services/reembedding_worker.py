@@ -1,4 +1,4 @@
-"""后台整库重嵌：每次认领一批，成功后短事务切换活动索引。"""
+"""提供后台整库重嵌任务执行与活动索引切换能力。"""
 
 import asyncio
 import math
@@ -21,15 +21,15 @@ from lib.utils.timeutils import utcnow
 from llmcore.embedding_snapshot import EmbeddingBatch
 
 _logger = get_logger("knowledge.reembedding")
-BATCH_TIMEOUT_S = 60.0
-LEASE_SECONDS = 90
-BATCH_TIMEOUT_HEADROOM_S = 30.0
-LEASE_HEADROOM_SECONDS = 30
-POLL_SECONDS = 1.0
+BATCH_TIMEOUT_S = 60.0  # 单批处理默认超时秒数
+LEASE_SECONDS = 90  # 任务默认租约秒数
+BATCH_TIMEOUT_HEADROOM_S = 30.0  # 整批超时预留秒数
+LEASE_HEADROOM_SECONDS = 30  # 租约时长预留秒数
+POLL_SECONDS = 1.0  # 空闲等待间隔秒数
 
 
 def reembedding_timeouts(embedding_timeout_s: float) -> tuple[float, int]:
-    """根据单批嵌入超时推导整批时限与租约时长，避免超时倒置。
+    """根据单批嵌入超时计算整批时限与租约时长。
 
     Args: embedding_timeout_s。
     """
@@ -43,15 +43,18 @@ def reembedding_timeouts(embedding_timeout_s: float) -> tuple[float, int]:
     return batch_timeout_s, lease_seconds
 
 
-SOURCE_RECOVERIES_PER_TICK = 8
-MOVED = "库内容在重嵌期间发生了变化，请重新预览"
-CONTENDED = "原文行正在被占用或已改变，本次未切换，请重新预览"
-SWITCHED = "目标嵌入空间已改变，请重新预览"
+SOURCE_RECOVERIES_PER_TICK = 8  # 单轮来源恢复上限
+MOVED = "库内容在重嵌期间发生了变化，请重新预览"  # 库内容变化提示
+CONTENDED = "原文行正在被占用或已改变，本次未切换，请重新预览"  # 内容冲突提示
+SWITCHED = "目标嵌入空间已改变，请重新预览"  # 嵌入空间变更提示
+# 向量生成失败提示
 FAILED_BATCH = "目标模型未能返回本批全部向量，已保留当前索引"
 
 
 @dataclass(frozen=True)
 class Work:
+    """封装单批重嵌任务的执行上下文。"""
+
     job: uuid.UUID
     base: uuid.UUID
     token: uuid.UUID
@@ -66,6 +69,7 @@ def _finish(
     error: str | None,
     prior: tuple[str | None, uuid.UUID | None] = (None, None),
 ) -> None:
+    """记录重嵌任务终态与审计信息。Args: session, job, error, prior。"""
     job.status = "failed" if error else "succeeded"
     job.error_message = error
     job.finished_at = utcnow()
@@ -86,6 +90,8 @@ def _finish(
 
 @dataclass(frozen=True)
 class ReembeddingSteps:
+    """提供单批重嵌任务的处理与清理步骤。"""
+
     sessions: Sessions
     embedder: SnapshotEmbedder
     refresh: Callable[[], Awaitable[object]]
@@ -94,7 +100,7 @@ class ReembeddingSteps:
     lease_seconds: int = LEASE_SECONDS
 
     async def run_one(self) -> bool:
-        """认领并执行一批；空闲时回收有限量的未发布向量。"""
+        """认领并执行单批重嵌任务。"""
         async with self.sessions() as session:
             row = await jobs.claim(session, self.lease_seconds)
             if row is None:
@@ -123,11 +129,12 @@ class ReembeddingSteps:
         return True
 
     async def cleanup(self) -> None:
-        """分批清理所属业务已结束的暂存。"""
+        """分批清理已结束业务对应的暂存数据。"""
         async with self.sessions() as session:
             await jobs.sweep(session, self.batch_size)
 
     async def _process(self, work: Work) -> None:
+        """校验模型目录并完成单批数据的向量生成与写入。Args: work。"""
         try:
             await self.refresh()
         except Exception:
@@ -153,6 +160,7 @@ class ReembeddingSteps:
     async def _owned(
         self, session: AsyncSession, work: Work
     ) -> tuple[KnowledgeBase, ReembeddingJob] | None:
+        """核验任务归属及库与目标空间状态。Args: session, work。"""
         base = await jobs.lock_base(session, work.base)
         job = await jobs.owns(session, work.base, work.job, work.token)
         if base is None or job is None:
@@ -174,6 +182,7 @@ class ReembeddingSteps:
         return base, job
 
     async def _read(self, work: Work) -> list[tuple[uuid.UUID, str]]:
+        """读取待重嵌批次或在完成时发布并切换活动索引。Args: work。"""
         async with self.sessions() as session:
             owned = await self._owned(session, work)
             if owned is None:
@@ -221,6 +230,7 @@ class ReembeddingSteps:
         batch: list[tuple[uuid.UUID, str]],
         answer: EmbeddingBatch,
     ) -> None:
+        """校验并写入当前批次生成的向量结果。Args: work, batch, answer。"""
         async with self.sessions() as session:
             found = await self._owned(session, work)
             if found is None:
@@ -252,6 +262,7 @@ class ReembeddingSteps:
             job.lease_expires_at = None
 
     async def _fail(self, work: Work, reason: str) -> None:
+        """在仍持有任务时将任务标记为失败。Args: work, reason。"""
         async with self.sessions() as session:
             job = await jobs.owns(session, work.base, work.job, work.token)
             if job is not None:
@@ -259,13 +270,14 @@ class ReembeddingSteps:
 
 
 class ReembeddingConsumer:
-    """由知识 worker 运行的持久队列消费循环。"""
+    """提供重嵌任务的持续消费与停机收尾能力。"""
 
     def __init__(
         self,
         steps: ReembeddingSteps,
         recover_sources: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
+        """初始化重嵌任务消费者。Args: steps, recover_sources。"""
         self._steps = steps
         self._source_recovery = recover_sources
         self._next_source_check = 0.0
@@ -275,6 +287,7 @@ class ReembeddingConsumer:
         self._cleanup_at = 0.0
 
     async def run(self) -> None:
+        """持续执行重嵌任务消费与来源恢复。"""
         while not self._stop.is_set():
             self._idle.clear()
             try:
@@ -298,6 +311,7 @@ class ReembeddingConsumer:
                     await asyncio.wait_for(self._stop.wait(), POLL_SECONDS)
 
     async def _recover_source_version(self) -> None:
+        """按周期接续处理待恢复的来源版本。"""
         now = asyncio.get_running_loop().time()
         if self._source_recovery is None or now < self._next_source_check:
             return
@@ -317,9 +331,11 @@ class ReembeddingConsumer:
             reset_log_context(token)
 
     def stop(self) -> None:
+        """请求停止重嵌任务消费。"""
         self._stop.set()
 
     async def drain(self, timeout_s: float) -> None:
+        """在指定时限内等待当前处理批次结束。Args: timeout_s。"""
         if not self._idle.is_set():
             with suppress(TimeoutError):
                 await asyncio.wait_for(self._idle.wait(), timeout_s)

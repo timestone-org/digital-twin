@@ -1,4 +1,4 @@
-"""工具的形状、来源协议，与把几路装成一个注册表。"""
+"""导出工具规格、来源协议与注册表公共接口。"""
 
 from llmcore.tools.ports import (
     BudgetedToolRunner,

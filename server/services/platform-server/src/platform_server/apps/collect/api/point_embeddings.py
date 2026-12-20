@@ -35,12 +35,12 @@ ViewDep = Annotated[CallerContext, Depends(require(LLM_VIEW))]
 
 
 def point_sessions(container: Container) -> PointSessions:
-    """取点位嵌入状态查询与更新用的短事务工厂。Args: container。"""
+    """获取点位嵌入状态读写的会话工厂。Args: container。"""
     return container.database
 
 
 def point_ai(container: Container) -> AiClient | None:
-    """取当前容器装配的 AI 客户端。Args: container。"""
+    """获取容器装配的 AI 客户端。Args: container。"""
     return container.ai
 
 
@@ -49,7 +49,7 @@ async def _rebuild_gate(
     caller: Annotated[CallerContext, Depends(require(LLM_MANAGE))],
     idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
 ) -> WriteGate:
-    """触发向量重建要求 llm:manage 并支持幂等键。
+    """构建支持幂等校验的向量重建写入门控。
 
     Args: container, caller, idempotency_key。
     """
@@ -73,7 +73,7 @@ async def read_status(
     container: ContainerDep,
     _viewer: ViewDep,
 ) -> ApiResponse[PointEmbeddingStatusOut]:
-    """返回当前配置的嵌入模型、已确认的活动模型与点位向量进度。
+    """返回点位嵌入模型配置与向量构建进度。
 
     Args: container, _viewer。
     """
@@ -85,6 +85,7 @@ async def read_status(
 
 
 async def _wake_worker(container: Container, mode: str) -> None:
+    """发布向量重建唤醒事件。Args: container, mode。"""
     await container.pubsub.publish(
         state_service.WAKE_CHANNEL,
         {
@@ -106,7 +107,7 @@ async def rebuild_embeddings(
     gate: RebuildGateDep,
     body: Annotated[PointEmbeddingRebuildIn | None, Body()] = None,
 ) -> ApiResponse[PointEmbeddingStatusOut]:
-    """确认当前嵌入模型并启动点位向量全量重建或重试失败项。
+    """确认当前嵌入模型并启动点位向量重建或重试。
 
     Args: container, gate, body。
     """

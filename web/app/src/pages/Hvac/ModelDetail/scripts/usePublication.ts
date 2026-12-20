@@ -1,8 +1,5 @@
-/**
- * @fileoverview 点位绑定页签的组装：状态 + 派生量 + 动作 + 几个选择动作。
- *
- * 状态在 `publicationState.ts`，动作在 `publicationActions.ts`。
- */
+/** @fileoverview 点位绑定页签控制器，汇总状态、派生指标与交互操作。 */
+
 import { onScopeDispose } from 'vue'
 import type { AcModel } from '@dt/contracts'
 
@@ -10,12 +7,13 @@ import { emptyDraft } from '@/features/hvac/publication'
 import { createPublicationActions } from './publicationActions'
 import { createPublicationState, derive } from './publicationState'
 
+/** 可绑定的模型级发布节点字段名。 */
 type ModelNode = 'recommendationNodeId' | 'shutdownLossNodeId'
 
 /**
- * 点位绑定页签的全部状态与动作。
- * @param modelId 当前模型 id
- * @param model 当前模型；服务组合从它来
+ * 组合点位绑定页签的全部状态与操作方法。
+ * @param modelId 当前模型标识访问器
+ * @param model 当前模型访问器
  */
 export function usePublication(
   modelId: () => string,
@@ -30,7 +28,10 @@ export function usePublication(
   )
   onScopeDispose(dispose)
 
-  /** 选实例。⚠ 换实例必须清掉已选的点位：那些 node_id 属于旧实例。 */
+  /**
+   * 切换目标服务实例并重置已选节点草稿。
+   * @param instanceId 目标服务实例标识
+   */
   function selectInstance(instanceId: string): void {
     if (state.draft.value.instanceId === instanceId) return
     state.nodeLabels.value = new Map()
@@ -41,10 +42,20 @@ export function usePublication(
     }
   }
 
+  /**
+   * 更新模型级发布节点标识。
+   * @param key 节点字段名
+   * @param nodeId 节点标识
+   */
   function selectModelNode(key: ModelNode, nodeId: string): void {
     state.draft.value = { ...state.draft.value, [key]: nodeId }
   }
 
+  /**
+   * 更新指定服务组合的发布节点标识。
+   * @param setKey 服务组合键名
+   * @param nodeId 节点标识
+   */
   function selectSetNode(setKey: string, nodeId: string): void {
     state.draft.value = {
       ...state.draft.value,
@@ -52,6 +63,10 @@ export function usePublication(
     }
   }
 
+  /**
+   * 设置是否启用自动发布。
+   * @param isEnabled 是否启用
+   */
   function setEnabled(isEnabled: boolean): void {
     state.draft.value = { ...state.draft.value, isEnabled }
   }
@@ -67,4 +82,5 @@ export function usePublication(
   }
 }
 
+/** 点位绑定页签控制器类型。 */
 export type PublicationController = ReturnType<typeof usePublication>

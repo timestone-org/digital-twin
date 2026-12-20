@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 卡片外观里的一条控件：按字段描述摆开关 / 数字 / 下拉 / 取色 / 三格内边距。
- * ⚠ 回填一律容错到「未设置」——脏值绝不能被画成 NaN 或写回去，那会把渲染改掉。
- */
+/** @fileoverview 卡片外观单项配置控件，支持布尔、数值、枚举、颜色与内边距编辑。 */
 import {
   DtColorInput,
   DtHelpTip,
@@ -22,7 +19,7 @@ import {
 const props = defineProps<{
   field: CardField
   value: unknown
-  /** 整组被别的开关关掉时置灰；原因由父级在组头下说明。 */
+  /** 是否禁用当前配置控件。 */
   disabled?: boolean
 }>()
 
@@ -31,8 +28,8 @@ const emit = defineEmits<{ update: [value: unknown] }>()
 const switchId = useId()
 
 /**
- * 数值回填：容忍后端 JSON 里的 `'10'`，与渲染侧同口径。
- * 0 与负数是合法值（角标偏移的平台现值就是 -1），只有没填 / 填了非数值才落回未设置。
+ * 将输入值解析为有效数值，无效时视为未设置。
+ * @param value 待解析的原始字段值
  */
 function numOf(value: unknown): number | undefined {
   if (typeof value === 'number')
@@ -53,10 +50,6 @@ const help = computed(() => {
   return [props.field.help, hint].filter(Boolean).join(' ') || undefined
 })
 
-/**
- * 枚举 / 取色回填：数字（如字重 400）转成串才对得上选项；
- * 其余（空值、数组、对象这些脏值）一律回填成空串 = 首项「（默认）」。
- */
 const text = computed(() => {
   const value = props.value
   if (typeof value === 'string') return value
@@ -65,7 +58,6 @@ const text = computed(() => {
     : ''
 })
 
-/** 开关回填：默认开的那两项要把「未设置」画成开，否则面板与渲染相反。 */
 const on = computed(() =>
   props.field.defaultOn === true ? props.value !== false : props.value === true,
 )
@@ -78,10 +70,9 @@ const pad = computed<(number | undefined)[]>(() => {
 })
 
 /**
- * 三格改一格：渲染侧只认「三项全为合法数值」的数组（缺一项整条放弃），
- * 故用平台现值补齐空格再整条写入；三格全空 = 回到未设置 → 交出 undefined 即删键。
- * @param index 改的是第几格
- * @param next 这一格的新值
+ * 更新指定位置的内边距并提交完整内边距值；全空时清除该配置。
+ * @param index 内边距项索引
+ * @param next 对应位置的新数值
  */
 function onPad(index: number, next: number | undefined): void {
   const cells = [...pad.value]

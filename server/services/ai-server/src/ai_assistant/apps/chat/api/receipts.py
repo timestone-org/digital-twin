@@ -1,4 +1,4 @@
-"""记录客户端实际执行回执：停止回合也能保存，无模型与工具副作用。"""
+"""提供客户端工具执行回执的记录接口。"""
 
 import uuid
 from typing import Annotated
@@ -33,7 +33,10 @@ async def save_receipts(
     session: SessionDep,
     caller: UseDep,
 ) -> ApiResponse[ReceiptsOut]:
-    """只结算调用者已有调用。Args: session_id, payload, session, caller。"""
+    """记录指定会话下已存在调用的客户端执行回执。
+
+    Args: session_id, payload, session, caller。
+    """
     await require_session(session, chat_session_id=session_id, caller=caller)
     accepted = await client_receipts.record(
         session,

@@ -1,11 +1,5 @@
 /**
- * @fileoverview 契约：项目设置弹窗按项目预填三档表单，`save` 抛出的品牌 blob
- * 剔掉留空项（留空 = 继承平台默认，不是设成空），三个权限位各自只控自己那块，
- * 主题的增删改原样转给父页面。
- *
- * ⚠ 打了 `Teleport` 桩之后，弹窗里的子组件在**父组件每次重渲染**时都会被重建，
- * 子组件自己的编辑态因此会丢——这是桩的行为，真 Teleport 下不会。所以下面的
- * 用例不跨父组件更新去攒子组件状态。
+ * @fileoverview 项目设置弹窗的表单预填、保存载荷、权限显隐与自定义主题事件转发契约测试。
  */
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -15,6 +9,7 @@ import type { ProjectSummary } from '@/api/dashboardWire'
 import CustomThemeManager from '@/pages/Home/components/CustomThemeManager.vue'
 import ProjectSettingsDialog from '@/pages/Home/components/ProjectSettingsDialog.vue'
 
+// 测试用项目摘要数据
 const PROJECT: ProjectSummary = {
   id: 'p1',
   name: 'A 园区',
@@ -26,6 +21,7 @@ const PROJECT: ProjectSummary = {
   updatedAt: '2026-08-01T00:00:00Z',
 }
 
+// 测试用自定义主题列表
 const THEMES: ProjectThemePayload[] = [
   {
     id: 'c1',
@@ -35,6 +31,10 @@ const THEMES: ProjectThemePayload[] = [
   },
 ]
 
+/**
+ * 挂载项目设置弹窗组件。
+ * @param overrides 需要覆盖的弹窗属性
+ */
 function mountDialog(overrides: Record<string, unknown> = {}) {
   return mount(ProjectSettingsDialog, {
     props: {
@@ -52,6 +52,11 @@ function mountDialog(overrides: Record<string, unknown> = {}) {
   })
 }
 
+/**
+ * 点击文本包含指定关键字的按钮。
+ * @param wrapper 组件挂载包装器
+ * @param label 按钮文本关键字
+ */
 async function clickText(
   wrapper: ReturnType<typeof mountDialog>,
   label: string,
@@ -63,7 +68,9 @@ async function clickText(
   await hit?.trigger('click')
 }
 
+/** 验证打开弹窗时的项目字段预填。 */
 describe('预填', () => {
+  /** 验证打开时按项目数据预填名称、描述与品牌信息。 */
   it('打开时按项目填名称、描述与品牌', async () => {
     const wrapper = mountDialog()
 
@@ -76,7 +83,9 @@ describe('预填', () => {
   })
 })
 
+/** 验证项目设置保存载荷与名称校验。 */
 describe('保存', () => {
+  /** 验证保存时排除留空的品牌字段。 */
   it('品牌里留空的项不写进 blob，避免把平台默认盖成空', async () => {
     const wrapper = mountDialog()
     await wrapper.setProps({ open: true })
@@ -91,6 +100,7 @@ describe('保存', () => {
     })
   })
 
+  /** 验证使用内置默认主题时主题配置为空对象。 */
   it('项目默认主题选回内置默认时 themeJson 是空对象', async () => {
     const wrapper = mountDialog()
     await wrapper.setProps({
@@ -103,6 +113,7 @@ describe('保存', () => {
     expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ themeJson: {} })
   })
 
+  /** 验证项目名称为空时禁止触发保存事件。 */
   it('名字清空后点不出 save', async () => {
     const wrapper = mountDialog()
     await wrapper.setProps({ open: true })
@@ -114,7 +125,9 @@ describe('保存', () => {
   })
 })
 
+/** 验证编辑、删除与主题管理权限位对界面的控制。 */
 describe('三个权限位', () => {
+  /** 验证无更新权限时隐藏保存按钮。 */
   it('没有改项目的码时不给保存键', async () => {
     const wrapper = mountDialog({ canUpdate: false })
     await wrapper.setProps({ open: true })
@@ -122,6 +135,7 @@ describe('三个权限位', () => {
     expect(wrapper.text()).not.toContain('保存设置')
   })
 
+  /** 验证无删除权限时隐藏危险操作区。 */
   it('没有删项目的码时整块危险区都不渲染', async () => {
     const wrapper = mountDialog({ canDelete: false })
     await wrapper.setProps({ open: true })
@@ -129,6 +143,7 @@ describe('三个权限位', () => {
     expect(wrapper.text()).not.toContain('删除项目')
   })
 
+  /** 验证具备删除权限时点击删除触发请求删除事件。 */
   it('有删项目的码时点删除抛 request-delete', async () => {
     const wrapper = mountDialog()
     await wrapper.setProps({ open: true })
@@ -138,6 +153,7 @@ describe('三个权限位', () => {
     expect(wrapper.emitted('request-delete')).toHaveLength(1)
   })
 
+  /** 验证无主题管理权限时隐藏自定义主题管理入口。 */
   it('没有管主题的码时不渲染自定义主题管理', async () => {
     const wrapper = mountDialog({ canManageTheme: false })
     await wrapper.setProps({ open: true })
@@ -147,7 +163,9 @@ describe('三个权限位', () => {
   })
 })
 
+/** 验证自定义主题展示与子组件事件转发。 */
 describe('自定义主题', () => {
+  /** 验证展示已有主题并转发删除事件。 */
   it('列出已有主题，并把删除原样转给父页面', async () => {
     const wrapper = mountDialog()
     await wrapper.setProps({ open: true })
@@ -161,12 +179,13 @@ describe('自定义主题', () => {
     })
   })
 
-  // 主题管理器自身的编辑态由 CustomThemeManager.spec.ts 守；这里只钉转发这一层
+  /** 验证将创建主题事件及回执原样转发给父级。 */
   it('把管理器的 create 连同回执原样转成 create-theme', async () => {
     const wrapper = mountDialog()
     await wrapper.setProps({ open: true })
     const input = { name: '新配色', mode: 'dark', tokens: {} }
 
+    /** 空操作完成回执。 */
     const done = (): void => undefined
 
     wrapper.getComponent(CustomThemeManager).vm.$emit('create', input, done)
@@ -174,11 +193,13 @@ describe('自定义主题', () => {
     expect(wrapper.emitted('create-theme')).toEqual([[input, done]])
   })
 
+  /** 验证将更新主题事件及标识和回执原样转发给父级。 */
   it('把管理器的 update 连着主题 id 一起转成 update-theme', async () => {
     const wrapper = mountDialog()
     await wrapper.setProps({ open: true })
     const patch = { name: '改过的' }
 
+    /** 空操作完成回执。 */
     const done = (): void => undefined
 
     wrapper

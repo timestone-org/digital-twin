@@ -45,7 +45,7 @@ const canMixSources = computed(
   () => !isTable.value && props.form.xAxis !== 'category',
 )
 
-// 目录晚于弹窗到达时也要补拉列清单，故把来源数量一起盯住。
+// 监听来源列表及已选来源变化并请求对应列定义
 watch(
   () => [
     props.sources.length,
@@ -62,6 +62,7 @@ watch(
   { immediate: true },
 )
 
+/** 切换主数据来源并重置字段与序列。 @param source 新来源标识 */
 function changeSource(source: string): void {
   const first = props
     .columnsOf(source)
@@ -74,10 +75,12 @@ function changeSource(source: string): void {
   })
 }
 
+/** 构造一条图表数据序列项。 @param table 来源标识 @param key 字段编码 @param offset 报告期偏移 */
 function row(table: string, key: string, offset = 0): SeriesRow {
   return { id: props.makeId(), table, key, name: '', offset }
 }
 
+/** 切换表格列的勾选状态。 @param key 字段编码 @param checked 是否显示 */
 function toggleKey(key: string, checked: boolean): void {
   emit('patch', {
     keys: checked
@@ -86,10 +89,12 @@ function toggleKey(key: string, checked: boolean): void {
   })
 }
 
+/** 调整已选表格列的显示顺序。 @param index 当前列索引 @param delta 移动方向 */
 function reorderKey(index: number, delta: -1 | 1): void {
   emit('patch', { keys: moveKey(props.form.keys, index, delta) })
 }
 
+/** 更新指定序列项的配置。 @param id 序列项标识 @param patch 局部更新字段 */
 function updateRow(id: string, patch: Partial<SeriesRow>): void {
   emit('patch', {
     series: props.form.series.map((item) =>
@@ -98,6 +103,7 @@ function updateRow(id: string, patch: Partial<SeriesRow>): void {
   })
 }
 
+/** 切换序列项的数据来源并重置其字段。 @param item 目标序列项 @param nextTable 新来源标识 */
 function changeRowSource(item: SeriesRow, nextTable: string): void {
   const first = props
     .columnsOf(nextTable)
@@ -109,6 +115,7 @@ function changeRowSource(item: SeriesRow, nextTable: string): void {
   })
 }
 
+/** 追加一条图表数据序列项。 */
 function addRow(): void {
   const used = new Set(
     props.form.series
@@ -123,6 +130,7 @@ function addRow(): void {
   })
 }
 
+/** 获取指定序列项可选的数值字段。 @param item 目标序列项 */
 function rowOptions(item: SeriesRow) {
   return props
     .columnsOf(item.table)
@@ -130,6 +138,7 @@ function rowOptions(item: SeriesRow) {
     .map((column) => ({ value: column.key, label: column.name }))
 }
 
+/** 切换图表横轴类型。 @param value 横轴类型取值 */
 function changeAxis(value: string): void {
   const axis = X_AXES.find((option) => option.value === value)?.value
   if (!axis) return
@@ -140,6 +149,7 @@ function changeAxis(value: string): void {
   emit('patch', { xAxis: axis, series: nextSeries })
 }
 
+/** 获取指定序列项可选的报告期偏移选项。 @param item 目标序列项 */
 function periodOptions(item: SeriesRow) {
   const value = String(item.offset)
   return PERIOD_OFFSETS.some((option) => option.value === value)
@@ -153,6 +163,7 @@ watch(numberOptions, (options) => {
   emit('patch', { series: [row(props.form.source, first.value)] })
 })
 
+/** 移除指定标识的序列项。 @param id 序列项标识 */
 function removeRow(id: string): void {
   emit('patch', { series: props.form.series.filter((item) => item.id !== id) })
 }

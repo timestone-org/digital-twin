@@ -1,7 +1,4 @@
-"""MCP 写操作逐次确认：短事务领取、事务外派发、持久化真实回执。
-
-确认依赖当前属主和强制续签后的业务权限；不重试已经领取的调用。
-"""
+"""提供 MCP 写操作的确认票据签发、校验、取消与单次派发服务。"""
 
 import asyncio
 import secrets
@@ -50,15 +47,14 @@ from lib.auth.edge_headers import decode_caller
 from lib.errors import Conflict, NotFound, PermissionDenied, Unauthenticated
 from lib.utils.timeutils import utcnow
 
-TICKET_TTL_S = 120
-MCP_NAME_SEGMENTS = 3
-# 验证与派发共享预算，为边缘/客户端超时前保存实际回执留出余量。
-MCP_WRITE_DEADLINE_S = 20.0
+TICKET_TTL_S = 120  # 确认票据有效期（秒）
+MCP_NAME_SEGMENTS = 3  # MCP 工具名分段数
+MCP_WRITE_DEADLINE_S = 20.0  # 写操作验证与派发总超时（秒）
 
 
 @dataclass(frozen=True)
 class McpWriteDeps:
-    """外部依赖集中注入；测试仅替换进程外边界。"""
+    """封装 MCP 写操作服务所需的外部依赖。"""
 
     sessions: Sessions
     settings: Settings
@@ -69,7 +65,7 @@ class McpWriteDeps:
 
 @dataclass(frozen=True)
 class VerifiedWrite:
-    """已用当前权限、目标与目录验证的执行依据。"""
+    """封装已通过校验的写操作策略、工具与绑定摘要。"""
 
     policy: McpWritePolicy
     tool: McpToolInfo
@@ -77,11 +73,13 @@ class VerifiedWrite:
 
 
 def _grant(step_input: dict[str, Any]) -> dict[str, Any]:
+    """从步骤输入中提取确认票据记录。Args: step_input。"""
     value: object = step_input.get("_mcp_write_grant")
     return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
 
 
 def _call_binding(pending: PendingWrite) -> str:
+    """计算待确认调用自身的绑定摘要。Args: pending。"""
     return digest(
         canonical(
             {
@@ -97,9 +95,10 @@ def _call_binding(pending: PendingWrite) -> str:
 async def invalidate_pending(
     session: AsyncSession, session_id: uuid.UUID
 ) -> None:
-    """新用户回合取消尚未领取的 MCP；已执行的状态保留。
+    """取消会话中尚未领取的 MCP 写操作步骤。
 
-    Args: session, session_id。"""
+    Args: session, session_id。
+    """
     await session_crud.lock_session(session, session_id)
     for step, _seq in await crud.steps_of(session, session_id):
         if step.name.startswith("mcp.") and step.state == "awaiting_client":
@@ -112,7 +111,7 @@ async def invalidate_pending(
 
 
 class McpWriteService:
-    """没有进程内票据状态；所有竞争者在数据库中原子领取。"""
+    """管理 MCP 写操作的确认准备、决定处理与单次执行。"""
 
     def __init__(
         self,
@@ -122,20 +121,26 @@ class McpWriteService:
         ticket_source: Callable[[], str] = lambda: secrets.token_urlsafe(32),
         deadline_s: float = MCP_WRITE_DEADLINE_S,
     ) -> None:
-        """注入事务、外部服务及时钟。
+        """初始化 MCP 写操作服务及依赖配置。
 
-        Args: deps, clock, ticket_source, deadline_s。"""
+        Args: deps, clock, ticket_source, deadline_s。
+        """
         if not 0 < deadline_s <= MCP_WRITE_DEADLINE_S:
             raise ValueError("MCP 写等待预算必须大于零且不超过 20 秒")
         self._deps, self._clock, self._tickets = deps, clock, ticket_source
         self._deadline_s = deadline_s
 
     def _deadline_at_s(self) -> float:
+        """计算本次写操作的截止时间。"""
         return asyncio.get_running_loop().time() + self._deadline_s
 
     async def _verify_before(
         self, pending: PendingWrite, deadline_at_s: float
     ) -> VerifiedWrite:
+        """在截止时间前完成写操作执行前校验。
+
+        Args: pending, deadline_at_s。
+        """
         if asyncio.get_running_loop().time() >= deadline_at_s:
             raise McpWriteDeadlineExpired("MCP 写验证超时，未派发操作")
         try:
@@ -149,6 +154,10 @@ class McpWriteService:
     async def _capture(
         self, session_id: uuid.UUID, call_id: str, caller: CallerContext
     ) -> PendingWrite:
+        """读取并校验指定会话的待确认 MCP 调用快照。
+
+        Args: session_id, call_id, caller。
+        """
         async with self._deps.sessions() as session:
             owner = await crud.lock_owner(session, session_id, caller.user_id)
             if owner.is_archived:
@@ -159,6 +168,7 @@ class McpWriteService:
             return snapshot(step, session_id, caller.user_id)
 
     async def _verify(self, pending: PendingWrite) -> VerifiedWrite:
+        """校验待确认写操作的策略、工具可用性与目标权限。Args: pending。"""
         policy = policy_of(self._deps.settings, pending.call.name)
         if policy is None:
             raise PermissionDenied("该 MCP 写操作没有明确授权政策")
@@ -171,7 +181,6 @@ class McpWriteService:
         if tool is None:
             raise Conflict("该 MCP 工具已不可用")
         await self._check_target(headers, pending, policy)
-        # 目录/资源查询期间可能撤权；最后一次续签紧挨短事务领取。
         await self._fresh_headers(pending, policy)
         return VerifiedWrite(policy, tool, binding(pending, policy, tool))
 
@@ -181,10 +190,7 @@ class McpWriteService:
         pending: PendingWrite,
         policy: McpWritePolicy,
     ) -> None:
-        """用调用者身份读一次写目标。
-
-        ⚠ 目标不存在或无权访问要按 404/403 答：一律报成「依赖不可用」的话，
-        界面与模型都会当成一时故障去重试，运维还会看到假的 platform 告警。
+        """校验调用者对写操作目标资源的访问权限。
 
         Args: headers, pending, policy。
         """
@@ -202,6 +208,7 @@ class McpWriteService:
     async def _fresh_headers(
         self, pending: PendingWrite, policy: McpWritePolicy
     ) -> dict[str, str]:
+        """续签调用者身份并校验写操作业务权限。Args: pending, policy。"""
         headers = await self._deps.auth.reissue_headers(str(pending.owner_id))
         decoded = decode_caller(
             httpx.Headers(headers),
@@ -224,9 +231,10 @@ class McpWriteService:
     async def prepare(
         self, session_id: uuid.UUID, call_id: str, caller: CallerContext
     ) -> McpWritePrepareOut:
-        """展示已存调用并签发单次票据。
+        """校验待执行写操作并签发单次确认票据。
 
-        Args: session_id, call_id, caller。"""
+        Args: session_id, call_id, caller。
+        """
         deadline_at_s = self._deadline_at_s()
         pending = await self._capture(session_id, call_id, caller)
         verified = await self._verify_before(pending, deadline_at_s)
@@ -260,13 +268,17 @@ class McpWriteService:
         )
 
     def _unchanged(self, step: ChatStep, pending: PendingWrite) -> None:
-        # 这里只接受 ORM 步骤；用 snapshot 锁定入参不受 JSONB 原地修改影响。
+        """确认当前步骤与待执行快照一致。Args: step, pending。"""
         if snapshot(step, pending.session_id, pending.owner_id) != pending:
             raise Conflict("待执行调用已改变，请重新查看操作")
 
     async def _ticket_valid(
         self, pending: PendingWrite, ticket: str, expected: str | None = None
     ) -> None:
+        """校验当前步骤的确认票据及调用绑定是否有效。
+
+        Args: pending, ticket, expected。
+        """
         async with self._deps.sessions() as session:
             await crud.lock_owner(session, pending.session_id, pending.owner_id)
             step = await crud.active_call(
@@ -286,9 +298,10 @@ class McpWriteService:
         caller: CallerContext,
         decision: McpWriteDecisionIn,
     ) -> ClientToolResult:
-        """确认后只派发一次，取消不调用认证或外部工具。
+        """根据用户确认或取消决定处理 MCP 写操作。
 
-        Args: session_id, call_id, caller, decision。"""
+        Args: session_id, call_id, caller, decision。
+        """
         deadline_at_s = self._deadline_at_s()
         pending = await self._capture(session_id, call_id, caller)
         await self._ticket_valid(pending, decision.ticket)
@@ -312,6 +325,7 @@ class McpWriteService:
     async def _reject_verification(
         self, pending: PendingWrite, ticket: str
     ) -> None:
+        """记录验证失败且未派发的写操作回执。Args: pending, ticket。"""
         async with self._deps.sessions() as session:
             await crud.lock_owner(session, pending.session_id, pending.owner_id)
             try:
@@ -336,6 +350,7 @@ class McpWriteService:
             await self._record(session, pending, result)
 
     async def _drain(self, execution: asyncio.Task[ClientToolResult]) -> None:
+        """等待已派发任务完成并返回其结果。Args: execution。"""
         while not execution.done():
             try:
                 await asyncio.shield(execution)
@@ -349,6 +364,10 @@ class McpWriteService:
         verified: VerifiedWrite,
         deadline_at_s: float,
     ) -> ClientToolResult:
+        """派发已验证的写操作并持久化执行回执。
+
+        Args: pending, verified, deadline_at_s。
+        """
         result = await self._execute(pending, verified, deadline_at_s)
         await self._finish(pending, result)
         return result
@@ -356,6 +375,10 @@ class McpWriteService:
     async def _claim(
         self, pending: PendingWrite, ticket: str, verified: VerifiedWrite
     ) -> None:
+        """将待确认写操作标记为已领取执行状态。
+
+        Args: pending, ticket, verified。
+        """
         async with self._deps.sessions() as session:
             owner = await crud.lock_owner(
                 session, pending.session_id, pending.owner_id
@@ -377,6 +400,7 @@ class McpWriteService:
     async def _cancel(
         self, pending: PendingWrite, ticket: str
     ) -> ClientToolResult:
+        """取消待确认的写操作并记录取消回执。Args: pending, ticket。"""
         result = ClientToolResult(
             pending.call.call_id, output={"is_cancelled": True}
         )
@@ -400,6 +424,10 @@ class McpWriteService:
         verified: VerifiedWrite,
         deadline_at_s: float,
     ) -> ClientToolResult:
+        """在超时控制下调用目标 MCP 写工具。
+
+        Args: pending, verified, deadline_at_s。
+        """
         if asyncio.get_running_loop().time() >= deadline_at_s:
             return ClientToolResult(
                 pending.call.call_id,
@@ -432,6 +460,7 @@ class McpWriteService:
     async def _finish(
         self, pending: PendingWrite, result: ClientToolResult
     ) -> None:
+        """持久化已完成写操作的执行回执。Args: pending, result。"""
         async with self._deps.sessions() as session:
             await crud.lock_owner(session, pending.session_id, pending.owner_id)
             await self._record(session, pending, result)
@@ -442,6 +471,10 @@ class McpWriteService:
         pending: PendingWrite,
         result: ClientToolResult,
     ) -> None:
+        """在当前会话事务中写入步骤状态与回执记录。
+
+        Args: session, pending, result。
+        """
         step = await crud.step_by_id(session, pending.step_id)
         client_receipts.settle([(step, result)])
         step.ended_at = self._clock()

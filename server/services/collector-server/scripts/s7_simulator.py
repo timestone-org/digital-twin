@@ -1,12 +1,4 @@
-"""本地西门子 S7 PLC 模拟器：零风险联调采集配置、DB 块实时值与历史归档。
-
-默认监听 `127.0.0.1:1102`，内存预置 DB1（200 Smart V 区）、DB10（产线块）、
-DB20（能耗块）与 M/I/Q 存储区，并按秒更新工艺曲线，绝不连接任何现场设备。
-
-运行方式：
-    uv run --project server --package collector-server \\
-        python server/services/collector-server/scripts/s7_simulator.py
-"""
+"""提供本地西门子 S7 PLC 模拟器，用于联调采集配置、实时读取与历史归档。"""
 
 from __future__ import annotations
 
@@ -21,11 +13,11 @@ from dataclasses import dataclass
 from snap7 import Server
 from snap7.type import SrvArea
 
-DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 1102
-UPDATE_INTERVAL_S = 1.0
-ALARM_CYCLE_COUNT = 30
-ALARM_TRIGGER_OFFSET = 29
+DEFAULT_HOST = "127.0.0.1"  # 默认监听地址
+DEFAULT_PORT = 1102  # 默认监听端口
+UPDATE_INTERVAL_S = 1.0  # 模拟数据刷新周期
+ALARM_CYCLE_COUNT = 30  # 告警触发周期节拍数
+ALARM_TRIGGER_OFFSET = 29  # 周期内触发告警的节拍偏移
 
 
 @dataclass
@@ -55,21 +47,7 @@ def create_memory() -> SimulatorMemory:
 
 
 def update_memory(memory: SimulatorMemory, *, tick: int) -> None:
-    """按周期写入平滑变化的模拟工艺数据。
-
-    DB10 布局（非优化块）：
-    - 0  (float32): 炉膛温度 (℃), 约 180 ± 5
-    - 4  (float32): 出口压力 (MPa), 约 0.65 ± 0.05
-    - 8  (int16):   电机转速 (rpm), 约 1450 ± 30
-    - 10 (uint16):  累计产量 (件), 随 tick 递增
-    - 12 (bool .0): 产线运行标志 (True)
-    - 12 (bool .1): 故障告警位 (每 30 拍短暂置 True)
-    - 14 (string[20]): 当前批次号 (如 BATCH-2026-01)
-    - 36 (int32):   累计运行时长 (秒)
-
-    DB1 / V 区布局（S7-200 Smart）：
-    - 0  (uint16):  变频器频率 * 10
-    - 4  (float32): 冷却水温度 (℃)
+    """按周期更新各模拟存储区的工艺与告警数据。
 
     Args: memory, tick。
     """
@@ -119,6 +97,10 @@ def run_simulator(host: str, port: int) -> int:
     stop_requested = False
 
     def handle_signal(_signum: int, _frame: object) -> None:
+        """接收退出信号并请求停止模拟器循环。
+
+        Args: _signum, _frame。
+        """
         nonlocal stop_requested
         stop_requested = True
 
@@ -142,6 +124,7 @@ def run_simulator(host: str, port: int) -> int:
 
 
 def main() -> int:
+    """解析命令行监听参数并启动模拟 S7 服务器。"""
     parser = argparse.ArgumentParser(description="本地西门子 S7 PLC 模拟器")
     parser.add_argument("--host", default=DEFAULT_HOST)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)

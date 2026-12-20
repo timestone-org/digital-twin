@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtEmpty —— 空态。空列表必须有明确的空态，否则用户分不清
- * 「没有数据」与「还没加载出来」。block 是居中卡片档，inline 是单行行内档。
- */
+/** @fileoverview 空状态提示组件，支持块级与行内两种展示形态。 */
 import { computed } from 'vue'
 import DtIcon from '../DtIcon/DtIcon.vue'
 
@@ -11,7 +8,7 @@ const props = withDefaults(
     icon?: string | undefined
     title?: string | undefined
     hint?: string | undefined
-    /** inline：单行行内空态，无大内边距；icon 仅显式传入时渲染（12px）。 */
+    /** 展示形态，支持块级与行内。 */
     size?: 'block' | 'inline'
   }>(),
   {
@@ -21,7 +18,7 @@ const props = withDefaults(
 )
 
 const isInline = computed(() => props.size === 'inline')
-/** block 档缺省给警示图标；inline 档不传就不渲染图标。 */
+/** 块级形态默认显示警示图标，行内形态仅在显式指定时显示图标。 */
 const iconName = computed(
   () => props.icon ?? (isInline.value ? undefined : 'alert-circle'),
 )
@@ -46,7 +43,6 @@ const iconPx = computed(() => (isInline.value ? 12 : 26))
 .dt-empty {
   display: flex;
   flex-direction: column;
-  // 被外层拉高（flex-1）时内容居中，而不是贴在顶边下面留一整块空白
   justify-content: center;
   align-items: center;
   gap: 8px;

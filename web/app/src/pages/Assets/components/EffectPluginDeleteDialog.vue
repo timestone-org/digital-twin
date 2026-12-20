@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 删除特效插件弹窗：前置核查引用模型清单并在占用期间禁用确认按钮。
- */
+/** @fileoverview 删除特效插件弹窗：删除前核查模型引用清单，存在占用时禁用确认操作。 */
 import type { EffectPlugin } from '@dt/contracts'
 import { DtButton, DtModal, DtNotice, DtSpinner, useToast } from '@dt/ui'
 import { computed, inject, onUnmounted, ref, watch } from 'vue'
@@ -49,6 +47,10 @@ const confirmDisabled = computed(
     isInUse.value,
 )
 
+/**
+ * 加载引用指定特效插件的模型清单。
+ * @param pluginId 特效插件 ID
+ */
 function loadReferences(pluginId: string): void {
   loadingRefs.value = true
   refsError.value = ''
@@ -84,11 +86,16 @@ watch(
 
 onUnmounted(raced.cancel)
 
+/** 非删除状态下关闭弹窗。 */
 function close(): void {
   if (deleting.value) return
   emit('update:modelValue', false)
 }
 
+/**
+ * 关闭弹窗并跳转到引用该插件的目标模型。
+ * @param assetId 目标模型资产 ID
+ */
 function onViewModel(assetId: string): void {
   emit('update:modelValue', false)
   if (router !== null && route !== null) {
@@ -99,6 +106,7 @@ function onViewModel(assetId: string): void {
   emit('openModel', assetId)
 }
 
+/** 确认并执行特效插件删除操作。 */
 async function confirmDelete(): Promise<void> {
   const target = props.plugin
   if (target === null || confirmDisabled.value) return

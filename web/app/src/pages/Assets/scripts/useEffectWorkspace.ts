@@ -10,6 +10,7 @@ import type { Asset } from '@/api/assets'
 import { useModelEffectWorkspace } from './useModelEffectWorkspace'
 import { useSinglePluginWorkspace } from './useSinglePluginWorkspace'
 
+/** 特效工作台舞台实例对外暴露的操作句柄。 */
 export interface WorkspaceStageHandle {
   applySlotConfig: (
     slotKey: string,
@@ -30,6 +31,7 @@ export interface WorkspaceStageHandle {
   }) => void
 }
 
+/** 统一特效工作台组合式函数的输入选项。 */
 export interface WorkspaceOptions {
   mode: () => 'single' | 'model'
   modelValue: () => boolean
@@ -48,12 +50,19 @@ export interface WorkspaceOptions {
   onReturnToModel: () => void
 }
 
+/**
+ * 创建工作台关闭与返回模型前的未保存确认守卫。
+ * @param isDirty 是否存在未保存更改
+ * @param onClose 关闭工作台回调
+ * @param onReturnToModel 返回模型详情回调
+ */
 function createWorkspaceCloseGuards(
   isDirty: ComputedRef<boolean>,
   onClose: () => void,
   onReturnToModel: () => void,
 ) {
   const confirm = useConfirm()
+  /** 若存在未保存更改则弹窗确认是否放弃。 */
   async function confirmDiscardIfDirty(): Promise<boolean> {
     if (!isDirty.value) return true
     return confirm.ask({
@@ -73,6 +82,14 @@ function createWorkspaceCloseGuards(
   }
 }
 
+/**
+ * 监听工作台开关、模式切换及警告列表以同步内部状态。
+ * @param opts 工作台配置选项
+ * @param single 单插件模式控制器
+ * @param model 模型方案模式控制器
+ * @param warningsDismissed 警告横幅关闭标记
+ * @param rightTab 右侧面板当前页签
+ */
 function attachWorkspaceWatchers(
   opts: WorkspaceOptions,
   single: ReturnType<typeof useSinglePluginWorkspace>,
@@ -113,7 +130,10 @@ function attachWorkspaceWatchers(
   })
 }
 
-/** 协调单插件模式与模型方案模式，提供统一的工作台视图状态与关闭守卫。 */
+/**
+ * 协调单插件模式与模型方案模式，提供统一的工作台视图状态与关闭守卫。
+ * @param opts 工作台配置与回调选项
+ */
 export function useEffectWorkspace(opts: WorkspaceOptions) {
   const rightTab = ref<'config' | 'versions' | 'info'>('config')
   const warningsDismissed = ref(false)
@@ -145,6 +165,10 @@ export function useEffectWorkspace(opts: WorkspaceOptions) {
   )
   attachWorkspaceWatchers(opts, single, model, warningsDismissed, rightTab)
 
+  /**
+   * 更新当前模式的坐标变换并同步到预览舞台。
+   * @param next 新的坐标变换或空值
+   */
   function updateCoordTransform(next: StageCoordTransform | null): void {
     if (opts.mode() === 'single') {
       single.coordTransform.value = next

@@ -1,12 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview 项目自定义主题的增删改。不发请求，增删改都抛给父页面落库——
- * 一组主题整体存在项目行的 JSONB 数组里，读改写必须由持有事务的那一层做。
- *
- * ⚠ 删掉一套主题不联动改屏：引用它的大屏 resolve 时回退到项目默认或内置主题，
- * 所以删除前要说清「这几张屏会换回默认配色」，而不是问「确定删除吗」——
- * 由落库的上层去问。增改随事件带回执，**落库成功才收起表单**，失败保留草稿。
- */
+/** @fileoverview 项目自定义主题的新建、编辑与删除界面。 */
+
 import { computed, ref } from 'vue'
 import { DtButton, DtColorInput, DtInput, DtSelect, DtIconButton } from '@dt/ui'
 import type { DtSelectOption, ProjectThemePayload } from '@dt/contracts'
@@ -38,7 +32,6 @@ const emit = defineEmits<{
   delete: [theme: ProjectThemePayload]
 }>()
 
-/** 正在编辑的主题 id；`null` 表示没在编辑，`''` 表示在新建。 */
 const editingId = ref<string | null>(null)
 const draftName = ref('')
 const draftMode = ref('dark')
@@ -46,6 +39,7 @@ const draftColors = ref<Record<string, string>>({})
 
 const modeOptions = computed<readonly DtSelectOption[]>(() => MODE_OPTIONS)
 
+/** 打开新建主题表单。 */
 function startCreate(): void {
   editingId.value = ''
   draftName.value = ''
@@ -53,6 +47,10 @@ function startCreate(): void {
   draftColors.value = readColors(undefined)
 }
 
+/**
+ * 打开指定主题的编辑表单。
+ * @param theme 待编辑的主题
+ */
 function startEdit(theme: ProjectThemePayload): void {
   editingId.value = theme.id
   draftName.value = theme.name
@@ -60,16 +58,26 @@ function startEdit(theme: ProjectThemePayload): void {
   draftColors.value = readColors(theme.tokens)
 }
 
+/**
+ * 更新草稿中指定颜色项的值。
+ * @param path 颜色项路径
+ * @param value 目标颜色值
+ */
 function onColor(path: string, value: string): void {
   draftColors.value = { ...draftColors.value, [path]: value }
 }
 
+/** 提交新建或编辑后的主题配置。 */
 function submit(): void {
   const name = draftName.value.trim()
   const editing = editingId.value
   if (name === '' || editing === null) return
   const mode = draftMode.value === 'light' ? 'light' : 'dark'
   const tokens = buildTokens(draftColors.value)
+  /**
+   * 处理主题保存结果并在成功时收起表单。
+   * @param ok 是否保存成功
+   */
   const done: ThemeWriteDone = (ok) => {
     if (ok && editingId.value === editing) editingId.value = null
   }

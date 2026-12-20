@@ -1,9 +1,4 @@
-"""训练 / 测试切分，以及各族模型算子共用的打分帧与任务口径。
-
-⚠ `scored_frame` 与 `single_target` 是公开的：线性族在 `regression.py`、树模型族
-在 `trees.py`，两边必须共用同一份打分帧形状与同一条「唯一目标列」判据
-——各写一份的话，评估算子读得懂一族、读不懂另一族。
-"""
+"""提供训练测试切分算子以及模型任务与打分帧公共定义。"""
 
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -66,52 +61,48 @@ from platform_server.apps.modeling.operators.steps import (
     spread_of,
 )
 
-# 两路在图上的叫法。⚠ 它们当的是**系列名**不是列 key：块的标题里已经写着是
-# 哪一列，这一层答的是「训练侧还是测试侧」
-TRAIN_SERIES = "训练集"
-TEST_SERIES = "测试集"
-# 时间带上两段的语义色。random 档下两段完全交错，故都标成打乱
-TONE_TRAIN = "primary"
-TONE_TEST = "secondary"
-TONE_SHUFFLED = "shuffled"
-# 配的比例与实到比例差过这么多就出一条说明
-RATIO_TOLERANCE = 0.005
+TRAIN_SERIES = "训练集"  # 训练集系列名称
+TEST_SERIES = "测试集"  # 测试集系列名称
+TONE_TRAIN = "primary"  # 训练集时间段样式
+TONE_TEST = "secondary"  # 测试集时间段样式
+TONE_SHUFFLED = "shuffled"  # 随机划分时间段样式
+RATIO_TOLERANCE = 0.005  # 测试比例偏差提示阈值
 
-SAME_PROVENANCE_NOTE = (
+SAME_PROVENANCE_NOTE = (  # 同源说明文案
     "两路来自同一次取数，切分不改出处：下面两个端口的出处一字不差"
 )
-RATIO_NOTE = (
+RATIO_NOTE = (  # 实际划分比例说明文案
     "配的是 {configured:.1%}，而向下取整并至少留一行之后，实际切给测试集的是 "
     "{rows} 行、占 {actual:.1%}"
 )
-RANDOM_LEAK_NOTE = (
+RANDOM_LEAK_NOTE = (  # 随机划分泄漏提示文案
     "随机切分把两段在时间上完全混在一起：靠后的行会进训练集，"
     "指标会虚高而上线之后崩"
 )
+# 缺失时间索引提示文案
 NO_INDEX_NOTE = "这份数据没有时间索引，看不出测试段是不是真的在训练段之后"
+# 时间重叠提示文案
 OVERLAP_NOTE = "测试段的起点早于训练段的终点，两段在时间上有重叠"
+# 时序有序提示文案
 ORDERED_NOTE = "测试段整段在训练段之后，最早的一行是 {since}"
-TARGET_LABEL = (
+TARGET_LABEL = (  # 目标分布图说明文案
     "使用相同坐标轴比较训练集与测试集的目标值分布，差异较大时请检查划分方式。"
 )
-NULL_LABEL = (
+NULL_LABEL = (  # 空值率对比图说明文案
     "请关注训练集与测试集空值率差异较大的列，并核实预测时能否获取相应数据。"
 )
 
-TASK_REGRESSION = "regression"
-TASK_CLASSIFICATION = "classification"
-# 打分帧上的列，评估算子按它们取数。⚠ 三个都是**定值 key**，不按目标列取名：
-# `describe_columns` 只拿得到列 key、拿不到列角色，推不出哪一列是目标
-SCORED_TRUE = "y_true"
-SCORED_PRED = "y_pred"
-# 只有二分类的模型多产这一列：每行落在正类上的概率
-SCORED_PROBA = "y_proba"
+TASK_REGRESSION = "regression"  # 回归任务标识
+TASK_CLASSIFICATION = "classification"  # 分类任务标识
+SCORED_TRUE = "y_true"  # 打分帧真实值列名
+SCORED_PRED = "y_pred"  # 打分帧预测值列名
+SCORED_PROBA = "y_proba"  # 打分帧正类概率列名
 
 type SplitMethod = Literal["time_order", "random"]
 
 
 class SplitDatasetConfig(OperatorConfig):
-    """切分的参数。目标列在这里**一次性**指定，下游从列角色读。"""
+    """训练测试切分算子的配置参数。"""
 
     target_column: str = column_field(
         title="目标列", description="请选择实际观测值所在列"
@@ -120,8 +111,6 @@ class SplitDatasetConfig(OperatorConfig):
         default=SPLIT_TIME_ORDER,
         title="切分方式",
         description=(
-            # ⚠ 警告要单独成段：前端按「值=说明；值=说明」拆这句话去做下拉的
-            # 选项文案，跟在 `random=` 后面的话，整句警告就变成了那一项的标签
             "time_order=按时间顺序划分，末段用于测试；"
             "random=随机划分；"
             "时序数据随机划分可能导致训练集包含未来数据"
@@ -145,33 +134,32 @@ class SplitDatasetConfig(OperatorConfig):
 
 @register_operator
 class SplitDataset(OperatorBase):
-    """切出训练集与测试集，并把目标列的角色打上。"""
+    """划分训练集与测试集并标注目标列角色。"""
 
-    CODE = "split_dataset"
-    NAME = "训练测试切分"
+    CODE = "split_dataset"  # 算子编码
+    NAME = "训练测试切分"  # 算子显示名
+    # 算子描述
     DESCRIPTION = "按时序或随机切出训练集与测试集，并指定要预测的目标列"
-    CATEGORY = "model"
-    ICON = "layers"
-    CONFIG_MODEL = SplitDatasetConfig
+    CATEGORY = "model"  # 算子分类
+    ICON = "layers"  # 算子图标
+    CONFIG_MODEL = SplitDatasetConfig  # 参数模型
+    # 输入端口定义
     INPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输入"),)
-    OUTPUTS = (
+    OUTPUTS = (  # 输出端口定义
         PortSpec(name="train", contract=CONTRACT_FRAME, label="训练集"),
         PortSpec(name="test", contract=CONTRACT_FRAME, label="测试集"),
     )
-    # 推理时只有一行，没有切分可言
-    ENABLED_IN_SERVING = False
-    CHANGES_ROW_COUNT = True
-    PROVIDES_SPLIT_PLAN = True
+    ENABLED_IN_SERVING = False  # 推理阶段不执行数据切分
+    CHANGES_ROW_COUNT = True  # 是否改变输出行数
+    PROVIDES_SPLIT_PLAN = True  # 是否向上游提供切分计划
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化切分算子实例。Args: config。"""
         super().__init__(config)
         self._split: _Split | None = None
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """切两份出来，两份都带上列角色。
-
-        Args: inputs。
-        """
+        """执行训练测试切分并标记列角色。Args: inputs。"""
         config = _split_config(self.config)
         frame = with_roles(
             frame_input(inputs, "frame"), target_key=config.target_column
@@ -195,11 +183,7 @@ class SplitDataset(OperatorBase):
         return made
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """切分的四块：比例账、两段时间跨度、目标列分布、每列空值率两侧对比。
-
-        ⚠ 全是节点级（port=""）：这一屏最要紧的问题——测试段在不在训练段之后
-        ——问的是两路的关系，挂在任何一路上都答不了。
-        """
+        """生成切分结果报告块集合。"""
         split = self._split
         if split is None:
             return ()
@@ -214,19 +198,15 @@ class SplitDataset(OperatorBase):
 
 @dataclass(frozen=True)
 class _Split:
-    """切分这一步实际切出了什么，`report()` 照它讲。"""
+    """记录单次数据切分的源数据及结果帧。"""
 
-    #: 切之前那一份
     source: Frame
     train: Frame
     test: Frame
 
 
 def _counts_block(split: _Split, config: SplitDatasetConfig) -> ReportBlock:
-    """行怎么分的：配的比例、实到比例、两路各多少行。
-
-    Args: split, config。
-    """
+    """构建样本划分数量统计报告块。Args: split, config。"""
     whole = split.source.row_count
     test_rows = split.test.row_count
     made = rows_block(
@@ -249,10 +229,7 @@ def _counts_block(split: _Split, config: SplitDatasetConfig) -> ReportBlock:
 
 
 def _counts_notes(split: _Split, config: SplitDatasetConfig) -> tuple[str, ...]:
-    """出处只有一份、实到比例与配的不一样、以及随机切的泄漏。
-
-    Args: split, config。
-    """
+    """生成划分来源与比例偏差说明文案。Args: split, config。"""
     made = [SAME_PROVENANCE_NOTE]
     actual = ratio_of(split.test.row_count, split.source.row_count)
     if actual is not None and abs(actual - config.test_ratio) > RATIO_TOLERANCE:
@@ -271,10 +248,7 @@ def _counts_notes(split: _Split, config: SplitDatasetConfig) -> tuple[str, ...]:
 def _span_blocks(
     split: _Split, config: SplitDatasetConfig, tz_offset_minutes: int
 ) -> tuple[ReportBlock, ...]:
-    """两路的时间跨度画成一条轴上的两段。没有时间索引时一块都不出。
-
-    Args: split, config, tz_offset_minutes。
-    """
+    """构建训练与测试时间跨度报告块。Args: split, config, tz_offset_minutes。"""
     index = split.source.index
     if not index:
         return ()
@@ -299,10 +273,7 @@ def _span_blocks(
 
 
 def _segments(split: _Split, config: SplitDatasetConfig) -> tuple[Item, ...]:
-    """两路各占哪一段。
-
-    Args: split, config。
-    """
+    """生成训练与测试时间段定义。Args: split, config。"""
     is_shuffled = config.method == SPLIT_RANDOM
     sides = (
         (TRAIN_SERIES, split.train, TONE_TRAIN),
@@ -328,10 +299,7 @@ def _segments(split: _Split, config: SplitDatasetConfig) -> tuple[Item, ...]:
 
 
 def _span_notes(split: _Split, config: SplitDatasetConfig) -> tuple[str, ...]:
-    """测试段在不在训练段之后——切分这一屏最要紧的那个问题。
-
-    Args: split, config。
-    """
+    """生成时间顺序与泄漏提示文案。Args: split, config。"""
     if config.method == SPLIT_RANDOM:
         return (RANDOM_LEAK_NOTE,)
     train = _span_of(split.train)
@@ -344,10 +312,7 @@ def _span_notes(split: _Split, config: SplitDatasetConfig) -> tuple[str, ...]:
 
 
 def _span_of(frame: Frame) -> tuple[int, int] | None:
-    """一份帧覆盖的时刻区间；没有索引或一行都没有时给 `None`。
-
-    Args: frame。
-    """
+    """获取数据帧时间索引的起止时间戳。Args: frame。"""
     index = frame.index
     return None if not index else (min(index), max(index))
 
@@ -355,12 +320,7 @@ def _span_of(frame: Frame) -> tuple[int, int] | None:
 def _target_blocks(
     split: _Split, config: SplitDatasetConfig
 ) -> tuple[ReportBlock, ...]:
-    """目标列在两路上的分布。
-
-    ⚠ 两路共用同一条轴（整列的 min/max）：各按各的跨度分桶的话，两张图看着
-    一样高，而它们量的根本不是同一段。
-    Args: split, config。
-    """
+    """构建目标列在训练集与测试集上的分布报告块。Args: split, config。"""
     key = config.target_column
     numbers = [
         value for value in numbers_of(split.source, key) if value is not None
@@ -391,10 +351,7 @@ def _target_blocks(
 
 
 def _null_blocks(split: _Split) -> tuple[ReportBlock, ...]:
-    """每列空值率两侧对比。两侧都没有空值时一块都不出。
-
-    Args: split。
-    """
+    """构建各列空值率对比报告块。Args: split。"""
     items = _null_items(split)
     if not items:
         return ()
@@ -412,11 +369,7 @@ def _null_blocks(split: _Split) -> tuple[ReportBlock, ...]:
 
 
 def _null_items(split: _Split) -> list[Item]:
-    """按两侧空值率之差降序；两侧都没有空值的列不列。
-
-    ⚠ `value` 给测试侧那个：一列在测试段全空才是上线会出事的那一档。
-    Args: split。
-    """
+    """生成按空值率差异排序的列对比条目。Args: split。"""
     made: list[Item] = []
     for column in split.source.columns:
         before = null_ratio_of(split.train, column.key)
@@ -436,10 +389,7 @@ def _null_items(split: _Split) -> list[Item]:
 
 
 def _null_gap_of(item: Item) -> float:
-    """一列在两侧的空值率差多少，排序用。
-
-    Args: item。
-    """
+    """计算单列在两侧空值率的绝对差值。Args: item。"""
     return abs(float(item["after"]) - float(item["before"]))
 
 
@@ -451,7 +401,7 @@ def scored_frame(
     train: Frame,
     task: str,
 ) -> Frame:
-    """把测试集的真实值与预测值拼成一份两列的帧。
+    """构造包含真实值、预测值及评估身份的打分帧。
 
     Args: test, target_key, predictions, train, task。
     """
@@ -479,10 +429,7 @@ def scored_frame(
 def _check_test_rows(
     config: SplitDatasetConfig, *, test_rows: int, row_count: int
 ) -> None:
-    """测试集行数不够就当场报错，并说清是行太少还是比例太小。
-
-    Args: config, test_rows, row_count。
-    """
+    """校验测试集行数满足最低要求。Args: config, test_rows, row_count。"""
     if test_rows >= config.min_test_rows:
         return
     raise OperatorError(
@@ -493,6 +440,7 @@ def _check_test_rows(
 
 
 def single_target(frame: Frame) -> str:
+    """获取数据帧中唯一的目标列名。Args: frame。"""
     keys = frame.keys_by_role(ROLE_TARGET)
     if len(keys) != 1:
         raise OperatorError("上游没有指定唯一的目标列，请先接一个切分算子")
@@ -500,8 +448,10 @@ def single_target(frame: Frame) -> str:
 
 
 def _split_config(config: OperatorConfig) -> SplitDatasetConfig:
-    # pragma 理由 —— 参数由注册表按算子造，型别不会错
-    if not isinstance(config, SplitDatasetConfig):  # pragma: no cover
+    """获取已校验的切分配置。Args: config。"""
+    if not isinstance(
+        config, SplitDatasetConfig
+    ):  # pragma: no cover  # 注册表保证参数类型
         raise OperatorError("切分拿到了不匹配的参数")
     return config
 

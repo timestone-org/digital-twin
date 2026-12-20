@@ -16,6 +16,7 @@ import {
   type TreeNode,
 } from './browseTree'
 
+/** 地址空间浏览与选择操作的共享上下文状态。 */
 export interface Ctx {
   sourceId: () => string
   taken: Ref<Set<string>>
@@ -29,6 +30,7 @@ export interface Ctx {
   requests: Map<string | null, RacedFetch>
 }
 
+/** 节点勾选操作的结果摘要。 */
 export interface ToggleOutcome {
   isWhole: boolean
   changed: number
@@ -38,6 +40,7 @@ export interface ToggleOutcome {
   isSkipped: boolean
 }
 
+// 默认空操作结果
 const NOOP: ToggleOutcome = {
   isWhole: true,
   changed: 0,
@@ -45,8 +48,13 @@ const NOOP: ToggleOutcome = {
   error: null,
   isSkipped: false,
 }
-const SKIPPED: ToggleOutcome = { ...NOOP, isSkipped: true }
+const SKIPPED: ToggleOutcome = { ...NOOP, isSkipped: true } // 跳过勾选时的结果
 
+/**
+ * 获取或创建指定地址对应的请求控制器。
+ * @param ctx 浏览上下文
+ * @param address 目标节点地址，根节点为 null
+ */
 function requestFor(ctx: Ctx, address: string | null): RacedFetch {
   const existing = ctx.requests.get(address)
   if (existing !== undefined) return existing
@@ -55,11 +63,19 @@ function requestFor(ctx: Ctx, address: string | null): RacedFetch {
   return request
 }
 
+/**
+ * 取消所有进行中的地址空间浏览请求。
+ * @param ctx 浏览上下文
+ */
 export function cancelRequests(ctx: Ctx): void {
   for (const request of ctx.requests.values()) request.cancel()
   ctx.requests.clear()
 }
 
+/**
+ * 重置选择并加载地址空间根节点列表。
+ * @param ctx 浏览上下文
+ */
 export async function loadRoot(ctx: Ctx): Promise<void> {
   cancelRequests(ctx)
   ctx.roots.value = []
@@ -86,6 +102,11 @@ export async function loadRoot(ctx: Ctx): Promise<void> {
   )
 }
 
+/**
+ * 将分页浏览结果合并到目标节点的子节点列表。
+ * @param node 目标节点
+ * @param result 浏览分页结果
+ */
 function applyPage(node: TreeNode, result: CollectBrowseResult): void {
   node.children = mergeNodes(node.children ?? [], toNodes(result.items))
   node.nextToken = result.continuation_token
@@ -93,6 +114,11 @@ function applyPage(node: TreeNode, result: CollectBrowseResult): void {
   node.hasChildren = node.children.length > 0 || node.nextToken !== null
 }
 
+/**
+ * 加载目标节点的下一页子节点。
+ * @param ctx 浏览上下文
+ * @param node 目标节点
+ */
 async function loadChildren(ctx: Ctx, node: TreeNode): Promise<void> {
   node.isLoading = true
   node.error = null
@@ -116,6 +142,11 @@ async function loadChildren(ctx: Ctx, node: TreeNode): Promise<void> {
   )
 }
 
+/**
+ * 继续加载根节点或指定节点的后续分页数据。
+ * @param ctx 浏览上下文
+ * @param address 目标节点地址，根节点为 null
+ */
 export async function loadMore(
   ctx: Ctx,
   address: string | null,
@@ -159,6 +190,11 @@ export async function loadMore(
   )
 }
 
+/**
+ * 展开或折叠指定节点，必要时加载其子节点。
+ * @param ctx 浏览上下文
+ * @param address 目标节点地址
+ */
 export async function expand(ctx: Ctx, address: string): Promise<void> {
   const node = findNode(ctx.roots.value, address)
   if (node === null || node.isLoading) return
@@ -169,6 +205,11 @@ export async function expand(ctx: Ctx, address: string): Promise<void> {
   await loadChildren(ctx, node)
 }
 
+/**
+ * 加载指定节点下尚未展开的子树节点。
+ * @param ctx 浏览上下文
+ * @param node 目标节点
+ */
 async function loadSubtree(
   ctx: Ctx,
   node: TreeNode,
@@ -198,6 +239,12 @@ async function loadSubtree(
   return outcome
 }
 
+/**
+ * 批量勾选或取消勾选节点下未创建的变量节点并返回变更数量。
+ * @param ctx 浏览上下文
+ * @param node 目标节点
+ * @param isOn 是否勾选
+ */
 function pick(ctx: Ctx, node: TreeNode, isOn: boolean): number {
   const next = new Set(ctx.selected.value)
   const before = next.size
@@ -210,6 +257,11 @@ function pick(ctx: Ctx, node: TreeNode, isOn: boolean): number {
   return Math.abs(next.size - before)
 }
 
+/**
+ * 切换单个变量节点的勾选状态。
+ * @param ctx 浏览上下文
+ * @param address 变量节点地址
+ */
 function toggleOne(ctx: Ctx, address: string): void {
   const next = new Set(ctx.selected.value)
   if (next.has(address)) next.delete(address)
@@ -217,6 +269,11 @@ function toggleOne(ctx: Ctx, address: string): void {
   ctx.selected.value = next
 }
 
+/**
+ * 切换变量或容器节点的勾选状态并返回操作结果。
+ * @param ctx 浏览上下文
+ * @param address 目标节点地址
+ */
 export async function toggle(
   ctx: Ctx,
   address: string,
@@ -237,6 +294,12 @@ export async function toggle(
   return outcomeOf(loaded.isWhole, pick(ctx, node, true), node)
 }
 
+/**
+ * 组装节点勾选操作的结果摘要。
+ * @param isWhole 子树是否完整加载
+ * @param changed 实际变更的节点数
+ * @param node 目标节点
+ */
 function outcomeOf(
   isWhole: boolean,
   changed: number,

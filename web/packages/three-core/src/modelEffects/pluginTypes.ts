@@ -1,6 +1,4 @@
-/**
- * @fileoverview 三维特效插件运行时契约、受控 Three.js 子集与资源追踪器。
- */
+/** @fileoverview 三维特效插件运行时契约、受控三维接口子集与资源追踪器。 */
 import type {
   EffectPluginRuntime,
   EffectPluginSource,
@@ -8,11 +6,13 @@ import type {
 } from '@dt/contracts'
 import * as THREE from 'three'
 
+/** 可释放资源通用接口。 */
 export interface DisposableResource {
+  /** 释放资源占用的底层对象。 */
   dispose(): void
 }
 
-/** 受控 Three.js API 子集：不暴露网络加载器，防止插件绕过主机拉取外部资源。 */
+// 开放给插件的受控 Three.js 接口子集
 export const SAFE_THREE_API = Object.freeze({
   AdditiveBlending: THREE.AdditiveBlending,
   BackSide: THREE.BackSide,
@@ -59,9 +59,10 @@ export const SAFE_THREE_API = Object.freeze({
   Vector3: THREE.Vector3,
 })
 
+/** 受控三维接口子集类型。 */
 export type SafeThreeApi = typeof SAFE_THREE_API
 
-/** 模型特效 v2 中的单个插件实例规格。 */
+/** 模型特效方案中的单个插件实例规格。 */
 export interface EffectPluginInstanceSpec {
   readonly key: string
   readonly label: string
@@ -75,11 +76,11 @@ export interface EffectPluginInstanceSpec {
   readonly defaultEnabled: boolean
   readonly config: Readonly<Record<string, unknown>>
   readonly files: readonly ModelEffectV2PluginFileStamp[]
-  /** 仅素材库草稿试演时提供（指向受保护 /files/ 端点）；正式运行走宿主公开前缀。 */
+  // 可选草稿预览资源基地址
   readonly baseUrl?: string
 }
 
-/** 传给插件每帧 `update(ctx, frame)` 的状态。 */
+/** 每帧传递给插件更新钩子的状态快照。 */
 export interface EffectFrameState {
   readonly dt: number
   readonly elapsed: number
@@ -88,7 +89,7 @@ export interface EffectFrameState {
   readonly readVar: (this: void, key: string) => number
 }
 
-/** 传给插件 `mount / update / applyConfig / dispose` 的受控上下文。 */
+/** 传递给插件生命周期钩子的受控运行上下文。 */
 export interface EffectPluginContext {
   readonly THREE: SafeThreeApi
   readonly root: THREE.Group
@@ -96,29 +97,72 @@ export interface EffectPluginContext {
   readonly config: Readonly<Record<string, unknown>>
   readonly worldScale: number
   readonly readVar: (this: void, key: string) => number
+  /**
+   * 按名称查找模型节点。
+   * @param name 目标节点名称
+   */
   findNode(name: string): THREE.Object3D | null
+  /**
+   * 按名称查找模型标准材质列表。
+   * @param name 目标材质名称
+   */
   findMaterials(name: string): readonly THREE.MeshStandardMaterial[]
+  /**
+   * 登记需随插件销毁自动释放的资源。
+   * @param resource 待托管资源对象
+   */
   track<T extends DisposableResource>(resource: T): T
+  /**
+   * 读取插件包内文本资源内容。
+   * @param relPath 包内相对路径
+   */
   loadAssetText(relPath: string): Promise<string>
+  /**
+   * 读取插件包内资源并返回受托管的对象地址。
+   * @param relPath 包内相对路径
+   */
   loadAssetBlobUrl(relPath: string): Promise<string>
 }
 
-/** 任意运行态插件（builtin / declarative / shader / esm）统一的实例接口。 */
+/** 运行态特效插件统一实例接口。 */
 export interface EffectPluginRuntimeInstance {
+  /**
+   * 挂载插件并初始化场景对象。
+   * @param ctx 插件运行上下文
+   */
   mount(ctx: EffectPluginContext): void | Promise<void>
+  /**
+   * 推进插件每帧状态更新。
+   * @param ctx 插件运行上下文
+   * @param frame 帧状态快照
+   */
   update?(ctx: EffectPluginContext, frame: EffectFrameState): void
+  /**
+   * 热更新插件配置。
+   * @param ctx 插件运行上下文
+   * @param nextConfig 最新配置对象
+   */
   applyConfig?(
     ctx: EffectPluginContext,
     nextConfig: Readonly<Record<string, unknown>>,
   ): void | Promise<void>
-  /** 可选显隐钩子：直接修改 modelRoot 材质的插件（如 X-Ray）靠它响应开关切换。 */
+  /**
+   * 切换插件显隐状态。
+   * @param visible 是否可见
+   */
   setVisible?(visible: boolean): void
+  /**
+   * 销毁插件并清理自有资源。
+   * @param ctx 插件运行上下文
+   */
   dispose?(ctx: EffectPluginContext): void
 }
 
+/** 插件实例运行状态枚举联合。 */
 export type EffectPluginRunStatus =
   'idle' | 'loading' | 'active' | 'disabled' | 'error'
 
+/** 插件实例诊断信息快照。 */
 export interface EffectPluginDiagnostic {
   readonly key: string
   readonly slug: string
@@ -126,29 +170,40 @@ export interface EffectPluginDiagnostic {
   readonly error?: string
 }
 
-/** 自动追踪插件创建的几何/材质/纹理/ObjectURL，并在卸载时统一回收。 */
+/** 追踪插件创建的资源与对象地址，并在销毁时统一回收。 */
 export class ResourceTracker {
   private readonly resources = new Set<DisposableResource>()
   private readonly blobUrls = new Set<string>()
 
+  /**
+   * 登记可释放资源以便统一回收。
+   * @param resource 待登记资源
+   */
   track<T extends DisposableResource>(resource: T): T {
     this.resources.add(resource)
     return resource
   }
 
+  /**
+   * 登记对象地址以便统一撤销。
+   * @param url 对象地址字符串
+   */
   trackBlobUrl(url: string): string {
     this.blobUrls.add(url)
     return url
   }
 
+  /**
+   * 销毁已登记资源、撤销对象地址并可选清理容器子节点。
+   * @param root 可选待清理容器对象
+   */
   dispose(root?: THREE.Group): void {
     if (root !== undefined) disposeGroupChildren(root)
     for (const res of this.resources) {
       try {
         res.dispose()
-      } catch {
-        // 单个资源重复释放不阻塞清理链
-      }
+        // eslint-disable-next-line no-empty
+      } catch {}
     }
     this.resources.clear()
     for (const url of this.blobUrls) {
@@ -158,14 +213,26 @@ export class ResourceTracker {
   }
 }
 
+/**
+ * 若对象为材质则执行销毁。
+ * @param mat 待销毁对象
+ */
 function disposeMaterialItem(mat: unknown): void {
   if (mat instanceof THREE.Material) mat.dispose()
 }
 
+/**
+ * 若对象为缓冲几何体则执行销毁。
+ * @param geom 待销毁对象
+ */
 function disposeGeometry(geom: unknown): void {
   if (geom instanceof THREE.BufferGeometry) geom.dispose()
 }
 
+/**
+ * 遍历并销毁容器下所有子节点的几何体与材质。
+ * @param group 目标容器对象
+ */
 function disposeGroupChildren(group: THREE.Group): void {
   group.traverse((obj) => {
     if (obj === group) return
@@ -185,6 +252,10 @@ function disposeGroupChildren(group: THREE.Group): void {
   group.clear()
 }
 
+/**
+ * 判断对象是否为标准金属粗糙度材质。
+ * @param mat 待检测材质对象
+ */
 export function isStandardMaterial(
   mat: unknown,
 ): mat is THREE.MeshStandardMaterial {
@@ -195,12 +266,16 @@ export function isStandardMaterial(
   )
 }
 
-/** 扫描模型根上的全部命名节点与标准材质名称（供素材库可视化配置下拉选择）。 */
+/** 模型节点名称与标准材质名称扫描结果。 */
 export interface ModelStructureSnapshot {
   readonly nodeNames: readonly string[]
   readonly materialNames: readonly string[]
 }
 
+/**
+ * 扫描模型根节点下的全部命名节点与标准材质名称。
+ * @param root 模型根节点
+ */
 export function inspectModelStructure(
   root: THREE.Object3D | null,
 ): ModelStructureSnapshot {

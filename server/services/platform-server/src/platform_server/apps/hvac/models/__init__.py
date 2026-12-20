@@ -1,7 +1,4 @@
-"""`platform` schema 的全部 ORM 模型。
-
-alembic 的 `env.py` 通过本文件收集元数据，故须维护 `__all__`：漏一个即迁移漏表。
-"""
+"""汇聚 platform schema 的全部 HVAC ORM 模型并对外导出。"""
 
 from platform_server.apps.hvac.models.ac_data_binding import AcDataBinding
 from platform_server.apps.hvac.models.ac_dispatch import AcDispatch

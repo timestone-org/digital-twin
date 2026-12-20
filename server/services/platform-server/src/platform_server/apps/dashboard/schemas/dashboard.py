@@ -1,4 +1,4 @@
-"""大屏面的入参与出参。"""
+"""定义大屏相关的入参与出参模型。"""
 
 import uuid
 from typing import Any, ClassVar
@@ -21,14 +21,13 @@ from platform_server.apps.dashboard.schemas.node import (
     NodeOut,
 )
 
-MIN_DESIGN_EXTENT_PX = 320
-MAX_DESIGN_EXTENT_PX = 20_000
-# 一张屏的节点上限：再多就不是一张大屏，而是一次误生成
-MAX_NODES_PER_DASHBOARD = 2000
+MIN_DESIGN_EXTENT_PX = 320  # 画布设计边长下限
+MAX_DESIGN_EXTENT_PX = 20_000  # 画布设计边长上限
+MAX_NODES_PER_DASHBOARD = 2000  # 单屏节点数量上限
 
 
 class DashboardFieldsOut(OutputModel):
-    """列表条目与整张大屏共有的那几列。"""
+    """定义大屏列表项与详情共有的基础字段。"""
 
     id: uuid.UUID
     project_id: uuid.UUID
@@ -45,18 +44,14 @@ class DashboardFieldsOut(OutputModel):
 
 
 class DashboardSummaryOut(DashboardFieldsOut):
-    """列表页的大屏条目：不带节点树。"""
+    """定义大屏列表项出参。"""
 
-    #: 有没有存过缩略图。工作台据此决定取不取图，没有图的屏不发必然 404 的请求
+    # 是否存在缩略图
     has_thumbnail: bool
 
 
 class DashboardOut(DashboardFieldsOut):
-    """加载一张大屏。运行时与编辑器共用同一份。
-
-    `nodes` 是**扁平**一维数组，树由 `parent_id` 重建；顺序钉死在
-    `(parent_id, z_index, id)`，两次读取逐字节相同。
-    """
+    """定义包含完整节点树的大屏详情出参。"""
 
     theme_json: dict[str, Any]
     chrome_json: dict[str, Any]
@@ -64,7 +59,7 @@ class DashboardOut(DashboardFieldsOut):
 
 
 class DashboardCreateIn(InputModel):
-    """建大屏。"""
+    """定义创建大屏的请求参数。"""
 
     project_id: uuid.UUID
     name: Label
@@ -84,9 +79,9 @@ class DashboardCreateIn(InputModel):
 
 
 class DashboardUpdateIn(UpdateModel):
-    """改大屏元数据。节点树不走这里，走 `:replace-layout` 或逐节点端点。"""
+    """定义更新大屏元数据的请求参数。"""
 
-    NON_NULLABLE: ClassVar[frozenset[str]] = frozenset(
+    NON_NULLABLE: ClassVar[frozenset[str]] = frozenset(  # 禁止显式置空的字段
         {
             "name",
             "design_width",
@@ -108,8 +103,6 @@ class DashboardUpdateIn(UpdateModel):
     theme_json: dict[str, Any] | None = None
     chrome_json: dict[str, Any] | None = None
     schema_version: int | None = Field(default=None, ge=1, le=2_147_483_647)
-    # ⚠ 可选的版本断言：`chrome_json` / `theme_json` 是整包替换，两人同时改时
-    # 后存的一方会静默抹掉先存的那份。给了就校验，不给保持原来的语义
     expected_version: int | None = Field(
         default=None,
         ge=1,
@@ -119,11 +112,7 @@ class DashboardUpdateIn(UpdateModel):
 
 
 class ReplaceLayoutIn(InputModel):
-    """整树替换。
-
-    ⚠ `expected_version` 必填：不带版本断言的整树替换就是「最后写入者获胜」，
-    人与 Agent 同时在场时一方的改动会被静默抹掉（ADR-0012 二）。
-    """
+    """定义整树替换大屏布局的请求参数。"""
 
     expected_version: int = Field(ge=1, le=2_147_483_647)
     schema_version: int | None = Field(default=None, ge=1, le=2_147_483_647)
@@ -131,7 +120,7 @@ class ReplaceLayoutIn(InputModel):
 
 
 class LayoutIssueOut(OutputModel):
-    """自检发现的一处悬空引用。`field` 用点号与方括号表达路径。"""
+    """定义布局自检发现的单条引用问题。"""
 
     field: str
     code: str
@@ -139,7 +128,7 @@ class LayoutIssueOut(OutputModel):
 
 
 class ValidationReportOut(OutputModel):
-    """一次自检的结果。`is_valid` 为假时 `issues` 列全部问题，不止第一条。"""
+    """定义大屏布局自检报告出参。"""
 
     dashboard_id: uuid.UUID
     is_valid: bool

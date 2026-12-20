@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 折叠态的二级导航：图标触发，二级项飞出成浮层菜单。
- */
+/** @fileoverview 折叠态二级导航组，通过图标触发浮层子菜单。 */
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { DtButton, DtIcon } from '@dt/ui'
@@ -13,7 +11,6 @@ const props = defineProps<{ item: NavItem; currentPath: string }>()
 
 const hovered = ref(false)
 const focused = ref(false)
-/** Esc 压制：指针/焦点还在这一组里时不让它自己弹回来。 */
 const dismissed = ref(false)
 
 const isOpen = computed(
@@ -21,24 +18,23 @@ const isOpen = computed(
 )
 const groupActive = computed(() => isGroupActive(props.currentPath, props.item))
 
-/** 只点亮一个子项：子项目标互为前缀时（知识库那组）按前缀各判会亮两个。 */
 const activeKey = computed(() => activeChildKey(props.currentPath, props.item))
 
-/**
- * 指针与焦点都离开这一组之后才解除 Esc 压制。
- * ⚠ 不能在 mouseleave 里直接解除：Esc 把焦点退回了触发按钮，按钮就在组内，
- * 一解除面板立刻又自己弹开。
- */
+/** 指针与焦点均离开分组时恢复浮层可展开状态。 */
 function releaseIfIdle(): void {
   if (!hovered.value && !focused.value) dismissed.value = false
 }
 
+/** 处理鼠标移出导航组并按需恢复浮层展开状态。 */
 function onMouseLeave(): void {
   hovered.value = false
   releaseIfIdle()
 }
 
-/** 焦点在组内部挪动（触发按钮 → 菜单项）不算离开。 */
+/**
+ * 处理焦点移出导航组并按需恢复浮层展开状态。
+ * @param event 失焦事件
+ */
 function onFocusOut(event: FocusEvent): void {
   const next = event.relatedTarget
   const group = event.currentTarget
@@ -53,7 +49,10 @@ function onFocusOut(event: FocusEvent): void {
   releaseIfIdle()
 }
 
-/** Esc 关闭前先把焦点退回分组按钮，否则焦点跟着隐藏的链接一起丢给 body。 */
+/**
+ * 按 Esc 关闭浮层并将焦点退回触发按钮。
+ * @param event 键盘事件
+ */
 function onEsc(event: KeyboardEvent): void {
   if (!isOpen.value) return
   event.preventDefault()
@@ -89,15 +88,11 @@ function onEsc(event: KeyboardEvent): void {
       class="pointer-events-none absolute -left-2 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r bg-accent-primary"
     />
 
-    <!-- 外层留 10px 透明桥：指针从图标滑向面板时不断开 hover -->
     <div
       class="nav-flyout"
       :class="{ 'is-open': isOpen }"
       :aria-hidden="!isOpen"
     >
-      <!-- ⚠ 刻意不用 role="menu"：那个角色要求方向键漫游焦点与 roving tabindex，
-           没配套的话读屏会切进应用模式、把方向键吞掉，用户按上下毫无反应。
-           这里内容本来就是一组链接，用带名称的 group 更诚实。 -->
       <div
         class="min-w-[168px] rounded-md border border-border-default bg-surface-overlay p-1 shadow-2xl"
         role="group"
@@ -127,17 +122,12 @@ function onEsc(event: KeyboardEvent): void {
 </template>
 
 <style scoped lang="scss">
-// ⚠ 显隐与 aria 必须同一个来源：早先显隐交给 CSS 的 :hover / :focus-within、
-// aria 交给 script，两者会分家——Esc 之后 hover 规则特异度更高，面板仍然显示
-// 在屏幕上，却挂着 aria-hidden="true"，里面的链接照样能 Tab 到（axe 的
-// aria-hidden-focus，严重级）。现在一律由 isOpen 驱动。
 .nav-flyout {
   position: absolute;
   left: 100%;
   top: 0;
-  // 骑在边界上的折叠钮自带 z-index，不显式抬一层的话面板会被它压在下面
   z-index: var(--z-dropdown);
-  padding-left: 10px; // 透明桥
+  padding-left: 10px;
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.12s ease;

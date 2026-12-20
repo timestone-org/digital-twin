@@ -1,6 +1,5 @@
 /**
- * @fileoverview 守行点击上抛器：带值的点击照常上抛，⚠ 空值一律不上抛——
- * 没有 value 的联动事件没有任何规则用得上它，上抛只会误触「无值」那条路径。
+ * @fileoverview 行点击事件上抛辅助函数的契约测试。
  */
 import { describe, expect, it, vi } from 'vitest'
 
@@ -9,7 +8,9 @@ import {
   type InteractionEmit,
 } from '../../src/shared/interaction'
 
+/** 校验行点击联动事件上抛器的行为。 */
 describe('rowClickEmitter', () => {
+  /** 验证非空值点击会上抛包含值的 click 事件。 */
   it('带值的点击上抛 click 事件', () => {
     const emit = vi.fn<InteractionEmit>()
 
@@ -21,6 +22,7 @@ describe('rowClickEmitter', () => {
     })
   })
 
+  /** 验证空字符串点击不上抛事件。 */
   it('空值不上抛', () => {
     const emit = vi.fn<InteractionEmit>()
 
@@ -29,6 +31,7 @@ describe('rowClickEmitter', () => {
     expect(emit).not.toHaveBeenCalled()
   })
 
+  /** 验证连续点击会逐次触发事件上抛。 */
   it('每次点击各上抛一次', () => {
     const emit = vi.fn<InteractionEmit>()
     const onRowClick = rowClickEmitter(emit)

@@ -1,7 +1,5 @@
 /**
- * @fileoverview 样式工作台纯几何算子与 DOM 量测工具的 L1 单元测试：
- * 覆盖连接轮廓路径、引脚拖拽/新增、图元五种摆位拖拽/缩放/微调/显式转换、
- * 图元摘要、快捷种子与量测函数的所有关键分支。
+ * @fileoverview 验证样式工作台几何算子与 DOM 量测工具的功能契约。
  */
 import { normalizeNodeStyles, normalizePrims } from '@dt/twin2d'
 import type { Twin2dNodeStyle, Twin2dPort, Twin2dPrim } from '@dt/twin2d'
@@ -33,6 +31,10 @@ import {
   stylePortHandle,
 } from '@/pages/Twin2dEditor/scripts/styleStudioOps'
 
+/**
+ * 构造归一化后的测试节点样式。
+ * @param raw 待覆盖的原始样式字段
+ */
 function makeStyle(raw: Record<string, unknown> = {}): Twin2dNodeStyle {
   const first = normalizeNodeStyles([
     { id: 's1', size: { w: 120, h: 80 }, ...raw },
@@ -41,13 +43,19 @@ function makeStyle(raw: Record<string, unknown> = {}): Twin2dNodeStyle {
   return first
 }
 
+/**
+ * 构造归一化后的测试图元。
+ * @param raw 待覆盖的原始图元字段
+ */
 function makePrim(raw: Record<string, unknown>): Twin2dPrim {
   const first = normalizePrims([{ id: 'p1', kind: 'box', ...raw }], 0)[0]
   if (first === undefined) throw new Error('测试图元构造失败')
   return first
 }
 
+/** 验证周长参数吸附与连接轮廓路径生成。 */
 describe('snapPerimT & styleOutlineSvgPath', () => {
+  /** 验证周长参数按关键锚点吸附并归一化越界值。 */
   it('将周长参数磁吸到四边中点与四角，超出区间自动归一化', () => {
     expect(snapPerimT(0.129)).toBe(0.125)
     expect(snapPerimT(0.995)).toBe(0)
@@ -55,6 +63,7 @@ describe('snapPerimT & styleOutlineSvgPath', () => {
     expect(snapPerimT(0.2)).toBe(0.2)
   })
 
+  /** 验证四类连接轮廓均输出合法 SVG 路径。 */
   it('四类连接轮廓均生成有效 SVG path', () => {
     expect(styleOutlineSvgPath({ w: 100, h: 60 }, { kind: 'rect', r: 0 })).toBe(
       'M 0 0 H 100 V 60 H 0 Z',
@@ -74,6 +83,7 @@ describe('snapPerimT & styleOutlineSvgPath', () => {
   })
 })
 
+/** 验证引脚句柄计算、拖拽与轮廓创建。 */
 describe('stylePortHandle / dragStylePort / createPortAtOutline', () => {
   const basePort: Twin2dPort = {
     id: 'p1',
@@ -85,6 +95,7 @@ describe('stylePortHandle / dragStylePort / createPortAtOutline', () => {
     marker: null,
   }
 
+  /** 验证按 perim 与 xy 两种定位模式计算坐标与朝向。 */
   it('按 perim 与 xy 计算本地坐标和方向', () => {
     const perimH = stylePortHandle(
       { w: 100, h: 60 },
@@ -108,6 +119,7 @@ describe('stylePortHandle / dragStylePort / createPortAtOutline', () => {
     expect(xyH.at).toEqual({ x: 50, y: 15 })
   })
 
+  /** 验证拖动周长引脚更新位置与默认侧向且无变化返回原引用。 */
   it('拖动 perim 引脚沿轮廓移动并同步默认侧向，原位不动时返回同引用', () => {
     const moved = dragStylePort(
       { w: 100, h: 60 },
@@ -136,6 +148,7 @@ describe('stylePortHandle / dragStylePort / createPortAtOutline', () => {
     expect(free.at.kind).toBe('perim')
   })
 
+  /** 验证拖动相对坐标引脚支持吸附、自由拖动与范围钳位。 */
   it('拖动 xy 引脚支持磁吸与自由模式并钳位在 [0, 1]', () => {
     const xyPort: Twin2dPort = {
       ...basePort,
@@ -166,6 +179,7 @@ describe('stylePortHandle / dragStylePort / createPortAtOutline', () => {
     expect(free.at).toEqual({ kind: 'xy', x: 0.33, y: 1 })
   })
 
+  /** 验证在轮廓上新建引脚时避免 ID 冲突。 */
   it('在轮廓上创建不重号的新引脚', () => {
     const p1 = createPortAtOutline([], { w: 100, h: 60 }, { x: 50, y: 0 }, true)
     expect(p1.id).toMatch(/^port-[0-9a-f]{6}$/)
@@ -184,7 +198,9 @@ describe('stylePortHandle / dragStylePort / createPortAtOutline', () => {
   })
 })
 
+/** 验证节点缩放及图元拖拽、内缩与尺寸调整。 */
 describe('resizeStyleNodeSize / dragPrimBy / resizeFillInset / resizePrimBy', () => {
+  /** 验证节点尺寸手柄缩放遵守步进与最小尺寸限制。 */
   it('拖动节点尺寸手柄按步进或 1px 缩放并保证最小 8px', () => {
     expect(
       resizeStyleNodeSize({ w: 100, h: 60 }, 'se', { x: 11, y: -9 }, true),
@@ -199,6 +215,7 @@ describe('resizeStyleNodeSize / dragPrimBy / resizeFillInset / resizePrimBy', ()
     expect(resizeStyleNodeSize(base, 'se', { x: 0, y: 0 }, true)).toBe(base)
   })
 
+  /** 验证绝对定位图元拖拽支持磁吸、反向锚定与百分比偏移。 */
   it('拖动 abs 图元支持中心/边缘磁吸、right/bottom 锚定、百分比位移与自由模式', () => {
     const absPrim = makePrim({
       at: { kind: 'abs', left: 10, top: 10 },
@@ -235,7 +252,6 @@ describe('resizeStyleNodeSize / dragPrimBy / resizeFillInset / resizePrimBy', ()
       bottom: 15,
     })
 
-    // 非百分比字符串长度（如 auto）保持原值
     const autoAbs = makePrim({
       at: { kind: 'abs', left: 'auto', top: 'auto' },
     })
@@ -250,6 +266,7 @@ describe('resizeStyleNodeSize / dragPrimBy / resizeFillInset / resizePrimBy', ()
     ).toMatchObject({ left: 'auto', top: 'auto' })
   })
 
+  /** 验证 anchor 与 perim 图元拖拽维持原模式且 flow 图元保持原引用。 */
   it('拖动 anchor 与 perim 图元保持原摆位模式；flow 图元原样返回不破坏布局', () => {
     const anchor = makePrim({
       at: { kind: 'anchor', anchor: 'c', dx: 0, dy: 0 },
@@ -308,6 +325,7 @@ describe('resizeStyleNodeSize / dragPrimBy / resizeFillInset / resizePrimBy', ()
     ).toBe(flow)
   })
 
+  /** 验证填充图元按四边调整内缩且非填充图元返回原引用。 */
   it('resizeFillInset 按四边调整内缩；非 fill 图元原样返回', () => {
     const fill = makePrim({ at: { kind: 'fill', inset: [4, 8, 4, 8] } })
     expect(
@@ -340,6 +358,7 @@ describe('resizeStyleNodeSize / dragPrimBy / resizeFillInset / resizePrimBy', ()
     ).toBe(flow)
   })
 
+  /** 验证图元缩放、绝对定位转换与微调算子行为。 */
   it('resizePrimBy 对非 fill 图元缩放并忽略 fill；convertPrimToAbs 与 nudgePrimBy 正确工作', () => {
     const fill = makePrim({ at: { kind: 'fill', inset: [0, 0, 0, 0] } })
     expect(
@@ -417,7 +436,9 @@ describe('resizeStyleNodeSize / dragPrimBy / resizeFillInset / resizePrimBy', ()
   })
 })
 
+/** 验证图元摘要、种子、深层替换与 DOM 量测工具。 */
 describe('primDisplaySummary / studioPrimSeed / replace* / styleStudioMeasure', () => {
+  /** 验证四类图元各来源分支生成的语义摘要文案。 */
   it('覆盖四种图元及其各来源分支的语义摘要', () => {
     expect(
       primDisplaySummary(
@@ -506,6 +527,7 @@ describe('primDisplaySummary / studioPrimSeed / replace* / styleStudioMeasure', 
     ).toBe('')
   })
 
+  /** 验证新建图元种子区分流式容器与根层居中定位。 */
   it('studioPrimSeed 区分流式父容器与根层居中自由定位', () => {
     expect(studioPrimSeed('box', { w: 120, h: 80 }, true).at).toBeUndefined()
     expect(studioPrimSeed('box', { w: 120, h: 80 }, false).at).toMatchObject({
@@ -515,6 +537,7 @@ describe('primDisplaySummary / studioPrimSeed / replace* / styleStudioMeasure', 
     })
   })
 
+  /** 验证深层替换图元与引脚且无变化时保持原引用。 */
   it('replacePrimInStyle 与 replacePortInStyle 支持深层替换并在无变化时保持同引用', () => {
     const style = makeStyle({
       ports: [{ id: 'p1', side: 'left' }],
@@ -548,6 +571,7 @@ describe('primDisplaySummary / studioPrimSeed / replace* / styleStudioMeasure', 
     expect(replacePortInStyle(style, { ...port, id: 'nope' })).toBe(style)
   })
 
+  /** 验证局部坐标换算、矩形量测与空值兜底逻辑。 */
   it('styleStudioMeasure 准确换算局部坐标、量测 DOM 矩形并处理空值兜底', () => {
     expect(
       clientToNodeLocal(null, { w: 100, h: 50 }, { clientX: 10, clientY: 10 }),

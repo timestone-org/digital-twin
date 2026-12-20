@@ -1,8 +1,4 @@
-"""画布节点数据访问。
-
-⚠ 顺序钉死在查询里：关系上没有 `order_by` 时，两次导出同一张未修改的大屏
-不保证逐字节相同，Agent 就无法靠 diff 判断自己这一步改了什么（ADR-0012 三）。
-"""
+"""提供大屏画布节点的数据访问能力，并保持导出顺序稳定。"""
 
 import uuid
 from collections.abc import Sequence
@@ -13,9 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.db import CrudBase
 from platform_server.apps.dashboard.models import DashboardNode
 
-# ⚠ `nulls_first`：Postgres 的升序默认 NULLS LAST，顶层节点（parent_id 为空）
-# 会排到全部子节点后面——顺序仍然确定，但读出来的树是倒着的
-NODE_ORDER = (
+NODE_ORDER = (  # 画布节点默认排序规则
     DashboardNode.parent_id.asc().nulls_first(),
     DashboardNode.z_index.asc(),
     DashboardNode.id.asc(),
@@ -23,15 +17,16 @@ NODE_ORDER = (
 
 
 class NodeCrud(CrudBase[DashboardNode]):
-    """`dashboard_nodes` 的数据访问。"""
+    """管理大屏画布节点的数据访问对象。"""
 
     def __init__(self) -> None:
+        """初始化节点数据访问对象。"""
         super().__init__(DashboardNode)
 
     async def dashboard_id_of(
         self, session: AsyncSession, node_id: uuid.UUID
     ) -> uuid.UUID | None:
-        """节点所在的大屏，只读这一列，不把节点载入身份映射。
+        """查询指定节点所属的大屏标识。
 
         Args: session, node_id。
         """
@@ -45,7 +40,7 @@ class NodeCrud(CrudBase[DashboardNode]):
     async def list_by_dashboard(
         self, session: AsyncSession, dashboard_id: uuid.UUID
     ) -> list[DashboardNode]:
-        """一张大屏的全部节点，按 `(parent_id, z_index, id)`。
+        """按确定顺序查询指定大屏的全部画布节点。
 
         Args: session, dashboard_id。
         """
@@ -57,7 +52,7 @@ class NodeCrud(CrudBase[DashboardNode]):
     async def delete_by_ids(
         self, session: AsyncSession, node_ids: Sequence[uuid.UUID]
     ) -> None:
-        """按 id 批量删除；子树由数据库的级联外键带走。
+        """按标识批量删除画布节点。
 
         Args: session, node_ids。
         """
@@ -69,7 +64,7 @@ class NodeCrud(CrudBase[DashboardNode]):
 
     @staticmethod
     def build_query(*, dashboard_id: uuid.UUID) -> Select[tuple[DashboardNode]]:
-        """按大屏过滤的列表查询。
+        """构造按大屏筛选的节点列表查询条件。
 
         Args: dashboard_id。
         """

@@ -1,8 +1,4 @@
-"""消费循环的用例：确认、链路恢复、失败不致命、关停顺序。
-
-⚠ 守的是「跑到一半就退且已经确认」绝不能发生：停收新活之后手上那条要跑完，
-没跑完的一律不确认，留给别的消费者认领回去（runtime-resilience.md §8）。
-"""
+"""验证空调开机抽取消费循环的确认、链路恢复、容错与关停契约。"""
 
 import asyncio
 import logging
@@ -39,28 +35,29 @@ from platform_server.apps.hvac.services.ac_startup_worker import (
     ShardConsumer,
 )
 
-TARGET = StreamGroup(stream="s", group="g", consumer="c")
-TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
-TRACEPARENT = f"00-{TRACE_ID}-00f067aa0ba902b7-01"
-BATCH_ID = uuid.UUID("11111111-1111-1111-1111-111111111111")
-ROOM_ID = uuid.UUID("22222222-2222-2222-2222-222222222222")
+TARGET = StreamGroup(stream="s", group="g", consumer="c")  # 测试消费组
+TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"  # 测试链路标识
+TRACEPARENT = f"00-{TRACE_ID}-00f067aa0ba902b7-01"  # 测试链路传播头
+BATCH_ID = uuid.UUID("11111111-1111-1111-1111-111111111111")  # 测试批次 ID
+ROOM_ID = uuid.UUID("22222222-2222-2222-2222-222222222222")  # 测试房间 ID
 
 
 @dataclass
 class FakeDatabase:
-    """只提供 `session()` 的假库：消费循环不碰它以外的任何东西。"""
+    """仅提供会话上下文的数据库替身。"""
 
     opened: int = 0
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
+        """打开并记录一次数据库会话。"""
         self.opened += 1
         yield cast(AsyncSession, object())
 
 
 @dataclass
 class FakeStream:
-    """按批回放消息，并记下确认过哪些。"""
+    """按批回放消息并记录确认行为的流替身。"""
 
     batches: list[list[StreamEntry]] = field(
         default_factory=list[list[StreamEntry]]
@@ -78,15 +75,18 @@ class FakeStream:
     published: int = 0
 
     async def publish(self, stream: str, fields: dict[str, str]) -> str:
+        """记录发布次数并返回模拟消息 ID。Args: stream, fields。"""
         self.published += 1
         return f"{stream}:{len(fields)}"
 
     async def ensure_group(self, target: StreamGroup) -> None:
+        """记录确保存在的消费组。Args: target。"""
         self.groups.append(target.group)
 
     async def read_group(
         self, target: StreamGroup, *, count: int, block_ms: int
     ) -> list[StreamEntry]:
+        """读取下一批模拟消息或触发预设异常。Args: target, count, block_ms。"""
         self.reads.append((target.group, count, block_ms))
         if self.failure is not None:
             raise self.failure
@@ -99,22 +99,22 @@ class FakeStream:
     async def claim_stale(
         self, target: StreamGroup, *, min_idle_ms: int, count: int
     ) -> list[StreamEntry]:
+        """返回预设的待认领滞留消息。Args: target, min_idle_ms, count。"""
         self.reads.append((target.group, count, min_idle_ms))
         return self.claims.pop(0) if self.claims else []
 
     async def ack(self, target: StreamGroup, entry_id: str) -> None:
+        """记录被确认的消息 ID。Args: target, entry_id。"""
         self.groups.append(target.group)
         self.acked.append(entry_id)
 
     async def close(self) -> None:
+        """清空待回放消息。"""
         self.batches.clear()
 
 
 def entry(entry_id: str, *, month: str = "2026-01") -> StreamEntry:
-    """一条完整的分片消息。
-
-    Args: entry_id, month。
-    """
+    """构造完整的分片消息条目。Args: entry_id, month。"""
     return StreamEntry(
         entry_id=entry_id,
         fields=ShardMessage(
@@ -129,14 +129,10 @@ def entry(entry_id: str, *, month: str = "2026-01") -> StreamEntry:
 def build_consumer(
     stream: FakeStream, *, shard_timeout_s: float = 5.0
 ) -> ShardConsumer:
-    """一个装着假件的消费者。
-
-    Args: stream, shard_timeout_s。
-    """
+    """构造使用替身依赖的分片消费者。Args: stream, shard_timeout_s。"""
     return ShardConsumer(
         database=cast(Database, FakeDatabase()),
         stream=cast(StreamLike, stream),
-        # cast 的理由：这一层的用例不会走到取数，读取面只是个占位
         context=ExtractionContext(
             reader=cast(AcSourceReader, object()),
             rules=ExtractionRules(),
@@ -154,21 +150,24 @@ def build_consumer(
 
 @pytest.fixture
 def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """把跑一片、记失败、收尾三件事换成记录器。"""
+    """替换分片执行、失败记录与收尾钩子以收集调用。Args: monkeypatch。"""
     recorded: list[str] = []
 
     async def fake_run(
         _session: object, _context: object, message: ShardMessage
     ) -> ShardRun:
+        """记录分片执行与当前链路 ID。Args: _session, _context, message。"""
         recorded.append(f"run:{message.month}:{current_log_context().trace_id}")
         return ShardRun(outcome=SHARD_RUN_EXTRACTED, episode_count=1)
 
     async def fake_fail(
         _session: object, message: ShardMessage, *, reason: str
     ) -> None:
+        """记录分片失败。Args: _session, message, reason。"""
         recorded.append(f"fail:{message.month}:{reason[:4]}")
 
     async def fake_finalize(_session: object, _batch_id: uuid.UUID) -> None:
+        """记录批次收尾。Args: _session, _batch_id。"""
         recorded.append("finalize")
 
     monkeypatch.setattr(ac_startup_worker, "run_shard", fake_run)
@@ -180,7 +179,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 async def test_a_finished_message_is_acked(calls: list[str]) -> None:
-    """跑完了才确认——确认是「这条不必再来一次」的唯一凭据。"""
+    """验证分片处理完成后确认消息。Args: calls。"""
     stream = FakeStream(batches=[[entry("1-0")]])
     await build_consumer(stream)._tick()
     assert stream.acked == ["1-0"]
@@ -190,7 +189,7 @@ async def test_a_finished_message_is_acked(calls: list[str]) -> None:
 async def test_the_trace_is_restored_from_the_envelope(
     calls: list[str],
 ) -> None:
-    """⚠ 链路在异步这一跳靠信封里的 traceparent 接上，漏了它就断在提交处。"""
+    """验证消费端从消息信封恢复链路标识。Args: calls。"""
     await build_consumer(FakeStream(batches=[[entry("1-0")]]))._tick()
     assert calls[0].endswith(TRACE_ID)
 
@@ -198,15 +197,12 @@ async def test_the_trace_is_restored_from_the_envelope(
 async def test_a_skipped_shard_is_not_logged_as_done(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """⚠ 跳过的一片绝不能记成「分片抽取完成」。
-
-    线上 43/45 卡了两轮而没人看出来，正是因为日志替一件没发生的事作了证：
-    跳过与跑完共用一个 event，两者在日志里长得一模一样。
-    """
+    """验证跳过分片记录跳过事件并确认消息。Args: monkeypatch, caplog。"""
 
     async def skipping(
         _session: object, _context: object, _message: ShardMessage
     ) -> ShardRun:
+        """模拟返回跳过结果。Args: _session, _context, _message。"""
         return ShardRun(outcome=SHARD_RUN_SKIPPED, reason="批次已不在跑")
 
     monkeypatch.setattr(ac_startup_worker, "run_shard", skipping)
@@ -217,18 +213,18 @@ async def test_a_skipped_shard_is_not_logged_as_done(
     events = [record.getMessage() for record in caplog.records]
     assert "ac_startup_shard_done" not in events
     assert "ac_startup_shard_skipped" in events
-    # 状态已经落库了，这条消息不必再来一次
     assert stream.acked == ["1-0"]
 
 
 async def test_an_orphaned_shard_is_reported_and_dropped(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """批次连同分片行一起没了：没有可落状态的地方，只能报出来再丢掉。"""
+    """验证孤立分片记录孤立事件并确认丢弃。Args: monkeypatch, caplog。"""
 
     async def orphaned(
         _session: object, _context: object, _message: ShardMessage
     ) -> ShardRun:
+        """模拟返回孤立结果。Args: _session, _context, _message。"""
         return ShardRun(outcome=SHARD_RUN_ORPHANED, reason="批次已不存在")
 
     monkeypatch.setattr(ac_startup_worker, "run_shard", orphaned)
@@ -239,22 +235,18 @@ async def test_an_orphaned_shard_is_reported_and_dropped(
     events = [record.getMessage() for record in caplog.records]
     assert "ac_startup_shard_done" not in events
     assert "ac_startup_shard_orphaned" in events
-    # 再送一遍也是一样的结果，留在待确认表里只会没完没了
     assert stream.acked == ["1-0"]
 
 
 async def test_a_cancelled_shard_is_not_acked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """⚠ 宽限期到点被取消的那条消息不许确认。
-
-    确认是「这条不必再来一次」的唯一凭据。跑到一半被取消却确认掉，分片既没落
-    状态也没留下任何日志，而 `drain` 的约定恰恰是「没确认，会被别人认领回去」。
-    """
+    """验证被取消的分片不确认消息。Args: monkeypatch。"""
 
     async def cancelled(
         _session: object, _context: object, _message: ShardMessage
     ) -> ShardRun:
+        """模拟分片执行被取消。Args: _session, _context, _message。"""
         raise asyncio.CancelledError
 
     monkeypatch.setattr(ac_startup_worker, "run_shard", cancelled)
@@ -266,14 +258,14 @@ async def test_a_cancelled_shard_is_not_acked(
 
 
 async def _no_finalize(_session: object, _batch_id: uuid.UUID) -> None:
-    """收尾在这一层不参与断言。"""
+    """空操作收尾替身。Args: _session, _batch_id。"""
     return
 
 
 async def test_an_unreadable_message_is_acked_without_running(
     calls: list[str],
 ) -> None:
-    """读不懂的消息确认掉，但绝不当成跑完了。"""
+    """验证无法解析的消息被确认但不执行。Args: calls。"""
     stream = FakeStream(
         batches=[
             [StreamEntry(entry_id="9-0", fields={"envelope_version": "9"})]
@@ -287,11 +279,12 @@ async def test_an_unreadable_message_is_acked_without_running(
 async def test_a_failing_shard_is_recorded_and_the_loop_survives(
     calls: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """一片抛异常只记成失败；循环必须活着，否则一次抖动就永久停摆。"""
+    """验证单分片异常被记录且消费循环继续运行。Args: calls, monkeypatch。"""
 
     async def boom(
         _session: object, _context: object, _message: ShardMessage
     ) -> int:
+        """模拟分片执行抛出异常。Args: _session, _context, _message。"""
         raise RuntimeError("外部数据源不可用")
 
     monkeypatch.setattr(ac_startup_worker, "run_shard", boom)
@@ -304,18 +297,20 @@ async def test_a_failing_shard_is_recorded_and_the_loop_survives(
 async def test_a_timed_out_shard_is_recorded_with_a_reason(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """⚠ 超时的 TimeoutError 文本为空，原因必须另给，否则落库被拒。"""
+    """验证分片超时时写入非空失败原因。Args: monkeypatch。"""
     reasons: list[str] = []
 
     async def slow(
         _session: object, _context: object, _message: ShardMessage
     ) -> ShardRun:
+        """模拟分片执行超时。Args: _session, _context, _message。"""
         await asyncio.sleep(1.0)
         return ShardRun(outcome=SHARD_RUN_EXTRACTED, episode_count=0)
 
     async def record(
         _session: object, _message: ShardMessage, *, reason: str
     ) -> None:
+        """记录失败原因。Args: _session, _message, reason。"""
         reasons.append(reason)
 
     monkeypatch.setattr(ac_startup_worker, "run_shard", slow)
@@ -330,7 +325,7 @@ async def test_a_timed_out_shard_is_recorded_with_a_reason(
 async def test_claimed_messages_are_taken_before_new_ones(
     calls: list[str],
 ) -> None:
-    """先认领滞留的再取新的：崩在确认之前的那条不能永远躺着。"""
+    """验证滞留消息优先于新消息被处理。Args: calls。"""
     assert calls == []
     stream = FakeStream(
         batches=[[entry("2-0", month="2026-02")]],
@@ -343,7 +338,7 @@ async def test_claimed_messages_are_taken_before_new_ones(
 async def test_a_queue_outage_does_not_kill_the_loop(
     calls: list[str],
 ) -> None:
-    """取消息失败时空转一轮再来，不抛给调用方。"""
+    """验证队列拉取失败不终止消费循环。Args: calls。"""
     stream = FakeStream(failure=DependencyUnavailable("队列暂时不可用"))
     await build_consumer(stream)._tick()
     assert calls == []
@@ -353,7 +348,7 @@ async def test_a_queue_outage_does_not_kill_the_loop(
 async def test_stopping_leaves_the_rest_of_the_batch_unacked(
     calls: list[str],
 ) -> None:
-    """⚠ 停收新活之后剩下的消息一律不确认，留给别人认领回去。"""
+    """验证停止消费后剩余消息保持未确认。Args: calls。"""
     stream = FakeStream(batches=[[entry("1-0"), entry("2-0")]])
     consumer = build_consumer(stream)
     consumer.stop()
@@ -364,7 +359,7 @@ async def test_stopping_leaves_the_rest_of_the_batch_unacked(
 
 @pytest.mark.usefixtures("calls")
 async def test_the_loop_creates_its_group_before_reading() -> None:
-    """消费组要先建出来，否则第一个 worker 起不来。"""
+    """验证消费循环在读取前先创建消费组。"""
     stream = FakeStream()
     consumer = build_consumer(stream)
     consumer.stop()
@@ -374,7 +369,7 @@ async def test_the_loop_creates_its_group_before_reading() -> None:
 
 @pytest.mark.usefixtures("calls")
 async def test_draining_returns_once_the_message_in_flight_is_done() -> None:
-    """手上没活时 drain 立刻返回。"""
+    """验证空闲时排空调用立即返回。"""
     consumer = build_consumer(FakeStream())
     await asyncio.wait_for(consumer.drain(1.0), timeout=2.0)
     assert consumer._idle.is_set() is True
@@ -382,18 +377,17 @@ async def test_draining_returns_once_the_message_in_flight_is_done() -> None:
 
 @pytest.mark.usefixtures("calls")
 async def test_draining_gives_up_after_the_grace_period() -> None:
-    """在途分片超过宽限期没跑完，drain 放弃等待而不是永远挂着。"""
+    """验证超过宽限期后排空放弃等待。"""
     consumer = build_consumer(FakeStream())
     consumer._idle.clear()
     await asyncio.wait_for(consumer.drain(0.01), timeout=2.0)
-    # 放弃等待不等于跑完了：那条消息没被确认，会被别的消费者认领回去
     assert consumer._idle.is_set() is False
 
 
 async def test_the_loop_keeps_ticking_until_it_is_told_to_stop(
     calls: list[str],
 ) -> None:
-    """常驻循环要真的循环：处理完一条之后还会再取一次。"""
+    """验证消费循环持续运行直至收到停止信号。Args: calls。"""
     stream = FakeStream(batches=[[entry("1-0")]])
     consumer = build_consumer(stream)
     stream.on_empty = consumer.stop
@@ -404,19 +398,21 @@ async def test_the_loop_keeps_ticking_until_it_is_told_to_stop(
 
 @dataclass
 class FailingStream(FakeStream):
-    """投递必失败的流，用来验证入队失败的去向。"""
+    """发布操作恒抛出依赖不可用异常的流替身。"""
 
     async def publish(self, stream: str, fields: dict[str, str]) -> str:
+        """抛出依赖不可用异常。Args: stream, fields。"""
         raise DependencyUnavailable(f"队列暂时不可用：{stream}/{len(fields)}")
 
 
 async def test_a_dispatch_that_cannot_reach_the_queue_fails_the_batch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """⚠ 投不出去就把批次判失败，否则它会永远停在「跑中」而没有消息在路上。"""
+    """验证派发队列不可达时将批次标记为失败。Args: monkeypatch。"""
     failed: list[uuid.UUID] = []
 
     async def fake_fail(_session: object, batch_id: uuid.UUID) -> None:
+        """记录失败的批次 ID。Args: _session, batch_id。"""
         failed.append(batch_id)
 
     monkeypatch.setattr(ac_startup_service, "fail_batch", fake_fail)
@@ -442,7 +438,7 @@ async def test_a_dispatch_that_cannot_reach_the_queue_fails_the_batch(
 async def test_a_dispatch_that_reaches_the_queue_publishes_every_shard() -> (
     None
 ):
-    """能投出去时每一片都要投，少一片就少跑一个月。"""
+    """验证队列可用时派发全部计划分片。"""
     stream = FakeStream()
     await ac_startup_service.dispatch_shards(
         cast(StreamLike, stream),
@@ -467,15 +463,17 @@ async def test_a_dispatch_that_reaches_the_queue_publishes_every_shard() -> (
 async def test_finalize_failure_does_not_ack_and_allows_replay(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """BUG-086: 末片收尾失败时不确认消息，待认领重放后成功收尾再确认。"""
+    """验证收尾失败不确认、重放成功再确认。Args: monkeypatch, caplog。"""
     attempts = 0
 
     async def fake_run(
         _session: object, _context: object, _message: ShardMessage
     ) -> ShardRun:
+        """模拟分片抽取成功。Args: _session, _context, _message。"""
         return ShardRun(outcome=SHARD_RUN_EXTRACTED, episode_count=1)
 
     async def flaky_finalize(_session: object, _batch_id: uuid.UUID) -> None:
+        """模拟首次收尾失败、第二次成功。Args: _session, _batch_id。"""
         nonlocal attempts
         attempts += 1
         if attempts == 1:
@@ -502,15 +500,21 @@ async def test_finalize_failure_does_not_ack_and_allows_replay(
 
 
 async def test_find_current_with_should_lock_emits_for_update() -> None:
-    """BUG-087: 日增量写路径锁当前批次行，串行化 replace_window 与顺延。"""
+    """验证按需加锁查询当前批次时附加行锁子句。"""
     captured: list[str] = []
 
     class _FakeScalarResult:
+        """模拟标量查询结果。"""
+
         def scalar_one_or_none(self) -> None:
-            return None
+            """返回空标量结果。"""
+            return None  # noqa: RET501
 
     class _RecordingSession:
+        """记录执行语句的会话替身。"""
+
         async def execute(self, statement: object) -> _FakeScalarResult:
+            """记录语句文本并返回空结果。Args: statement。"""
             captured.append(str(statement))
             return _FakeScalarResult()
 

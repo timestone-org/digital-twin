@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 助手面板上的对话时间线：说的话、想的过程、做的每一步
- * 统归同一条时间轴；支持一键复制回答、流式脉冲光标与回到底部浮标。
- *
- * ⚠ 新内容一律滚到底，但**用户自己往上翻之后就不再抢**：抢的话，他想回看
- * 上一步时会被一直拽回底部。
- */
+/** @fileoverview 助手对话时间线组件，统一展示消息、思考过程、步骤卡片、提问卡片与引用，并支持复制回答与回到底部。 */
 import { nextTick, onUnmounted, ref, watch } from 'vue'
 import type { AssistantAskAnswer } from '@dt/contracts'
 import { DtButton, DtIcon, DtMarkdown } from '@dt/ui'
@@ -20,15 +14,15 @@ import { withoutToolCallBlocks } from '@/features/ai/toolCallText'
 
 const props = defineProps<{
   entries: readonly ChatEntry[]
-  /** 空态里可点的几句开场；点了填进草稿，不直接发。 */
+  /** 空态中可点击填入草稿的开场建议文案。 */
   starters?: readonly string[] | undefined
-  /** 空态那一句标题；缺省是助手的口吻。知识库对话换成问句。 */
+  /** 空态标题文案。 */
   emptyTitle?: string | undefined
 }>()
 
 const emit = defineEmits<{
   starter: [text: string]
-  /** 用户在某一条提问上点了。 */
+  /** 用户响应某条提问卡片的作答。 */
   answer: [id: string, answer: AssistantAskAnswer]
 }>()
 
@@ -40,16 +34,22 @@ let copyTimer: ReturnType<typeof setTimeout> | null = null
 const NEAR_BOTTOM_PX = 48 // 离底阈值
 const COPY_RESET_MS = 1800 // 复制成功反馈时长
 
+/**
+ * 判断滚动容器当前是否位于底部阈值范围内。
+ * @param box 滚动容器元素
+ */
 function isAtBottom(box: HTMLElement): boolean {
   return box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_BOTTOM_PX
 }
 
+/** 根据当前滚动位置更新是否接近底部状态。 */
 function onScroll(): void {
   const box = scroller.value
   if (box === null) return
   isNearBottom.value = isAtBottom(box)
 }
 
+/** 将对话时间线滚动至底部。 */
 function scrollToBottom(): void {
   const box = scroller.value
   if (box === null) return
@@ -57,6 +57,11 @@ function scrollToBottom(): void {
   isNearBottom.value = true
 }
 
+/**
+ * 复制指定回答的纯正文内容并显示短暂确认状态。
+ * @param id 回答条目编号
+ * @param rawText 原始回答文本
+ */
 async function copyReply(id: string, rawText: string): Promise<void> {
   const clean = withoutToolCallBlocks(rawText).trim()
   if (clean === '') return
@@ -68,14 +73,11 @@ async function copyReply(id: string, rawText: string): Promise<void> {
       copiedId.value = null
       copyTimer = null
     }, COPY_RESET_MS)
-  } catch {
-    // 非安全上下文或宿主禁剪贴板时静默跳过，不打断当前阅读
-  }
+    // eslint-disable-next-line no-empty
+  } catch {}
 }
 
 watch(
-  // ⚠ 盯的是最后一条的字数而不是条数：流式时条数不变、内容一直在长，
-  // 只盯条数的话整段回答期间一次都不滚
   () => [props.entries.length, props.entries.at(-1)?.text.length],
   async () => {
     const box = scroller.value
@@ -102,7 +104,6 @@ onUnmounted(() => {
 <template>
   <div class="ai-stream-wrap">
     <div ref="scroller" class="ai-stream" @scroll.passive="onScroll">
-      <!-- 空态不走 DtEmpty：它的 icon 只收注册名，塞不进这个会动的图标 -->
       <slot v-if="entries.length === 0" name="empty">
         <div class="ai-stream__empty">
           <div class="ai-stream__hero">
@@ -145,8 +146,6 @@ onUnmounted(() => {
           <li v-if="entry.role === 'user'" class="ai-said ai-said--mine">
             {{ entry.text }}
           </li>
-          <!-- ⚠ 摘完是空的就整条不画：一个空气泡看着像出了什么事，
-               而它其实只是模型把一次调用写成了正文 -->
           <li
             v-else-if="
               entry.role === 'assistant' && withoutToolCallBlocks(entry.text)
@@ -308,7 +307,6 @@ onUnmounted(() => {
   list-style: none;
 }
 
-/* 可点的开场卡片：点了只是填进草稿，保持克制的面板底与强调边反馈 */
 .ai-stream__starter {
   display: flex;
   align-items: center;
@@ -425,7 +423,6 @@ onUnmounted(() => {
   min-width: 0;
 }
 
-/* 自己说的那条：向亮端微混色，所有 8 套深浅主题下配 --text-on-emphasis 均过 AA */
 .ai-said--mine {
   align-self: flex-end;
   max-width: 86%;
@@ -443,7 +440,6 @@ onUnmounted(() => {
   white-space: pre-wrap;
 }
 
-/* 流式输出中的柔光脉冲光标 */
 .ai-said--live .ai-said__content::after {
   content: '';
   display: inline-block;

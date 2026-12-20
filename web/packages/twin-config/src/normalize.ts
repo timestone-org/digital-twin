@@ -1,6 +1,4 @@
-/**
- * @fileoverview 任意来源的 JSON → 合法 `TwinConfig`。渲染层与编辑器的唯一入口。
- */
+/** @fileoverview 将任意来源数据归一化为合法的孪生配置对象。 */
 import { TWIN_CONFIG_VERSION } from './constants'
 import {
   normalizeCamera,
@@ -32,15 +30,18 @@ import { isRecord, stringList, toFiniteNumber, trimmedString } from './sanitize'
 import type { TwinAnchor, TwinConfig, TwinPart } from './types'
 import { normalizePartEffect } from './partEffect'
 
-const MAX_DECIMALS = 10
+const MAX_DECIMALS = 10 // 数值小数位上限
 
+/**
+ * 归一化单个部件配置。
+ * @param raw 原始部件数据
+ * @param index 原始列表下标
+ */
 function normalizePart(raw: unknown, index: number): TwinPart | null {
   if (!isRecord(raw)) return null
   return {
     id: entityId(raw.id, 'part', index),
     name: trimmedString(raw.name),
-    // ⚠ 悬空/自指/成环一律原样留着，由诊断报出来：清掉的话，用户把上级名字
-    //   改错一个字看起来与「本来就是顶层」一模一样
     parentId: trimmedString(raw.parentId),
     nodes: stringList(raw.nodes),
     visibility: normalizeVisibility(raw.visibility, raw.visible),
@@ -53,12 +54,21 @@ function normalizePart(raw: unknown, index: number): TwinPart | null {
   }
 }
 
+/**
+ * 归一化锚点告警匹配值。
+ * @param raw 原始告警值
+ */
 function normalizeAlertValue(raw: unknown): string {
   if (typeof raw === 'number') return Number.isFinite(raw) ? String(raw) : ''
   if (typeof raw === 'boolean') return String(raw)
   return trimmedString(raw)
 }
 
+/**
+ * 归一化单个锚点配置。
+ * @param raw 原始锚点数据
+ * @param index 原始列表下标
+ */
 function normalizeAnchor(raw: unknown, index: number): TwinAnchor | null {
   if (!isRecord(raw)) return null
   const decimals = toFiniteNumber(raw.decimals)
@@ -82,15 +92,11 @@ function normalizeAnchor(raw: unknown, index: number): TwinAnchor | null {
 }
 
 /**
- * 任意来源的 JSON → 合法 TwinConfig。
- * ⚠ 幂等：`normalizeTwinConfig(normalizeTwinConfig(x))` 与一次的结果逐字段相同——
- * 铸 id 只用下标、颜色与数字的归一都收敛，且输出里没有 `undefined`（JSON 往返也不变形）。
- * 数组绑定行的文档序对齐口径以它的输出为准。
- * @param raw 落库的配置块
+ * 将任意来源数据幂等归一化为合法的孪生配置。
+ * @param raw 原始孪生配置数据
  */
 export function normalizeTwinConfig(raw: unknown): TwinConfig {
   const source = isRecord(raw) ? raw : {}
-  // ⚠ 实体表先归一：文件夹按归一化后的实体 id 剔悬空成员，顺序倒了会把合法成员误剔
   const parts = normalizeList(source.parts, normalizePart)
   const anchors = normalizeList(source.anchors, normalizeAnchor)
   const cameras = normalizeList(source.cameras, normalizeCamera)

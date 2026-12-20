@@ -1,15 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 节点上的端口（引脚）：追加自己的，或按 id 覆盖样式里的那一个。
- *
- * ⚠ 同 id 就是覆盖，不是另加一个：`nodePortDots` 与 `portWorldPos` 都按「节点上的
- *   同 id 端口压住样式里那一个」解析。想挪样式里某个引脚，就把它「覆盖」进来再改；
- *   另起一个新 id 只会在旁边多出一个连不上线的点。
- * ⚠ 落点两档换来换去时取的是**归一化缺省**：在这里抄一份缺省，换档之后存一次再读
- *   回来就会悄悄变样。
- * ⚠ 引脚名逐键写回时不 trim：trim 了再回填 DOM，空格键就永远打不出来。
- * ⚠ 落点取值一律在 script 里解出来，不靠模板里的 `v-if` 收窄联合类型：模板收窄失手
- *   时 typecheck 与 lint 双双放行，只在运行期读到 undefined。
+ * @fileoverview 节点引脚配置面板，支持追加节点级引脚及覆盖样式定义引脚。
  */
 import {
   TWIN_2D_PORT_AT_KINDS,
@@ -36,25 +27,26 @@ import { freshTwin2dId } from '../../scripts/nodeOps'
 import { TWIN_2D_UNIT_RANGE } from '../../scripts/inspectorFields'
 
 const props = defineProps<{
-  /** 节点上的端口：追加的，或覆盖样式里同 id 那一个的。 */
+  /** 节点级端口列表。 */
   modelValue: readonly Twin2dPort[]
-  /** 这个节点用的样式里的端口，供「覆盖」入口列举。 */
+  /** 节点所属样式的端口列表。 */
   stylePorts: readonly Twin2dPort[]
 }>()
 
 const emit = defineEmits<{
-  /** 换一份端口；`mergeKey` 非空表示这是一段连续输入里的一帧。 */
+  /** 产出更新后的端口列表与连续输入分段标识。 */
   update: [readonly Twin2dPort[], string | null]
-  /** 一段连续输入到此为止。 */
+  /** 通知结束当前连续输入分段。 */
   blur: []
 }>()
 
-/** 新引脚 id 的前缀。 */
+// 新建引脚标识前缀
 const PORT_PREFIX = 'port'
 
-/** 换到盒内坐标那一档时的缺省，与 `normalizePortAt` 逐字相同。 */
+// 盒内坐标模式的默认位置
 const XY_DEFAULT = { x: 0.5, y: 0.5 }
 
+// 连线方向标签映射
 const DIR_LABELS: Readonly<Record<Twin2dPortDir, string>> = {
   in: '入线',
   out: '出线',
@@ -62,6 +54,7 @@ const DIR_LABELS: Readonly<Record<Twin2dPortDir, string>> = {
   passive: '无向',
 }
 
+// 出线朝向标签映射
 const SIDE_LABELS: Readonly<Record<Twin2dPortSide, string>> = {
   top: '朝上',
   right: '朝右',
@@ -70,27 +63,31 @@ const SIDE_LABELS: Readonly<Record<Twin2dPortSide, string>> = {
   auto: '自动（按落点解析）',
 }
 
+// 落点类型标签映射
 const AT_LABELS: Readonly<Record<Twin2dPortAtKind, string>> = {
   perim: '沿周长',
   xy: '盒内坐标',
 }
 
+// 连线方向下拉选项
 const DIR_OPTIONS = TWIN_2D_PORT_DIRS.map((value) => ({
   value,
   label: DIR_LABELS[value],
 }))
 
+// 出线朝向下拉选项
 const SIDE_OPTIONS = TWIN_2D_PORT_SIDES.map((value) => ({
   value,
   label: SIDE_LABELS[value],
 }))
 
+// 落点类型下拉选项
 const AT_OPTIONS = TWIN_2D_PORT_AT_KINDS.map((value) => ({
   value,
   label: AT_LABELS[value],
 }))
 
-/** 样式里还没被覆盖的那些引脚。 */
+/** 样式中尚未被覆盖的引脚选项。 */
 const overridable = computed(() =>
   props.stylePorts
     .filter((port) => !props.modelValue.some((own) => own.id === port.id))
@@ -101,19 +98,19 @@ const overridable = computed(() =>
 )
 
 /**
- * 这一条压住的是样式里的同 id 引脚。
- * @param id 这一条的 id
+ * 判断指定引脚是否覆盖了样式中的同名引脚。
+ * @param id 引脚标识
  */
 function isOverride(id: string): boolean {
   return props.stylePorts.some((port) => port.id === id)
 }
 
-/** 面板上的一行：一条端口，加上它落点那一档已经解出来的取值。 */
+/** 引脚列表展示行数据结构。 */
 interface PortRow {
   port: Twin2dPort
-  /** 沿周长那一档的位置；不是这一档时为 null。 */
+  /** 沿周长位置参数。 */
   perim: number | null
-  /** 盒内坐标那一档的位置；不是这一档时为 null。 */
+  /** 盒内坐标位置参数。 */
   xy: { x: number; y: number } | null
 }
 
@@ -126,10 +123,10 @@ const rows = computed<readonly PortRow[]>(() =>
 )
 
 /**
- * 改一条端口的若干字段。
- * @param id 这一条的 id
- * @param patch 要覆盖的字段
- * @param mergeKey 连续输入的段标识；一次性改动给 null
+ * 更新指定引脚的配置字段。
+ * @param id 引脚标识
+ * @param patch 要更新的引脚字段
+ * @param mergeKey 连续输入分段标识，一次性修改为 null
  */
 function patchPort(
   id: string,
@@ -146,9 +143,9 @@ function patchPort(
 }
 
 /**
- * 换连线方向；认不出的取值不写回。
- * @param id 这一条的 id
- * @param value 下拉给出的取值
+ * 切换引脚连线方向。
+ * @param id 引脚标识
+ * @param value 目标方向取值
  */
 function setDir(id: string, value: string): void {
   const dir = TWIN_2D_PORT_DIRS.find((item) => item === value)
@@ -156,9 +153,9 @@ function setDir(id: string, value: string): void {
 }
 
 /**
- * 换出线朝向；认不出的取值不写回。
- * @param id 这一条的 id
- * @param value 下拉给出的取值
+ * 切换引脚出线朝向。
+ * @param id 引脚标识
+ * @param value 目标朝向取值
  */
 function setSide(id: string, value: string): void {
   const side = TWIN_2D_PORT_SIDES.find((item) => item === value)
@@ -166,9 +163,9 @@ function setSide(id: string, value: string): void {
 }
 
 /**
- * 换落点档位；两档的缺省与 `normalizePortAt` 逐字相同。
- * @param id 这一条的 id
- * @param kind 落点档位
+ * 切换引脚落点定位方式。
+ * @param id 引脚标识
+ * @param kind 目标定位方式
  */
 function setAtKind(id: string, kind: string): void {
   if (kind === 'xy') patchPort(id, { at: { kind, ...XY_DEFAULT } }, null)
@@ -176,22 +173,20 @@ function setAtKind(id: string, kind: string): void {
 }
 
 /**
- * 挪周长那一档的落点。
- * @param id 这一条的 id
- * @param t 周长参数
+ * 更新沿周长定位的引脚位置。
+ * @param id 引脚标识
+ * @param t 周长位置参数
  */
 function setPerim(id: string, t: number): void {
   patchPort(id, { at: { kind: 'perim', t } }, `port-at:${id}`)
 }
 
 /**
- * 挪盒内坐标那一档的落点；另一轴原样带着。
- * ⚠ 现有取值由行算好后传进来，不在这里按 id 再查一次表：多出来的那条兜底分支
- *   界面上到不了，也就永远测不到。
- * @param id 这一条的 id
- * @param at 这一档现在落在哪
- * @param axis 动的是哪一轴
- * @param value 新值
+ * 更新盒内坐标定位的引脚位置。
+ * @param id 引脚标识
+ * @param at 当前坐标值
+ * @param axis 要更新的坐标轴
+ * @param value 新的坐标值
  */
 function setXy(
   id: string,
@@ -212,7 +207,7 @@ function setXy(
   )
 }
 
-/** 追加一个自己的引脚，落在周长起点、朝向待解析。 */
+/** 追加一个新的节点级引脚。 */
 function addPort(): void {
   const id = freshTwin2dId(
     PORT_PREFIX,
@@ -231,8 +226,8 @@ function addPort(): void {
 }
 
 /**
- * 把样式里的一个引脚抄进节点，之后改的就是这一份。
- * @param id 样式里那个引脚的 id
+ * 从样式中复制指定引脚以添加节点级覆盖。
+ * @param id 样式引脚标识
  */
 function overridePort(id: string): void {
   const port = props.stylePorts.find((item) => item.id === id)
@@ -241,8 +236,8 @@ function overridePort(id: string): void {
 }
 
 /**
- * 删掉一条；覆盖那一条删掉之后落回样式里的原件。
- * @param id 这一条的 id
+ * 删除指定节点级引脚。
+ * @param id 引脚标识
  */
 function removePort(id: string): void {
   emit(

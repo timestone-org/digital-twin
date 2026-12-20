@@ -1,10 +1,14 @@
-/** @fileoverview 参数面板未应用草稿的阻止状态与显式丢弃。 */
+/** @fileoverview 管理参数面板未应用草稿的阻止提示与显式丢弃确认。 */
 import { useConfirm } from '@dt/ui'
 import type { Ref } from 'vue'
 import { computed, ref } from 'vue'
 
 import type { ConfigStatus } from './configValues'
 
+/**
+ * 跟踪参数面板草稿状态并在切换或关闭时确认是否丢弃修改。
+ * @param nodeId 当前打开节点的标识引用
+ */
 export function useConfigDraft(nodeId: Ref<string | null>) {
   const confirm = useConfirm()
   const status = ref<ConfigStatus>({ message: '', hasDraft: false })
@@ -13,11 +17,19 @@ export function useConfigDraft(nodeId: Ref<string | null>) {
     status.value.hasDraft ? status.value.message || '参数草稿尚未应用' : '',
   )
 
+  /**
+   * 切换当前选中节点并清空草稿状态。
+   * @param next 下一个节点标识或空值
+   */
   function select(next: string | null): void {
     nodeId.value = next
     status.value = { message: '', hasDraft: false }
   }
 
+  /**
+   * 弹窗确认是否丢弃未应用草稿并在确认后切换目标节点。
+   * @param next 确认后要切换到的节点标识或空值
+   */
   async function confirmDiscard(next: string | null): Promise<void> {
     if (isConfirming.value) return
     isConfirming.value = true
@@ -37,12 +49,17 @@ export function useConfigDraft(nodeId: Ref<string | null>) {
     }
   }
 
+  /**
+   * 打开指定节点参数面板，如有草稿则先确认丢弃。
+   * @param id 目标节点标识
+   */
   function open(id: string): void {
     if (id === nodeId.value) return
     if (status.value.hasDraft) void confirmDiscard(id)
     else select(id)
   }
 
+  /** 关闭参数面板，如有草稿则先确认丢弃。 */
   function close(): void {
     if (status.value.hasDraft) void confirmDiscard(null)
     else select(null)

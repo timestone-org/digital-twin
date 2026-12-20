@@ -1,4 +1,4 @@
-"""绑定数据访问。顺序钉死在 `(field_key, id)`。"""
+"""提供画布节点绑定关系的数据访问能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -12,22 +12,23 @@ from platform_server.apps.dashboard.models import (
     DashboardNode,
 )
 
-BINDING_ORDER = (
+BINDING_ORDER = (  # 绑定记录默认排序规则
     DashboardBinding.field_key.asc(),
     DashboardBinding.id.asc(),
 )
 
 
 class BindingCrud(CrudBase[DashboardBinding]):
-    """`dashboard_bindings` 的数据访问。"""
+    """管理画布节点绑定记录的数据访问对象。"""
 
     def __init__(self) -> None:
+        """初始化绑定数据访问对象。"""
         super().__init__(DashboardBinding)
 
     async def dashboard_id_of(
         self, session: AsyncSession, binding_id: uuid.UUID
     ) -> uuid.UUID | None:
-        """绑定所在的大屏，只读这一列，不把绑定载入身份映射。
+        """查询指定绑定所属的大屏标识。
 
         Args: session, binding_id。
         """
@@ -43,7 +44,7 @@ class BindingCrud(CrudBase[DashboardBinding]):
     async def list_by_nodes(
         self, session: AsyncSession, node_ids: Sequence[uuid.UUID]
     ) -> list[DashboardBinding]:
-        """一批节点的全部绑定，按 `(field_key, id)`。
+        """按确定顺序查询指定节点集合的全部绑定记录。
 
         Args: session, node_ids。
         """
@@ -59,7 +60,7 @@ class BindingCrud(CrudBase[DashboardBinding]):
     async def delete_by_ids(
         self, session: AsyncSession, binding_ids: Sequence[uuid.UUID]
     ) -> None:
-        """按 id 批量删除绑定。
+        """按标识批量删除绑定记录。
 
         Args: session, binding_ids。
         """

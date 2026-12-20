@@ -10,15 +10,21 @@ import { fromComputeSpec, toComputeSpec } from '@/api/dashboardWire'
 import { BizError } from '@/api/client'
 import type { LayoutNodeInput, ReplaceLayoutInput } from '@/api/dashboard'
 
-const BINDING_SOURCE_INVALID = 41011
-const POINT_FIELD = /^nodes\[(\d+)\]\.bindings\[(\d+)\]\.node_key$/u
+const BINDING_SOURCE_INVALID = 41011 // 绑定来源无效业务错误码
+const POINT_FIELD = /^nodes\[(\d+)\]\.bindings\[(\d+)\]\.node_key$/u // 失效点位错误字段路径正则
 
+/** 失效点位绑定清理后的恢复结果。 */
 interface Recovery {
   input: ReplaceLayoutInput
   removedCount: number
 }
 
-/** 校验错误路径指向提交中仍使用原点位身份的实时绑定。 */
+/**
+ * 校验错误字段路径是否指向仍使用原点位身份的实时绑定，并返回其节点与绑定索引。
+ * @param nodes 待提交的节点列表
+ * @param previousNodes 当前已存节点映射表
+ * @param field 错误明细中的字段路径
+ */
 function missingBindingAt(
   nodes: readonly LayoutNodeInput[],
   previousNodes: ReadonlyMap<string, DashboardNodePayload>,
@@ -40,8 +46,12 @@ function missingBindingAt(
     : null
 }
 
-const ROW = /^([^[]+)\[(\d+)\](\..+)$/u
+const ROW = /^([^[]+)\[(\d+)\](\..+)$/u // 数组绑定行路径匹配正则
 
+/**
+ * 初始化模块非实体钉位数组绑定槽的行索引集合。
+ * @param moduleType 模块类型标识
+ */
 function listRows(moduleType: string) {
   const rows = new Map<string, Set<number>>()
   for (const spec of getModule(moduleType)?.bindings ?? []) {
@@ -50,6 +60,11 @@ function listRows(moduleType: string) {
   return rows
 }
 
+/**
+ * 生成将数组绑定槽索引重排为连续序号的字段键映射函数。
+ * @param moduleType 模块类型标识
+ * @param fields 保留的绑定字段键列表
+ */
 function rowMapper(moduleType: string, fields: readonly string[]) {
   const rows = listRows(moduleType)
   for (const field of fields) {
@@ -71,6 +86,11 @@ function rowMapper(moduleType: string, fields: readonly string[]) {
     )
 }
 
+/**
+ * 按字段键映射函数更新计算配置中的输入引用。
+ * @param spec 计算配置对象
+ * @param move 字段键重映射函数
+ */
 function remapInputs(
   spec: Record<string, unknown> | null | undefined,
   move: (key: string) => string,
@@ -85,8 +105,14 @@ function remapInputs(
   }
 }
 
+/** 派生绑定仍引用已失效实时点位时抛出的错误。 */
 export class MissingPointDependency extends Error {}
 
+/**
+ * 检查节点内派生绑定是否引用即将移除的绑定索引。
+ * @param node 节点布局输入
+ * @param removed 待移除的绑定索引集合
+ */
 function checkDependencies(
   node: LayoutNodeInput,
   removed: ReadonlySet<number>,
@@ -109,7 +135,12 @@ function checkDependencies(
   }
 }
 
-/** 从当前提交中移除目录明确判定已不存在的旧点位。 */
+/**
+ * 根据服务端返回的失效点位错误生成移除对应旧绑定后的布局提交载荷。
+ * @param input 原始布局保存输入
+ * @param current 当前已存大屏数据
+ * @param error 保存接口抛出的错误对象
+ */
 export function recoverMissingPointBindings(
   input: ReplaceLayoutInput,
   current: DashboardPayload,
@@ -160,7 +191,11 @@ export function recoverMissingPointBindings(
   return { input: { ...input, nodes }, removedCount }
 }
 
-/** 已提交但从保存回执消失的实时点位绑定。 */
+/**
+ * 筛选已提交但未出现在保存回执中的实时点位绑定。
+ * @param sent 提交的绑定列表
+ * @param received 保存回执中的绑定列表
+ */
 export function removedSavedBindings(
   sent: readonly BindingPayload[],
   received: readonly BindingPayload[],
@@ -171,7 +206,12 @@ export function removedSavedBindings(
   )
 }
 
-/** 清掉旧绑定的副本，保留请求期间已经改接的点位。 */
+/**
+ * 移除与失效记录仍匹配的旧绑定，保留已改接的点位。
+ * @param bindings 当前绑定列表
+ * @param removed 被服务端移除的绑定列表
+ * @param moduleType 可选的模块类型标识，用于重排数组绑定索引
+ */
 export function withoutRemovedBindings(
   bindings: readonly BindingPayload[],
   removed: readonly BindingPayload[],

@@ -11,6 +11,7 @@ from ai_assistant.apps.chat.services.tools.specs import spec_of
 
 
 def test_formula_sections_are_separate_and_library_strings_survive() -> None:
+    """验证公式目录各分区相互独立且库条目与规则完整返回。"""
     body = {
         "functions": [{"name": "SUM"}],
         "columns": [{"key": "T"}],
@@ -30,6 +31,7 @@ def test_formula_sections_are_separate_and_library_strings_survive() -> None:
 
 
 def test_formula_filters_and_paginates_functions() -> None:
+    """验证公式目录按分类筛选并对函数列表分页。"""
     body = {
         "functions": [
             {"name": str(index), "category": "math"} for index in range(25)
@@ -51,11 +53,13 @@ def test_formula_filters_and_paginates_functions() -> None:
 
 
 def test_unknown_formula_section_is_rejected() -> None:
+    """验证未知公式目录分区会被拒绝。"""
     with pytest.raises(ValueError, match="section"):
         catalog_of({}, None, {"section": "all"})
 
 
 def test_modules_filter_category_before_pagination() -> None:
+    """验证模块目录先按分类筛选再执行分页。"""
     body = {
         "modules": [
             {"type": str(index), "category": "data"} for index in range(25)
@@ -78,6 +82,7 @@ def test_modules_filter_category_before_pagination() -> None:
 
 
 def test_empty_and_out_of_range_pages_end() -> None:
+    """验证空数据与越界页码会正确结束分页。"""
     assert ToolPage().select([]) == []
     assert ToolPage(page=3).select([1, 2]) == []
     assert ToolPage(page=3).describe(2)["next_page"] is None
@@ -99,6 +104,10 @@ def test_empty_and_out_of_range_pages_end() -> None:
     ],
 )
 def test_list_tool_declares_bounded_pagination(name: str) -> None:
+    """验证列表类工具声明有界分页参数契约。
+
+    Args: name。
+    """
     spec = spec_of(name)
     assert spec is not None
     properties = spec.parameters["properties"]

@@ -14,6 +14,12 @@ import NodeFormDialog from '@/pages/Tools/OpcuaServerDetail/components/NodeFormD
 
 enableAutoUnmount(afterEach)
 
+/**
+ * 向弹窗中指定标签的输入项填入文本。
+ * @param wrapper 已挂载的节点表单弹窗包装器。
+ * @param label 目标字段标签。
+ * @param value 待填入的文本值。
+ */
 async function fill(
   wrapper: VueWrapper,
   label: string,
@@ -27,6 +33,11 @@ async function fill(
   await flushPromises()
 }
 
+/**
+ * 挂载新建节点表单弹窗并填写基础信息与初值。
+ * @param dataType 目标节点数据类型。
+ * @param initial 初值文本。
+ */
 async function render(
   dataType: OpcuaDataType,
   initial: string,
@@ -47,13 +58,19 @@ async function render(
   return wrapper
 }
 
+/**
+ * 点击弹窗中的创建按钮提交表单。
+ * @param wrapper 已挂载的节点表单弹窗包装器。
+ */
 async function submit(wrapper: VueWrapper): Promise<void> {
   const button = wrapper.findAll('button').find((one) => one.text() === '创建')
   if (button === undefined) throw new Error('没有创建按钮')
   await button.trigger('click')
 }
 
+/** 验证节点创建时初值类型转换、校验与字段联动。 */
 describe('节点初值', () => {
+  /** 验证各数据类型合法初值提交时保持对应 JSON 类型。 */
   it.each<{ dataType: OpcuaDataType; raw: string; expected: unknown }>([
     { dataType: 'double', raw: '47.2', expected: 47.2 },
     { dataType: 'float', raw: '12.5', expected: 12.5 },
@@ -75,6 +92,7 @@ describe('节点初值', () => {
     },
   )
 
+  /** 验证非法初值会阻止创建并展示字段错误提示。 */
   it.each<{ dataType: OpcuaDataType; raw: string }>([
     { dataType: 'double', raw: 'not-a-number' },
     { dataType: 'float', raw: '1e40' },
@@ -97,6 +115,7 @@ describe('节点初值', () => {
     ).toBeTruthy()
   })
 
+  /** 验证父对象节点与可写访问权限按选择值提交。 */
   it('父对象和可写权限按选择提交', async () => {
     const wrapper = await render('double', '47.2')
     const parent: OpcuaNode = {
@@ -138,6 +157,7 @@ describe('节点初值', () => {
     })
   })
 
+  /** 验证未填写初值时提交结果省略初值字段。 */
   it('空初值省略字段并使用后端类型零值', async () => {
     const wrapper = await render('double', '')
     await submit(wrapper)
@@ -145,6 +165,7 @@ describe('节点初值', () => {
     expect(payload).not.toHaveProperty('initial_value')
   })
 
+  /** 验证对象节点提交时不携带变量专属字段。 */
   it('对象节点不携带变量类型与访问权限', async () => {
     const wrapper = await render('double', 'invalid')
     wrapper
@@ -159,6 +180,7 @@ describe('节点初值', () => {
     expect(payload).not.toHaveProperty('access_level')
   })
 
+  /** 验证修正非法初值后可正常触发创建事件。 */
   it('非法初值改正后可以创建', async () => {
     const wrapper = await render('boolean', 'invalid')
     await submit(wrapper)
@@ -171,6 +193,7 @@ describe('节点初值', () => {
     ).toBe(false)
   })
 
+  /** 验证取消并重新打开弹窗后清空表单与错误状态。 */
   it('取消和重开清除初值与错误，创建前须重填标识', async () => {
     const wrapper = await render('int32', 'invalid')
     const cancel = wrapper
@@ -191,6 +214,7 @@ describe('节点初值', () => {
   })
 })
 
+/** 验证编辑既有节点配置时的字段可改性与只读保留。 */
 describe('编辑节点配置', () => {
   const existing: OpcuaNode = {
     id: 'variable-1',
@@ -211,6 +235,7 @@ describe('编辑节点配置', () => {
     updated_at: '2026-10-04T00:00:00Z',
   }
 
+  /** 验证更新节点配置时保留 NodeId 与既有非可写权限位。 */
   it('数据类型、初值、描述、可写位可更新，保留其它权限位与 NodeId', async () => {
     const wrapper = mount(NodeFormDialog, {
       props: { modelValue: true, nodes: [], editNode: existing },

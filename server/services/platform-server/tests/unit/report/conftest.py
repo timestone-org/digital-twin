@@ -9,8 +9,8 @@ from matplotlib import font_manager, get_data_path
 
 from platform_server.apps.report.services import chart_raster
 
-ROOT = Path(__file__).resolve().parents[6]
-CJK_FONT = (
+ROOT = Path(__file__).resolve().parents[6]  # 仓库根目录路径
+CJK_FONT = (  # 测试用简体中文字体文件路径
     ROOT
     / "web/packages/tokens/src/fonts/harmonyos-sans-sc"
     / "HarmonyOS_Sans_SC_Regular.ttf"
@@ -39,6 +39,5 @@ def report_cjk_font(report_font_catalog: font_manager.FontManager) -> Path:
         for font in report_font_catalog.ttflist
         if Path(font.fname) == CJK_FONT
     )
-    # 只在隔离目录里给实际字体文件登记测试用的首选族名。
     report_font_catalog.ttflist.append(replace(entry, name="Noto Sans CJK SC"))
     return CJK_FONT

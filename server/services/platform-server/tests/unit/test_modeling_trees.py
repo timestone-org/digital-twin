@@ -1,9 +1,4 @@
-"""树回归：通道 B 的第一批算子。
-
-⚠ 这一组盯两件事：产物真的从子进程里带得出来（否则发布时无从落库），以及
-**列序跟着产物一起存**——产物自己不记列名、投影按位置取，列序对不上时预测照样
-算得出来，只是每一列都错位了。
-"""
+"""验证树回归二进制通道、列序持久化、封存产物回传与预测一致性。"""
 
 from typing import Any
 
@@ -30,10 +25,10 @@ from platform_server.apps.modeling.services.node_task import (
     run_node_payload,
 )
 
-STEP = "台阶"
-NOISE = "噪声"
-TARGET = "产量"
-ROWS = 60
+STEP = "台阶"  # 台阶特征列名
+NOISE = "噪声"  # 噪声特征列名
+TARGET = "产量"  # 目标列名
+ROWS = 60  # 构造样本行数
 
 
 def _training() -> Frame:
@@ -61,12 +56,14 @@ def _training() -> Frame:
 
 
 def _built(**config: Any) -> Any:
+    """构建并绑定运行时的树回归算子实例。Args: config。"""
     operator, _ = registry.build("tree_regressor", config)
     operator.bind_runtime(tz_offset_minutes=0, split_plan=None)
     return operator
 
 
 def _payload(operator: Any, frame: Frame) -> ModelPayload:
+    """执行算子并返回其产出的模型载荷。Args: operator, frame。"""
     found = operator.run({"train": frame, "test": frame})["model"]
     assert isinstance(found, ModelPayload)
     return found
@@ -90,11 +87,7 @@ def test_the_payload_says_it_goes_down_the_binary_channel() -> None:
 
 
 def test_the_column_order_travels_with_the_model() -> None:
-    """列序跟着模型存下来。
-
-    ⚠ 产物自己不记列名，投影按位置取——列序对不上时预测照样算得出来，只是
-    每一列都错位了。
-    """
+    """验证模型拟合结果中保存特征列顺序。"""
     operator = _built(n_estimators=10)
     operator.run({"train": _training(), "test": _training()})
     assert (operator.dump_fitted() or {})["feature_keys"] == [STEP, NOISE]
@@ -107,10 +100,7 @@ def test_a_duplicated_column_order_is_refused() -> None:
 
 
 def test_the_subprocess_hands_back_a_sealed_artifact() -> None:
-    """子进程回传的是**封存件**，不是估计器对象。
-
-    ⚠ 估计器自己就是要序列化的那个东西，跨不回来；封存件是纯字节，跨得回来。
-    """
+    """验证子进程执行树回归返回封存字节产物与运行时版本。"""
     frame = _training()
     result = run_node_payload(
         NodePayload(

@@ -24,7 +24,7 @@ from platform_server.apps.modeling.services.hvac_event_frame import (
 pytestmark = pytest.mark.requires_postgres
 
 
-CASES: tuple[tuple[str, int | None], ...] = (
+CASES: tuple[tuple[str, int | None], ...] = (  # 测试事件结果与时长样本
     ("usable", 0),
     ("usable", 12),
     ("usable", 75),
@@ -37,6 +37,7 @@ CASES: tuple[tuple[str, int | None], ...] = (
 
 
 async def _seed_events(app_context: AppContext) -> UUID:
+    """播种各类开机事件及人工排除记录并返回房间标识。Args: app_context。"""
     session = app_context.session
     room = await seed_room(session)
     batch = await ac_startup_batch_crud.find_current(session, room.room_id)
@@ -76,6 +77,7 @@ async def _seed_events(app_context: AppContext) -> UUID:
 async def test_source_retains_unlabeled_excluded_and_long_events(
     app_context: AppContext,
 ) -> None:
+    """验证事件源保留无标签、排除与长耗时事件且支持筛选。Args: app_context。"""
     room_id = await _seed_events(app_context)
     full = await all_startup_events(
         app_context.sessions,

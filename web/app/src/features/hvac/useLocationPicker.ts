@@ -1,10 +1,4 @@
-/**
- * @fileoverview 「选车间 → 选房间」这对级联选择的共用取数与状态。
- *
- * ⚠ 换车间必须清掉已选房间：留着上一个车间的房间 id，筛出来是个空列表，
- * 而界面上两个选择器看起来都填好了——用户只会以为「这个车间没有空调」。
- * ⚠ 房间列表要防竞态：连着换两次车间时，慢的那次后返回会盖掉快的那次。
- */
+/** @fileoverview 车间与房间级联选择器的状态管理与数据加载组合式函数。 */
 
 import {
   computed,
@@ -21,15 +15,14 @@ import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 import { listCatalogRooms } from './locationCatalog'
 
-/** 一次取满的上限，与后端分页上限同值。 */
-const PAGE_SIZE = 200
+const PAGE_SIZE = 200 // 单页读取上限
 
-/** 车间列表被截断时的提示语；各页照这一句说，不各写一份。 */
+// 车间列表超过单页上限时的截断提示文案
 export const PARTIAL_WORKSHOPS_HINT = `车间总数超过 ${PAGE_SIZE} 个，列表仅显示前 ${PAGE_SIZE} 个。`
 
-/** 「全部」在选择器里的取值。空串而不是 undefined：DtSelect 的 v-model 是 string。 */
-export const ANY_LOCATION = ''
+export const ANY_LOCATION = '' // 全部位置选项占位值
 
+/** 级联选择器内部状态集合。 */
 interface PickerState {
   workshops: Ref<Workshop[]>
   rooms: Ref<Room[]>
@@ -39,6 +32,7 @@ interface PickerState {
   raced: RacedFetch
 }
 
+/** 车间与房间级联选择器对外契约。 */
 export interface LocationPicker {
   workshops: Ref<Workshop[]>
   rooms: Ref<Room[]>
@@ -47,16 +41,15 @@ export interface LocationPicker {
   workshopOptions: ComputedRef<DtSelectOption[]>
   roomOptions: ComputedRef<DtSelectOption[]>
   error: ComputedRef<string | null>
-  /** 车间数超出单次取回上限时为真，界面要说出来而不是静默少列几个。 */
   isWorkshopListPartial: Ref<boolean>
   loadWorkshops: () => Promise<void>
-  /** 把两级选择重置到给定取值。 */
   select: (workshopId: string, roomId?: string) => void
 }
 
 /**
- * @param placeholder 「全部」这一项的文案；不给就不出这一项（表单用）
- * @param options 未指定车间时是否列出所有车间的房间
+ * 创建车间与房间级联选择器的共用状态与加载操作。
+ * @param placeholder 全部选项文案，省略时不生成全部项
+ * @param options 级联选择行为选项
  */
 export function useLocationPicker(
   placeholder?: string,
@@ -74,9 +67,6 @@ export function useLocationPicker(
   const roomId = ref(ANY_LOCATION)
   onScopeDispose(state.raced.cancel)
 
-  // ⚠ 不在这里直接清掉 roomId：`select(车间, 房间)` 铺表单时两个值是一起给的，
-  // 而 watch 在 flush 时才跑，先清就把刚铺进去的房间清掉了。改为等房间列表回来
-  // 再验一次「选中的房间属不属于这个车间」，两种场景都对。
   watch(
     workshopId,
     (next) => {
@@ -111,6 +101,10 @@ export function useLocationPicker(
   }
 }
 
+/**
+ * 加载车间选项列表并更新截断标记与错误状态。
+ * @param state 选择器内部状态
+ */
 async function loadWorkshops(state: PickerState): Promise<void> {
   try {
     const page = await hvac.listWorkshops({ size: PAGE_SIZE })
@@ -123,6 +117,12 @@ async function loadWorkshops(state: PickerState): Promise<void> {
   }
 }
 
+/**
+ * 加载目标车间下的房间选项列表并校验当前选中房间有效性。
+ * @param state 选择器内部状态
+ * @param target 目标车间标识
+ * @param roomId 当前选中的房间标识引用
+ */
 async function loadRooms(
   state: PickerState,
   target: string,
@@ -131,7 +131,6 @@ async function loadRooms(
   await state.raced.run((signal) => listCatalogRooms(signal, target), {
     ok: (rooms) => {
       state.rooms.value = rooms
-      // 不变式：选中的房间必须属于当前车间。不属于就作废，否则筛出来是空的
       if (!rooms.some((room) => room.id === roomId.value)) {
         roomId.value = ANY_LOCATION
       }
@@ -144,6 +143,11 @@ async function loadRooms(
   })
 }
 
+/**
+ * 将位置记录列表转换为下拉选项数组。
+ * @param items 包含标识和名称的位置条目
+ * @param placeholder 全部选项文案
+ */
 function toOptions(
   items: readonly { id: string; name: string }[],
   placeholder?: string,

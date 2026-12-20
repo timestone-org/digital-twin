@@ -1,6 +1,5 @@
 /**
- * @fileoverview 柱图状态图例的真实 ECharts 渲染契约。
- * 图表约定见 docs/MODULE_BAR_CHART_DESIGN.md。
+ * @fileoverview 验证对比柱图逐行状态图例在真实图表渲染中的可见性契约。
  */
 import { BarChart, LineChart } from 'echarts/charts'
 import {
@@ -34,7 +33,7 @@ echarts.use([
   SVGRenderer,
 ])
 
-/** 真 echarts 要量得出字宽，主题色给的是真色串。 */
+// 渲染测试主题色表
 const THEME: ChartTheme = {
   palette: ['#3366cc', '#33aa77', '#ddaa33'],
   text: '#222222',
@@ -47,16 +46,22 @@ const THEME: ChartTheme = {
   tooltipBorder: '#dddddd',
 }
 
-const SIZE = { width: 640, height: 400 }
+const SIZE = { width: 640, height: 400 } // 渲染画布尺寸
 
+// 示例三组数据配置
 const THREE = [
   { name: '1# 线', unit: 't' },
   { name: '2# 线', unit: 't' },
   { name: '3# 线', unit: 't' },
 ]
 
+// 启用图例的柱图测试配置
 const CONFIG = { [BAR_ITEMS_KEY]: THREE, showLegend: true, precision: 0 }
 
+/**
+ * 构造指定状态列表对应的实时柱图视图模型。
+ * @param states 各行槽位状态列表
+ */
 function viewOf(states: readonly ('ok' | 'pending' | 'error')[]): BarChartView {
   const slots: Record<string, { state: 'ok' | 'pending' | 'error' }> = {}
   states.forEach((state, index) => {
@@ -69,7 +74,10 @@ function viewOf(states: readonly ('ok' | 'pending' | 'error')[]): BarChartView {
   })
 }
 
-/** 把一份 option 交给真 echarts 画成 SVG 串。 */
+/**
+ * 将图表配置渲染为 SVG 字符串。
+ * @param option 图表配置对象
+ */
 function renderSvg(
   option: Parameters<echarts.ECharts['setOption']>[0],
 ): string {
@@ -84,7 +92,9 @@ function renderSvg(
   return svg
 }
 
+/** 验证真实图表渲染中的逐行状态图例展示。 */
 describe('真 echarts 画得出逐行状态没有', () => {
+  /** 验证非就绪状态图例文本实际渲染进 SVG。 */
   it('非 ok 的那两条图例真的出现在 SVG 里，而不是被静默丢掉', () => {
     const view = viewOf(['ok', 'pending', 'error'])
     const svg = renderSvg(buildBarOption(CONFIG, view, THEME, () => ''))
@@ -94,6 +104,7 @@ describe('真 echarts 画得出逐行状态没有', () => {
     expect(svg).toContain(`3# 线（${BAR_NOTES.error}）`)
   })
 
+  /** 验证全部无数据时所有状态图例仍正常渲染。 */
   it('一行都画不出来时三条状态仍然全在图上：那时它们是屏上唯一的说明', () => {
     const view = viewOf(['error', 'error', 'pending'])
     const svg = renderSvg(buildBarOption(CONFIG, view, THEME, () => ''))
@@ -103,6 +114,7 @@ describe('真 echarts 画得出逐行状态没有', () => {
     }
   })
 
+  /** 验证历史档失败空序列仍渲染状态图例。 */
   it('历史档的空序列同样画得出图例：那一条也是 data 为空的 series', () => {
     const config = { ...CONFIG, valueSource: 'history' }
     const view = buildBarViews({
@@ -118,6 +130,7 @@ describe('真 echarts 画得出逐行状态没有', () => {
     expect(svg).toContain(`2# 线（${BAR_NOTES.error}）`)
   })
 
+  /** 验证图例名称无对应系列时不会被渲染并触发告警。 */
   it('反证：名字对不上任何一条 series.name 的图例项根本不会被创建', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     onTestFinished(() => warn.mockRestore())

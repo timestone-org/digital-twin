@@ -1,4 +1,4 @@
-"""冻结工作流推理使用的房间特征。"""
+"""构建工作流推理所需的房间特征映射。"""
 
 import math
 from collections.abc import Sequence
@@ -70,6 +70,10 @@ def workflow_features(
     *,
     is_complete_startup: bool = False,
 ) -> dict[str, float]:
+    """按目标列集合构建单次推理的特征映射。
+
+    Args: configuration, conditions, columns, is_complete_startup。
+    """
     units = sorted(
         (unit.unit for unit in configuration.units),
         key=lambda unit: unit.serial,

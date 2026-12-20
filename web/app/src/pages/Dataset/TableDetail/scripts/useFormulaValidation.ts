@@ -1,14 +1,4 @@
-/**
- * @fileoverview 公式的实时校验：防抖 400ms + 竞态守卫，把后端的结论收成一个
- * 状态机。语法知识一点都不在这里——「对不对」由 `formula:validate` 说了算。
- *
- * ⚠ 校验端点用 **200 + `is_ok=false`** 报语法错，那不是请求失败：编辑器里
- * 「还没写完」是正常状态，当成异常处理会让人每敲一个字看见一次报错
- * （docs/DATASET_DESIGN.md §6.1）。
- * ⚠ 文本一变就先熄灯：结论对应的是**上一份**文本，留着绿灯是最骗人的状态。
- * ⚠ 校验请求本身打不通时状态是 `unavailable` 而不是 `invalid`——「不知道对不对」
- * 不能读成「不对」，否则后端一抖，谁也别想保存公式列。
- */
+/** @fileoverview 台账公式的实时校验状态管理与校验请求触发控制。 */
 
 import { onScopeDispose, ref, type Ref } from 'vue'
 import type {
@@ -20,49 +10,48 @@ import * as dataset from '@/api/dataset'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
-/** 每敲一个字都发一次请求既吵、错误提示又会乱闪。 */
-export const VALIDATE_DEBOUNCE_MS = 400
+export const VALIDATE_DEBOUNCE_MS = 400 // 公式校验防抖间隔（毫秒）
 
-/**
- * 校验状态。
- * - `idle`：公式是空的，没什么可校验
- * - `checking`：改动之后、结论回来之前
- * - `ok` / `invalid`：后端说的
- * - `unavailable`：校验这条链路本身打不通
- */
+/** 公式校验状态类型。 */
 export type FormulaCheckStatus =
   'idle' | 'checking' | 'ok' | 'invalid' | 'unavailable'
 
-/** 显示用的那几格，随每次结论整体换掉。 */
+/** 公式校验展示状态字段。 */
 interface CheckState {
   status: Ref<FormulaCheckStatus>
-  /** 后端说的公式错误。 */
+  /** 公式本身的校验错误信息。 */
   error: Ref<string>
-  /** 校验请求本身失败的原因。 */
+  /** 校验服务不可用时的错误原因。 */
   failure: Ref<string>
-  /** 记号树，一团后端给的自由 JSON。 */
+  /** 公式对应的记号树数据。 */
   notation: Ref<unknown>
-  /** 一行读法，记号树画不出来时的兜底。 */
+  /** 公式的文本可读回显。 */
   readback: Ref<string>
   deps: Ref<DatasetFormulaDeps | null>
 }
 
+/** 公式校验状态与操作接口。 */
 export interface FormulaCheck extends CheckState {
   /**
-   * 结论是不是还对应框里这份文本；不同即作废。
-   * @param formula 现在框里是什么
+   * 判断当前校验结论是否对应指定公式文本。
+   * @param formula 当前公式文本
    */
   isFresh: (formula: string) => boolean
-  /** 文本变了：先熄灯，再排一次防抖校验。 */
+  /**
+   * 根据新公式文本重置状态并重新触发校验。
+   * @param formula 待校验的公式文本
+   */
   retest: (formula: string) => void
 }
 
+/** 公式校验目标配置。 */
 export interface FormulaCheckTarget {
   tableId: () => string
-  /** 正在编辑的那一列的 key；给了才做环检测。 */
+  /** 当前编辑列的标识，用于依赖环检查。 */
   columnKey: () => string
 }
 
+/** 创建初始空闲状态的校验数据对象。 */
 function emptyState(): CheckState {
   return {
     status: ref<FormulaCheckStatus>('idle'),
@@ -75,9 +64,9 @@ function emptyState(): CheckState {
 }
 
 /**
- * 熄灯：结论、读法、记号树一起清掉，只留状态。
- * @param state 显示用的那几格
- * @param next 熄灯之后处在哪一档
+ * 清空校验详情并设置新的校验状态。
+ * @param state 校验展示状态
+ * @param next 目标校验状态
  */
 function darken(state: CheckState, next: FormulaCheckStatus): void {
   state.status.value = next
@@ -89,9 +78,9 @@ function darken(state: CheckState, next: FormulaCheckStatus): void {
 }
 
 /**
- * 收下一份后端结论。
- * @param state 显示用的那几格
- * @param result 校验回执
+ * 将公式校验结果写入展示状态。
+ * @param state 校验展示状态
+ * @param result 校验结果
  */
 function accept(state: CheckState, result: DatasetFormulaValidation): void {
   state.status.value = result.is_ok ? 'ok' : 'invalid'
@@ -102,9 +91,9 @@ function accept(state: CheckState, result: DatasetFormulaValidation): void {
 }
 
 /**
- * 校验这条链路打不通。⚠ 不是 `invalid`：那会把「不知道」说成「不对」。
- * @param state 显示用的那几格
- * @param caught 抛出来的东西
+ * 将校验状态置为不可用并记录失败原因。
+ * @param state 校验展示状态
+ * @param caught 捕获的异常对象
  */
 function unreachable(state: CheckState, caught: unknown): void {
   darken(state, 'unavailable')
@@ -112,16 +101,19 @@ function unreachable(state: CheckState, caught: unknown): void {
 }
 
 /**
- * 装上一份实时校验。
- * @param target 打哪张台账、编辑的是哪一列
+ * 创建指定台账与列的实时公式校验控制器。
+ * @param target 校验目标配置
  */
 export function useFormulaValidation(target: FormulaCheckTarget): FormulaCheck {
   const state = emptyState()
-  /** 结论对应的那份文本。 */
   const checked = ref<string | null>(null)
   const raced = useRacedFetch()
   let timer: ReturnType<typeof setTimeout> | null = null
 
+  /**
+   * 发起公式校验请求并更新结果状态。
+   * @param formula 待校验的公式文本
+   */
   async function validate(formula: string): Promise<void> {
     const draft = { formula, column_key: target.columnKey() || undefined }
     await raced.run(
@@ -141,6 +133,10 @@ export function useFormulaValidation(target: FormulaCheckTarget): FormulaCheck {
     )
   }
 
+  /**
+   * 重置当前结论并按新文本重新安排校验。
+   * @param formula 待校验的公式文本
+   */
   function retest(formula: string): void {
     if (timer !== null) clearTimeout(timer)
     checked.value = null
@@ -153,8 +149,6 @@ export function useFormulaValidation(target: FormulaCheckTarget): FormulaCheck {
     timer = setTimeout(() => void validate(formula), VALIDATE_DEBOUNCE_MS)
   }
 
-  // ⚠ 弹窗关掉时定时器与在飞的那一次都要作废：它们回来照样写状态，
-  // 而那份状态属于一个已经没人看的表单
   onScopeDispose(() => {
     if (timer !== null) clearTimeout(timer)
     raced.cancel()

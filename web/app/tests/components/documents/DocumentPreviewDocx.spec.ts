@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** @fileoverview 共享 Word 原件预览：缩放工具栏、适应宽度、水印叠层与渲染失败提示。 */
+/** @fileoverview 共享 Word 原件预览组件契约测试，覆盖缩放、适应宽度、水印与失败提示。 */
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DtButton } from '@dt/ui'
@@ -18,7 +18,9 @@ afterEach(() => {
   renderAsyncMock.mockReset()
 })
 
+/** Word 原件预览组件渲染与交互契约。 */
 describe('DocumentPreviewDocx', () => {
+  /** 验证文档成功渲染后支持缩放、适应宽度并展示水印。 */
   it('成功渲染 Word 文档，支持缩放按钮、适应宽度与水印叠层', async () => {
     renderAsyncMock.mockImplementation((_blob, container) => {
       const wrapper = document.createElement('div')
@@ -61,6 +63,7 @@ describe('DocumentPreviewDocx', () => {
     wrapper.unmount()
   })
 
+  /** 验证文档解析失败时展示错误提示且不渲染水印。 */
   it('文档解析失败时显示可读错误并不渲染水印', async () => {
     renderAsyncMock.mockRejectedValue(new Error('zip damaged'))
     const wrapper = mount(DocumentPreviewDocx, {

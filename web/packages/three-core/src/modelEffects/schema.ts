@@ -1,8 +1,4 @@
-/**
- * @fileoverview 声明式模型特效包（Schema v1）的数据结构与运行时严格解析器。
- * ⚠ 不对未校验的 JSON 做 `as` 断言：全部字段按结构收窄并给安全默认值，
- * 避免坏文件在渲染循环中抛异常或产生 NaN 矩阵。
- */
+/** @fileoverview 模型特效包的数据结构定义与严格运行时解析器。 */
 import type {
   EffectPluginRuntime,
   EffectPluginSource,
@@ -12,12 +8,14 @@ import type { Vec3 } from '@dt/twin-config'
 
 import type { EffectPluginInstanceSpec } from './pluginTypes'
 
+/** 特效整体坐标变换配置。 */
 export interface EffectCoordTransform {
   position: Vec3
   rotation: Vec3
   scale: number
 }
 
+/** 特效可驱动变量定义。 */
 export interface EffectVariableSpec {
   key: string
   label: string
@@ -30,6 +28,7 @@ export interface EffectVariableSpec {
   description: string
 }
 
+/** 单个材质的视觉覆盖属性。 */
 export interface EffectMaterialOverride {
   color?: string
   metalness?: number
@@ -38,6 +37,7 @@ export interface EffectMaterialOverride {
   emissiveIntensity?: number
 }
 
+/** 全息底座主题色板配置。 */
 export interface EffectFloorPalette {
   gridPrimary: string
   gridSecondary: string
@@ -45,6 +45,7 @@ export interface EffectFloorPalette {
   frameColor: string
 }
 
+/** 模型视觉主题配置。 */
 export interface EffectThemeSpec {
   key: string
   label: string
@@ -54,6 +55,7 @@ export interface EffectThemeSpec {
   floorPalette: EffectFloorPalette | null
 }
 
+/** 模型外壳透视配置。 */
 export interface EffectXraySpec {
   shellNodeNames: readonly string[]
   shellOpacity: number
@@ -62,6 +64,7 @@ export interface EffectXraySpec {
   wireframeThresholdAngle: number
 }
 
+/** 特效预览相机预设配置。 */
 export interface EffectCameraPresetSpec {
   key: string
   label: string
@@ -70,14 +73,17 @@ export interface EffectCameraPresetSpec {
   fov: number
 }
 
+/** 工况条件比较运算符。 */
 export type EffectScenarioOperator = 'gt' | 'gte' | 'lt' | 'lte'
 
+/** 单条工况匹配条件。 */
 export interface EffectScenarioCondition {
   var: string
   op: EffectScenarioOperator
   value: number
 }
 
+/** 运行工况规则与图层显隐预设。 */
 export interface EffectScenarioSpec {
   key: string
   label: string
@@ -86,10 +92,11 @@ export interface EffectScenarioSpec {
   all: readonly EffectScenarioCondition[]
   any: readonly EffectScenarioCondition[]
   layerOverrides: Readonly<Record<string, boolean>>
-  /** 仅用于工作台模拟预设，不参与运行态自动工况匹配。 */
+  // 标记是否参与运行态自动工况匹配
   autoMatch?: boolean
 }
 
+/** 气流单条流线配置。 */
 export interface AirflowStreamlineSpec {
   points: readonly Vec3[]
   radius: number
@@ -98,6 +105,7 @@ export interface AirflowStreamlineSpec {
   branch: 'main' | 'fresh' | 'exhaust'
 }
 
+/** 气流局部旋涡区域配置。 */
 export interface AirflowSwirlSpec {
   xMin: number
   xMax: number
@@ -106,6 +114,7 @@ export interface AirflowSwirlSpec {
   strength: number
 }
 
+/** 气流方向箭头分段配置。 */
 export interface AirflowChevronSegmentSpec {
   points: readonly Vec3[]
   count: number
@@ -114,6 +123,7 @@ export interface AirflowChevronSegmentSpec {
   branch: 'supply' | 'return' | 'fresh' | 'exhaust'
 }
 
+/** 气流图层完整配置。 */
 export interface AirflowLayerSpec {
   key: string
   label: string
@@ -143,12 +153,14 @@ export interface AirflowLayerSpec {
   chevrons: readonly AirflowChevronSegmentSpec[]
 }
 
+/** 热力能量幕布配置。 */
 export interface ThermalCurtainSpec {
   position: Vec3
   size: readonly [number, number]
   rotationY: number
 }
 
+/** 热力区域粒子配置。 */
 export interface ThermalParticlesSpec {
   count: number
   boundsMin: Vec3
@@ -158,6 +170,7 @@ export interface ThermalParticlesSpec {
   driftX: number
 }
 
+/** 热力联动自发光材质目标配置。 */
 export interface ThermalEmissiveTargetSpec {
   materialName: string
   baseColor: string
@@ -166,6 +179,7 @@ export interface ThermalEmissiveTargetSpec {
   pulseFreq: number
 }
 
+/** 单个热力腔体配置。 */
 export interface ThermalChamberSpec {
   key: string
   intensityVar: string
@@ -183,6 +197,7 @@ export interface ThermalChamberSpec {
   emissiveMaterials: readonly ThermalEmissiveTargetSpec[]
 }
 
+/** 热力管道流光配置。 */
 export interface ThermalPipeSpec {
   key: string
   intensityVar: string
@@ -193,6 +208,7 @@ export interface ThermalPipeSpec {
   paths: readonly (readonly Vec3[])[]
 }
 
+/** 喷雾加湿效果配置。 */
 export interface ThermalMistSpec {
   intensityVar: string
   maxValue: number
@@ -212,6 +228,7 @@ export interface ThermalMistSpec {
   dropletSize: number
 }
 
+/** 热力学与加湿图层完整配置。 */
 export interface ThermalLayerSpec {
   key: string
   label: string
@@ -222,6 +239,7 @@ export interface ThermalLayerSpec {
   mist: ThermalMistSpec | null
 }
 
+/** 旋转机械节点配置。 */
 export interface MechanicsRotorSpec {
   nodeName: string
   axis: 'x' | 'y' | 'z'
@@ -231,6 +249,7 @@ export interface MechanicsRotorSpec {
   direction: 1 | -1
 }
 
+/** 微振机械节点配置。 */
 export interface MechanicsVibratorSpec {
   nodeName: string
   speedVar: string
@@ -238,6 +257,7 @@ export interface MechanicsVibratorSpec {
   amplitude: number
 }
 
+/** 离心叶轮效果配置。 */
 export interface MechanicsImpellerSpec {
   center: Vec3
   radius: number
@@ -248,6 +268,7 @@ export interface MechanicsImpellerSpec {
   hubColor: string
 }
 
+/** 传动皮带脉冲配置。 */
 export interface MechanicsBeltSpec {
   paths: readonly (readonly Vec3[])[]
   speedVar: string
@@ -256,6 +277,7 @@ export interface MechanicsBeltSpec {
   radius: number
 }
 
+/** 雷达状态环配置。 */
 export interface MechanicsRadarCollarSpec {
   center: Vec3
   radius: number
@@ -267,6 +289,7 @@ export interface MechanicsRadarCollarSpec {
   faultColor: string
 }
 
+/** 三色状态信标塔配置。 */
 export interface MechanicsBeaconSpec {
   position: Vec3
   height: number
@@ -279,6 +302,7 @@ export interface MechanicsBeaconSpec {
   faultColor: string
 }
 
+/** 机箱边缘流水灯配置。 */
 export interface MechanicsEdgeLedSpec {
   paths: readonly (readonly Vec3[])[]
   speedVar: string
@@ -291,6 +315,7 @@ export interface MechanicsEdgeLedSpec {
   radius: number
 }
 
+/** 状态指示光晕配置。 */
 export interface MechanicsIndicatorHaloSpec {
   position: Vec3
   materialName: string
@@ -300,6 +325,7 @@ export interface MechanicsIndicatorHaloSpec {
   size: number
 }
 
+/** 机械与信标图层完整配置。 */
 export interface MechanicsLayerSpec {
   key: string
   label: string
@@ -315,6 +341,7 @@ export interface MechanicsLayerSpec {
   indicatorHalos: readonly MechanicsIndicatorHaloSpec[]
 }
 
+/** 全息展示底座图层完整配置。 */
 export interface HoloFloorLayerSpec {
   key: string
   label: string
@@ -334,9 +361,11 @@ export interface HoloFloorLayerSpec {
   secondarySpeedVar: string
 }
 
+/** 内置特效图层配置联合类型。 */
 export type EffectLayerSpec =
   AirflowLayerSpec | ThermalLayerSpec | MechanicsLayerSpec | HoloFloorLayerSpec
 
+/** 解析后的完整模型特效包定义。 */
 export interface ModelEffectPackage {
   schemaVersion: 1 | 2
   name: string
@@ -351,28 +380,57 @@ export interface ModelEffectPackage {
   scenarios: readonly EffectScenarioSpec[]
 }
 
+/** 通用键值记录对象类型。 */
 type Rec = Record<string, unknown>
 
+/**
+ * 判断值是否为非数组普通对象。
+ * @param v 待检测值
+ */
 function isRec(v: unknown): v is Rec {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
+/**
+ * 提取并修剪字符串值，类型不匹配时返回默认值。
+ * @param v 待提取值
+ * @param fallback 默认字符串
+ */
 function str(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v.trim() : fallback
 }
 
+/**
+ * 提取有限数值，不合法时返回默认值。
+ * @param v 待提取值
+ * @param fallback 默认数值
+ */
 function num(v: unknown, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback
 }
 
+/**
+ * 提取可选有限数值。
+ * @param v 待提取值
+ */
 function optNum(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null
 }
 
+/**
+ * 提取布尔值，类型不匹配时返回默认值。
+ * @param v 待提取值
+ * @param fallback 默认布尔值
+ */
 function bool(v: unknown, fallback: boolean): boolean {
   return typeof v === 'boolean' ? v : fallback
 }
 
+/**
+ * 提取三维坐标元组，不合法时返回默认值。
+ * @param v 待提取值
+ * @param fallback 默认三维元组
+ */
 function vec3(v: unknown, fallback: Vec3): Vec3 {
   if (!Array.isArray(v) || v.length < 3) return fallback
   return [
@@ -382,6 +440,10 @@ function vec3(v: unknown, fallback: Vec3): Vec3 {
   ]
 }
 
+/**
+ * 提取三维坐标元组列表。
+ * @param v 待提取值
+ */
 function vec3List(v: unknown): Vec3[] {
   if (!Array.isArray(v)) return []
   return v
@@ -389,6 +451,10 @@ function vec3List(v: unknown): Vec3[] {
     .map((p) => vec3(p, [0, 0, 0]))
 }
 
+/**
+ * 提取非空字符串列表。
+ * @param v 待提取值
+ */
 function strList(v: unknown): string[] {
   if (!Array.isArray(v)) return []
   return v
@@ -397,6 +463,10 @@ function strList(v: unknown): string[] {
     .filter(Boolean)
 }
 
+/**
+ * 解析特效整体坐标变换配置。
+ * @param raw 原始输入值
+ */
 function parseCoordTransform(raw: unknown): EffectCoordTransform {
   if (!isRec(raw)) return { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 }
   const scale = num(raw.scale, 1)
@@ -407,6 +477,10 @@ function parseCoordTransform(raw: unknown): EffectCoordTransform {
   }
 }
 
+/**
+ * 解析单个变量定义。
+ * @param raw 原始输入值
+ */
 function parseVariable(raw: unknown): EffectVariableSpec | null {
   if (!isRec(raw)) return null
   const key = str(raw.key)
@@ -429,6 +503,10 @@ function parseVariable(raw: unknown): EffectVariableSpec | null {
   }
 }
 
+/**
+ * 解析单个材质的覆盖属性对象。
+ * @param entry 原始属性记录
+ */
 function parseSingleOverride(entry: Rec): EffectMaterialOverride {
   const item: EffectMaterialOverride = {}
   if (typeof entry.color === 'string') item.color = entry.color
@@ -442,6 +520,10 @@ function parseSingleOverride(entry: Rec): EffectMaterialOverride {
   return item
 }
 
+/**
+ * 解析材质名称到覆盖属性的映射表。
+ * @param raw 原始输入值
+ */
 function parseMaterialOverrides(
   raw: unknown,
 ): Record<string, EffectMaterialOverride> {
@@ -455,6 +537,10 @@ function parseMaterialOverrides(
   return out
 }
 
+/**
+ * 解析单个视觉主题定义。
+ * @param raw 原始输入值
+ */
 function parseTheme(raw: unknown): EffectThemeSpec | null {
   if (!isRec(raw)) return null
   const key = str(raw.key)
@@ -477,6 +563,10 @@ function parseTheme(raw: unknown): EffectThemeSpec | null {
   }
 }
 
+/**
+ * 解析外壳透视配置。
+ * @param raw 原始输入值
+ */
 function parseXray(raw: unknown): EffectXraySpec | null {
   if (!isRec(raw)) return null
   const shellNodeNames = strList(raw.shellNodeNames)
@@ -493,12 +583,20 @@ function parseXray(raw: unknown): EffectXraySpec | null {
   }
 }
 
+/**
+ * 解析方向箭头所属支路类型。
+ * @param raw 原始输入值
+ */
 function parseChevronBranch(raw: unknown): AirflowChevronSegmentSpec['branch'] {
   const b = str(raw, 'supply')
   if (b === 'return' || b === 'fresh' || b === 'exhaust') return b
   return 'supply'
 }
 
+/**
+ * 解析气流方向箭头分段列表。
+ * @param raw 原始输入值
+ */
 function parseAirflowChevrons(raw: unknown): AirflowChevronSegmentSpec[] {
   return (Array.isArray(raw) ? raw : [])
     .filter(isRec)
@@ -517,6 +615,10 @@ function parseAirflowChevrons(raw: unknown): AirflowChevronSegmentSpec[] {
     .filter((c) => c.points.length >= 2)
 }
 
+/**
+ * 解析单个气流旋涡区域配置。
+ * @param raw 原始输入值
+ */
 function parseSwirlZone(raw: unknown): AirflowSwirlSpec | null {
   if (!isRec(raw)) return null
   return {
@@ -528,6 +630,10 @@ function parseSwirlZone(raw: unknown): AirflowSwirlSpec | null {
   }
 }
 
+/**
+ * 解析气流旋涡区域列表，兼容单区域字段。
+ * @param raw 气流图层原始记录
+ */
 function parseSwirlZones(raw: Rec): AirflowSwirlSpec[] {
   if (Array.isArray(raw.swirlZones)) {
     return raw.swirlZones
@@ -538,6 +644,10 @@ function parseSwirlZones(raw: Rec): AirflowSwirlSpec[] {
   return single !== null ? [single] : []
 }
 
+/**
+ * 解析气流流线定义列表。
+ * @param raw 原始输入值
+ */
 function parseStreamlines(raw: unknown): AirflowStreamlineSpec[] {
   return (Array.isArray(raw) ? raw : [])
     .filter(isRec)
@@ -556,6 +666,11 @@ function parseStreamlines(raw: unknown): AirflowStreamlineSpec[] {
     .filter((s) => s.points.length >= 2)
 }
 
+/**
+ * 解析气流图层配置。
+ * @param raw 原始配置记录
+ * @param key 图层键名
+ */
 function parseAirflowLayer(raw: Rec, key: string): AirflowLayerSpec {
   const swirlZones = parseSwirlZones(raw)
   return {
@@ -591,6 +706,10 @@ function parseAirflowLayer(raw: Rec, key: string): AirflowLayerSpec {
   }
 }
 
+/**
+ * 解析热力腔体粒子配置。
+ * @param raw 原始输入值
+ */
 function parseThermalParticles(raw: unknown): ThermalParticlesSpec | null {
   if (!isRec(raw)) return null
   return {
@@ -603,6 +722,10 @@ function parseThermalParticles(raw: unknown): ThermalParticlesSpec | null {
   }
 }
 
+/**
+ * 解析单个热力腔体配置。
+ * @param raw 原始腔体记录
+ */
 function parseThermalChamber(raw: Rec): ThermalChamberSpec | null {
   const key = str(raw.key)
   if (key === '') return null
@@ -646,6 +769,10 @@ function parseThermalChamber(raw: Rec): ThermalChamberSpec | null {
   }
 }
 
+/**
+ * 解析热力管道流光配置列表。
+ * @param raw 原始输入值
+ */
 function parseThermalPipes(raw: unknown): ThermalPipeSpec[] {
   return (Array.isArray(raw) ? raw : [])
     .filter(isRec)
@@ -663,6 +790,10 @@ function parseThermalPipes(raw: unknown): ThermalPipeSpec[] {
     .filter((p) => p.paths.length > 0)
 }
 
+/**
+ * 解析喷雾加湿效果配置。
+ * @param raw 原始输入值
+ */
 function parseThermalMist(raw: unknown): ThermalMistSpec | null {
   if (!isRec(raw)) return null
   return {
@@ -688,6 +819,11 @@ function parseThermalMist(raw: unknown): ThermalMistSpec | null {
   }
 }
 
+/**
+ * 解析热力学与加湿图层配置。
+ * @param raw 原始配置记录
+ * @param key 图层键名
+ */
 function parseThermalLayer(raw: Rec, key: string): ThermalLayerSpec {
   const chambers = (Array.isArray(raw.chambers) ? raw.chambers : [])
     .filter(isRec)
@@ -704,6 +840,10 @@ function parseThermalLayer(raw: Rec, key: string): ThermalLayerSpec {
   }
 }
 
+/**
+ * 解析旋转机械节点配置列表。
+ * @param raw 原始输入值
+ */
 function parseMechanicsRotors(raw: unknown): MechanicsRotorSpec[] {
   return (Array.isArray(raw) ? raw : [])
     .filter(isRec)
@@ -723,6 +863,10 @@ function parseMechanicsRotors(raw: unknown): MechanicsRotorSpec[] {
     .filter((r) => r.nodeName !== '')
 }
 
+/**
+ * 解析雷达状态环配置列表。
+ * @param raw 原始输入值
+ */
 function parseMechanicsRadarCollars(raw: unknown): MechanicsRadarCollarSpec[] {
   return (Array.isArray(raw) ? raw : []).filter(isRec).map((c) => ({
     center: vec3(c.center, [5.6, 0.73, 0.6]),
@@ -736,6 +880,10 @@ function parseMechanicsRadarCollars(raw: unknown): MechanicsRadarCollarSpec[] {
   }))
 }
 
+/**
+ * 解析机械图层中的振动、叶轮、皮带与雷达环部件配置。
+ * @param raw 原始机械图层记录
+ */
 function parseMechanicsParts(
   raw: Rec,
 ): Pick<
@@ -782,6 +930,10 @@ function parseMechanicsParts(
   }
 }
 
+/**
+ * 解析机械图层中的信标塔、边灯与指示光晕配置。
+ * @param raw 原始机械图层记录
+ */
 function parseMechanicsSignals(
   raw: Rec,
 ): Pick<MechanicsLayerSpec, 'beaconTower' | 'edgeLeds' | 'indicatorHalos'> {
@@ -833,6 +985,11 @@ function parseMechanicsSignals(
   }
 }
 
+/**
+ * 解析机械与信标图层配置。
+ * @param raw 原始配置记录
+ * @param key 图层键名
+ */
 function parseMechanicsLayer(raw: Rec, key: string): MechanicsLayerSpec {
   return {
     key,
@@ -845,6 +1002,11 @@ function parseMechanicsLayer(raw: Rec, key: string): MechanicsLayerSpec {
   }
 }
 
+/**
+ * 解析全息展示底座图层配置。
+ * @param raw 原始配置记录
+ * @param key 图层键名
+ */
 function parseHoloFloorLayer(raw: Rec, key: string): HoloFloorLayerSpec {
   const c = Array.isArray(raw.center) ? raw.center : [0, 0]
   return {
@@ -867,6 +1029,10 @@ function parseHoloFloorLayer(raw: Rec, key: string): HoloFloorLayerSpec {
   }
 }
 
+/**
+ * 解析单条工况匹配条件。
+ * @param raw 原始输入值
+ */
 function parseScenarioCondition(raw: unknown): EffectScenarioCondition | null {
   if (!isRec(raw)) return null
   const v = str(raw.var)
@@ -877,6 +1043,10 @@ function parseScenarioCondition(raw: unknown): EffectScenarioCondition | null {
   return { var: v, op, value: num(raw.value, 0) }
 }
 
+/**
+ * 解析键值布尔映射对象。
+ * @param raw 原始输入值
+ */
 function parseBoolMap(raw: unknown): Record<string, boolean> {
   if (!isRec(raw)) return {}
   const out: Record<string, boolean> = {}
@@ -886,6 +1056,10 @@ function parseBoolMap(raw: unknown): Record<string, boolean> {
   return out
 }
 
+/**
+ * 解析单个运行工况规则定义。
+ * @param raw 原始输入值
+ */
 function parseScenario(raw: unknown): EffectScenarioSpec | null {
   if (!isRec(raw)) return null
   const key = str(raw.key)
@@ -916,6 +1090,10 @@ function parseScenario(raw: unknown): EffectScenarioSpec | null {
   }
 }
 
+/**
+ * 按类型分派并解析单个内置特效图层配置。
+ * @param raw 原始输入值
+ */
 function parseLayer(raw: unknown): EffectLayerSpec | null {
   if (!isRec(raw)) return null
   const key = str(raw.key)
@@ -928,6 +1106,10 @@ function parseLayer(raw: unknown): EffectLayerSpec | null {
   return null
 }
 
+/**
+ * 解析单个相机预设配置。
+ * @param raw 原始输入值
+ */
 function parseCameraPreset(raw: unknown): EffectCameraPresetSpec | null {
   if (!isRec(raw)) return null
   const key = str(raw.key)
@@ -941,6 +1123,10 @@ function parseCameraPreset(raw: unknown): EffectCameraPresetSpec | null {
   }
 }
 
+/**
+ * 解析插件包内文件校验记录。
+ * @param raw 原始输入值
+ */
 function parsePluginFileStamp(
   raw: unknown,
 ): ModelEffectV2PluginFileStamp | null {
@@ -953,15 +1139,27 @@ function parsePluginFileStamp(
   return out
 }
 
+/**
+ * 解析插件运行时类型。
+ * @param raw 原始输入值
+ */
 function parsePluginRuntime(raw: unknown): EffectPluginRuntime {
   if (raw === 'shader' || raw === 'esm') return raw
   return 'declarative'
 }
 
+/**
+ * 解析插件来源类型。
+ * @param raw 原始输入值
+ */
 function parsePluginSource(raw: unknown): EffectPluginSource {
   return raw === 'uploaded' ? 'uploaded' : 'builtin'
 }
 
+/**
+ * 解析单个插件实例配置规范。
+ * @param raw 原始输入值
+ */
 function parsePluginInstance(raw: unknown): EffectPluginInstanceSpec | null {
   if (!isRec(raw)) return null
   const key = str(raw.key)
@@ -990,7 +1188,12 @@ function parsePluginInstance(raw: unknown): EffectPluginInstanceSpec | null {
   return spec
 }
 
-/** 供内置插件适配器复用的单图层严格解析入口。 */
+/**
+ * 解析指定内置图层类型的配置。
+ * @param kind 图层类型
+ * @param key 图层键名
+ * @param raw 原始配置对象
+ */
 export function parseBuiltinLayerSpec(
   kind: 'airflow' | 'thermal' | 'mechanics' | 'holoFloor',
   key: string,
@@ -1002,12 +1205,18 @@ export function parseBuiltinLayerSpec(
   return parseHoloFloorLayer(raw, key)
 }
 
-/** 供内置 X-Ray 插件复用的外壳透视配置解析入口。 */
+/**
+ * 解析外壳透视配置。
+ * @param raw 原始配置对象
+ */
 export function parseEffectXraySpec(raw: unknown): EffectXraySpec | null {
   return parseXray(raw)
 }
 
-/** 解析声明式或插件组合模型特效 JSON（支持 v1 与 v2）；结构不合法时抛出中文错误。 */
+/**
+ * 解析完整模型特效包定义，结构不合法时抛出错误。
+ * @param raw 原始特效包数据
+ */
 export function parseModelEffectPackage(raw: unknown): ModelEffectPackage {
   if (!isRec(raw)) throw new Error('特效文件必须是 JSON 对象')
   const ver = raw.schemaVersion

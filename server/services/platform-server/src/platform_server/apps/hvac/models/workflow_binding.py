@@ -9,6 +9,7 @@ from sqlalchemy.schema import conv
 
 from platform_server.apps.hvac.models.base import Base
 
+# 允许绑定的预测用途取值约束
 _KIND_CHECK = "kind IN ('hvac_startup', 'hvac_shutdown', 'hvac_shutdown_loss')"
 
 

@@ -3,9 +3,10 @@
 from ai_assistant.apps.chat.services.tools.pagination import page_properties
 from llmcore.tools.shapes import ToolSpec, object_schema, string_schema
 
+# 二维孪生文档配置节
 SECTIONS = ("canvas", "nodes", "edges", "marks", "styles", "edgeStyles")
 
-TWIN2D_SPECS: tuple[ToolSpec, ...] = (
+TWIN2D_SPECS: tuple[ToolSpec, ...] = (  # 二维孪生客户端工具规格
     ToolSpec(
         name="twin2d.read_config",
         description=(

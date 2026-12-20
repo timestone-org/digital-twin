@@ -25,12 +25,13 @@ from platform_server.apps.report.schemas.preview import (
 from platform_server.apps.report.schemas.template import TemplateBody
 from platform_server.apps.report.services.docx_tables import table_placements
 
+# 业务节点类型集合
 BUSINESS_NODES = frozenset(("metricRef", "condText", "dsChart", "dsTable"))
-MAX_DEPTH = 30
-MAX_NODES = 5000
-MAX_BYTES = 1_000_000
-MAX_EXPRESSION_LENGTH = 2000
-_PAGE_SIZES_CM: dict[str, tuple[float, float]] = {
+MAX_DEPTH = 30  # 文档最大嵌套层级
+MAX_NODES = 5000  # 文档最大节点数量
+MAX_BYTES = 1_000_000  # 模板最大体积（字节）
+MAX_EXPRESSION_LENGTH = 2000  # 表达式最大字符数
+_PAGE_SIZES_CM: dict[str, tuple[float, float]] = {  # 预设纸张尺寸（厘米）
     "A4": (21.0, 29.7),
     "A3": (29.7, 42.0),
     "Letter": (21.59, 27.94),
@@ -55,8 +56,7 @@ def walk_nodes(root: DocumentNode) -> Iterator[tuple[str, DocumentNode]]:
             stack.append((child_path, node.content[index], depth + 1))
 
 
-# 业务节点在提示里的叫法
-_NODE_NAMES = {
+_NODE_NAMES = {  # 业务节点显示名称
     "metricRef": "数字",
     "condText": "条件文本",
     "dsChart": "图表",
@@ -65,10 +65,7 @@ _NODE_NAMES = {
 
 
 def node_label(path: str, node: DocumentNode) -> str:
-    """把内容路径换成用户在正文里认得出的说法，如「第 3 段的图表「趋势」」。
-
-    Args: path（`walk_nodes` 给的内容路径）, node。
-    """
+    """将内容路径转换为面向用户的节点描述。Args: path, node。"""
     parts = path.split(".")
     where = (
         f"第 {int(parts[1]) + 1} 段的"
@@ -83,11 +80,13 @@ def node_label(path: str, node: DocumentNode) -> str:
 
 
 def text_attr(node: DocumentNode, key: str, default: str = "") -> str:
+    """读取节点字符串属性，缺失时返回默认值。Args: node, key, default。"""
     value = node.attrs.get(key)
     return value if isinstance(value, str) else default
 
 
 def number_attr(node: DocumentNode, key: str, default: float) -> float:
+    """读取节点数值属性，缺失时返回默认值。Args: node, key, default。"""
     value = node.attrs.get(key)
     return float(value) if isinstance(value, (int, float)) else default
 
@@ -114,6 +113,7 @@ def metric_order(metrics: list[MetricDef]) -> tuple[str, ...]:
 
 
 def _page_issues(page: PageSettings) -> list[TemplateIssue]:
+    """校验页面尺寸与页边距是否留出可用正文区域。Args: page。"""
     width, height = _PAGE_SIZES_CM.get(
         page.size, (page.width_cm, page.height_cm)
     )
@@ -189,6 +189,10 @@ def _node_issues(
     api_sources: dict[str, ReportApiSource],
     collect_sources: dict[str, ReportCollectSource],
 ) -> list[TemplateIssue]:
+    """校验单个文档节点的配置与引用合法性。
+
+    Args: path, node, names, api_sources, collect_sources。
+    """
     if node.type == "table":
         return _static_table_issues(path, node)
     if node.type in ("dsTable", "dsChart"):
@@ -216,6 +220,7 @@ def _node_issues(
 
 
 def _static_table_issues(path: str, node: DocumentNode) -> list[TemplateIssue]:
+    """校验静态表格的单元格合并布局。Args: path, node。"""
     try:
         table_placements(node.content)
     except ValueError as error:
@@ -228,6 +233,10 @@ def _check_external_metric(
     api_sources: dict[str, ReportApiSource],
     collect_sources: dict[str, ReportCollectSource],
 ) -> None:
+    """校验外部 API 或采集来源指标的字段与时间设置。
+
+    Args: metric, api_sources, collect_sources。
+    """
     table = metric.table or ""
     if metric.mode == "expr":
         return
@@ -259,6 +268,10 @@ def _metric_issues(
     api_sources: dict[str, ReportApiSource],
     collect_sources: dict[str, ReportCollectSource],
 ) -> list[TemplateIssue]:
+    """校验指标列表的窗口语法与外部来源引用。
+
+    Args: metrics, api_sources, collect_sources。
+    """
     issues: list[TemplateIssue] = []
     for index, metric in enumerate(metrics):
         try:
@@ -280,6 +293,10 @@ def _data_node_issues(
     api_sources: dict[str, ReportApiSource],
     collect_sources: dict[str, ReportCollectSource],
 ) -> list[TemplateIssue]:
+    """校验数据表格与图表节点的配置与来源引用。
+
+    Args: path, node, api_sources, collect_sources。
+    """
     try:
         spec = DataNodeSpec.model_validate(node.attrs)
         if spec.window:
@@ -324,6 +341,7 @@ def _data_node_issues(
 def _check_chart_column(
     metric: MetricDef, api_sources: dict[str, ReportApiSource]
 ) -> None:
+    """校验图表选用的 API 字段为数值类型。Args: metric, api_sources。"""
     source = api_sources.get(metric.table or "")
     if source is not None and any(
         column.key == metric.key and column.data_type != "number"
@@ -337,7 +355,7 @@ def _check_chart_axis(
     api_sources: dict[str, ReportApiSource],
     collect_sources: dict[str, ReportCollectSource],
 ) -> None:
-    """横轴模式与图表类型的组合约束。
+    """校验图表类型与横轴模式的组合约束。
 
     Args: spec, api_sources, collect_sources。
     """

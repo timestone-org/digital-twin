@@ -50,7 +50,7 @@ from platform_server.apps.dataset.services.record_write import (
 from platform_server.apps.dataset.services.sessions import Sessions
 from platform_server.settings import DB_SCHEMA
 
-BASE_TS = datetime(2026, 1, 1, 0, 0, tzinfo=UTC)
+BASE_TS = datetime(2026, 1, 1, 0, 0, tzinfo=UTC)  # 测试基准时刻
 
 
 def _sqlite_metadata() -> MetaData:
@@ -90,6 +90,7 @@ class _StubSink:
     """满足 `SetSink` 协议的空集合写入桩。"""
 
     async def add_to_set(self, key: str, *members: str) -> None:
+        """忽略集合写入操作。Args: key, members。"""
         del key, members
 
 
@@ -98,6 +99,7 @@ class _StubSessions:
 
     @asynccontextmanager
     async def session(self) -> AsyncGenerator[AsyncSession]:
+        """提供空会话上下文。"""
         async with AsyncSession() as fake:
             yield fake
 
@@ -105,6 +107,7 @@ class _StubSessions:
 async def test_has_rows_after_excludes_self_when_row_moves_forward(
     sqlite_engine: AsyncEngine,
 ) -> None:
+    """验证探测下游过期行时排除自身记录。Args: sqlite_engine。"""
     table_id = uuid.uuid4()
     moved_id = uuid.uuid4()
     middle_id = uuid.uuid4()
@@ -127,7 +130,6 @@ async def test_has_rows_after_excludes_self_when_row_moves_forward(
         )
         await session.flush()
 
-        # 只有本行搬到 t3，按旧时刻 t1 探测并排除本行时不应误报下游过期
         assert not await record_crud.has_rows_after(
             session, table_id=table_id, ts=t1, exclude_row_id=moved_id
         )
@@ -146,7 +148,6 @@ async def test_has_rows_after_excludes_self_when_row_moves_forward(
         )
         await session.flush()
 
-        # 中间行 t2 晚于旧时刻 t1、早于新时刻 t3：必须检出下游过期
         assert await record_crud.has_rows_after(
             session, table_id=table_id, ts=t1, exclude_row_id=moved_id
         )
@@ -170,13 +171,14 @@ def _make_record_fixture(
 def _noop_mark_dirty(
     _session: AsyncSession, _dirty: DatasetDirtyLog, _code: str
 ) -> None:
-    """空报脏桩。"""
+    """空报脏桩。Args: _session, _dirty, _code。"""
     return
 
 
 async def test_update_record_moving_ts_forward_probes_from_original_ts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证记录时刻后移时按原时刻探测下游。Args: monkeypatch。"""
     table_id = uuid.uuid4()
     row_id = uuid.uuid4()
     t1 = BASE_TS
@@ -205,6 +207,10 @@ async def test_update_record_moving_ts_forward_probes_from_original_ts(
         ts: datetime,
         exclude_row_id: uuid.UUID | None = None,
     ) -> bool:
+        """记录探测参数并返回存在下游。
+
+        Args: _session, table_id, ts, exclude_row_id。
+        """
         assert table_id == table.id
         probed.append((ts, exclude_row_id))
         return True
@@ -252,15 +258,13 @@ def _install_delete_column_trace(
     table: DatasetTable,
     column: DatasetColumn,
 ) -> list[str]:
-    """挂载记录 `delete_column` 调用顺序的桩函数。
-
-    Args: monkeypatch, table, column。
-    """
+    """挂载删列调用轨迹桩。Args: monkeypatch, table, column。"""
     events: list[str] = []
 
     async def fake_lock_definitions(
         _session: AsyncSession, *, is_editing_library: bool
     ) -> None:
+        """记录定义锁定。Args: _session, is_editing_library。"""
         assert not is_editing_library
         events.append("lock_definitions")
 
@@ -270,6 +274,7 @@ def _install_delete_column_trace(
         *,
         lock: str | None = None,
     ) -> DatasetTable:
+        """记录表读取与锁模式。Args: _session, requested_id, lock。"""
         assert requested_id == table.id
         events.append(f"require_table:{lock}")
         return table
@@ -281,6 +286,7 @@ def _install_delete_column_trace(
         column_id: uuid.UUID,
         should_lock: bool = False,
     ) -> DatasetColumn:
+        """记录列读取。Args: _session, table_id, column_id, should_lock。"""
         assert table_id == table.id
         assert column_id == column.id
         events.append(f"require_column:lock={should_lock}")
@@ -289,6 +295,7 @@ def _install_delete_column_trace(
     async def fake_dependents(
         _session: AsyncSession, *, table_id: uuid.UUID, key: str
     ) -> list[DatasetColumn]:
+        """记录表内依赖查询。Args: _session, table_id, key。"""
         assert table_id == table.id
         assert key == column.key
         events.append("dependents_of")
@@ -297,6 +304,7 @@ def _install_delete_column_trace(
     async def fake_external(
         _session: AsyncSession, *, table: DatasetTable, key: str
     ) -> list[tuple[DatasetColumn, DatasetTable]]:
+        """记录跨表依赖查询。Args: _session, table, key。"""
         assert table.code == "src"
         assert key == column.key
         events.append("external_dependents_of")
@@ -305,6 +313,7 @@ def _install_delete_column_trace(
     async def fake_delete(
         _session: AsyncSession, target: DatasetColumn
     ) -> None:
+        """记录列删除动作。Args: _session, target。"""
         assert target.id == column.id
         events.append("delete")
 
@@ -326,6 +335,7 @@ def _install_delete_column_trace(
 async def test_delete_column_acquires_table_delete_lock_and_column_lock_first(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证删列按预期顺序完成锁获取与依赖检查。Args: monkeypatch。"""
     table_id = uuid.uuid4()
     column_id = uuid.uuid4()
     table = DatasetTable(id=table_id, code="src", name="来源")
@@ -357,6 +367,7 @@ async def test_delete_column_acquires_table_delete_lock_and_column_lock_first(
 async def test_delete_column_rejects_dependent_visible_after_table_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证删列存在下游依赖时拒绝删除。Args: monkeypatch。"""
     table_id = uuid.uuid4()
     column_id = uuid.uuid4()
     table = DatasetTable(id=table_id, code="src", name="来源")
@@ -410,6 +421,7 @@ async def test_delete_column_rejects_dependent_visible_after_table_lock(
 async def test_compute_row_updates_errors_when_values_match_between_passes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证多趟求值数值不变时仍更新最新错误映射。Args: monkeypatch。"""
     plan = build_plan(
         [
             ColumnFormula("a", "指标甲", "{x} * 2"),
@@ -423,7 +435,6 @@ async def test_compute_row_updates_errors_when_values_match_between_passes(
     monkeypatch.setattr(
         record_compute, "load_history", AsyncMock(return_value=cache)
     )
-    # 模拟第 1 趟与第 2 趟值字典相同，但第 2 趟清除了第 1 趟遗留的误差
     passes: list[tuple[dict[str, Any], dict[str, str]]] = [
         ({"a": 10, "b": None}, {"b": "除数为零"}),
         ({"a": 10, "b": None}, {}),
@@ -436,6 +447,7 @@ async def test_compute_row_updates_errors_when_values_match_between_passes(
         _values: dict[str, Any],
         _cache: HistoryCache,
     ) -> tuple[dict[str, Any], dict[str, str]]:
+        """按调用次数返回预设求值结果。Args: _scope, _ts, _values, _cache。"""
         nonlocal call_count
         result = passes[min(call_count, len(passes) - 1)]
         call_count += 1
@@ -459,6 +471,7 @@ async def test_compute_row_updates_errors_when_values_match_between_passes(
 async def test_compute_row_keeps_errors_when_first_pass_returns_empty_values(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证首趟求值为空时保留错误信息。Args: monkeypatch。"""
     plan = build_plan(
         [
             ColumnFormula("a", "指标甲", "{x} * 2"),
@@ -479,6 +492,7 @@ async def test_compute_row_keeps_errors_when_first_pass_returns_empty_values(
         _values: dict[str, Any],
         _cache: HistoryCache,
     ) -> tuple[dict[str, Any], dict[str, str]]:
+        """返回空结果与预设错误。Args: _scope, _ts, _values, _cache。"""
         return {}, {"b": "公式编译失败"}
 
     monkeypatch.setattr(record_compute, "evaluate_row", fake_evaluate_empty)

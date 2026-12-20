@@ -1,10 +1,4 @@
-"""训练管线与工件护栏的用例 —— 用可学的零膨胀合成数据把整条链走通。
-
-合成口径照真实分布造：带内开机即瞬时达标（时长 0，约占四成），带外时长
-≈ 8 × 温度超限量。两段混合要同时学会「哪些是 0」与「非零的多久」。
-⚠ 这批合成读数**不带湿度**，而 `UNITS` 配了湿度范围——于是每一条在
-`curation` 眼里都不是「开机即达标」，本模块因此只考拟合，不考甄别。
-"""
+"""空调时长模型训练管线与工件加载护栏的单元测试。"""
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -32,13 +26,12 @@ from platform_server.apps.hvac.modeling.features import (
 )
 from unit.test_ac_model_features import TZ, UNITS
 
-BASE = datetime(2026, 1, 5, 0, 0, tzinfo=UTC)
-# 合成数据里最短的那条热行：超限量 1 → 8 分钟
-SHORTEST_HOT_MINUTES = 8.0
+BASE = datetime(2026, 1, 5, 0, 0, tzinfo=UTC)  # 合成训练样本起始时刻
+SHORTEST_HOT_MINUTES = 8.0  # 合成样本中最短非零等待时长
 
 
 def sample(index: int) -> EpisodeSample:
-    """第 index 条合成事件：五条里两条带内瞬时达标，其余时长随超限量走。
+    """构造指定序号的合成开机事件样本。
 
     Args: index。
     """
@@ -64,7 +57,7 @@ def sample(index: int) -> EpisodeSample:
 
 @pytest.fixture(scope="module")
 def trained() -> TrainedModel:
-    """80 条合成事件训一次，整个模块的用例共用。"""
+    """提供模块级复用的合成数据训练结果。"""
     return train(
         [sample(index) for index in range(80)],
         units=UNITS,
@@ -77,7 +70,10 @@ def trained() -> TrainedModel:
 def test_only_samples_after_the_initial_training_window_get_predictions(
     trained: TrainedModel,
 ) -> None:
-    """首块用于训练，其余每条样本只有一次前向预测。"""
+    """验证仅初始训练窗之后的样本生成唯一前向验证预测。
+
+    Args: trained。
+    """
     assert trained.sample_count == 80
     assert trained.contradictory_count == 0
     assert len(trained.oof) == 66
@@ -91,7 +87,10 @@ def test_only_samples_after_the_initial_training_window_get_predictions(
 def test_the_model_learns_the_synthetic_physics(
     trained: TrainedModel,
 ) -> None:
-    """折外 MAE 明显好于「报全局均值」的瞎猜基线。"""
+    """验证训练模型的前向预测误差显著优于均值基线。
+
+    Args: trained。
+    """
     actuals = [row.actual_minutes for row in trained.oof]
     mean = sum(actuals) / len(actuals)
     baseline = sum(abs(value - mean) for value in actuals) / len(actuals)
@@ -104,7 +103,10 @@ def test_the_model_learns_the_synthetic_physics(
 def test_instant_and_delayed_starts_are_told_apart(
     trained: TrainedModel,
 ) -> None:
-    """⚠ 零膨胀的正解：带内开机预测归零，带外开机不许被 0 稀释。"""
+    """验证模型能区分瞬时达标开机与延迟达标开机。
+
+    Args: trained。
+    """
     instants = [row for row in trained.oof if row.actual_minutes == 0]
     delayed = [row for row in trained.oof if row.actual_minutes >= 16]
     zero_hit = sum(1 for row in instants if row.p50 < 1.0) / len(instants)
@@ -116,7 +118,10 @@ def test_instant_and_delayed_starts_are_told_apart(
 def test_positive_duration_distribution_cannot_include_zero_anchors(
     trained: TrainedModel,
 ) -> None:
-    """条件分布只回答非零时长，判零由起始状态和混合入口负责。"""
+    """验证正时长条件分布不包含零时长锚点。
+
+    Args: trained。
+    """
     bundle = load(
         trained.artifact.payload,
         digest=trained.artifact.digest,
@@ -133,7 +138,10 @@ def test_positive_duration_distribution_cannot_include_zero_anchors(
 def test_positive_durations_are_not_swamped_by_zero_samples(
     trained: TrainedModel,
 ) -> None:
-    """非零时长样本不能被大量零时长样本压成瞬时达标。"""
+    """验证延迟达标样本的预测不会被零样本淹没。
+
+    Args: trained。
+    """
     delayed = [row for row in trained.oof if row.actual_minutes >= 16]
     assert sum(1 for row in delayed if row.p50 >= 5.0) / len(delayed) > 0.8
 
@@ -141,14 +149,16 @@ def test_positive_durations_are_not_swamped_by_zero_samples(
 def test_quantiles_are_ordered_and_non_negative(
     trained: TrainedModel,
 ) -> None:
-    """⚠ 三条分位独立拟合会交叉：出口必须已排序且非负。"""
+    """验证预测分位数保持非负且单调有序。
+
+    Args: trained。
+    """
     for row in trained.oof:
         assert 0 <= row.p10 <= row.p50 <= row.p90
 
 
 def test_a_room_that_always_complies_instantly_has_no_stage_b() -> None:
-    """⚠ 一条非零时长都没有：阶段 B 缺席，混合退化成恒 0——不许拿零样本硬训
-    出一个「永远答 0」却看着很自信的森林。"""
+    """验证仅含零时长样本的房间不产出正时长阶段模型。"""
     rows = [
         EpisodeSample(conditions=sample(index).conditions, duration_minutes=0)
         for index in range(MIN_SAMPLES)
@@ -164,7 +174,7 @@ def test_a_room_that_always_complies_instantly_has_no_stage_b() -> None:
 
 
 def test_history_only_readings_do_not_change_forward_predictions() -> None:
-    """试算和下发无法提供的历史读数不得左右前向预测。"""
+    """验证仅历史可得的读数字段不影响前向预测结果。"""
     episodes = [sample(index) for index in range(40)]
     enriched = [
         replace(
@@ -184,13 +194,14 @@ def test_history_only_readings_do_not_change_forward_predictions() -> None:
     ]
 
     def fit(rows: list[EpisodeSample]) -> TrainedModel:
+        """基于给定样本运行训练并返回结果。Args: rows。"""
         return train(rows, units=UNITS, timezone=TZ, half_life_days=180.0)
 
     assert fit(enriched).oof == fit(episodes).oof
 
 
 def test_training_is_deterministic() -> None:
-    """同一份数据训两次得到同一个工件——排查问题时结果必须可复现。"""
+    """验证相同样本重复训练产出一致的模型摘要。"""
     samples = [sample(index) for index in range(40)]
     first = train(samples, units=UNITS, timezone=TZ, half_life_days=180.0)
     second = train(samples, units=UNITS, timezone=TZ, half_life_days=180.0)
@@ -198,7 +209,7 @@ def test_training_is_deterministic() -> None:
 
 
 def test_too_few_samples_refuse_to_train() -> None:
-    """样本不够直接拒训，异常信息说清缺多少。"""
+    """验证样本数不足时训练被拒绝并提示最小门槛。"""
     with pytest.raises(InsufficientSamples, match=str(MIN_SAMPLES)):
         train(
             [sample(index) for index in range(MIN_SAMPLES - 1)],
@@ -211,14 +222,16 @@ def test_too_few_samples_refuse_to_train() -> None:
 def test_each_serving_set_gets_its_own_submodel_when_it_can(
     trained: TrainedModel,
 ) -> None:
-    """⚠ 攒够样本的组合有专属子模型；不够的由共用模型兜底且要说明。"""
+    """验证样本充足的服务组合使用专属子模型而不足者回退共用模型。
+
+    Args: trained。
+    """
     bundle = load(
         trained.artifact.payload,
         digest=trained.artifact.digest,
         format_version=trained.artifact.format_version,
         trained_sklearn_version=trained.artifact.sklearn_version,
     )
-    # 80 条里 K11 约 53 条（≥30 → 专属）、K11+K12 约 27 条（<30 → 兜底）
     _, solo_dedicated = bundle.pair_for("K11")
     _, pair_dedicated = bundle.pair_for("K11+K12")
     assert solo_dedicated is True
@@ -228,7 +241,10 @@ def test_each_serving_set_gets_its_own_submodel_when_it_can(
 def test_the_artifact_round_trips_and_predicts(
     trained: TrainedModel,
 ) -> None:
-    """封存 → 加载 → 预测：加载回来的模型给出与训练侧一致的形状。"""
+    """验证模型工件加载后可产出有序非负的分位预测。
+
+    Args: trained。
+    """
     bundle = load(
         trained.artifact.payload,
         digest=trained.artifact.digest,
@@ -245,7 +261,10 @@ def test_the_artifact_round_trips_and_predicts(
 def test_mixture_reports_the_instant_probability(
     trained: TrainedModel,
 ) -> None:
-    """混合预测带出 p₀：带内开机 p₀ 高、带外开机 p₀ 低，且都在 [0,1]。"""
+    """验证混合预测输出合法的瞬时达标概率且区分带内外状态。
+
+    Args: trained。
+    """
     bundle = load(
         trained.artifact.payload,
         digest=trained.artifact.digest,
@@ -263,7 +282,7 @@ def test_mixture_reports_the_instant_probability(
 
 
 def test_duration_forest_speaks_minutes_despite_log_scale() -> None:
-    """⚠ log1p 是森林的内部约定：常量 30 分钟的目标要原样回到 30 分钟。"""
+    """验证时长预测模型对外输出原始分钟刻度。"""
     forest = DurationForest()
     rows = [[float(index % 7), 1.0] for index in range(60)]
     forest.fit(rows, [30.0] * 60, sample_weight=[1.0] * 60)
@@ -274,7 +293,10 @@ def test_duration_forest_speaks_minutes_despite_log_scale() -> None:
 def test_a_tampered_payload_is_rejected_with_a_reason(
     trained: TrainedModel,
 ) -> None:
-    """⚠ 摘要不符拒载：反序列化在护栏之后，坏字节根本走不到 pickle。"""
+    """验证摘要不符的篡改工件会被拒绝加载。
+
+    Args: trained。
+    """
     with pytest.raises(ArtifactRejected, match="摘要不符"):
         load(
             trained.artifact.payload + b"x",
@@ -287,7 +309,10 @@ def test_a_tampered_payload_is_rejected_with_a_reason(
 def test_an_unknown_format_version_is_rejected(
     trained: TrainedModel,
 ) -> None:
-    """格式版本不认识就拒载并提示重训。"""
+    """验证未知格式版本的工件会被拒绝加载。
+
+    Args: trained。
+    """
     with pytest.raises(ArtifactRejected, match="工件格式"):
         load(
             trained.artifact.payload,
@@ -300,7 +325,10 @@ def test_an_unknown_format_version_is_rejected(
 def test_a_cross_version_artifact_is_rejected(
     trained: TrainedModel,
 ) -> None:
-    """⚠ sklearn 主次版本不符拒载：跨版本反序列化可能悄悄给出错的数。"""
+    """验证不兼容版本训练的工件会被拒绝加载。
+
+    Args: trained。
+    """
     with pytest.raises(ArtifactRejected, match="sklearn"):
         load(
             trained.artifact.payload,

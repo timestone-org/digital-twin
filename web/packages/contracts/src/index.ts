@@ -1,3 +1,4 @@
+/** @fileoverview `@dt/contracts` 契约包统一导出入口，汇总跨包共享的类型、常量与辅助函数。 */
 export type {
   ApiEnvelope,
   CursorPage,

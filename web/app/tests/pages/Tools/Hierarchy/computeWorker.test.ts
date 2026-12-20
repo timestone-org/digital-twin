@@ -14,6 +14,7 @@ afterEach(() => {
   vi.resetModules()
 })
 
+/** 启动层级图计算 Worker 测试环境并返回消息收发工具。 */
 async function bootWorker(): Promise<{
   posted: ComputeResponse[]
   send: (req: ComputeRequest) => Promise<ComputeResponse>
@@ -37,7 +38,9 @@ async function bootWorker(): Promise<{
   }
 }
 
+/** 层级图计算 Worker 协议契约测试。 */
 describe('computeWorker', () => {
+  /** 验证 draw、arrange、excel-export 与 excel-import 均返回对应结果。 */
   it('执行 draw、arrange、excel-export 与 excel-import 并返回对应结果', async () => {
     const worker = await bootWorker()
     const doc = structuredClone(SAMPLE)
@@ -67,6 +70,7 @@ describe('computeWorker', () => {
     if (imported.ok) expect(imported.result.kind).toBe('document')
   })
 
+  /** 验证领域错误返回结构化 issues，普通异常返回错误文案。 */
   it('DomainError 返回结构化 issues，普通异常返回文案', async () => {
     const worker = await bootWorker()
     const invalid = structuredClone(SAMPLE)

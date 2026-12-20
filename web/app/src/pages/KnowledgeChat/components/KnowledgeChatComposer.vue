@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 知识库输入区与语音转写，协议见 ADR-0038。 */
+/** @fileoverview 知识库对话输入区，支持思考强度选择、检索范围切换与语音输入。 */
 import { computed, ref, watch } from 'vue'
 import type { KnowledgeChatScopeBase } from '@dt/contracts'
 import { DtButton, DtNotice, DtSelect, DtTextarea } from '@dt/ui'
@@ -17,11 +17,11 @@ import ChatScopePicker from './ChatScopePicker.vue'
 const props = defineProps<{
   running: boolean
   asking: boolean
-  /** 这套部署接了语音识别（能力接口的 `is_asr_enabled`）。 */
+  /** 是否启用语音输入能力。 */
   speechEnabled: boolean
-  /** 范围选择器能选的库。 */
+  /** 可选的知识库列表。 */
   bases: readonly KnowledgeBase[]
-  /** 这次对话的检索范围；null = 全部知识库。 */
+  /** 当前对话检索范围，null 表示全部知识库。 */
   scope: readonly KnowledgeChatScopeBase[] | null
 }>()
 
@@ -32,6 +32,10 @@ const emit = defineEmits<{
 }>()
 
 const effort = defineModel<EffortSelection>('effort', { default: 'default' })
+/**
+ * 更新当前思考强度选择。
+ * @param value 目标思考强度值
+ */
 function setEffort(value: string): void {
   const selected = effortOptions.find((one) => one.value === value)
   if (selected) effort.value = selected.value
@@ -39,9 +43,9 @@ function setEffort(value: string): void {
 
 const draft = ref('')
 const speech = useSpeechInput()
-/** DtTextarea 暴露出来的那一格。⚠ 用结构类型而不是 InstanceType（同 AiComposer）。 */
+/** 问题输入框引用。 */
 const box = ref<{ textareaEl: HTMLTextAreaElement | null } | null>(null)
-/** 开始录音那一刻草稿里已有的字；转写接在它后面。 */
+/** 开始语音输入前的已有草稿文本。 */
 let base = ''
 
 const canSend = computed(
@@ -67,11 +71,15 @@ const micTitle = computed(() =>
     : '点击说话，静音 2 秒自动结束（最长 60 秒）',
 )
 
-/** 转写接在已有草稿后面：末尾没有空白就补一个空格。 */
+/**
+ * 确保已有草稿末尾适合追加后续识别文本。
+ * @param text 待处理的已有草稿文本
+ */
 function joinable(text: string): string {
   return text === '' || /\s$/.test(text) ? text : `${text} `
 }
 
+/** 切换语音输入的开始与结束。 */
 function toggleSpeech(): void {
   if (isRecording.value) {
     speech.stop()
@@ -83,23 +91,25 @@ function toggleSpeech(): void {
   void speech.start()
 }
 
-// 每帧转写都是整段：直接盖掉 base 之后的部分。取消时转写清空，草稿就回到 base
 watch(speech.transcript, (text) => {
   draft.value = base + text
 })
 
-// 说完整理好了，焦点回到文本框，接着改或者直接发
 watch(speech.status, (now, before) => {
   if (now === 'idle' && before === 'finishing') box.value?.textareaEl?.focus()
 })
 
+/** 发送当前有效草稿并清空输入框。 */
 function send(): void {
   if (!canSend.value) return
   emit('send', draft.value.trim())
   draft.value = ''
 }
 
-/** Enter 发送，Shift+Enter 换行；录音中 Esc 作废这一句；其余放行给 textarea。 */
+/**
+ * 处理输入区的发送与语音取消快捷键。
+ * @param event 键盘事件
+ */
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape' && (isRecording.value || isFinishing.value)) {
     event.preventDefault()
@@ -118,7 +128,6 @@ function onKeydown(event: KeyboardEvent): void {
       {{ speech.error.value }}
     </DtNotice>
 
-    <!-- ⚠ 回合跑着或等着回答时不许改范围：这一轮的工具已经按旧范围发出去了 -->
     <ChatScopePicker
       :bases="props.bases"
       :scope="props.scope"
@@ -160,7 +169,6 @@ function onKeydown(event: KeyboardEvent): void {
           size="sm"
           @update:model-value="setEffort"
         />
-        <!-- pressed 一给，外观就由它定（DtButton），所以不再写 variant / intent -->
         <DtButton
           v-if="props.speechEnabled"
           size="sm"
@@ -214,7 +222,6 @@ function onKeydown(event: KeyboardEvent): void {
   background: rgba(var(--neutral-fg-rgb), 0.025);
 }
 
-/* 与标题栏同款的发光细线，摆在上沿（--ai-edge 声明在 ChatPanel 的根上） */
 .kb-compose::before {
   content: '';
   position: absolute;
@@ -225,7 +232,6 @@ function onKeydown(event: KeyboardEvent): void {
   background: var(--ai-edge);
 }
 
-/* 与时间线的消息列同宽同轴（ChatPanel 里钉的 56rem），发送键才对得上右对齐的自己那条 */
 .kb-compose :deep(.ai-inputbox),
 .kb-compose :deep(.chat-scope),
 .kb-compose :deep(.dt-notice) {
@@ -255,7 +261,6 @@ function onKeydown(event: KeyboardEvent): void {
   white-space: nowrap;
 }
 
-/* 录音动态三柱声波指示；尊重 reduced-motion */
 .kb-compose__wave {
   display: inline-flex;
   align-items: center;

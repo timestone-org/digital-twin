@@ -1,8 +1,4 @@
-"""开机事件面：事件列表、批次与人工排除。读 `ac:view`，写 `ac:manage`。
-
-⚠ `:rebuild` 只入队：抽取一次要读几十万行外库数据，放进请求路径就是一个必然
-超时的 HTTP 调用（ARCHITECTURE §3.4）。
-"""
+"""提供开机事件查询、批次重算与人工排除管理接口。"""
 
 import uuid
 from typing import Annotated
@@ -50,9 +46,9 @@ def episode_filters(
     outcome: Annotated[str | None, Query()] = None,
     running_set: Annotated[str | None, Query()] = None,
 ) -> EpisodePage:
-    """把两个过滤参数收成一个条件对象。
+    """将过滤查询参数封装为事件筛选条件。
 
-    Args: outcome, running_set（逗号分隔的空调序号）。
+    Args: outcome, running_set。
     """
     return ac_startup_query.parse_filters(outcome, running_set)
 
@@ -67,8 +63,7 @@ GateDep = Annotated[WriteGate, Depends(get_manage_gate)]
 CallerDep = Annotated[CallerContext, Depends(get_caller)]
 ViewDep = Annotated[CallerContext, Depends(require(AC_VIEW))]
 ManageDep = Annotated[CallerContext, Depends(require(AC_MANAGE))]
-# ⚠ 路径里的时刻按 UTC 的 Z 后缀写（`2026-01-31T23:40:00Z`）：带 `+08:00`
-# 的写法里那个 `+` 在 URL 里必须转义成 %2B，不转义会被解成空格
+# 路径时刻使用 UTC Z 后缀，避免 + 号在 URL 中被解析为空格
 StartedAtDep = Annotated[AwareDatetime, Path()]
 
 
@@ -84,7 +79,7 @@ async def list_startup_episodes(
     filters: FiltersDep,
     _viewer: ViewDep,
 ) -> ApiResponse[CursorPage[StartupEpisodeOut]]:
-    """当前批次里的开机事件，最新的在前。没算过的房间返回空页而不是 404。
+    """游标分页查询房间当前批次的开机事件。
 
     Args: room_id, session, cursor, filters, _viewer。
     """
@@ -106,7 +101,7 @@ async def list_startup_batches(
     _viewer: ViewDep,
     include_source_range: Annotated[bool, Query()] = True,
 ) -> ApiResponse[StartupBatchesOut]:
-    """批次列表、当前批次、进度、组合覆盖度、数据范围与指纹是否过期。
+    """查询房间的开机事件抽取批次与组合覆盖度。
 
     Args: room_id, sessions, reader, _viewer, include_source_range。
     """
@@ -135,12 +130,11 @@ async def rebuild_startup_batches(
     dispatcher: DispatchDep,
     gate: GateDep,
 ) -> ApiResponse[StartupRebuildOut]:
-    """建一个新批次并把分片排进队列，立刻返回批次 id；同键重试拿回首次结果。
+    """幂等排队创建新的开机事件抽取批次。
 
     Args: room_id, payload, session, reader, dispatcher, gate。
     """
     out = await gate.run_once(
-        # ⚠ 端点名带上路径 id：同一个键换个对象重用时，不能回放别人的结果
         endpoint=f"hvac_startup_rebuild.{room_id}",
         model=StartupRebuildOut,
         action=lambda: _rebuild(session, reader, dispatcher, room_id, payload),
@@ -155,7 +149,7 @@ async def _rebuild(
     room_id: uuid.UUID,
     payload: StartupRebuildIn,
 ) -> StartupRebuildOut:
-    """定区间、建批次、排一次提交后的分片投递。
+    """确定重算时间范围、创建批次并安排任务投递。
 
     Args: session, reader, dispatcher, room_id, payload。
     """
@@ -176,9 +170,9 @@ async def _queue(
     resolved: ac_startup_service.ResolvedWindow,
     timezone: str,
 ) -> ac_startup_service.RebuildPlan:
-    """按定下来的区间建批次与分片行。
+    """按指定时间范围创建批次与分片记录。
 
-    Args: session, room_id, resolved。
+    Args: session, room_id, resolved, timezone。
     """
     return await ac_startup_service.request_rebuild(
         session,
@@ -193,7 +187,7 @@ def _to_rebuild_out(
     plan: ac_startup_service.RebuildPlan,
     resolved: ac_startup_service.ResolvedWindow,
 ) -> StartupRebuildOut:
-    """入队计划 → 对外模型。回显的是**实际排进队列**的那一段。
+    """将重算入队结果转换为对外响应模型。
 
     Args: plan, resolved。
     """
@@ -220,7 +214,7 @@ async def put_startup_exclusion(
     caller: CallerDep,
     _manager: ManageDep,
 ) -> ApiResponse[StartupExclusionOut]:
-    """按自然键排除，重复调用是覆盖。排除人取自调用者身份。
+    """按开机时刻登记或覆盖人工排除记录。
 
     Args: room_id, started_at, payload, session, caller, _manager。
     """
@@ -245,7 +239,7 @@ async def delete_startup_exclusion(
     session: SessionDep,
     _manager: ManageDep,
 ) -> Response:
-    """取消排除。没排除过也返回 204——DELETE 必须幂等。
+    """幂等取消指定开机时刻的人工排除记录。
 
     Args: room_id, started_at, session, _manager。
     """

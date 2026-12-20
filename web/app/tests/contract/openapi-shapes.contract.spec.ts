@@ -1,14 +1,4 @@
-/**
- * @fileoverview 把 `@dt/contracts` 的出参类型钉在 auth-server 的 openapi.json 上。
- *
- * ⚠ 这条闸是补出来的：`UserListItem` 原本被写成了 `AuthUser`，于是页面对着列表项
- * 读 `direct_permissions.length`，运行时取到 undefined，**整页崩在渲染里**，
- * 而 typecheck、lint、单测全绿——手写的类型比真接口宽松，编译器无从发现。
- *
- * 做法：每个类型用 `Record<keyof T, true>` 在**类型层**枚举一遍键（漏一个或多一个
- * 都过不了 typecheck），再把这份键集和 openapi 的 properties 比对。两头都锁住，
- * 中间就不会漂。
- */
+/** @fileoverview 验证认证与权限相关前端契约类型与 auth-server OpenAPI 规范的字段一致性。 */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -32,11 +22,12 @@ import type {
   UserListItem,
 } from '@dt/contracts'
 
+/** OpenAPI 模型定义精简结构。 */
 interface OpenApiSchema {
   properties?: Record<string, unknown>
 }
 
-// ⚠ 用 process.cwd()（= web/）而不是 import.meta.url：happy-dom 下后者不是 file URL
+// auth-server OpenAPI 规范文件路径
 const SPEC_PATH = join(
   process.cwd(),
   '..',
@@ -52,9 +43,10 @@ const schemas = (
   }
 ).components.schemas
 
-/** 键集的类型层枚举。少写一个键、或写了接口上没有的键，vue-tsc 直接红。 */
+/** 对象属性键集合的类型映射。 */
 type Keys<T> = Record<keyof T, true>
 
+// 待比对的认证规范模型与前端字段集合映射
 const SHAPES: Record<string, Record<string, true>> = {
   UserListItemOut: {
     id: true,
@@ -205,7 +197,9 @@ const SHAPES: Record<string, Record<string, true>> = {
   } satisfies Keys<Required<ApiEnvelope<AuthUser>>>,
 }
 
+/** 校验认证契约类型的字段与 OpenAPI 规范一致。 */
 describe('@dt/contracts 与 openapi.json 的字段一致', () => {
+  /** 校验单个模型的字段集合与规范定义完全匹配。 */
   it.each(Object.keys(SHAPES))('%s', (schemaName) => {
     const schema = schemas[schemaName]
     expect(schema, `openapi.json 里没有 ${schemaName}`).toBeDefined()
@@ -214,6 +208,7 @@ describe('@dt/contracts 与 openapi.json 的字段一致', () => {
     expect(actual).toEqual(declared)
   })
 
+  /** 校验密钥读面不含明文且仅签发回执携带密钥明文。 */
   it('密钥的读面永远没有明文——只有签发回执带 secret', () => {
     const readKeys = Object.keys(schemas.ApiKeyOut?.properties ?? {})
     expect(readKeys).not.toContain('secret')
@@ -223,6 +218,7 @@ describe('@dt/contracts 与 openapi.json 的字段一致', () => {
     )
   })
 
+  /** 校验用户列表项与详情出参字段结构区分明确。 */
   it('列表项与详情不是同一个形状——混用会在运行时取到 undefined', () => {
     const listKeys = Object.keys(schemas.UserListItemOut?.properties ?? {})
     expect(listKeys).not.toContain('direct_permissions')

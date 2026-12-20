@@ -1,4 +1,4 @@
-"""文档行的数据访问。只做查询与写入，**不提交**。"""
+"""提供知识库文档数据访问能力，不负责事务提交。"""
 
 import uuid
 from collections.abc import Sequence
@@ -16,7 +16,7 @@ from knowledge_server.apps.knowledge.models import KnowledgeDocument
 
 @dataclass(frozen=True)
 class DocumentWrite:
-    """登记一份文档要的那几样。"""
+    """登记文档所需的写入参数。"""
 
     document_id: uuid.UUID
     base_id: uuid.UUID
@@ -32,11 +32,7 @@ class DocumentWrite:
 
 
 async def insert_document(session: AsyncSession, write: DocumentWrite) -> None:
-    """落一行文档。
-
-    ⚠ 撞 `(base_id, content_hash)` 唯一键时**让它抛**，由 service 层翻成
-    「这份内容已经在库里了」。悄悄忽略的话，用户以为传成功了，而界面上
-    永远等不到那份新文档——它压根没有新的一行。
+    """插入一条文档记录。
 
     Args: session, write。
     """
@@ -62,7 +58,7 @@ async def insert_document(session: AsyncSession, write: DocumentWrite) -> None:
 async def get_document(
     session: AsyncSession, document_id: uuid.UUID
 ) -> KnowledgeDocument | None:
-    """按 id 取一份文档。
+    """按 ID 查询文档记录。
 
     Args: session, document_id。
     """
@@ -75,6 +71,10 @@ async def get_document(
 def _filtered(
     base_id: uuid.UUID, status: str
 ) -> Select[tuple[KnowledgeDocument]]:
+    """构造指定知识库当前版本文档的查询条件。
+
+    Args: base_id, status。
+    """
     query = select(KnowledgeDocument).where(
         KnowledgeDocument.base_id == base_id,
         func.coalesce(KnowledgeDocument.source_revision_state, "current")
@@ -94,13 +94,7 @@ async def has_documents(session: AsyncSession, base_id: uuid.UUID) -> bool:
 async def counts_by_base(
     session: AsyncSession, base_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, int]:
-    """这几个库各有几份文档。
-
-    ⚠ 一次查完再按库分组，**不逐个库查**：库清单一页十来个，逐个查就是十来个
-    往返，而这一格只是列表上的一行字。
-
-    ⚠ 一份文档都没有的库**不在回表里**：调用方拿 0 兜底。让 SQL 去补零要多
-    一次外连接，而调用方本来就得处理「这个库不在表里」。
+    """批量统计各知识库的当前文档数量（无文档的库不返回）。
 
     Args: session, base_ids。
     """
@@ -124,9 +118,9 @@ async def ready_summaries_by_base(
     *,
     preview_limit: int = 10,
 ) -> dict[uuid.UUID, tuple[int, tuple[str, ...]]]:
-    """一次查询多个库的已就绪文档数与最新标题预览，避免 N+1。
+    """批量查询各知识库的已就绪文档数与最新标题预览。
 
-    Args: session, base_ids, preview_limit（每库最多回几篇标题）。
+    Args: session, base_ids, preview_limit（每库最多返回的标题数）。
     """
     if not base_ids:
         return {}
@@ -168,9 +162,9 @@ async def list_documents(
     status: str,
     window: tuple[int, int],
 ) -> tuple[list[KnowledgeDocument], int]:
-    """列一页文档与总数。
+    """分页查询文档列表及总数。
 
-    Args: session, base_id, status（空串即不筛）, window（offset, limit）。
+    Args: session, base_id, status（空串不筛选）, window（偏移与上限）。
     """
     offset, limit = window
     rows = await session.execute(
@@ -191,20 +185,20 @@ async def mark_status(
     status: str,
     reason: str = "",
 ) -> int:
-    """把一份文档推到下一个状态。
+    """更新文档状态与失败原因并返回受影响行数。
 
-    ⚠ 回的是**改动行数**，调用方要看它：0 说明这一行已经不在了（被人删了），
-    而那时接着往下走会把块写进一个没有属主的文档里。
-
-    Args: session, document_id, status, reason（失败原因，成功时空串）。
+    Args: session, document_id, status, reason。
     """
     await content_lock.document(session, document_id)
     done = await session.execute(_status_update(document_id, status, reason))
-    # AsyncSession.execute 静态返回 Result，DML 在运行时返回 CursorResult。
     return max(0, cast("CursorResult[Any]", done).rowcount)
 
 
 def _status_update(document_id: uuid.UUID, status: str, reason: str) -> Update:
+    """构造非历史版本文档的状态更新语句。
+
+    Args: document_id, status, reason。
+    """
     return (
         update(KnowledgeDocument)
         .where(
@@ -242,7 +236,6 @@ async def mark_ingest_status(
             KnowledgeDocument.status.in_(previous),
         )
     )
-    # AsyncSession.execute 静态返回 Result，DML 在运行时返回 CursorResult。
     return cast("CursorResult[Any]", done).rowcount == 1
 
 
@@ -251,9 +244,9 @@ async def claim_ingest(
     document_id: uuid.UUID,
     generation: uuid.UUID | None,
 ) -> KnowledgeDocument | None:
-    """原子认领当前 generation 的非终态文档并推进 parsing。
+    """认领指定摄取期次的非终态文档并置为解析中状态。
 
-    Args: session, document_id, generation（None 只兼容存量 v1 消息）。
+    Args: session, document_id, generation（None 匹配无期次历史记录）。
     """
     await content_lock.document(session, document_id)
     statement = (
@@ -286,12 +279,9 @@ async def mark_deferred(
     generation: uuid.UUID | None,
     reason: str,
 ) -> int:
-    """这一期次此刻跑不了：从 parsing 退回 pending，并写明在等什么。
+    """将当前摄取期次中解析中的文档退回待处理状态并记录原因。
 
-    ⚠ 只退本期次、且只退 parsing：用户在这期间点过「重新解析」的话，行上已是
-    新期次，旧消息不该把它拨回去。
-
-    Args: session, document_id, generation, reason（给人看的一句）。
+    Args: session, document_id, generation, reason。
     """
     await content_lock.document(session, document_id)
     statement = (
@@ -316,7 +306,7 @@ async def mark_requeued(
     document_id: uuid.UUID,
     generation: uuid.UUID | None,
 ) -> int:
-    """仅待投递或终态可开启新 generation；处理中不被旧请求打断。
+    """将待处理或终态文档重置为待处理并开启新摄取期次。
 
     Args: session, document_id, generation。
     """
@@ -346,7 +336,7 @@ async def mark_ready(
     chunk_count: int,
     ready_at: datetime,
 ) -> int:
-    """收尾：置 ready 并记下切了几块。
+    """将文档标记为已就绪并记录切块数量与完成时间。
 
     Args: session, document_id, chunk_count, ready_at。
     """
@@ -362,13 +352,11 @@ async def mark_ready(
             ready_at=ready_at,
         )
     )
-    # cast 的理由 —— DML 的 execute 运行期返回 CursorResult，而 AsyncSession
-    # 的静态签名只承诺 Result，`rowcount` 在后者上不存在
     return max(0, cast("CursorResult[Any]", done).rowcount)
 
 
 async def delete_document(session: AsyncSession, document_id: uuid.UUID) -> int:
-    """删一份文档。它的块与块向量随外键级联。
+    """删除指定文档记录并返回受影响行数。
 
     Args: session, document_id。
     """
@@ -376,8 +364,6 @@ async def delete_document(session: AsyncSession, document_id: uuid.UUID) -> int:
     done = await session.execute(
         delete(KnowledgeDocument).where(KnowledgeDocument.id == document_id)
     )
-    # cast 的理由 —— DML 的 execute 运行期返回 CursorResult，而 AsyncSession
-    # 的静态签名只承诺 Result，`rowcount` 在后者上不存在
     return max(0, cast("CursorResult[Any]", done).rowcount)
 
 

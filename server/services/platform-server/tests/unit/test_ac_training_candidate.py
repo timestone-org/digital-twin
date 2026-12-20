@@ -1,4 +1,4 @@
-"""自动换版用相同真实标签比较已封存的模型。"""
+"""验证空调模型自动换版对已封存模型的同标签对比契约。"""
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -33,9 +33,10 @@ from platform_server.apps.hvac.rooms import (
     RoomUnit,
 )
 
-BASE = datetime(2026, 4, 1, tzinfo=UTC)
+BASE = datetime(2026, 4, 1, tzinfo=UTC)  # 测试样本基准时间
+# 测试空调机组定义
 UNIT = RoomUnit("K01", {METRIC_WORKSHOP_TEMP: MetricBand(None, Decimal(25))})
-SETTINGS = FitSettings([UNIT], "Asia/Shanghai", 7, [["K01"]])
+SETTINGS = FitSettings([UNIT], "Asia/Shanghai", 7, [["K01"]])  # 拟合配置
 
 
 def samples(
@@ -57,6 +58,7 @@ def samples(
 
 
 def test_candidate_replaces_only_when_fresh_validation_error_improves() -> None:
+    """验证仅当新验证集误差改善时才替换现网模型。"""
     historical = samples(0, 32, 10)
     first = fit_candidate(historical, SETTINGS, None)
     assert first.trained is not None
@@ -74,6 +76,7 @@ def test_candidate_replaces_only_when_fresh_validation_error_improves() -> None:
 
 
 def test_equal_error_retains_incumbent() -> None:
+    """验证候选与现网误差相同时保留现网模型。"""
     historical = samples(0, 32, 10)
     first = fit_candidate(historical, SETTINGS, None)
     assert first.trained is not None
@@ -88,9 +91,12 @@ def test_equal_error_retains_incumbent() -> None:
 
 
 def test_candidate_comparison_uses_automatic_publication_inputs() -> None:
+    """验证候选模型对比使用自动发布口径输入。"""
+
     def conditions(
         episode: EpisodeSample, supply_temp: float
     ) -> StartConditions:
+        """构造带指定送风温度的开机条件。Args: episode, supply_temp。"""
         return replace(
             episode.conditions,
             readings={
@@ -131,6 +137,7 @@ def test_candidate_comparison_uses_automatic_publication_inputs() -> None:
 
 
 def test_candidate_retains_if_mse_rises_even_when_mae_falls() -> None:
+    """验证平均绝对误差下降但均方误差上升时不替换现网模型。"""
     historical = fit_candidate(samples(0, 32, 10), SETTINGS, None).trained
     alternative = fit_candidate(samples(0, 32, 12), SETTINGS, None).trained
     assert historical is not None

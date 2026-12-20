@@ -1,4 +1,4 @@
-"""数据访问层。只做查询与挂载实体，**不提交**——事务边界归 service 层。"""
+"""导出 HVAC 模块的数据访问对象与相关类型。"""
 
 from platform_server.apps.hvac.crud.ac_data import (
     AcDataBindingCrud,

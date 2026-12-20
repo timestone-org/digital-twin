@@ -1,4 +1,4 @@
-"""按模型发布的事务结果清理对象存储副本。"""
+"""管理模型发布结果相关的对象副本清理。"""
 
 from asyncio import CancelledError
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -18,9 +18,8 @@ _logger = get_logger("platform.modeling.artifact_cleanup")
 def discard_after_commit(
     session: AsyncSession, store: ObjectStore | None, key: str
 ) -> None:
-    """登记「本次事务提交后删掉这个键」；没配对象存储或键为空时什么都不做。
+    """登记事务提交后删除指定对象副本的操作。
 
-    ⚠ 只在提交后删：回滚的话版本行还在，字节先删了就成了指着空键的版本。
     Args: session, store, key。
     """
     if store is not None and key:
@@ -28,7 +27,7 @@ def discard_after_commit(
 
 
 async def discard(store: ObjectStore | None, key: str) -> None:
-    """尽力清理已确认无引用的副本。Args: store, key。"""
+    """清理指定键前缀下的对象副本。Args: store, key。"""
     if store is None or not key:
         return
     try:
@@ -49,7 +48,7 @@ async def publication_transaction(
     prepared_key: Callable[[], str],
     on_rollback: Callable[[], Awaitable[None]] | None = None,
 ) -> AsyncGenerator[None]:
-    """确认发布结果后处理副本。
+    """管理模型发布提交并在确认失败时清理副本。
 
     Args: session, store, prepared_key, on_rollback。
     """
@@ -82,6 +81,10 @@ async def publication_transaction(
 async def _discard_after_rollback(
     session: AsyncSession, store: ObjectStore | None, key: str
 ) -> bool:
+    """回滚当前事务并在回滚成功后清理副本。
+
+    Args: session, store, key。
+    """
     try:
         await session.rollback()
     except Exception as error:

@@ -1,10 +1,10 @@
-"""模型配置分支的有界执行样本，覆盖每个可选算法参数值。"""
+"""建模算法可选参数分支的契约测试配置样本。"""
 
 type ConfigCase = tuple[str, dict[str, object]]
 
 
 def kernel_configs(code: str, algorithm: str) -> list[ConfigCase]:
-    """核函数与适用的核宽度配置。Args: code, algorithm。"""
+    """生成核函数及其适用核宽度的测试配置。Args: code, algorithm。"""
     fixed = "fixed" if code == "anomaly_model" else "value"
     return [
         (
@@ -19,7 +19,7 @@ def kernel_configs(code: str, algorithm: str) -> list[ConfigCase]:
 
 
 def supervised_configs() -> list[ConfigCase]:
-    """监督模型的核、神经网络、损失函数和近邻配置。"""
+    """生成监督学习模型的参数分支测试配置。"""
     cases: list[ConfigCase] = []
     for code, svm in (
         ("regression_model", "svr"),
@@ -46,7 +46,7 @@ def supervised_configs() -> list[ConfigCase]:
 
 
 def balancing_configs() -> list[ConfigCase]:
-    """需要重建与回放的类别平衡和品牌采样配置。"""
+    """生成类别平衡与采样参数分支的测试配置。"""
     cases: list[ConfigCase] = [
         (
             "classification_model",
@@ -80,7 +80,7 @@ def balancing_configs() -> list[ConfigCase]:
 
 
 def unsupervised_configs() -> list[ConfigCase]:
-    """批量聚类与异常边界估计的算法分支。"""
+    """生成聚类与异常检测模型的参数分支测试配置。"""
     cases: list[ConfigCase] = [
         (
             "clustering_analysis",
@@ -132,7 +132,7 @@ def unsupervised_configs() -> list[ConfigCase]:
 
 
 def algorithm_configs() -> list[ConfigCase]:
-    """全部配置分支，以配置文本生成可定位的用例名。"""
+    """汇总全部建模算法的参数分支测试配置。"""
     return [
         *supervised_configs(),
         *balancing_configs(),

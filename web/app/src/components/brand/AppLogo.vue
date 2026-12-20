@@ -1,18 +1,11 @@
 <script setup lang="ts">
-/**
- * @fileoverview AppLogo —— 项目标志：两圈虚线轨道套一枚立方体线框。
- * 取色全部走 @dt/tokens 的语义变量，换肤时跟着变。
- *
- * ⚠ favicon 用的是 `public/logo.svg`——那份必须自带取值（浏览器渲染 favicon
- * 时读不到页面的 CSS 变量），两份的几何由 AppLogo.contract.spec.ts 钉在一起。
- */
+/** @fileoverview 项目品牌标志组件，支持按尺寸缩放并跟随主题色。 */
 import { computed } from 'vue'
 
 const props = defineProps<{ size?: number | undefined }>()
 
-const DEFAULT_SIZE_PX = 28
+const DEFAULT_SIZE_PX = 28 // 默认标志尺寸（像素）
 
-/** 非法尺寸（NaN / 负数）会产出 width="NaN" 这种非法属性，回退默认值。 */
 const safeSize = computed(() =>
   props.size !== undefined && Number.isFinite(props.size) && props.size > 0
     ? props.size

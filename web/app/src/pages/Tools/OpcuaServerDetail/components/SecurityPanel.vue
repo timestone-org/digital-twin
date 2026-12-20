@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 接入凭据与 X509 信任白名单——决定「哪台上位机连得进来」。
- *
- * ⚠ 新建凭据的明文口令**只在创建回执里返回一次**，接住它的是
- * `IssuedPasswordDialog`——那里说清了为什么不能用 toast。
- *
- * 两张表用 `DtDataView` 而不是手写 `<ul>`：与系统管理各页同一套空态与表格
- * 样式。这里关掉视图切换器——两张小表各摆一个切换器只是噪音。
- */
+/** @fileoverview 管理实例服务器证书、接入凭据与客户端信任证书白名单。 */
 import { ref, watch } from 'vue'
 
 import type {
@@ -44,6 +36,7 @@ const props = defineProps<{ instance: OpcuaInstance }>()
 const toast = useToast()
 const confirm = useConfirm()
 
+// 接入凭据表格列定义
 const CREDENTIAL_COLUMNS: readonly DtDataColumn[] = [
   { key: 'username', label: '用户名', card: 'title' },
   {
@@ -55,6 +48,7 @@ const CREDENTIAL_COLUMNS: readonly DtDataColumn[] = [
   },
 ]
 
+// 信任证书表格列定义
 const CERTIFICATE_COLUMNS: readonly DtDataColumn[] = [
   { key: 'subject', label: '主体', width: '14rem', card: 'title' },
   { key: 'fingerprint', label: '指纹' },
@@ -70,7 +64,6 @@ const CERTIFICATE_COLUMNS: readonly DtDataColumn[] = [
 const credentials = ref<OpcuaCredential[]>([])
 const certificates = ref<OpcuaTrustedCertificate[]>([])
 const error = ref<string | null>(null)
-// 两张小表只用表格视图，切换器关掉——见文件头
 const tableOnly = ref<DtDataViewMode>('table')
 
 const credentialFormOpen = ref(false)
@@ -79,11 +72,11 @@ const newUsername = ref('')
 const certificatePem = ref('')
 const busy = ref(false)
 
-/** ⚠ 只此一次的明文口令。非 null 时弹出，用户确认抄走后才清掉。 */
 const issuedPassword = ref<{ username: string; password: string } | null>(null)
 
 const loadRaced = useRacedFetch()
 
+/** 并行加载实例的接入凭据与信任证书列表。 */
 async function load(): Promise<void> {
   const id = props.instance.id
   await loadRaced.run(
@@ -108,6 +101,10 @@ async function load(): Promise<void> {
   )
 }
 
+/**
+ * 互斥执行异步变更操作并统一提示错误。
+ * @param work 待执行的异步任务
+ */
 async function runBusy(work: () => Promise<void>): Promise<void> {
   if (busy.value) return
   busy.value = true
@@ -120,6 +117,7 @@ async function runBusy(work: () => Promise<void>): Promise<void> {
   }
 }
 
+/** 创建新的接入凭据并展示一次性明文口令。 */
 async function addCredential(): Promise<void> {
   const username = newUsername.value.trim()
   if (username === '' || busy.value) return
@@ -137,6 +135,10 @@ async function addCredential(): Promise<void> {
   })
 }
 
+/**
+ * 经用户确认后删除指定接入凭据。
+ * @param credential 待删除的凭据
+ */
 async function removeCredential(credential: OpcuaCredential): Promise<void> {
   if (busy.value) return
   const ok = await confirm.ask({
@@ -153,6 +155,7 @@ async function removeCredential(credential: OpcuaCredential): Promise<void> {
   })
 }
 
+/** 将客户端证书加入信任白名单。 */
 async function addCertificate(): Promise<void> {
   const pem = certificatePem.value.trim()
   if (pem === '' || busy.value) return
@@ -165,6 +168,10 @@ async function addCertificate(): Promise<void> {
   })
 }
 
+/**
+ * 经用户确认后将指定证书移出信任白名单。
+ * @param certificate 待移除的证书
+ */
 async function removeCertificate(
   certificate: OpcuaTrustedCertificate,
 ): Promise<void> {
@@ -291,7 +298,6 @@ watch(
             row.subject
           }}</span>
         </template>
-        <!-- 指纹没有空格，不许它换行就会把整张表撑出卡片；按字符折行，主体那一列才留得住 -->
         <template #cell-fingerprint="{ row }">
           <span class="font-mono text-2xs break-all text-text-disabled">
             {{ row.fingerprint }}

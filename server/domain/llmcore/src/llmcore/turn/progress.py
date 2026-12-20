@@ -34,6 +34,10 @@ class TurnProgress:
         outputs: list[BaseMessage],
         steps: list[TurnStep],
     ) -> None:
+        """记录最新完成工具后的回合进度快照。
+
+        Args: messages, previous, outputs, steps。
+        """
         if self.persist is not None:
             self.snapshot = lambda: TurnOutcome(
                 messages=[*messages[self.seeded :], *outputs],
@@ -42,6 +46,7 @@ class TurnProgress:
 
     @asynccontextmanager
     async def preserve(self) -> AsyncGenerator[None]:
+        """在异常或取消退出时持久化已记录的回合进度。"""
         try:
             yield
         except (Exception, asyncio.CancelledError):

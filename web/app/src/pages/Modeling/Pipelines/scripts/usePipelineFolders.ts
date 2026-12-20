@@ -8,8 +8,12 @@ import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import type { WorkflowFolderOperation } from './pipelineFolderTree'
 
-const FOLDER_PAGE_SIZE = 100
+const FOLDER_PAGE_SIZE = 100 // 文件夹分页拉取条数
 
+/**
+ * 分页读取全部工作流文件夹列表。
+ * @param signal 请求取消信号
+ */
 async function readFolders(
   signal: AbortSignal,
 ): Promise<ModelingPipelineFolder[]> {
@@ -25,11 +29,18 @@ async function readFolders(
   return folders
 }
 
+/** 移动工作流操作的执行结果。 */
 type MoveEffect = { kind: 'move'; changed: number }
+/** 文件夹增删改操作的执行结果。 */
 type FolderEffect =
   { kind: 'create' | 'remove'; id: string } | { kind: 'rename' }
+/** 文件夹管理弹窗提交后的结果联合类型。 */
 type Effect = MoveEffect | FolderEffect
 
+/**
+ * 生成文件夹管理操作成功的提示文案。
+ * @param effect 操作执行结果
+ */
 function successMessage(effect: Effect): string {
   if (effect.kind === 'move') {
     return effect.changed === 0
@@ -43,6 +54,13 @@ function successMessage(effect: Effect): string {
   }[effect.kind]
 }
 
+/**
+ * 提交工作流文件夹增删改或移动操作。
+ * @param operation 当前文件夹操作描述
+ * @param value 文件夹名称或目标文件夹标识
+ * @param pipelineIds 待移动的工作流标识列表
+ * @param key 请求幂等键
+ */
 async function commit(
   operation: WorkflowFolderOperation,
   value: string | null,
@@ -72,6 +90,7 @@ async function commit(
   throw new Error('缺少文件夹名称')
 }
 
+/** 管理工作流文件夹目录的加载状态与数据。 */
 function useFolderDirectory() {
   const entries = shallowRef<ModelingPipelineFolder[]>([])
   const loading = ref(false)
@@ -79,6 +98,7 @@ function useFolderDirectory() {
   const request = useRacedFetch()
   onScopeDispose(request.cancel)
 
+  /** 重新加载全部工作流文件夹。 */
   async function load(): Promise<void> {
     loading.value = true
     error.value = ''
@@ -97,6 +117,7 @@ function useFolderDirectory() {
   return { entries, loading, error, load }
 }
 
+/** 管理工作流文件夹操作弹窗的打开、关闭与提交状态。 */
 function useFolderDialog() {
   const operation = shallowRef<WorkflowFolderOperation | null>(null)
   const saving = ref(false)
@@ -109,6 +130,11 @@ function useFolderDialog() {
     active = false
   })
 
+  /**
+   * 打开文件夹操作弹窗。
+   * @param next 待执行的文件夹操作
+   * @param ids 待移动的工作流标识列表
+   */
   function open(
     next: WorkflowFolderOperation,
     ids: readonly string[] = [],
@@ -120,10 +146,15 @@ function useFolderDialog() {
     error.value = ''
   }
 
+  /** 关闭文件夹操作弹窗。 */
   function close(): void {
     if (!saving.value) operation.value = null
   }
 
+  /**
+   * 提交当前文件夹操作弹窗的变更。
+   * @param value 输入的文件夹名称或目标文件夹标识
+   */
   async function save(value: string | null = null): Promise<Effect | null> {
     if (operation.value === null || saving.value) return null
     saving.value = true
@@ -151,6 +182,7 @@ function useFolderDialog() {
   return { operation, saving, error, open, close, save }
 }
 
+/** 提供工作流文件夹目录读取与管理弹窗状态。 */
 export function usePipelineFolders() {
   return { ...useFolderDirectory(), dialog: useFolderDialog() }
 }

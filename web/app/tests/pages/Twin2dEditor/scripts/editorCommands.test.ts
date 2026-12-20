@@ -1,16 +1,4 @@
-/**
- * @fileoverview 契约：十二个手势落点各自落到文档态与选中态上。
- *
- * ⚠ 一切改动都要经调用方给的 `commit`：绕开它写的那一笔不会重派绑定，而界面上一切
- * 照旧，只是那之后每一条绑定都接错了对象。
- * ⚠ 连线没有自己的位置（两端定住它），方向键对连线那条轴必须**一步不动**——挪它得去
- * 挪两端的节点。挪了的表现是连线端点凭空偏移，而图上看不出是谁挪的。
- * ⚠ 剪切要先打包再删：反过来的话载荷里就少了跟着走的那几条线，粘回来是一堆互不
- * 相连的节点，而这一步零报错。
- * ⚠ 剪贴板这一族有**两条轴**：正编着一份节点样式、且图元树上选着一枚时对着图元，
- * 否则对着画布。判据只有一处，图元树上那两枚键与 ⌘C / ⌘V 走的是同一支——各写一份的
- * 话，键盘与鼠标会在同一份样式上粘出两种结果，而两边都不报错。
- */
+/** @fileoverview 2D 孪生编辑器命令处理器与文档/选中态联动契约测试。 */
 import { normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Twin2dConfig, Twin2dPrim } from '@dt/twin2d'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -21,6 +9,7 @@ import { createTwin2dSelection } from '@/pages/Twin2dEditor/scripts/editorSelect
 import { createTwin2dDoc } from '@/pages/Twin2dEditor/scripts/twin2dDoc'
 import type { Twin2dEditorSelection } from '@/pages/Twin2dEditor/scripts/editorSelection'
 
+// 含测试样式、节点、连线与标注的基准配置
 const CONFIG: Twin2dConfig = normalizeTwin2dConfig({
   canvas: { width: 800, height: 600, grid: 10 },
   styles: [
@@ -67,6 +56,7 @@ function rigOf(initial: Twin2dConfig = CONFIG): Rig {
   const undo = vi.fn()
   const redo = vi.fn()
   const notify = vi.fn<(text: string) => void>()
+  /** 返回最新提交的配置；尚未提交时返回初始配置。 */
   const now = (): Twin2dConfig => commits.at(-1) ?? initial
   const selectedPrim = ref('')
   const commands = createTwin2dCommands({
@@ -95,12 +85,18 @@ function rigOf(initial: Twin2dConfig = CONFIG): Rig {
   }
 }
 
-/** 当下那份样式的图元树。 */
+/**
+ * 返回当前配置中首个节点样式的图元树。
+ * @param rig 测试装置实例
+ */
 function primsOf(rig: Rig): readonly Twin2dPrim[] {
   return rig.now().styles[0]?.prims ?? []
 }
 
-/** 一棵图元树上的全部 id（含各层子树），文档序。 */
+/**
+ * 按文档序收集图元树中的全部 ID。
+ * @param prims 图元列表
+ */
 function primIdsOf(prims: readonly Twin2dPrim[]): string[] {
   return prims.flatMap((prim) => [
     prim.id,
@@ -122,7 +118,9 @@ beforeEach(() => {
   localStorage.clear()
 })
 
+/** 验证保存、撤销与重做命令的直通转发行为。 */
 describe('三个直通的落点', () => {
+  /** 验证保存、撤销、重做直接调用注入的回调。 */
   it('保存、撤销、重做原样转给页面', () => {
     const rig = rigOf()
 
@@ -136,7 +134,9 @@ describe('三个直通的落点', () => {
   })
 })
 
+/** 验证删除与全选命令对不同实体类别的作用。 */
 describe('删除与全选', () => {
+  /** 验证删除选中节点时级联移除关联连线。 */
   it('删掉选中的那一批节点，挂在上头的连线跟着走', () => {
     const rig = rigOf()
     rig.selection.select('nodes', 'n1')
@@ -147,6 +147,7 @@ describe('删除与全选', () => {
     expect(rig.now().edges).toHaveLength(0)
   })
 
+  /** 验证选中标注时仅删除标注。 */
   it('选中的是标注就删标注', () => {
     const rig = rigOf()
     rig.selection.select('marks', 'm1')
@@ -156,6 +157,7 @@ describe('删除与全选', () => {
     expect(rig.now().marks).toHaveLength(0)
   })
 
+  /** 验证选中连线时仅删除连线而不影响节点。 */
   it('选中的是连线就只删那条线', () => {
     const rig = rigOf()
     rig.selection.select('edges', 'e1')
@@ -166,6 +168,7 @@ describe('删除与全选', () => {
     expect(rig.now().nodes).toHaveLength(2)
   })
 
+  /** 验证空选中状态下全选默认选中全部节点。 */
   it('一个都没选时全选落到节点上', () => {
     const rig = rigOf()
 
@@ -174,6 +177,7 @@ describe('删除与全选', () => {
     expect(rig.selection.idsOf('nodes')).toEqual(['n1', 'n2'])
   })
 
+  /** 验证已选中标注时全选作用于标注类别。 */
   it('已经停在标注那条轴上时全选选的是标注', () => {
     const rig = rigOf()
     rig.selection.select('marks', 'm1')
@@ -184,7 +188,9 @@ describe('删除与全选', () => {
   })
 })
 
+/** 验证方向键微调命令对各实体的平移与撤销合并行为。 */
 describe('方向键微调', () => {
+  /** 验证多选节点时整体平移。 */
   it('选中的节点整体平移', () => {
     const rig = rigOf()
     rig.selection.selectMany('nodes', ['n1', 'n2'], false)
@@ -195,6 +201,7 @@ describe('方向键微调', () => {
     expect(rig.now().nodes[0]?.y).toBe(90)
   })
 
+  /** 验证微调标注时同步平移其坐标。 */
   it('标注那条轴两端一起挪', () => {
     const rig = rigOf()
     rig.selection.select('marks', 'm1')
@@ -205,8 +212,7 @@ describe('方向键微调', () => {
     expect(rig.now().marks[0]?.y).toBe(25)
   })
 
-  // ⚠ 按住方向键的自动重复每一下都各落一帧的话，三秒就把 100 帧的撤销栈冲光，
-  // 想退回去要按几十次撤销，保存那一帧也被挤掉
+  /** 验证连续自动重复微调会合并为单个撤销帧。 */
   it('按住不放的那一串并成一帧，松开再按另起一帧', () => {
     const doc = createTwin2dDoc({ config: CONFIG, bindings: [] })
     const selection = createTwin2dSelection()
@@ -237,7 +243,7 @@ describe('方向键微调', () => {
     expect(doc.config.value.nodes[0]?.x).toBe(100)
   })
 
-  // ⚠ 连线的位置由两端定住，自己挪不了
+  /** 验证选中连线时微调命令不会产生位移或新撤销帧。 */
   it('连线那条轴一步不动，也不白记一帧', () => {
     const rig = rigOf()
     rig.selection.select('edges', 'e1')
@@ -248,7 +254,9 @@ describe('方向键微调', () => {
   })
 })
 
+/** 验证画布实体复制、剪切与粘贴命令。 */
 describe('复制、剪切与粘贴', () => {
+  /** 验证再制节点后选中切换至新副本。 */
   it('再制一批节点，选中转到副本上', () => {
     const rig = rigOf()
     rig.selection.select('nodes', 'n1')
@@ -259,6 +267,7 @@ describe('复制、剪切与粘贴', () => {
     expect(rig.selection.idsOf('nodes')).not.toContain('n1')
   })
 
+  /** 验证复制并粘贴会新增节点并选中副本。 */
   it('复制之后粘一份，节点数加一', () => {
     const rig = rigOf()
     rig.selection.select('nodes', 'n1')
@@ -270,6 +279,7 @@ describe('复制、剪切与粘贴', () => {
     expect(rig.selection.idsOf('nodes')).toHaveLength(1)
   })
 
+  /** 验证剪切先打包再删除且随后可完整粘贴回来。 */
   it('剪切先打包再删，粘回来还是那一个', () => {
     const rig = rigOf()
     rig.selection.select('nodes', 'n1')
@@ -281,6 +291,7 @@ describe('复制、剪切与粘贴', () => {
     expect(rig.now().nodes).toHaveLength(2)
   })
 
+  /** 验证剪贴板为空时粘贴不产生提交。 */
   it('剪贴板空着时粘贴一步不动', () => {
     const rig = rigOf()
 
@@ -289,6 +300,7 @@ describe('复制、剪切与粘贴', () => {
     expect(rig.commits).toHaveLength(0)
   })
 
+  /** 验证未选中任何实体时复制不写入剪贴板。 */
   it('一条都没选中时复制不写剪贴板', () => {
     const rig = rigOf()
 
@@ -298,6 +310,7 @@ describe('复制、剪切与粘贴', () => {
     expect(rig.commits).toHaveLength(0)
   })
 
+  /** 验证未选中任何实体时剪切不产生提交。 */
   it('一条都没选中时剪切一步不动', () => {
     const rig = rigOf()
 
@@ -307,7 +320,9 @@ describe('复制、剪切与粘贴', () => {
   })
 })
 
+/** 验证 Esc 命令清除画布选中状态。 */
 describe('Esc', () => {
+  /** 验证触发 Esc 后清空画布选中。 */
   it('Esc 清掉画布那条选中', () => {
     const rig = rigOf()
     rig.selection.select('nodes', 'n1')
@@ -318,9 +333,9 @@ describe('Esc', () => {
   })
 })
 
-// ⚠ 粘进来的节点换用了本图同 id 的另一份样式、或连线因为两端不在而整条没粘上：
-// 不说一声的话整批节点粘完就变了样，画面上无从追查
+/** 验证粘贴后的样式冲突或丢失提示通知。 */
 describe('粘贴之后的交代', () => {
+  /** 验证沿用目标图同 ID 样式时会触发提示通知。 */
   it('沿用了本图同 id 的样式时说一声', () => {
     const rig = rigOf()
     rig.selection.select('nodes', 'n1')
@@ -335,6 +350,7 @@ describe('粘贴之后的交代', () => {
     expect(rig.notify).toHaveBeenCalledWith(expect.stringContaining('st'))
   })
 
+  /** 验证原样粘贴回同一配置时不触发提示通知。 */
   it('原样粘回同一张图时一声不吭', () => {
     const rig = rigOf()
     rig.selection.select('nodes', 'n1')
@@ -346,7 +362,9 @@ describe('粘贴之后的交代', () => {
   })
 })
 
+/** 验证配置未加载时所有命令均安全跳过。 */
 describe('配置还没读出来', () => {
+  /** 验证配置为 null 时各命令不产生提交或选中变化。 */
   it('每一支都一步不动', () => {
     const commits: Twin2dConfig[] = []
     const selection = createTwin2dSelection()
@@ -374,7 +392,9 @@ describe('配置还没读出来', () => {
   })
 })
 
+/** 验证样式编辑模式下的图元复制、剪切与粘贴命令。 */
 describe('图元这条轴', () => {
+  /** 验证复制粘贴单个图元会新增且 ID 不冲突。 */
   it('复制一枚再粘一份，树上多一枚且 id 不撞', () => {
     const rig = rigOf()
     editingStyle(rig, 'p3')
@@ -388,8 +408,7 @@ describe('图元这条轴', () => {
     expect(ids.slice(0, 3)).toEqual(['p1', 'p2', 'p3'])
   })
 
-  // ⚠ 只换根那一枚的话，同 id 的两枚会被归一化按同层去重丢掉一枚，而变体补丁又都按
-  // id 寻址，于是「粘出来的那份」会跟着原件一起变——三处都零报错
+  /** 验证粘贴容器图元时子树内所有节点均重新发号。 */
   it('子树里每一枚都重新发号，一个原 id 都不留', () => {
     const rig = rigOf()
     editingStyle(rig, 'p1')
@@ -403,6 +422,7 @@ describe('图元这条轴', () => {
     expect(ids.slice(3)).not.toContain('p2')
   })
 
+  /** 验证粘贴图元后选中切换至新副本。 */
   it('粘完把选中转到副本上，接着就能改它', () => {
     const rig = rigOf()
     editingStyle(rig, 'p3')
@@ -415,6 +435,7 @@ describe('图元这条轴', () => {
     expect(rig.selectedPrim.value).not.toBe('p3')
   })
 
+  /** 验证剪切图元会将其移除并清空图元选中。 */
   it('剪切把那一枚从树上摘走，选中跟着清掉', () => {
     const rig = rigOf()
     editingStyle(rig, 'p3')
@@ -425,6 +446,7 @@ describe('图元这条轴', () => {
     expect(rig.selectedPrim.value).toBe('')
   })
 
+  /** 验证剪切后的图元可粘贴回树上。 */
   it('剪切之后粘得回来', () => {
     const rig = rigOf()
     editingStyle(rig, 'p3')
@@ -435,8 +457,7 @@ describe('图元这条轴', () => {
     expect(primIdsOf(primsOf(rig))).toHaveLength(3)
   })
 
-  // ⚠ 图元载荷落不进画布：认错了只会往文档里塞一堆归一化随后丢掉的东西，而界面上
-  // 一声不吭
+  /** 验证退出样式编辑后图元载荷不会粘贴进画布。 */
   it('图元载荷粘不进画布：退出样式编辑之后按粘贴一步不动', () => {
     const rig = rigOf()
     editingStyle(rig, 'p3')
@@ -449,6 +470,7 @@ describe('图元这条轴', () => {
     expect(rig.commits).toHaveLength(before)
   })
 
+  /** 验证未进入样式编辑时复制粘贴作用于画布选中实体。 */
   it('没在编样式时复制的是画布上选中的那一批', () => {
     const rig = rigOf()
     rig.selectedPrim.value = 'p3'
@@ -461,6 +483,7 @@ describe('图元这条轴', () => {
     expect(primIdsOf(primsOf(rig))).toEqual(['p1', 'p2', 'p3'])
   })
 
+  /** 验证样式编辑下未选图元时回退到操作画布选中实体。 */
   it('树上一枚都没选时复制的也是画布上那一批', () => {
     const rig = rigOf()
     editingStyle(rig, '')
@@ -472,8 +495,7 @@ describe('图元这条轴', () => {
     expect(rig.now().nodes).toHaveLength(3)
   })
 
-  // ⚠ 连线样式没有图元树：算进来的话在连线样式面上按粘贴会往一份根本画不出图元的
-  // 样式里塞东西
+  /** 验证编辑连线样式时不走图元剪贴板分支。 */
   it('编的是连线样式时不算图元这条轴', () => {
     const rig = rigOf()
     rig.selection.focusStyle('edgeStyles', 'flow')
@@ -486,6 +508,7 @@ describe('图元这条轴', () => {
     expect(rig.now().nodes).toHaveLength(3)
   })
 
+  /** 验证目标样式已不存在时图元复制与剪切不产生提交。 */
   it('编的那份样式已经不在了就一步不动', () => {
     const rig = rigOf()
     rig.selection.focusStyle('styles', 'ghost')

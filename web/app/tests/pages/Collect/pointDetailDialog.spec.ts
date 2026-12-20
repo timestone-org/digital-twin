@@ -1,4 +1,4 @@
-/** @fileoverview 详情弹窗接线：完整时间、陈旧提示、历史空态与关闭。 */
+/** @fileoverview 点位详情弹窗的完整时间展示、陈旧提示、历史与归档查询、对照记法与关闭交互契约测试。 */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
   enableAutoUnmount,
@@ -46,6 +46,7 @@ const source = { is_enabled: true, runtime }
 beforeEach(() => vi.mocked(fetchLatestPointArchive).mockResolvedValue(null))
 enableAutoUnmount(afterEach)
 afterEach(() => vi.restoreAllMocks())
+/** 验证陈旧读数展示完整日期、关闭归档后仍保留趋势链接与关闭事件。 */
 it('陈旧读数有完整日期，关闭历史记录后仍可查旧历史', async () => {
   vi.mocked(fetchPointAggregate).mockResolvedValue({
     items: [],
@@ -98,6 +99,7 @@ it('陈旧读数有完整日期，关闭历史记录后仍可查旧历史', asyn
   await wrapper.find('button[aria-label="关闭"]').trigger('click')
   expect(wrapper.emitted('close')).toHaveLength(1)
 })
+/** 验证非数值点位跳过数值聚合查询。 */
 it('非数值点位不会发起数值聚合查询', async () => {
   vi.mocked(fetchPointAggregate).mockClear()
   const wrapper = mount(PointDetailDialog, {
@@ -117,6 +119,7 @@ it('非数值点位不会发起数值聚合查询', async () => {
   expect(fetchPointAggregate).not.toHaveBeenCalled()
 })
 
+/** 验证源连通但无首值时展示最近一次布尔归档样本。 */
 it('源已连通但点位无首值时，单独显示最近实际保存的布尔样本', async () => {
   vi.mocked(fetchLatestPointArchive).mockResolvedValue({
     node_key: point.node_key,
@@ -150,8 +153,11 @@ it('源已连通但点位无首值时，单独显示最近实际保存的布尔�
   expect(wrapper.text()).not.toContain('等待有效采样')
 })
 
+/** 验证切换点位时丢弃迟到归档响应并支持失败后重试。 */
 it('换点时丢弃迟到归档，读取失败后可以单独重试', async () => {
+  /** 最新点位归档查询返回记录类型。 */
   type ArchiveRow = Awaited<ReturnType<typeof fetchLatestPointArchive>>
+  /** 兑现延迟归档请求的回调句柄。 */
   let finish: (row: ArchiveRow) => void = () => {
     throw new Error('请求未启动')
   }
@@ -196,6 +202,7 @@ it('换点时丢弃迟到归档，读取失败后可以单独重试', async () =
   expect(wrapper.text()).toContain('尚无保留的归档记录')
 })
 
+/** 验证订阅心跳、轮询超限、停用与错误状态的采样说明。 */
 it('稳定订阅走心跳，轮询间隔超限、掉线和错误分别说明', async () => {
   const { sampleEvidence } =
     await import('@/pages/Collect/scripts/sampleEvidence')
@@ -243,6 +250,7 @@ it('稳定订阅走心跳，轮询间隔超限、掉线和错误分别说明', a
   expect(sampleEvidence(input, 900).age).toContain('时钟')
 })
 
+/** 验证 S7 点位详情展示经典对照记法与页脚关闭动作。 */
 it('S7 点位详情展示西门子经典对照记法与页脚关闭按钮', async () => {
   vi.mocked(fetchPointAggregate).mockResolvedValue({
     items: [],

@@ -20,9 +20,10 @@ import {
   proposalInput,
 } from './workflowProposal'
 
-const HISTORY_LIMIT = 6
-const MAX_BODY_BYTES = 128 * 1024
+const HISTORY_LIMIT = 6 // 携带的历史对话轮数上限
+const MAX_BODY_BYTES = 128 * 1024 // 请求体最大字节数
 
+/** 发起工作流助手请求所需的画布与上下文数据。 */
 interface CopilotSource {
   pipelineId: string
   graph: ModelingGraph
@@ -32,6 +33,7 @@ interface CopilotSource {
   applyBlockReason: string
 }
 
+/** 初始化工作流助手的响应式对话与提案状态。 */
 function createState() {
   return {
     messages: ref<WorkflowCopilotMessage[]>([]),
@@ -44,13 +46,21 @@ function createState() {
   }
 }
 
+/** 工作流助手内部状态对象类型。 */
 type CopilotState = ReturnType<typeof createState>
 
+/** 提交分析请求时显式指定的运行与基准信息。 */
 interface AnalysisRuns {
   run: ModelingRunSummary
   baselineRunId?: string | undefined
 }
 
+/**
+ * 向对话列表追加一条新消息。
+ * @param state 助手内部状态
+ * @param role 消息发送角色
+ * @param text 消息正文内容
+ */
 function add(
   state: CopilotState,
   role: WorkflowCopilotMessage['role'],
@@ -62,10 +72,20 @@ function add(
   ]
 }
 
+/**
+ * 返回当前阻止发起助手请求的原因，可发起时返回空串。
+ * @param input 当前画布与算子上下文
+ */
 function blockedRequest(input: CopilotSource): string {
   return input.operators.size === 0 ? '算子库尚未就绪。' : ''
 }
 
+/**
+ * 组装发送给工作流助手接口的请求参数。
+ * @param state 助手内部状态
+ * @param input 当前画布与上下文数据
+ * @param prompt 用户输入的对话提示
+ */
 function makeRequest(
   state: CopilotState,
   input: CopilotSource,
@@ -86,6 +106,13 @@ function makeRequest(
   }
 }
 
+/**
+ * 请求工作流修改建议并对生成的草稿执行校验。
+ * @param state 助手内部状态
+ * @param input 当前画布与上下文数据
+ * @param body 助手请求载荷
+ * @param request 当前请求的取消控制器
+ */
 async function requestAndCheck(
   state: CopilotState,
   input: CopilotSource,
@@ -114,6 +141,13 @@ async function requestAndCheck(
   if (state.active.value === request) state.draft.value = checked
 }
 
+/**
+ * 提交用户对话或运行分析请求并更新对话与提案草稿状态。
+ * @param state 助手内部状态
+ * @param source 当前画布与上下文数据
+ * @param prompt 用户输入的提示文本
+ * @param runs 可选的指定运行与基准信息
+ */
 async function submit(
   state: CopilotState,
   source: CopilotSource,
@@ -151,7 +185,11 @@ async function submit(
   }
 }
 
-/** 用平台校验接收结果，草稿只在显式确认时交给画布。 */
+/**
+ * 管理当前页面的工作流对话、建议校验与草稿应用。
+ * @param current 读取最新画布与上下文数据的函数
+ * @param onApply 确认应用草稿时更新画布的回调
+ */
 export function useWorkflowCopilot(
   current: () => CopilotSource,
   onApply: (graph: ModelingGraph) => void,
@@ -162,12 +200,14 @@ export function useWorkflowCopilot(
     proposalBlockReason(current(), state.draft.value),
   )
 
+  /** 中止当前进行中的助手请求。 */
   function cancel(): void {
     state.active.value?.abort()
     state.active.value = null
   }
   onBeforeUnmount(cancel)
 
+  /** 将已通过校验的当前提案草稿应用到画布。 */
   function apply(): void {
     const suggestion = state.draft.value
     if (suggestion === null || isLoading.value || applyBlockReason.value) return
@@ -175,6 +215,7 @@ export function useWorkflowCopilot(
     state.draft.value = null
   }
 
+  /** 中止请求并清空对话消息、提案草稿与错误提示。 */
   function reset(): void {
     cancel()
     state.messages.value = []

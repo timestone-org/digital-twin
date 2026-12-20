@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 趋势分析页的「点位历史」源：搜点位、筛点位、勾几个、画一段读数。
- *
- * ⚠ 已勾的点位一直留在清单最前面，不随搜索结果消失：它掉出清单时图上那条线
- * 还在，用户会以为自己已经取消了勾选。
- * ⚠ 清单只列一页，列不下的必须**说出来**：现场一个数据源上百个点位，不说的话
- * 用户会以为看到的就是全部，然后在清单里找一个明明存在的点位怎么也找不到。
- */
+/** @fileoverview 趋势分析页的点位历史源组件，支持搜索、筛选、勾选点位并展示分桶趋势曲线。 */
 import {
   computed,
   onActivated,
@@ -39,7 +32,7 @@ import { resolveTrendRange } from '@/features/trend/trendRange'
 import type { PointTrendLink } from '@/features/trend/trendLink'
 import { usePointTrend } from '../scripts/usePointTrend'
 
-/** 各档折算的说法。⚠ 与 `COLLECT_AGGREGATES` 一一对应，少一条就是下拉里少一项。 */
+// 聚合方式展示文案
 const AGGREGATE_LABELS: Record<string, string> = {
   avg: '平均值',
   max: '最大值',
@@ -69,6 +62,10 @@ onActivated(() => {
   resumeLink = false
 })
 
+/**
+ * 解析并加载指定链接指向的点位趋势。
+ * @param link 点位趋势深链参数
+ */
 async function openLinkedPoint(link: PointTrendLink): Promise<void> {
   resolving = true
   trend.range.value = link.range
@@ -88,12 +85,20 @@ async function openLinkedPoint(link: PointTrendLink): Promise<void> {
   })
 }
 
+/**
+ * 切换指定点位的勾选状态并取消待决的链接解析。
+ * @param key 点位键
+ */
 function togglePoint(key: string): void {
   resolving = false
   linked.cancel()
   trend.toggle(key)
 }
 
+/**
+ * 切换数据源筛选条件并重新搜索点位。
+ * @param sourceId 数据源 ID
+ */
 function selectSource(sourceId: string): void {
   trend.picker.sourceId.value = sourceId
   void trend.picker.search()
@@ -103,11 +108,7 @@ const aggregateOptions: readonly DtSelectOption[] = COLLECT_AGGREGATES.map(
   (value) => ({ value, label: AGGREGATE_LABELS[value] ?? value }),
 )
 
-/**
- * 当前时间范围下选得动的取点间隔。
- * 太细的那几档禁掉而不是藏掉：藏掉会让人以为这个软件就只看得到这么细，而
- * 实际上把时间范围缩小一点就选得上了。
- */
+/** 当前时间范围下可选的聚合间隔选项。 */
 const intervalOptions = computed<DtSelectOption[]>(() => {
   const window = resolveTrendRange(trend.range.value).window
   const span = window === null ? 0 : window.toMs - window.fromMs
@@ -118,7 +119,7 @@ const intervalOptions = computed<DtSelectOption[]>(() => {
   }))
 })
 
-/** 清单底下那一句：一共几个、这一页列了几个。 */
+/** 点位清单底部的数量说明文案。 */
 const listNote = computed(() => {
   if (trend.picker.error.value !== null) return ''
   const total = trend.picker.total.value
@@ -127,7 +128,7 @@ const listNote = computed(() => {
   return `共 ${total} 个点位，当前显示前 ${POINT_PICKER_PAGE_SIZE} 个，可通过关键词缩小搜索范围。`
 })
 
-/** 图底下那一句：这次按多粗的格子画的，以及空格是怎么补的。 */
+/** 曲线底部的聚合与断点说明文案。 */
 const footnote = computed(() => {
   const bucket = trend.bucket.value
   if (bucket === null) return ''

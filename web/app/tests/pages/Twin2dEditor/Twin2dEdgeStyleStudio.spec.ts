@@ -1,6 +1,5 @@
 /**
- * @fileoverview 页内全宽连线样式工作台（`Twin2dEdgeStyleStudio` + `EdgeStyleStudioCanvas`
- * + `StyleStudioShortcutHelp`）的 L2 组件测试。
+ * @fileoverview 页内全宽连线样式工作台组件测试，覆盖空态、覆盖恢复、舞台预览与快捷键交互。
  */
 import { TWIN_2D_EDGE_PRESETS, normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Twin2dConfig } from '@dt/twin2d'
@@ -11,6 +10,7 @@ import { nextTick } from 'vue'
 
 import Twin2dEdgeStyleStudio from '@/pages/Twin2dEditor/components/Twin2dEdgeStyleStudio.vue'
 
+/** 构造包含内置覆盖与自建连线样式的测试配置。 */
 function makeConfig(): Twin2dConfig {
   const builtin = TWIN_2D_EDGE_PRESETS[0]
   if (builtin === undefined) throw new Error('连线预置为空')
@@ -34,6 +34,11 @@ function makeConfig(): Twin2dConfig {
   })
 }
 
+/**
+ * 挂载连线样式工作台组件。
+ * @param styleId 当前编辑的连线样式 ID
+ * @param config 测试用 2D 孪生配置
+ */
 function mountStudio(styleId = 'custom-pipe', config = makeConfig()) {
   return mount(Twin2dEdgeStyleStudio, {
     props: { config, styleId },
@@ -41,7 +46,9 @@ function mountStudio(styleId = 'custom-pipe', config = makeConfig()) {
   })
 }
 
+/** 验证连线样式工作台的空态、覆盖恢复与预览舞台交互。 */
 describe('Twin2dEdgeStyleStudio 页内全宽连线样式工作台', () => {
+  /** 验证样式不存在时展示空态并支持返回退出。 */
   it('样式不存在时显示空态，点返回按钮退出工作台', async () => {
     const wrapper = mountStudio('missing-edge-style')
 
@@ -50,6 +57,7 @@ describe('Twin2dEdgeStyleStudio 页内全宽连线样式工作台', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
+  /** 验证覆盖内置样式的恢复、背景切换与快捷键弹窗。 */
   it('覆盖内置样式支持恢复内置，支持网格/棋盘底切换与快捷键弹窗', async () => {
     const builtinId = TWIN_2D_EDGE_PRESETS[0]?.id ?? ''
     const wrapper = mountStudio(builtinId)
@@ -82,6 +90,7 @@ describe('Twin2dEdgeStyleStudio 页内全宽连线样式工作台', () => {
       .trigger('click')
   })
 
+  /** 验证预览舞台拓扑切换、缩放、模拟控制、端点拖拽与快捷键联动。 */
   it('预览舞台支持拓扑预设、缩放/滚轮、模拟开关、拖拽两端节点与右侧检查器联动', async () => {
     const wrapper = mountStudio()
 
@@ -113,7 +122,6 @@ describe('Twin2dEdgeStyleStudio 页内全宽连线样式工作台', () => {
     await wrapper.get('input[data-test="edge-sim-label"]').setValue('88 kW')
     await nextTick()
 
-    // 拖动演示起点节点：必须按 clientX/clientY 算出有限坐标而非 NaN
     const stageEl = wrapper.get('.t2ec-stage').element as HTMLElement
     stageEl.getBoundingClientRect = () => new DOMRect(0, 0, 420, 240)
     const srcNode = wrapper.get('[data-test="edge-studio-node-src"]')
@@ -151,7 +159,6 @@ describe('Twin2dEdgeStyleStudio 页内全宽连线样式工作台', () => {
     expect(srcNode.style.left).not.toBe(leftBefore)
     expect(srcNode.style.left).not.toContain('NaN')
 
-    // 键盘撤销/重做/保存与视图快捷键
     for (const [key, extra] of [
       ['z', { ctrlKey: true }],
       ['z', { ctrlKey: true, shiftKey: true }],

@@ -1,8 +1,4 @@
-"""开机事件判定规则的用例 —— docs/AC_STARTUP_DESIGN.md §3 逐条钉死。
-
-这一层守的是标签的对错：取样口径、组合窗、组合不变、达标口径、数据缺口与
-上限，每一条判错都不会报错，只会让训练集里多出或少掉一批样本。
-"""
+"""开机事件判定规则单元测试（docs/AC_STARTUP_DESIGN.md §3）。"""
 
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, timedelta
@@ -22,8 +18,8 @@ from platform_server.apps.hvac.startups import (
     OUTCOME_USABLE,
 )
 
-BASE = datetime(2026, 3, 1, 0, 0, tzinfo=UTC)
-DEFAULTS = ExtractionRules()
+BASE = datetime(2026, 3, 1, 0, 0, tzinfo=UTC)  # 单测基准时刻
+DEFAULTS = ExtractionRules()  # 单测默认抽取规则
 # 不要求冷启动的取样口径，用来证明它只是一个参数
 WARM = ExtractionRules(is_cold_start_required=False)
 # 冷启动门槛用满 30 分钟，之后的分钟号都从 30 起
@@ -31,7 +27,7 @@ COLD = 30
 
 
 def at(minute: int) -> datetime:
-    """基准时刻起的第 n 分钟。
+    """返回相对基准时刻偏移指定分钟的时刻。
 
     Args: minute。
     """
@@ -45,7 +41,7 @@ def frame(
     is_valid: bool = True,
     is_compliant: bool = False,
 ) -> Frame:
-    """造一帧。读数只带一个量，用例断言的是它有没有被原样带到事件上。
+    """构造测试判定帧。
 
     Args: minute, running, is_valid, is_compliant。
     """
@@ -60,7 +56,7 @@ def frame(
 
 
 def cold_frames(count: int = COLD, *, first: int = 0) -> list[Frame]:
-    """连续 count 分钟的「读数可信且全停」。
+    """构造连续有效且全停的测试帧序列。
 
     Args: count, first。
     """
@@ -70,7 +66,7 @@ def cold_frames(count: int = COLD, *, first: int = 0) -> list[Frame]:
 def run_frames(
     minutes: Sequence[int], running: Iterable[str], *, complied_at: int | None
 ) -> list[Frame]:
-    """一段运行中的帧；只有 complied_at 那一分钟标成达标。
+    """构造仅在指定达标时刻置位的运行帧序列。
 
     Args: minutes, running, complied_at。
     """
@@ -81,7 +77,7 @@ def run_frames(
 
 
 def only(episodes: Sequence[Episode]) -> Episode:
-    """断言只抽出一条事件并把它取出来。
+    """断言事件列表仅包含一条事件并返回该事件。
 
     Args: episodes。
     """
@@ -97,7 +93,10 @@ def only(episodes: Sequence[Episode]) -> Episode:
 def test_cold_start_requires_thirty_all_off_minutes(
     off_minutes: int, expected: int
 ) -> None:
-    """全停不满 30 分钟的开机不是冷启动，一条都不产出。"""
+    """验证冷启动判定要求前置全停满三十分钟。
+
+    Args: off_minutes, expected。
+    """
     frames = [
         *cold_frames(off_minutes),
         *run_frames(
@@ -110,7 +109,7 @@ def test_cold_start_requires_thirty_all_off_minutes(
 
 
 def test_an_invalid_minute_breaks_the_all_off_streak() -> None:
-    """无效分钟打断全停计数——整行清零看着像全停，认它就会造出假冷启动。"""
+    """验证无效分钟中断全停连续计数。"""
     frames = [
         *cold_frames(20),
         frame(20, is_valid=False),
@@ -123,7 +122,7 @@ def test_an_invalid_minute_breaks_the_all_off_streak() -> None:
 def test_the_streak_restarts_and_still_yields_an_episode_after_a_break() -> (
     None
 ):
-    """打断之后重新数满 30 分钟，照样是一次冷启动。"""
+    """验证全停计数中断后重新累积满三十分钟仍可触发冷启动事件。"""
     frames = [
         *cold_frames(20),
         frame(20, is_valid=False),
@@ -137,7 +136,7 @@ def test_the_streak_restarts_and_still_yields_an_episode_after_a_break() -> (
 
 
 def test_dropping_the_cold_requirement_samples_the_current_state() -> None:
-    """冷启动是取样口径不是引擎前提：关掉它，同一段数据就抽得出事件。"""
+    """验证关闭冷启动要求时可直接抽取当前运行状态样本。"""
     frames = [
         *cold_frames(5),
         *run_frames(range(5, 40), ["K11"], complied_at=20),
@@ -150,12 +149,12 @@ def test_dropping_the_cold_requirement_samples_the_current_state() -> None:
 
 
 def test_a_stopped_room_is_not_a_current_state_sample() -> None:
-    """全停的分钟没有运行组合，取不出样本。"""
+    """验证全停房间不产生当前状态样本。"""
     assert extract_episodes(cold_frames(60), rules=WARM) == []
 
 
 def test_a_compliant_room_does_not_reopen_every_minute() -> None:
-    """⚠ 达标的分钟不取样：不挡住它，房间一进范围就每分钟开一条零时长事件。"""
+    """验证持续达标的房间不重复产生新事件。"""
     frames = [
         *cold_frames(5),
         *[frame(minute, ["K11"]) for minute in range(5, 20)],
@@ -170,7 +169,7 @@ def test_a_compliant_room_does_not_reopen_every_minute() -> None:
 
 
 def test_drifting_out_of_band_starts_another_current_state_sample() -> None:
-    """房间掉出范围又是一个样本：这正是当前状态取样想要的那批数据。"""
+    """验证房间再次偏离范围时开启新的当前状态样本。"""
     frames = [
         *cold_frames(5),
         *[frame(minute, ["K11"]) for minute in range(5, 20)],
@@ -194,7 +193,7 @@ def test_drifting_out_of_band_starts_another_current_state_sample() -> None:
 
 
 def test_staggered_starts_within_the_window_form_one_combination() -> None:
-    """t、t+4、t+9 三台顺序启动是一次开机，不是三次也不是中途变更。"""
+    """验证组合窗内顺序启动的机组归入同一次开机事件。"""
     frames = [
         *cold_frames(),
         frame(30, ["K11"]),
@@ -211,7 +210,7 @@ def test_staggered_starts_within_the_window_form_one_combination() -> None:
 
 
 def test_a_start_at_the_window_edge_still_joins_the_combination() -> None:
-    """距第一台正好 10 分钟仍在窗内——组合窗是闭区间。"""
+    """验证组合窗右边界上的启动仍归入当前组合。"""
     frames = [
         *cold_frames(),
         *[frame(minute, ["K11"]) for minute in range(30, 40)],
@@ -223,7 +222,7 @@ def test_a_start_at_the_window_edge_still_joins_the_combination() -> None:
 
 
 def test_a_start_past_the_window_ends_the_episode() -> None:
-    """距第一台 11 分钟已经出窗，再开一台即为组合变更。"""
+    """验证超出组合窗后的新增启动判定为组合变更并结束事件。"""
     frames = [
         *cold_frames(),
         *[frame(minute, ["K11"]) for minute in range(30, 41)],
@@ -238,7 +237,7 @@ def test_a_start_past_the_window_ends_the_episode() -> None:
 
 
 def test_the_combination_window_runs_from_the_first_start() -> None:
-    """窗从第一台起算、定长：把窗收窄，第 4 分钟起的那台就出窗了。"""
+    """验证组合窗自首台机组启动起按配置长度计算。"""
     rules = ExtractionRules(combination_window_minutes=3)
     frames = [
         *cold_frames(),
@@ -254,7 +253,10 @@ def test_the_combination_window_runs_from_the_first_start() -> None:
     "stop_minute", [33, 50], ids=["inside-window", "after-window"]
 )
 def test_a_unit_stopping_ends_the_episode(stop_minute: int) -> None:
-    """停机不在组合窗的照顾范围内：任何一台停都是组合变更。"""
+    """验证任一机组停机均判定为组合变更并结束当前事件。
+
+    Args: stop_minute。
+    """
     frames = [
         *cold_frames(),
         *[frame(minute, ["K11", "K12"]) for minute in range(30, stop_minute)],
@@ -267,7 +269,7 @@ def test_a_unit_stopping_ends_the_episode(stop_minute: int) -> None:
 
 
 def test_compliance_wins_over_a_set_change_on_the_same_minute() -> None:
-    """达标与组合变更同分钟时达标优先——事件那一刻已经结束了。"""
+    """验证达标与组合变更同分钟发生时以达标结果收尾。"""
     frames = [
         *cold_frames(),
         *[frame(minute, ["K11"]) for minute in range(30, 45)],
@@ -278,13 +280,15 @@ def test_compliance_wins_over_a_set_change_on_the_same_minute() -> None:
     assert episode.outcome == OUTCOME_USABLE
     assert episode.complied_at == at(45)
     assert episode.duration_minutes == 15
-    # K12 是出窗后才起的，不算进这次开机的组合
     assert episode.running_set == ("K11",)
 
 
 @pytest.mark.parametrize("gap", [1, 3], ids=["one-minute", "at-the-limit"])
 def test_a_short_gap_is_skipped_not_interpolated(gap: int) -> None:
-    """孤立缺口跳过：插出来的值会让「何时进入范围」变成我们自己编的答案。"""
+    """验证不超过上限的短缺口直接跳过而不插值。
+
+    Args: gap。
+    """
     missing = set(range(35, 35 + gap))
     frames = [
         *cold_frames(),
@@ -301,7 +305,7 @@ def test_a_short_gap_is_skipped_not_interpolated(gap: int) -> None:
 
 
 def test_four_missing_minutes_discard_the_episode() -> None:
-    """连续超过 3 分钟的缺口整条丢弃，并标注原因。"""
+    """验证连续缺口超过三分钟的事件标注为数据缺口并丢弃。"""
     missing = {35, 36, 37, 38}
     frames = [
         *cold_frames(),
@@ -319,7 +323,7 @@ def test_four_missing_minutes_discard_the_episode() -> None:
 
 
 def test_invalid_frames_count_toward_the_gap_like_missing_ones() -> None:
-    """清零与尖峰造出的无效帧，与整行缺失是同一件事。"""
+    """验证无效帧与缺失帧同样计入连续缺口。"""
     frames = [
         *cold_frames(),
         *[frame(minute, ["K11"]) for minute in range(30, 35)],
@@ -331,7 +335,7 @@ def test_invalid_frames_count_toward_the_gap_like_missing_ones() -> None:
 
 
 def test_not_complying_within_the_cap_is_a_timeout() -> None:
-    """100 分钟内未达标即丢弃并标注。"""
+    """验证超过达标上限仍未达标的事件标注为超时。"""
     frames = [
         *cold_frames(),
         *run_frames(range(30, 141), ["K11"], complied_at=None),
@@ -344,7 +348,7 @@ def test_not_complying_within_the_cap_is_a_timeout() -> None:
 
 
 def test_complying_exactly_at_the_cap_is_still_usable() -> None:
-    """「100 分钟内」是闭区间：第 100 分钟达标算达标。"""
+    """验证恰好在达标上限分钟达标的事件判定为可用。"""
     frames = [
         *cold_frames(),
         *run_frames(range(30, 141), ["K11"], complied_at=130),
@@ -357,7 +361,7 @@ def test_complying_exactly_at_the_cap_is_still_usable() -> None:
 def test_compliance_needs_consecutive_frames_when_the_rule_asks_for_them() -> (
     None
 ):
-    """达标窗做成 N 帧时要求连续 N 分钟满足，达标时刻取那一段的第一帧。"""
+    """验证配置连续达标帧数时达标时刻取连续段首帧。"""
     rules = ExtractionRules(compliance_frames=3)
     compliant = {40, 41, 45, 46, 47}
     frames = [
@@ -374,7 +378,7 @@ def test_compliance_needs_consecutive_frames_when_the_rule_asks_for_them() -> (
 
 
 def test_an_invalid_minute_breaks_the_compliance_run() -> None:
-    """无效分钟不是「满足」，它把连续计数打断。"""
+    """验证无效分钟中断连续达标计数。"""
     rules = ExtractionRules(compliance_frames=3)
     frames = [
         *cold_frames(),
@@ -393,11 +397,10 @@ def test_an_invalid_minute_breaks_the_compliance_run() -> None:
 
 
 def test_the_zeroing_artifact_yields_no_phantom_stop_and_start() -> None:
-    """整行清零的那一分钟被掩掉，不产生一对假的停机与开机。"""
+    """验证清零异常帧不产生虚假停机与重启事件。"""
     frames = [
         *cold_frames(),
         *[frame(minute, ["K11"]) for minute in range(30, 40)],
-        # 采集缺陷：这一分钟全场 fan_frequency 与车间温度一起归零
         frame(40, is_valid=False),
         *run_frames(range(41, 61), ["K11"], complied_at=55),
     ]
@@ -409,7 +412,7 @@ def test_the_zeroing_artifact_yields_no_phantom_stop_and_start() -> None:
 
 
 def test_the_running_set_is_sorted_ascending() -> None:
-    """组合按 serial 升序，等值比较才稳定。"""
+    """验证事件记录的运行机组组合按编号升序排列。"""
     frames = [
         *cold_frames(),
         *[frame(minute, ["K13"]) for minute in range(30, 32)],
@@ -421,7 +424,7 @@ def test_the_running_set_is_sorted_ascending() -> None:
 
 
 def test_the_starting_frame_readings_ride_along() -> None:
-    """事件带的是起始帧上每台的原始读数。"""
+    """验证事件携带起始帧各运行机组的原始读数。"""
     frames = [
         *cold_frames(),
         *run_frames(range(30, 61), ["K11", "K12"], complied_at=40),
@@ -434,7 +437,7 @@ def test_the_starting_frame_readings_ride_along() -> None:
 
 
 def test_compliance_on_the_starting_frame_gives_a_zero_duration() -> None:
-    """房间开机那一刻就在范围内，达标时长就是 0。"""
+    """验证开机首帧即达标时达标时长为零。"""
     frames = [
         *cold_frames(),
         *run_frames(range(30, 61), ["K11"], complied_at=30),
@@ -445,7 +448,7 @@ def test_compliance_on_the_starting_frame_gives_a_zero_duration() -> None:
 
 
 def test_a_second_episode_needs_its_own_cold_period() -> None:
-    """一次开机结束后要重新数满 30 分钟全停，才有下一次冷启动。"""
+    """验证第二次冷启动事件需重新满足前置全停时长。"""
     frames = [
         *cold_frames(),
         *run_frames(range(30, 41), ["K11"], complied_at=35),
@@ -461,7 +464,7 @@ def test_a_second_episode_needs_its_own_cold_period() -> None:
 
 
 def test_an_episode_still_open_at_the_end_of_the_frames_is_dropped() -> None:
-    """判不出结果就不猜——调用方必须向后多读，否则贴着边界的那次会消失。"""
+    """验证帧序列末尾仍未闭合的事件不予输出。"""
     frames = [
         *cold_frames(),
         *run_frames(range(30, 41), ["K11"], complied_at=None),
@@ -470,12 +473,12 @@ def test_an_episode_still_open_at_the_end_of_the_frames_is_dropped() -> None:
 
 
 def test_frames_out_of_order_are_rejected() -> None:
-    """帧序列必须严格升序，倒序或重复时刻会让缺口计数变成负的。"""
+    """验证非严格升序的帧序列被拒绝。"""
     frames = [frame(5), frame(3)]
     with pytest.raises(ValueError, match="严格升序"):
         extract_episodes(frames, rules=DEFAULTS)
 
 
 def test_an_empty_frame_sequence_yields_no_episodes() -> None:
-    """没有帧就没有事件。"""
+    """验证空帧序列返回空事件列表。"""
     assert extract_episodes([], rules=DEFAULTS) == []

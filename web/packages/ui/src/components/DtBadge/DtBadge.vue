@@ -1,13 +1,10 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtBadge —— 贴在默认插槽右上角的计数或红点。
- * ⚠ 与 DtTag 的分工：Tag 是独立的一块标签，Badge 必须挂在别的元素身上。
- */
+/** @fileoverview 锚定在默认插槽右上角的计数或红点徽标组件。 */
 import { computed } from 'vue'
 import type { DtIntent } from '@dt/contracts'
 import { INTENT_COLORS } from '../../shared/intentColors'
 
-const DEFAULT_MAX = 99
+const DEFAULT_MAX = 99 // 默认计数上限
 
 const props = withDefaults(
   defineProps<{
@@ -24,7 +21,7 @@ const props = withDefaults(
   { max: DEFAULT_MAX, dot: false, intent: 'danger', showZero: false },
 )
 
-/** intent → 局部强调色与其上的前景色。 */
+/** 根据当前语义色生成局部配色变量。 */
 const accentVars = computed<Record<string, string>>(() => {
   const { fill, onFill } = INTENT_COLORS[props.intent]
   return { '--_a': fill, '--_on': onFill }
@@ -39,18 +36,17 @@ const label = computed(() => {
   if (value === undefined) return ''
   if (typeof value === 'string') return value
   if (value > upperBound.value) return `${upperBound.value}+`
-  // ⚠ NaN 与 -Infinity 落到这里：直接 String() 会把它们原样画进徽标
   return Number.isFinite(value) ? String(value) : ''
 })
 
-/** 空标签一律不显示，所以「0 算不算空」这条只由 showZero 决定。 */
+/** 判断徽标是否需要显示。 */
 const visible = computed(() => {
   if (props.dot) return true
   if (label.value === '') return false
   return props.value !== 0 || props.showZero
 })
 
-/** 红点没有可读内容，不给名字读屏只会跳过它。 */
+/** 计算徽标的可访问名称。 */
 const accessibleName = computed(
   () => props.ariaLabel ?? (props.dot ? '有新内容' : label.value),
 )
@@ -83,8 +79,6 @@ const accessibleName = computed(
     right: 0;
     z-index: 1;
     box-sizing: border-box;
-    // ⚠ inline-block 而不是 flex：text-overflow 只对块级文本容器生效，
-    // 用 flex 的话超长文本不会出省略号，会直接把徽标撑开
     display: inline-block;
     min-width: 18px;
     max-width: 120px;
@@ -101,7 +95,6 @@ const accessibleName = computed(
     text-overflow: ellipsis;
     white-space: nowrap;
     border-radius: var(--radius-pill);
-    // 描边用底色而不是透明：徽标常压在图标上，没有这圈隔离会糊成一团
     box-shadow: 0 0 0 2px var(--surface-base);
     transform: translate(50%, -50%);
 

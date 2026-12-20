@@ -1,5 +1,5 @@
 /**
- * @fileoverview 模型服务定宽表中的长名称、版本与不可用原因。
+ * @fileoverview 模型服务表格的长文本展示、状态原因与行操作契约测试。
  */
 import type { ModelDeployment, ModelingTask } from '@dt/contracts'
 import { mount } from '@vue/test-utils'
@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 
 import DeploymentTable from '@/pages/Modeling/Services/components/DeploymentTable.vue'
 
+// 默认不可用部署测试样例
 const DEPLOYMENT: ModelDeployment = {
   id: 'd1',
   code: 'energy-forecast',
@@ -28,6 +29,10 @@ const DEPLOYMENT: ModelDeployment = {
   updated_at: '2026-01-01T00:00:00.000Z',
 }
 
+/**
+ * 挂载模型服务表格组件。
+ * @param row 待展示的部署记录
+ */
 function open(row: ModelDeployment = DEPLOYMENT) {
   return mount(DeploymentTable, {
     props: { rows: [row], view: 'table', isLoading: false, error: null },
@@ -37,7 +42,9 @@ function open(row: ModelDeployment = DEPLOYMENT) {
   })
 }
 
+/** 模型服务列表长文本与行操作展示测试组。 */
 describe('模型服务长文本', () => {
+  /** 验证表格按任务类型正确显示对应的模型类型中文标签。 */
   it.each<{ task: ModelingTask; label: string }>([
     { task: 'regression', label: '回归' },
     { task: 'classification', label: '分类' },
@@ -54,6 +61,7 @@ describe('模型服务长文本', () => {
     wrapper.unmount()
   })
 
+  /** 验证长名称与版本文本保持单行截断并通过提示保留完整内容。 */
   it('名称和版本不会跨列，完整内容仍可通过提示读取', () => {
     const wrapper = open()
     const cells = wrapper.findAll('tbody td')
@@ -74,6 +82,7 @@ describe('模型服务长文本', () => {
     wrapper.unmount()
   })
 
+  /** 验证不可用原因在列内折行展示且同时保留状态徽标。 */
   it('不可用原因可在列内折行且不会吞掉状态徽标', () => {
     const wrapper = open()
     const reason = wrapper.get('.dt-ml-deploys__why')
@@ -88,6 +97,7 @@ describe('模型服务长文本', () => {
     wrapper.unmount()
   })
 
+  /** 验证停用状态与版本不可用原因能够同时显示。 */
   it('停用状态仍与版本不可用原因一起展示', () => {
     const wrapper = open({ ...DEPLOYMENT, is_enabled: false })
     expect(wrapper.text()).toContain('已停用')
@@ -95,6 +105,7 @@ describe('模型服务长文本', () => {
     wrapper.unmount()
   })
 
+  /** 验证行内操作按钮具有可访问名称并透传对应部署事件。 */
   it('配置、删除和启停具有可访问名称，图标事件沿用原部署', async () => {
     const wrapper = open()
     expect(
@@ -124,6 +135,7 @@ describe('模型服务长文本', () => {
     wrapper.unmount()
   })
 
+  /** 验证停用部署提供启用操作并携带新的启用状态。 */
   it('停用部署提供启用图标并发送新的启用值', async () => {
     const row = { ...DEPLOYMENT, is_enabled: false }
     const wrapper = open(row)

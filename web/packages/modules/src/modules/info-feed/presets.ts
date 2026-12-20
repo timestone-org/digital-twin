@@ -1,27 +1,13 @@
 /**
- * @fileoverview info-feed 的两套配置预设：参考仓 feed-list 的那一套观感落成
- * `feed-plain`，中国气象预警那套级别色板落成 `weather-alert`
- * （MODULE_INFO_CARD_DESIGN §1.3 第 12 行）。
- *
- * ⚠ 两套都把「观感」那 16 个键写全，色板每一条也把四个子键按 itemSchema 的顺序
- * 写全。应用预设是**浅合并**：少写一个键，上一套留在 configJson 里的那个值就原样
- * 残留，而点亮判定做的是子集比较、照样把按钮点亮——既错了又没有任何提示。
- * ⚠ 预设会有意改变级别映射与排序，属性面板会在提示中明确说明内容
- * 覆盖风险。`title` 与 `emptyText` 不由预设修改。
+ * @fileoverview 信息流模块的配置预设，提供消息流与气象预警两套外观及级别色板配置。
  */
 import type { ConfigPreset } from '@dt/contracts'
 
-/**
- * 气象预警五色里的橙。
- * ⚠ 本仓没有橙这一档语义色：`--state-warning` 是黄、`--state-danger` 是红，
- * 顺手把橙映到 warning 会让橙与黄两档在屏上同色，五档预警当场塌成四档。
- * 这里由两个 token 调出介于两者之间的一档橙——不写死色值，换肤时跟着两端一起走。
- * ⚠ 逐字的气象橙用 token 拼不出来（红那一端自带蓝分量），要精确到那个色号只能由
- * 用户自己在色板里填一个死值，代价是换肤时它不跟着变。
- */
+// 气象预警橙色语义变量
 const WEATHER_ORANGE =
   'color-mix(in srgb, var(--state-warning) 55%, var(--state-danger))'
 
+// 信息流模块配置预设列表
 export const INFO_FEED_PRESETS: ConfigPreset[] = [
   {
     id: 'feed-plain',
@@ -42,7 +28,6 @@ export const INFO_FEED_PRESETS: ConfigPreset[] = [
       rowBorderStyle: 'dotted',
       rowPadX: 4,
       rowPadY: 7,
-      // 空色板 = 全部走内置档，级别色跟着主题走
       levels: [],
       sortByRank: false,
       autoScroll: true,
@@ -68,10 +53,6 @@ export const INFO_FEED_PRESETS: ConfigPreset[] = [
       rowBorderStyle: 'dotted',
       rowPadX: 4,
       rowPadY: 7,
-      // ⚠ 权重重排成 5..1 而不是沿用内置档的 4..1：橙要插在红与黄之间，
-      //   四档内置权重里没有它的位置
-      // ⚠ 文字写的是「红色预警」这类官方说法而不是「红色」：级别文字的职责是
-      //   给色相之外再来一路编码，复述颜色名等于没写
       levels: [
         {
           key: 'red',

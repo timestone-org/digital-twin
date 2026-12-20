@@ -1,4 +1,4 @@
-"""把需先看结果的工具调用从模型同批请求里单独取出。"""
+"""从同批模型工具调用中隔离需独占执行的调用。"""
 
 from collections.abc import Set
 
@@ -10,7 +10,7 @@ from llmcore.tools.names import filter_function_call_blocks
 def isolate_exclusive_call(
     reply: AIMessage, exclusive_names: Set[str]
 ) -> AIMessage:
-    """含独占工具时只保留第一个独占调用。
+    """当回复包含独占工具时仅保留首个独占调用。
 
     Args: reply, exclusive_names。
     """

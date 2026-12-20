@@ -1,4 +1,4 @@
-"""正常 HTTP 监听器在停机窗口内公布未就绪并保留在途请求。"""
+"""验证 HTTP 服务在停机摘流窗口内公布未就绪并妥善处理在途请求与关停超时。"""
 
 import asyncio
 import os
@@ -19,9 +19,14 @@ from lib.web.server import HttpServer
 
 
 def app_for(events: dict[str, asyncio.Event], budget: float) -> FastAPI:
+    """构造带可控制请求、就绪探针与停机钩子的测试应用。
+
+    Args: events, budget。
+    """
     router = APIRouter()
 
     async def work() -> dict[str, bool]:
+        """阻塞等待释放事件后返回完成状态。"""
         events["work"].set()
         try:
             await events["release"].wait()
@@ -30,11 +35,13 @@ def app_for(events: dict[str, asyncio.Event], budget: float) -> FastAPI:
             events["leave"].set()
 
     async def probe() -> bool:
+        """通知探针已进入并等待释放事件。"""
         events["probe"].set()
         await events["probe_release"].wait()
         return True
 
     async def stopped() -> None:
+        """标记停机钩子已执行。"""
         events["stop"].set()
 
     router.add_api_route("/work", work)
@@ -56,6 +63,10 @@ async def running_server(
 ) -> AsyncIterator[
     tuple[HttpServer, httpx.AsyncClient, dict[str, asyncio.Event]]
 ]:
+    """启动绑定随机端口的测试 HTTP 服务器并提供客户端与协调事件。
+
+    Args: budget, withdrawal。
+    """
     events = {
         key: asyncio.Event()
         for key in (
@@ -96,6 +107,7 @@ async def running_server(
 async def test_withdrawal_is_visible_while_an_existing_request_completes() -> (
     None
 ):
+    """验证摘流期间就绪探针返回未就绪且在途请求仍可正常完成。"""
     async with running_server() as (server, client, events):
         events["probe_release"].set()
         assert (await client.get("/probe/ready")).status_code == 200
@@ -118,6 +130,7 @@ async def test_withdrawal_is_visible_while_an_existing_request_completes() -> (
 
 
 async def test_readiness_rechecks_its_gate_after_an_inflight_probe() -> None:
+    """验证在途就绪探针返回前会再次检查就绪门控状态。"""
     async with running_server() as (server, client, events):
         checking = asyncio.create_task(client.get("/probe/ready"))
         await asyncio.wait_for(events["probe"].wait(), 3)
@@ -132,6 +145,7 @@ async def test_readiness_rechecks_its_gate_after_an_inflight_probe() -> None:
 async def test_timed_out_request_releases_the_listener_and_runs_teardown() -> (
     None
 ):
+    """验证请求超时后监听器释放且停机清理钩子照常执行。"""
     async with running_server(0.25, 0.15) as (server, client, events):
         pending = asyncio.create_task(client.get("/work"))
         await asyncio.wait_for(events["work"].wait(), 3)
@@ -149,6 +163,7 @@ async def test_timed_out_request_releases_the_listener_and_runs_teardown() -> (
 async def test_repeated_term_keeps_the_window_and_interrupt_forces_exit() -> (
     None
 ):
+    """验证重复 SIGTERM 保留摘流窗口而 SIGINT 触发强制退出。"""
     async with running_server(withdrawal=30) as (server, client, events):
         server.handle_exit(signal.SIGTERM, None)
         shutdown = asyncio.create_task(server.shutdown())
@@ -162,9 +177,11 @@ async def test_repeated_term_keeps_the_window_and_interrupt_forces_exit() -> (
 
 
 async def test_signal_during_startup_cannot_reopen_the_gate() -> None:
+    """验证启动期间收到终止信号后启动完成不会重新打开就绪门控。"""
     entered, complete = asyncio.Event(), asyncio.Event()
 
     async def start() -> None:
+        """阻塞等待完成事件以模拟慢启动钩子。"""
         entered.set()
         await complete.wait()
 
@@ -190,21 +207,24 @@ async def test_signal_during_startup_cannot_reopen_the_gate() -> None:
 
 
 async def test_timed_out_http_drain_preserves_async_teardown_floor() -> None:
-    """HTTP 在途请求耗尽共享预算后，带真实 await 的尾部资源清理钩子仍应完成。"""
+    """验证在途请求耗尽排空预算后异步收尾清理钩子仍能完成。"""
     completed: list[str] = []
     entered = asyncio.Event()
 
     async def flush_archive() -> None:
+        """记录首个异步收尾钩子执行完成。"""
         await asyncio.sleep(0.01)
         completed.append("archive")
 
     async def release_lease() -> None:
+        """记录第二个异步收尾钩子执行完成。"""
         await asyncio.sleep(0.01)
         completed.append("lease")
 
     router = APIRouter()
 
     async def stall() -> dict[str, bool]:
+        """持续挂起以耗尽排空预算。"""
         entered.set()
         await asyncio.Event().wait()
         return {"ok": True}
@@ -254,13 +274,16 @@ async def test_timed_out_http_drain_preserves_async_teardown_floor() -> None:
 
 
 async def test_resource_hooks_only_receive_what_remains_of_http_drain() -> None:
+    """验证资源收尾钩子仅获得共享排空预算的剩余时间。"""
     opened, closed = asyncio.Event(), asyncio.Event()
 
     async def pending() -> None:
+        """持续挂起以消耗剩余排空时间。"""
         opened.set()
         await asyncio.Event().wait()
 
     async def last() -> None:
+        """在保底时间内完成并记录状态。"""
         await asyncio.sleep(0.005)
         closed.set()
 
@@ -280,15 +303,17 @@ async def test_resource_hooks_only_receive_what_remains_of_http_drain() -> None:
 
 
 def test_withdrawal_uses_two_seconds_by_default() -> None:
+    """验证默认就绪摘流窗口为两秒。"""
     assert HttpAppSettings().app_readiness_withdraw_s == 2.0
 
 
 def test_second_sigint_wakes_idle_stdlib_event_loop() -> None:
-    """标准库 asyncio 空闲等待摘流窗口时，第二次 SIGINT 必须立刻唤醒停机。"""
+    """验证空闲等待摘流窗口时第二次 SIGINT 可立即唤醒停机。"""
     withdrawal_s = 3.0
     max_wakeup_s = 1.0
 
     async def exercise() -> tuple[float, bool]:
+        """启动服务器并发送两次 SIGINT 以测量停机唤醒耗时。"""
         app = create_app(title="sig-wake", prefix="/probe", runtime=Runtime())
         server = HttpServer(
             app,
@@ -330,7 +355,7 @@ def test_second_sigint_wakes_idle_stdlib_event_loop() -> None:
 
 
 def test_force_exit_before_startup_sets_event_directly() -> None:
-    """尚未绑定事件循环时连收两次 SIGINT 仍能直接置位强制退出标志。"""
+    """验证启动前连收两次 SIGINT 时可直接置位强制退出标志。"""
     app = create_app(title="pre-start", prefix="/probe", runtime=Runtime())
     server = HttpServer(app, HttpAppSettings(app_readiness_withdraw_s=1.0))
     server.handle_exit(signal.SIGINT, None)

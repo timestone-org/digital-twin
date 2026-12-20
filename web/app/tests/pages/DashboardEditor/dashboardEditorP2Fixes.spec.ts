@@ -1,6 +1,6 @@
 /**
- * @fileoverview 回归测试：DashboardEditor 后台页签不截获空格键（BUG-289）、图层树拖拽 MIME 与离开/结束清理（BUG-291）、
- * AI 写删绑定严格校验标量/非固定数组连续性（BUG-309）及快照选中集与标签限幅（BUG-311）。
+ * @fileoverview 验证大屏编辑器后台页签的空格键释放、图层树拖拽校验与清理、
+ * AI 绑定写删的连续性约束以及编辑器快照的限幅与标签截断行为。
  */
 import type {
   AssistantToolCall,
@@ -28,6 +28,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+// 标量绑定测试模块清单
 const WIND_MANIFEST: ModuleManifest = {
   type: 'wind-compass',
   displayName: '风向罗盘',
@@ -42,6 +43,7 @@ const WIND_MANIFEST: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
+// 非固定数组绑定测试模块清单
 const FEED_MANIFEST: ModuleManifest = {
   type: 'info-feed',
   displayName: '信息流',
@@ -64,6 +66,7 @@ const FEED_MANIFEST: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
+// 实体固定数组绑定测试模块清单
 const PINNED_MANIFEST: ModuleManifest = {
   type: 'pinned-card',
   displayName: '固定槽卡',
@@ -85,6 +88,10 @@ const PINNED_MANIFEST: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
+/**
+ * 根据模块类型查找测试清单。
+ * @param moduleType 模块类型标识
+ */
 function getManifest(moduleType: string): ModuleManifest | undefined {
   if (moduleType === 'wind-compass') return WIND_MANIFEST
   if (moduleType === 'info-feed') return FEED_MANIFEST
@@ -92,6 +99,11 @@ function getManifest(moduleType: string): ModuleManifest | undefined {
   return undefined
 }
 
+/**
+ * 构造测试用大屏节点。
+ * @param id 节点标识
+ * @param over 需要覆盖的节点字段
+ */
 function makeNode(
   id: string,
   over: Partial<DashboardNodePayload> = {},
@@ -116,6 +128,12 @@ function makeNode(
   }
 }
 
+/**
+ * 向目标元素派发携带拖拽数据的模拟事件。
+ * @param element 目标元素
+ * @param type 事件类型
+ * @param extra 附加事件属性
+ */
 function fireDrag(
   element: Element,
   type: string,
@@ -137,13 +155,16 @@ function fireDrag(
   return event
 }
 
+/** 验证后台缓存页签不拦截全局空格键。 */
 describe('BUG-289: DashboardEditor 后台 KeepAlive 页签不拦截全局空格键', () => {
+  /** 验证页签失活或停用时释放平移态且放行空格事件。 */
   it('页签失活时立即释放平移态，且不再对 Space keydown/keyup 调用 preventDefault', async () => {
     const active = ref(true)
     const show = ref(true)
     let viewportApi!: ReturnType<typeof useCanvasViewport>
 
     const Inner = defineComponent({
+      /** 初始化视口控制器并绑定容器引用。 */
       setup() {
         viewportApi = useCanvasViewport({
           design: () => ({ width: 1920, height: 1080 }),
@@ -155,6 +176,7 @@ describe('BUG-289: DashboardEditor 后台 KeepAlive 页签不拦截全局空格�
     })
 
     const Host = defineComponent({
+      /** 提供工作区上下文并托管缓存组件。 */
       setup() {
         provide(WORKSPACE_PAGE_KEY, {
           key: 'dash-1',
@@ -176,7 +198,6 @@ describe('BUG-289: DashboardEditor 后台 KeepAlive 页签不拦截全局空格�
     expect(downActive.defaultPrevented).toBe(true)
     expect(viewportApi.isPanMode.value).toBe(true)
 
-    // 切走页签：立即退出平移态，随后的 keyup/keydown 不得再阻止其他页签默认行为
     active.value = false
     await flushPromises()
     expect(viewportApi.isPanMode.value).toBe(false)
@@ -196,7 +217,6 @@ describe('BUG-289: DashboardEditor 后台 KeepAlive 页签不拦截全局空格�
     expect(downInactive.defaultPrevented).toBe(false)
     expect(viewportApi.isPanMode.value).toBe(false)
 
-    // 重新激活后再由 KeepAlive 停用，也同样释放平移态
     active.value = true
     await flushPromises()
     window.dispatchEvent(
@@ -212,7 +232,12 @@ describe('BUG-289: DashboardEditor 后台 KeepAlive 页签不拦截全局空格�
   })
 })
 
+/** 验证图层树拖拽状态清理与来源类型校验。 */
 describe('BUG-291: LayerTree 拖拽清理与 MIME 守卫', () => {
+  /**
+   * 挂载图层树测试组件。
+   * @param nodes 节点列表
+   */
   function mountTree(nodes: DashboardNodePayload[]) {
     return mount(LayerTree, {
       props: {
@@ -224,6 +249,7 @@ describe('BUG-291: LayerTree 拖拽清理与 MIME 守卫', () => {
     })
   }
 
+  /** 验证拖拽离开与结束时清理提示并忽略无关来源的拖拽。 */
   it('dragleave（移出该行）与 dragend 清理落点提示，且外部无关拖拽被忽略不触发 move', async () => {
     const nodes = [
       makeNode('layer-a', { zIndex: 1 }),
@@ -239,7 +265,6 @@ describe('BUG-291: LayerTree 拖拽清理与 MIME 守卫', () => {
       configurable: true,
     })
 
-    // 正常图层拖拽经过 rowA 显示插入线，移入其子元素不闪烁，离开行后清除
     fireDrag(rowB, 'dragstart')
     const validOver = fireDrag(rowA, 'dragover', { clientY: 2 })
     await flushPromises()
@@ -255,7 +280,6 @@ describe('BUG-291: LayerTree 拖拽清理与 MIME 守卫', () => {
     await flushPromises()
     expect(rows[0]?.classes()).not.toContain('dt-layer__row--before')
 
-    // 再次 dragover 后触发 dragend：清掉插入线与拖拽态，后续 drop 不再触发 move
     fireDrag(rowA, 'dragover', { clientY: 2 })
     await flushPromises()
     expect(rows[0]?.classes()).toContain('dt-layer__row--before')
@@ -266,7 +290,6 @@ describe('BUG-291: LayerTree 拖拽清理与 MIME 守卫', () => {
     fireDrag(rowA, 'drop', { clientY: 2 })
     expect(wrapper.emitted('move')).toBeUndefined()
 
-    // 即使处于活动 dragId 下，外部无关 MIME 拖拽也不得高亮或落库换父
     fireDrag(rowB, 'dragstart')
     const externalTransfer = { types: ['text/plain'] }
     const extRowOver = fireDrag(rowA, 'dragover', {
@@ -292,7 +315,6 @@ describe('BUG-291: LayerTree 拖拽清理与 MIME 守卫', () => {
 
     expect(wrapper.emitted('move')).toBeUndefined()
 
-    // 合法图层拖到 rootDrop 允许 dragover 并触发 move
     const validRootOver = fireDrag(rootDrop, 'dragover')
     expect(validRootOver.defaultPrevented).toBe(true)
     fireDrag(rootDrop, 'drop')
@@ -302,11 +324,17 @@ describe('BUG-291: LayerTree 拖拽清理与 MIME 守卫', () => {
   })
 })
 
+/** 验证编辑器 AI 绑定槽位校验与快照限幅行为。 */
 describe('BUG-309 & BUG-311: DashboardEditor AI 绑点严格校验与快照限幅', () => {
+  /**
+   * 挂载并初始化编辑器及其 AI 操作面。
+   * @param initialNodes 初始节点列表
+   */
   function setupSurface(initialNodes: DashboardNodePayload[]) {
     let editor!: DashboardEditor
     let surface!: ReturnType<typeof createEditorSurface>
     const Host = defineComponent({
+      /** 初始化编辑器状态及关联操作接口。 */
       setup() {
         editor = useDashboardEditor(getManifest)
         editor.reset(initialNodes)
@@ -351,6 +379,11 @@ describe('BUG-309 & BUG-311: DashboardEditor AI 绑点严格校验与快照限�
     return { editor, surface, wrapper }
   }
 
+  /**
+   * 构造工具调用参数对象。
+   * @param name 工具名称
+   * @param args 调用参数
+   */
   function call(
     name: string,
     args: Record<string, unknown>,
@@ -358,6 +391,7 @@ describe('BUG-309 & BUG-311: DashboardEditor AI 绑点严格校验与快照限�
     return { call_id: 'c1', name, arguments: args }
   }
 
+  /** 验证标量槽与数组槽绑定写入校验及删空重排撤销行为。 */
   it('拒绝标量槽带下标及非法子槽，阻止非固定数组槽跳号写入并在删空前序行时自动紧凑重排', async () => {
     const { editor, surface, wrapper } = setupSurface([
       makeNode('w1', { moduleType: 'wind-compass' }),
@@ -365,7 +399,6 @@ describe('BUG-309 & BUG-311: DashboardEditor AI 绑点严格校验与快照限�
       makeNode('p1', { moduleType: 'pinned-card' }),
     ])
 
-    // 标量槽：裸键通过，带下标或子槽拒绝
     await expect(
       surface.run(
         call('dashboard.write_binding', {
@@ -397,7 +430,6 @@ describe('BUG-309 & BUG-311: DashboardEditor AI 绑点严格校验与快照限�
       ),
     ).resolves.toMatchObject({ ok: true, field_key: 'speed' })
 
-    // 实体固定数组槽：超出配置实体数仍报错
     await expect(
       surface.run(
         call('dashboard.write_binding', {
@@ -409,7 +441,6 @@ describe('BUG-309 & BUG-311: DashboardEditor AI 绑点严格校验与快照限�
       ),
     ).rejects.toThrow('没有对应的配置实体')
 
-    // 非固定数组槽：裸数组键、非法子槽、跳号写入全部拒绝
     await expect(
       surface.run(
         call('dashboard.write_binding', {
@@ -441,7 +472,6 @@ describe('BUG-309 & BUG-311: DashboardEditor AI 绑点严格校验与快照限�
       ),
     ).rejects.toThrow('连续递增')
 
-    // 连续写入第 0 行两个子槽 + 第 1 行一个子槽
     await surface.run(
       call('dashboard.write_binding', {
         node_id: 'f1',
@@ -467,7 +497,6 @@ describe('BUG-309 & BUG-311: DashboardEditor AI 绑点严格校验与快照限�
       }),
     )
 
-    // 删第 0 行其中一个子槽不破坏连续性：第 1 行不动
     await surface.run(
       call('dashboard.remove_binding', {
         node_id: 'f1',
@@ -483,7 +512,6 @@ describe('BUG-309 & BUG-311: DashboardEditor AI 绑点严格校验与快照限�
       'feedValues[1].text',
     ])
 
-    // 删空第 0 行最后一条绑定：自动把第 1 行前移至第 0 行，避免产生断号且单步可撤销
     await surface.run(
       call('dashboard.remove_binding', {
         node_id: 'f1',
@@ -511,6 +539,7 @@ describe('BUG-309 & BUG-311: DashboardEditor AI 绑点严格校验与快照限�
     wrapper.unmount()
   })
 
+  /** 验证大量超长标签节点全选时快照对选中集与标签执行限幅。 */
   it('全选 200 个含超长标签的节点时，快照限幅 selected/selected_ids 并截断标签，总长远低于 40k', () => {
     const many = Array.from({ length: 200 }, (_, i) =>
       makeNode(`0192f0aa-0000-7000-8000-${String(i).padStart(12, '0')}`, {
@@ -534,6 +563,10 @@ describe('BUG-309 & BUG-311: DashboardEditor AI 绑点严格校验与快照限�
     expect(Array.isArray(selectedIds) ? selectedIds : []).toHaveLength(30)
     expect(Array.isArray(selected) ? selected : []).toHaveLength(30)
     expect(Array.isArray(listedNodes) ? listedNodes : []).toHaveLength(120)
+    /**
+     * 检查条目集合中的标签长度均在上限以内。
+     * @param items 待校验的快照条目列表
+     */
     const labelLenOk = (items: unknown): boolean => {
       if (!Array.isArray(items)) return false
       const list: unknown[] = items

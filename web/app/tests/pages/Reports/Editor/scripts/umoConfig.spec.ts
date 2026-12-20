@@ -1,5 +1,5 @@
 /**
- * @fileoverview Umo 报告编辑器安全配置与标题 HTML 转义回归测试。
+ * @fileoverview Umo 报告编辑器安全配置与标题转义测试。
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -10,12 +10,15 @@ import {
   escapeUmoDocumentTitle,
 } from '@/pages/Reports/Editor/scripts/umoConfig'
 
+/** Umo 报告编辑器安全配置测试集。 */
 describe('Umo 报告编辑器安全配置', () => {
+  /** 验证禁用打印与导出 PDF 扩展。 */
   it('禁用 print 与 export-pdf 扩展', () => {
     expect(UMO_DISABLED_EXTENSIONS).toContain('print')
     expect(UMO_DISABLED_EXTENSIONS).toContain('export-pdf')
   })
 
+  /** 验证文档标题转义保留正常文案并转义特殊 HTML 字符。 */
   it('对传给 Umo document.title 的模板标题做 HTML 转义，保留正常文案', () => {
     const payload = '月报</title><script>parent.__xss=1</script>'
     const escaped = escapeUmoDocumentTitle(payload)
@@ -30,6 +33,7 @@ describe('Umo 报告编辑器安全配置', () => {
     expect(escapeUmoDocumentTitle('正常模板名称')).toBe('正常模板名称')
   })
 
+  /** 验证编辑器组件在传递文档标题时执行转义。 */
   it('ReportEditor.vue 通过 escapeUmoDocumentTitle 传递 document.title', () => {
     const file = join(
       process.cwd(),

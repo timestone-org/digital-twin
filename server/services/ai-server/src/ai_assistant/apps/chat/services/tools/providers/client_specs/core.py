@@ -15,7 +15,7 @@ from llmcore.tools.shapes import (
     string_schema,
 )
 
-CLIENT_SPECS: tuple[ToolSpec, ...] = (
+CLIENT_SPECS: tuple[ToolSpec, ...] = (  # 核心客户端工具规格集合
     ToolSpec(
         name="dashboard.list_nodes",
         description="大屏节点名片分页；摘要未列全时按keyword或selected_only筛选，沿next_offset续读。每页最多20个。",
@@ -42,7 +42,6 @@ CLIENT_SPECS: tuple[ToolSpec, ...] = (
         ),
         runs_on="client",
     ),
-    # 内建：不归任何技能，只要这一页报了它就下发（见 `tool_select`）
     ToolSpec(
         name="user.ask",
         description=(

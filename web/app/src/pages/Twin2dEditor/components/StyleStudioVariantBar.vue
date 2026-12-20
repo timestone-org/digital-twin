@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * @fileoverview 节点样式工作台的状态/变体录制条：在基准态与各变体之间一键切换，
- * 支持快捷按预置新建并进入所见即所得录制模式，录制期常驻醒目警示条与一键退出。
+ * @fileoverview 节点样式工作台的状态变体录制条，支持在基准态与各变体间切换、
+ * 按预设新建变体并显示当前录制提示与覆盖统计。
  */
 import type { Twin2dVariant } from '@dt/twin2d'
 import { DtButton, DtIcon, DtSelect } from '@dt/ui'
@@ -13,6 +13,7 @@ import {
   variantDisplayLabel,
 } from '../scripts/styleStudioVariants'
 
+// 新建状态变体的预设下拉选项
 const PRESET_OPTIONS = STUDIO_VARIANT_PRESETS.map((preset) => ({
   value: preset.key,
   label: `+ ${preset.label}`,
@@ -36,10 +37,18 @@ const activePatchCount = computed(
   () => patchedPrimIds(activeVariant.value).size,
 )
 
+/**
+ * 获取指定变体已覆盖的图元数量。
+ * @param variant 状态变体定义
+ */
 function patchCountOf(variant: Twin2dVariant): number {
   return patchedPrimIds(variant).size
 }
 
+/**
+ * 响应新建变体预设选择事件。
+ * @param value 预设标识
+ */
 function onPickPreset(value: string): void {
   if (value !== '') emit('addPreset', value)
 }

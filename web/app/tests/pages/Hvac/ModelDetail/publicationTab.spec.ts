@@ -1,6 +1,5 @@
 /**
- * @fileoverview 点位绑定页签的懒加载、绑齐提示、保存与立刻下发契约。
- * 模板契约见 docs/agents/code-style-typescript.md §6.2。
+ * @fileoverview 模型点位绑定页签的懒加载、配置保存、点位搜索、即时下发与并发保护测试。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import {
@@ -26,10 +25,10 @@ import { usePublication } from '@/pages/Hvac/ModelDetail/scripts/usePublication'
 import { useAuthStore } from '@/stores/auth'
 import { STAMP, model, predictionPage } from '@/testing/modelFixtures'
 
-const INSTANCE = 'inst-1'
-const REGION = 'node-region'
-const NODE_A = 'node-a'
-const NODE_B = 'node-b'
+const INSTANCE = 'inst-1' // 示例服务实例标识
+const REGION = 'node-region' // 区域推荐点位标识
+const NODE_A = 'node-a' // 组合 A 点位标识
+const NODE_B = 'node-b' // 组合 B 点位标识
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
@@ -41,6 +40,7 @@ vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
+/** 设置具备模型管理权限的当前用户。 */
 function signIn(): void {
   const auth = useAuthStore()
   auth.user = {
@@ -62,6 +62,7 @@ function signIn(): void {
   auth.accessToken = 'token'
 }
 
+/** 构造服务实例分页测试数据。 */
 function instancePage() {
   return {
     items: [
@@ -93,6 +94,7 @@ function instancePage() {
   }
 }
 
+/** 构造点位节点分页测试数据。 */
 function nodePage() {
   const base = {
     instance_id: INSTANCE,
@@ -133,7 +135,6 @@ function nodePage() {
         browse_name: 'SetB',
         data_type: 'float' as const,
       },
-      // 只读的那个：选择器里一个都不许出现
       {
         ...base,
         id: 'node-ro',
@@ -150,6 +151,10 @@ function nodePage() {
   }
 }
 
+/**
+ * 构造模型发布绑定配置测试数据。
+ * @param over 需要覆盖的配置字段
+ */
 function publication(
   over: Partial<AcModelPublication> = {},
 ): AcModelPublication {
@@ -179,6 +184,7 @@ function publication(
   }
 }
 
+/** 构造即时下发结果测试数据。 */
 function publishResult(): ModelPublishResult {
   return {
     model_id: 'm1',
@@ -238,6 +244,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 挂载模型详情页并切换至点位绑定页签。 */
 async function openTab() {
   const wrapper = mount(DetailPage, { attachTo: document.body })
   await flushPromises()
@@ -249,6 +256,7 @@ async function openTab() {
   return wrapper
 }
 
+/** 初始化发布配置控制器并挂载绑定面板。 */
 async function openPublication() {
   const scope = effectScope()
   onTestFinished(() => scope.stop())
@@ -263,13 +271,16 @@ async function openPublication() {
   return { controller, wrapper }
 }
 
+/** 点位绑定页签交互与契约相关测试。 */
 describe('点位绑定页签', () => {
+  /** 验证未切换至点位绑定页签时不提前加载实例列表。 */
   it('⚠ 不点进去就不打 opcua-server——页签是懒加载的', async () => {
     mount(DetailPage, { attachTo: document.body })
     await flushPromises()
     expect(opcua.listInstances).not.toHaveBeenCalled()
   })
 
+  /** 验证关机时长点位可独立保存并在下发回执中展示。 */
   it('选择关机时长点位后单独保存，并在回执中辨认其用途', async () => {
     const saved = publication({
       recommendation_node_id: null,
@@ -314,6 +325,10 @@ describe('点位绑定页签', () => {
     if (!control) throw new Error('关机失标点位选择器缺失')
     control.vm.$emit('update:modelValue', NODE_A)
     await flushPromises()
+    /**
+     * 按按钮文本点击对应操作按钮。
+     * @param label 按钮显示文本
+     */
     const press = async (label: string) => {
       const button = wrapper
         .findAllComponents(DtButton)
@@ -335,6 +350,7 @@ describe('点位绑定页签', () => {
     expect(wrapper.text()).toContain('写进 1 个点位')
   })
 
+  /** 验证搜索可命中后续分页可写节点并保留已选值。 */
   it('第 201 个可写节点可按标识查找，已绑定值跨搜索保留', async () => {
     const saved = publication()
     vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(saved)
@@ -396,6 +412,7 @@ describe('点位绑定页签', () => {
     expect(trigger.text()).toContain('尾部')
   })
 
+  /** 验证目录跨页版本变化时提示变更并支持重新读取。 */
   it('节点目录跨页变更时放弃混合数据，可重新读取当前版本', async () => {
     vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(publication())
     const current = nodePage()
@@ -412,6 +429,10 @@ describe('点位绑定页签', () => {
     const wrapper = await openTab()
     await wrapper.get('[aria-label="K11 的点位"]').trigger('click')
     await flushPromises()
+    /**
+     * 按文本点击菜单内的操作按钮。
+     * @param label 按钮显示文本
+     */
     const click = async (label: string) => {
       const action = [
         ...document.querySelectorAll<HTMLButtonElement>(
@@ -435,6 +456,7 @@ describe('点位绑定页签', () => {
     ).toContain('SetA（ns=2;s=SetA）')
   })
 
+  /** 验证进入页签后才请求实例列表与发布配置。 */
   it('点进去才拉实例与已保存的配置', async () => {
     const read = vi
       .spyOn(hvac, 'getModelPublication')
@@ -444,6 +466,7 @@ describe('点位绑定页签', () => {
     expect(read).toHaveBeenCalledWith('m1', expect.any(AbortSignal))
   })
 
+  /** 验证全部组合已绑定时展示完成进度。 */
   it('绑齐时把「已绑几个」说出来', async () => {
     vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(publication())
     const wrapper = await openTab()
@@ -451,6 +474,7 @@ describe('点位绑定页签', () => {
     expect(wrapper.text()).not.toContain('绑齐之前不会自动下发')
   })
 
+  /** 验证存在未绑定组合时明确提示不会自动下发。 */
   it('⚠ 没绑齐必须明说「不会自动下发」，不能只在后端静默跳过', async () => {
     vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(
       publication({
@@ -471,6 +495,7 @@ describe('点位绑定页签', () => {
     expect(wrapper.text()).toContain('绑齐之前不会自动下发')
   })
 
+  /** 验证未配置发布绑定时展示空表单而非错误。 */
   it('还没配过时不报错，只是一份空表单', async () => {
     vi.spyOn(hvac, 'getModelPublication').mockRejectedValue(
       new BizError(41625, 'not configured', 404, 'trace'),
@@ -480,6 +505,7 @@ describe('点位绑定页签', () => {
     expect(wrapper.text()).not.toContain('not configured')
   })
 
+  /** 验证读取配置的其他错误如实提示给用户。 */
   it('⚠ 读配置的其他失败照实报错，不许冒充「没配过」', async () => {
     vi.spyOn(hvac, 'getModelPublication').mockRejectedValue(
       new BizError(50001, '平台暂时不可用', 500, 'trace'),
@@ -488,6 +514,7 @@ describe('点位绑定页签', () => {
     expect(wrapper.text()).toContain('平台暂时不可用')
   })
 
+  /** 验证配置读取未确认时禁用保存操作。 */
   it.each([
     new BizError(50001, '发布配置暂时不可用', 503, 'trace'),
     new BizError(40401, '路由或模型不存在', 404, 'trace'),
@@ -510,6 +537,7 @@ describe('点位绑定页签', () => {
     expect(wrapper.text()).toContain(failure.message)
   })
 
+  /** 验证重读配置失败后保留旧展示并阻止未确认保存。 */
   it('曾读过的配置在重读失败后继续展示，保存先等待确认', async () => {
     vi.spyOn(hvac, 'getModelPublication')
       .mockResolvedValueOnce(publication())
@@ -531,6 +559,7 @@ describe('点位绑定页签', () => {
     expect(put).not.toHaveBeenCalled()
   })
 
+  /** 验证重新读取成功后恢复既有配置并允许修改保存。 */
   it('重读后恢复既有推荐点，修改后才允许保存', async () => {
     const read = vi
       .spyOn(hvac, 'getModelPublication')
@@ -563,6 +592,7 @@ describe('点位绑定页签', () => {
     )
   })
 
+  /** 验证确认未配置状态后允许首次保存绑定。 */
   it('专用未配置 404 确认后可以首次保存绑定', async () => {
     vi.spyOn(hvac, 'getModelPublication').mockRejectedValue(
       new BizError(41625, '还没有配置', 404, 'trace'),
@@ -577,6 +607,7 @@ describe('点位绑定页签', () => {
     expect(put).toHaveBeenCalledOnce()
   })
 
+  /** 验证最近一次下发失败时展示失败原因。 */
   it('上一拍失败时把原因摆出来', async () => {
     vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(
       publication({
@@ -589,6 +620,7 @@ describe('点位绑定页签', () => {
     expect(wrapper.text()).toContain('节点已被删除')
   })
 
+  /** 验证失效的服务组合绑定独立分组展示。 */
   it('落空的绑定单列一段并标出来，不悄悄消失', async () => {
     vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(
       publication({
@@ -607,6 +639,7 @@ describe('点位绑定页签', () => {
     expect(wrapper.text()).toContain('K99')
   })
 
+  /** 验证关联实例未运行时提示警告。 */
   it('实例没在跑时警告——下发会整条失败', async () => {
     const stopped = instancePage()
     stopped.items = stopped.items.map((item) => ({
@@ -619,6 +652,7 @@ describe('点位绑定页签', () => {
     expect(wrapper.text()).toContain('OPC UA 实例未运行')
   })
 
+  /** 验证手动触发即时下发并逐项展示写入值。 */
   it('立刻下发一次：逐点位摆出写进去的值', async () => {
     vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(publication())
     const publish = vi
@@ -635,6 +669,7 @@ describe('点位绑定页签', () => {
     expect(wrapper.text()).toContain('区域推荐')
   })
 
+  /** 验证下发结果区说明特殊值与零值含义差异。 */
   it('⚠ 结果区要讲清 -1 不是 0——0 是「多半一开机就达标」', async () => {
     vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(publication())
     vi.spyOn(hvac, 'publishModelNow').mockResolvedValue(publishResult())
@@ -648,6 +683,7 @@ describe('点位绑定页签', () => {
     expect(wrapper.text()).toContain('一开机就达标')
   })
 
+  /** 验证未全部绑定时禁用即时下发按钮。 */
   it('没绑齐时按不了「立刻下发一次」', async () => {
     vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(
       publication({ is_fully_bound: false }),
@@ -659,6 +695,7 @@ describe('点位绑定页签', () => {
     expect(button?.attributes('disabled')).toBeDefined()
   })
 
+  /** 验证下发后重读失败时保留当前已加载配置。 */
   it('⚠ 下发成功后重读配置失败，保留手上那份而不是清成「没配过」', async () => {
     vi.spyOn(hvac, 'getModelPublication')
       .mockResolvedValueOnce(publication())
@@ -677,6 +714,7 @@ describe('点位绑定页签', () => {
     expect(unbind?.attributes('disabled')).toBeUndefined()
   })
 
+  /** 验证切换页签往返时保留未保存草稿且不重复请求。 */
   it('⚠ 切走再切回来不丢未保存的改动，也不重读配置', async () => {
     const read = vi
       .spyOn(hvac, 'getModelPublication')
@@ -686,6 +724,10 @@ describe('点位绑定页签', () => {
     await toggle.trigger('click')
     await flushPromises()
     const before = toggle.attributes('aria-checked')
+    /**
+     * 按标签查找页签按钮。
+     * @param label 页签名称
+     */
     const tabButton = (label: string) =>
       wrapper.findAll('button').find((node) => node.text() === label)
     await tabButton('评估')?.trigger('click')
@@ -698,6 +740,7 @@ describe('点位绑定页签', () => {
     expect(read).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证解绑操作采用危险样式并需确认后执行。 */
   it('⚠ 解绑先确认，取消就不删；按钮是危险色', async () => {
     vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(publication())
     const remove = vi
@@ -720,6 +763,7 @@ describe('点位绑定页签', () => {
     expect(remove).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证无成功训练产物时提示原因并禁用即时下发。 */
   it('⚠ 模型还没有训练成功的产物时说清下发写的是占位值，并按不了「立刻下发一次」', async () => {
     vi.mocked(hvac.getAcModel).mockResolvedValue(
       model({ status: 'failed', trained_at: null }),
@@ -733,6 +777,7 @@ describe('点位绑定页签', () => {
     expect(button?.attributes('disabled')).toBeDefined()
   })
 
+  /** 验证切换模型后旧模型的在途保存响应不污染当前状态。 */
   it('切换模型重置后，旧模型在途保存或下发回执不污染新模型绑定状态', async () => {
     const currentId = ref('m1')
     const currentModel = ref(model({ id: 'm1' }))
@@ -779,6 +824,7 @@ describe('点位绑定页签', () => {
     expect(controller.saved.value?.recommendation_node_id).toBeNull()
   })
 
+  /** 验证下发进行中时禁用并拦截并发保存与解绑操作。 */
   it('下发在途时阻止并发保存与解绑，保存与解绑按钮同步禁用', async () => {
     vi.spyOn(hvac, 'getModelPublication').mockResolvedValue(publication())
     let resolvePublish: ((value: ModelPublishResult) => void) | undefined
@@ -802,6 +848,10 @@ describe('点位绑定页签', () => {
     const pendingPublish = controller.publishNow()
     await flushPromises()
 
+    /**
+     * 按文本查找操作按钮。
+     * @param label 按钮显示文本
+     */
     const button = (label: string) =>
       wrapper.findAll('button').find((node) => node.text() === label)
     expect(button('保存绑定')?.attributes('disabled')).toBeDefined()

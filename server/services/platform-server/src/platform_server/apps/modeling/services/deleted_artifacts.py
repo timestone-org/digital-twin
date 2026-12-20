@@ -1,4 +1,4 @@
-"""worker 有界清理已删除的训练和模型产物。"""
+"""清理已删除训练与模型资源对应的对象产物。"""
 
 import asyncio
 import uuid
@@ -11,9 +11,9 @@ from platform_server.apps.modeling.crud import artifact_cleanup
 from platform_server.apps.modeling.services.sessions import Sessions
 
 _logger = get_logger("platform.modeling.deleted_artifacts")
-_BATCH_SIZE = 32
-_CONCURRENCY = 8
-_OBJECT_TIMEOUT_S = 5
+_BATCH_SIZE = 32  # 单次认领清理批次大小
+_CONCURRENCY = 8  # 单批并发删除上限
+_OBJECT_TIMEOUT_S = 5  # 单个对象删除超时秒数
 
 
 async def sweep(sessions: Sessions, store: ObjectStore, now: datetime) -> None:
@@ -34,6 +34,10 @@ async def sweep(sessions: Sessions, store: ObjectStore, now: datetime) -> None:
 async def _discard(
     store: ObjectStore, identity: uuid.UUID, key: str
 ) -> uuid.UUID | None:
+    """删除单个对象或前缀并返回清理任务标识。
+
+    Args: store, identity, key。
+    """
     try:
         async with asyncio.timeout(_OBJECT_TIMEOUT_S):
             if key.endswith("/"):

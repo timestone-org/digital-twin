@@ -1,16 +1,4 @@
-"""把用户上传的参考文件读成给模型看的文本：表格摊平，纯文本原样截取。
-
-⚠ **不落库、不存对象存储**。读完就把内容交给模型，会话里存的是那段文本。
-存文件要连带一整套生命周期（谁能读、什么时候删、删了引用怎么办），而这份
-文件的用处只有一次——它是这一轮对话的参考资料，不是资产。
-
-⚠ 内容都有上限，且**截断了要说出来**。一张几千行的表或一整本手册塞进上下文，
-会把技能正文与工作面快照一起挤掉，而挤掉了哪一段从外面完全看不出来。
-
-⚠ CSV 用 `utf-8-sig` 读：现场的点表十有八九是从组态软件导出、再用 Excel 存过
-一道的，带 BOM 是常态。不剥的话首列表头会多一个看不见的字符，而「为什么第一列
-匹配不上」查起来极费劲（前端那份 CSV 导入踩过同一个坑）。
-"""
+"""将用户上传的表格或纯文本参考文件解析为供模型阅读的文本内容。"""
 
 import csv
 import io
@@ -25,27 +13,16 @@ from openpyxl.utils.exceptions import InvalidFileException
 
 from ai_assistant.apps.chat.services.perception.ports import UnsupportedInput
 
-# 行列上限。列多是横表（一行一个设备），行多是竖表（一行一个点位），两种都有
-MAX_ROWS = 200
-MAX_COLUMNS = 30
-# 单元格文本上限：整段说明塞进一格是常事，而它对匹配没有帮助
-MAX_CELL = 120
-# 逐行计数的上限，过了就只报「超过」。⚠ 计数本身也是逐行解析，不设上限的话
-# 一张百万行的表照样把事件循环钉住，哪怕只留前 MAX_ROWS 行
-MAX_COUNTED_ROWS = 20_000
-# xlsx 解压后的总字节上限。⚠ xlsx 是 zip：2 MB 的附件能解出几百 MB 的 XML；
-# 又不能卡太紧：文字重复多的点表正常就有 15 倍上下的压缩比
-MAX_UNPACKED_BYTES = 50 * 1024 * 1024
-# 纯文本的字符上限，量级与截断后的表持平：附件是参考资料，不是全文检索库
-MAX_TEXT_CHARS = 24_000
+MAX_ROWS = 200  # 保留的数据行上限
+MAX_COLUMNS = 30  # 保留的列上限
+MAX_CELL = 120  # 单个单元格文本长度上限
+MAX_COUNTED_ROWS = 20_000  # 统计总行数的上限
+MAX_UNPACKED_BYTES = 50 * 1024 * 1024  # 表格解压后总字节上限
+MAX_TEXT_CHARS = 24_000  # 纯文本与渲染结果字符上限
 
-_XLSX_SUFFIXES = (".xlsx", ".xlsm")
-# 摊成表头加数据行的那几种。⚠ 与解码器共用同一份：各写一份的表现是
-# 「选得中的文件传上去被拒」，而两边看起来都对
-TABLE_SUFFIXES = (*_XLSX_SUFFIXES, ".csv")
-# 逐字读的纯文本类。⚠ 名单是显式的：兜底「读得动就收」会把 pdf / 图片这类
-# 二进制也放进来，解出一堆乱码还占满上下文
-TEXT_SUFFIXES = (
+_XLSX_SUFFIXES = (".xlsx", ".xlsm")  # 工作簿文件后缀
+TABLE_SUFFIXES = (*_XLSX_SUFFIXES, ".csv")  # 表格类文件后缀
+TEXT_SUFFIXES = (  # 纯文本类文件后缀
     ".txt",
     ".md",
     ".markdown",
@@ -60,26 +37,23 @@ TEXT_SUFFIXES = (
 
 
 class UnsupportedTable(UnsupportedInput):
-    """认不出或读不动的文件。"""
+    """表示上传文件格式不支持、内容损坏或超出读取限制。"""
 
 
 @dataclass(frozen=True)
 class ParsedTable:
-    """读出来的一份内容：表格走 columns/rows，纯文本走 body，二选一。"""
+    """表示解析后的表格或纯文本内容及其截断统计信息。"""
 
     columns: list[str] = field(default_factory=list[str])
     rows: list[list[str]] = field(default_factory=list[list[str]])
     is_truncated: bool = False
-    # 原始行数（截断前）。⚠ 截断了必须让人看得见到底少了多少
-    total_rows: int = 0
-    # 行数数到 MAX_COUNTED_ROWS 就停了，`total_rows` 只是下限
-    is_total_capped: bool = False
-    # 纯文本文件的正文；表格文件恒为空串
-    body: str = ""
+    total_rows: int = 0  # 截断前的原始行数或统计下限
+    is_total_capped: bool = False  # 原始行数是否达到统计上限
+    body: str = ""  # 纯文本文件内容
 
 
 def parse_table(filename: str, content: bytes) -> ParsedTable:
-    """按文件名后缀选解析方式。
+    """按文件后缀解析上传的表格或纯文本内容。
 
     Args: filename, content。
     """
@@ -96,14 +70,19 @@ def parse_table(filename: str, content: bytes) -> ParsedTable:
 
 
 def _read_csv(content: bytes) -> Iterable[list[str]]:
-    """读 CSV。⚠ `utf-8-sig` 剥 BOM；解码不了就退回 GBK——组态软件导出的
-    点表常是本地编码，而那时报「不是合法 UTF-8」对用户毫无帮助。
+    """读取 CSV 字节内容为行迭代器。
+
+    Args: content。
     """
     text = _decode(content)
     return csv.reader(io.StringIO(text))
 
 
 def _decode(content: bytes) -> str:
+    """将字节内容解码为文本，不支持的编码时抛出异常。
+
+    Args: content。
+    """
     for encoding in ("utf-8-sig", "gb18030"):
         try:
             return content.decode(encoding)
@@ -112,11 +91,12 @@ def _decode(content: bytes) -> str:
     raise UnsupportedTable("这个文件的编码认不出来")
 
 
-_XLSX_CHUNK_BYTES = 64 * 1024
+_XLSX_CHUNK_BYTES = 64 * 1024  # 读取压缩条目的分块大小
+# 允许的工作簿压缩方式
 _ALLOWED_XLSX_COMPRESS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
 
-_XLSX_CORRUPT_ERRORS = (
+_XLSX_CORRUPT_ERRORS = (  # 视为表格损坏的异常集合
     zipfile.BadZipFile,
     zlib.error,
     EOFError,
@@ -130,10 +110,9 @@ _XLSX_CORRUPT_ERRORS = (
 
 
 def _read_xlsx(content: bytes) -> ParsedTable:
-    """读 xlsx 的第一张工作表，边读边截，不把整张表读进内存。
+    """读取工作簿首个工作表并按上限截断。
 
-    ⚠ `data_only=True`：取公式**算出来的值**而不是公式本身。取到 `=A1*2`
-    这种字符串的话，匹配永远对不上，而表格在 Excel 里看着一切正常。
+    Args: content。
     """
     _check_unpacked(content)
     try:
@@ -163,6 +142,10 @@ def _measure_xlsx_entry(
     remaining_bytes: int,
     limit_mb: int,
 ) -> int:
+    """校验并返回单个工作簿条目的实际解压字节数。
+
+    Args: archive, info, remaining_bytes, limit_mb。
+    """
     if info.compress_type not in _ALLOWED_XLSX_COMPRESS:
         raise UnsupportedTable("这份表格使用了不支持的压缩方式")
     read_bytes = 0
@@ -183,9 +166,7 @@ def _measure_xlsx_entry(
 
 
 def _check_unpacked(content: bytes) -> None:
-    """流式实测解压量超限就拒，在 openpyxl 打开之前判。
-
-    ⚠ 不是 zip 的不在这里拒：交给 openpyxl 报它自己的错。
+    """在打开工作簿前校验解压总体积是否超出限制。
 
     Args: content。
     """
@@ -212,15 +193,17 @@ def _check_unpacked(content: bytes) -> None:
 
 
 def _cell(value: object) -> str:
+    """将单元格值转为去空白且按上限截断的字符串。
+
+    Args: value。
+    """
     if value is None:
         return ""
     return str(value).strip()[:MAX_CELL]
 
 
 def _shape(grid: Iterable[list[str]]) -> ParsedTable:
-    """把二维格摊成表头 + 数据行，顺带截断；逐行读，数到上限就停。
-
-    ⚠ 整行都是空的直接丢：导出的表尾常挂着几十行空格，它们进了上下文就是纯噪音。
+    """将二维行序列规整为带截断标记的表头与数据行结构。
 
     Args: grid。
     """
@@ -246,6 +229,10 @@ def _shape(grid: Iterable[list[str]]) -> ParsedTable:
 def _table(
     header: list[str], kept: list[list[str]], total: int, *, is_capped: bool
 ) -> ParsedTable:
+    """构建带行数与截断标记的表格解析结果。
+
+    Args: header, kept, total, is_capped。
+    """
     return ParsedTable(
         columns=header,
         rows=kept,
@@ -256,7 +243,7 @@ def _table(
 
 
 def _shape_text(text: str) -> ParsedTable:
-    """纯文本按字符截断。行数口径是全文行数，截断了从数字上看得出来。
+    """将纯文本规整为按字符上限截断的解析结果。
 
     Args: text。
     """
@@ -271,10 +258,7 @@ def _shape_text(text: str) -> ParsedTable:
 
 
 def to_text(table: ParsedTable) -> str:
-    """摊成一段给模型看的文本。
-
-    ⚠ 表格用竖线分隔而不是 JSON：同样的内容，表格形态的 token 数少得多，
-    而模型对「一行是一条」这件事看得更准。纯文本原样给。
+    """将解析结果渲染为供模型阅读的文本及截断说明。
 
     Args: table。
     """
@@ -305,10 +289,7 @@ def to_text(table: ParsedTable) -> str:
 
 
 def summary_of(table: ParsedTable) -> str:
-    """给人看的一句概况：这份文件有多大、截没截。
-
-    ⚠ 算在服务端而不是界面上：界面各算一份的话，「几列几行」的口径会与
-    真正喂给模型的那一份漂开，而用户看到的是前者。
+    """生成用于界面展示的文件规模与截断状态摘要。
 
     Args: table。
     """

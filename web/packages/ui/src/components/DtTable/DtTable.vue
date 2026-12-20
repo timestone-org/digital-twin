@@ -1,8 +1,6 @@
 <script setup lang="ts" generic="TRow extends { id: string }">
 /**
- * @fileoverview DtTable —— 列定义驱动的表格，全仓表格只有这一套皮肤。
- * 单元格走具名插槽 `cell-<key>`，插槽名的正确性由
- * app/tests/contract/data-view-slots.contract.spec.ts 兜。
+ * @fileoverview DtTable 通用表格组件，按列定义渲染表头、排序、固定列与单元格插槽。
  */
 import type { DtTableColumn, DtTableSort } from '@dt/contracts'
 import DtIcon from '../DtIcon/DtIcon.vue'
@@ -12,25 +10,14 @@ const props = withDefaults(
     columns: readonly DtTableColumn[]
     rows: readonly TRow[]
     sort?: DtTableSort | null | undefined
-    /** 表格最小宽度，窄屏下由滚动容器横向滚动。 */
+    /** 表格最小宽度，窄屏下横向滚动展示。 */
     minWidth?: string | undefined
-    /**
-     * 列宽按 `column.width` 严格排布（`table-layout: fixed`）。
-     *
-     * ⚠ 默认的 auto 布局下 `column.width` **只是建议**：浏览器按内容重新分配，
-     * 实测一列写着 10rem 却排出 206px、另一列没写宽度就被压到 76px。开着它，
-     * 写多少就是多少，没写宽度的那些列平分剩余空间——想让某一列吃掉剩余空间，
-     * 就只留它一列不写宽度。
-     * 单元格默认单行省略，插槽内的独立块级文本需要自行处理截断。
-     */
+    /** 是否启用固定列宽排布。 */
     fixedLayout?: boolean | undefined
     caption?: string | undefined
-    /**
-     * 吃满外层给的高度、超出部分在自己的滚动容器里滚。
-     * 默认关：单独使用时高度由外层容器决定，开着会在非 flex 父级里白占一格。
-     */
+    /** 是否铺满外层容器高度并在组件内部滚动。 */
     fill?: boolean | undefined
-    /** 隐去指定列的表头文字，列名仍作为可访问名称保留。 */
+    /** 隐去表头文字但保留可访问名称的列键列表。 */
     hiddenHeaderKeys?: readonly string[] | undefined
   }>(),
   {
@@ -49,24 +36,36 @@ defineSlots<{
   [key: `cell-${string}`]: (props: { row: TRow; index: number }) => unknown
 }>()
 
-/** 读屏要靠它播报当前排序方向，光有箭头图标等于没有。 */
+/**
+ * 返回列头当前应播报的排序方向状态。
+ * @param column 列定义
+ */
 function ariaSort(column: DtTableColumn): 'ascending' | 'descending' | 'none' {
   if (!column.sortable || props.sort?.key !== column.key) return 'none'
   return props.sort.desc ? 'descending' : 'ascending'
 }
 
+/**
+ * 响应列头点击并触发排序状态切换。
+ * @param column 被点击的列定义
+ */
 function onSort(column: DtTableColumn): void {
   if (!column.sortable) return
   const active = props.sort?.key === column.key
   emit('update:sort', { key: column.key, desc: active && !props.sort?.desc })
 }
+
+/**
+ * 判断指定列是否隐藏表头可见文字。
+ * @param column 列定义
+ */
 function isHeaderHidden(column: DtTableColumn): boolean {
   return props.hiddenHeaderKeys.includes(column.key)
 }
 
 /**
- * 只在悬停时测量当前单元格，避免长表渲染时逐格读取布局。
- * @param event 表格内的鼠标事件
+ * 在鼠标悬停时为溢出截断的单元格同步完整文本提示。
+ * @param event 表格内的鼠标悬停事件
  */
 function handleOverflowTitle(event: MouseEvent): void {
   const target = event.target
@@ -81,7 +80,7 @@ function handleOverflowTitle(event: MouseEvent): void {
 }
 
 /**
- * 贴边列的类名：只认首列 start、末列 end，其余位置的声明不生效。
+ * 返回首列或末列固定定位时所需的样式类名。
  * @param column 列定义
  * @param index 列序号
  */
@@ -152,14 +151,12 @@ function stickyClass(column: DtTableColumn, index: number): string | null {
         </tr>
       </thead>
       <tbody>
-        <!-- ⚠ key 取 id 不取下标：下标做 key 会在删中间行时把状态串到相邻行 -->
         <tr v-for="(row, index) in rows" :key="row.id">
           <td
             v-for="(column, col) in columns"
             :key="column.key"
             :class="[`is-${column.align ?? 'left'}`, stickyClass(column, col)]"
           >
-            <!-- ⚠ 插槽名拼错不报错，只会渲染成这个占位符 -->
             <slot :name="`cell-${column.key}`" :row="row" :index="index">
               —
             </slot>
@@ -173,7 +170,6 @@ function stickyClass(column: DtTableColumn, index: number): string | null {
 <style scoped lang="scss">
 @use '../../styles/control' as ctl;
 
-// 贴边单元格的不透明底：面板色多半半透明，叠在页面底色上才盖得住滚过去的内容
 @mixin opaque-fill($tint: null) {
   @if $tint {
     background:
@@ -192,8 +188,6 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
 .dt-table__scroll {
   overflow-x: auto;
 
-  // 铺满态下横纵两个方向都在这里滚，sticky 表头贴的就是这个容器的顶。
-  // ⚠ 漏了 min-height: 0 就永远撑破外层而不是内部滚动：flex 子项默认 min-height:auto
   &.is-fill {
     flex: 1;
     min-height: 0;
@@ -211,7 +205,6 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
     table-layout: fixed;
   }
 
-  // 自动布局下限制长文本对列宽的影响，剩余空间仍由浏览器分配。
   &:not(.is-fixed) :is(th, td) {
     max-width: 20rem;
   }
@@ -234,8 +227,6 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
   }
 
   th {
-    // sticky 表头：长列表滚下去以后，没有表头的一屏数字是读不懂的。
-    // 必须给不透明底色，否则滚上来的行会从字缝里透出来。
     position: sticky;
     top: 0;
     z-index: 2;
@@ -246,7 +237,6 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
     font-weight: 600;
     color: var(--text-secondary);
     white-space: nowrap;
-    // 定宽列里列名长过列宽时截成省略号：表头不裁切会直接盖到相邻表头上
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -261,7 +251,6 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
     text-overflow: ellipsis;
   }
 
-  // 贴边列：横向滚动时操作列 / 首列不被挤出视口，分界线提示后面还有内容
   td.is-sticky-start,
   td.is-sticky-end {
     position: sticky;

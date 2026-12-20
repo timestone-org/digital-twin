@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 创建节点与编辑节点配置，保留既有节点的 NodeId。
- */
+/** @fileoverview 创建节点与编辑节点配置的弹窗表单。 */
 import { computed, ref, watch } from 'vue'
 import type {
   OpcuaCreatableNodeClass,
@@ -32,9 +30,9 @@ const emit = defineEmits<{
   update: [node: OpcuaNode, input: OpcuaNodeUpdateInput]
 }>()
 
-// 访问权限两档对应的 AccessLevel 掩码：只读 = CurrentRead，可写 = CurrentRead|CurrentWrite
-const ACCESS_LEVELS = { readonly: 1, writable: 3 } as const
-const CURRENT_WRITE = 2
+const ACCESS_LEVELS = { readonly: 1, writable: 3 } as const // 访问权限掩码映射
+const CURRENT_WRITE = 2 // 可写权限位掩码
+/** 节点访问权限选项标识。 */
 type AccessChoice = keyof typeof ACCESS_LEVELS
 
 const identifier = ref('')
@@ -47,7 +45,6 @@ const initialValue = ref('')
 const access = ref<AccessChoice>('readonly')
 const editing = computed(() => props.editNode ?? null)
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty(
   [
     identifier,
@@ -62,12 +59,18 @@ const { isDirty } = useFormDirty(
   () => props.modelValue,
 )
 
-/** 节点初值为空时由服务端采用类型默认值。@param node 当前节点 */
+/**
+ * 将节点初值转换为表单文本。
+ * @param node 当前编辑的节点，新建时为 null
+ */
 function initialText(node: OpcuaNode | null): string {
   return node?.initial_value == null ? '' : displayValue(node.initial_value)
 }
 
-/** 兼容数据类型为空的变量，其运行时类型默认是 string。@param node 当前节点 */
+/**
+ * 获取节点的数据类型，缺省按默认类型处理。
+ * @param node 当前编辑的节点，新建时为 null
+ */
 function configuredType(node: OpcuaNode | null): OpcuaDataType {
   return node === null ? 'double' : (node.data_type ?? 'string')
 }
@@ -151,7 +154,10 @@ const canSubmit = computed(
     parsedInitial.value.error === null,
 )
 
-/** 只提交实际修改的配置。@param node 编辑时打开的节点 */
+/**
+ * 构造仅包含变更项的节点更新参数。
+ * @param node 编辑打开时的原节点
+ */
 function updateInput(node: OpcuaNode): OpcuaNodeUpdateInput {
   const input: OpcuaNodeUpdateInput = {}
   const name = browseName.value.trim()
@@ -172,10 +178,12 @@ function updateInput(node: OpcuaNode): OpcuaNodeUpdateInput {
   return input
 }
 
+/** 关闭节点表单弹窗。 */
 function close(): void {
   if (!props.busy) emit('update:modelValue', false)
 }
 
+/** 校验并提交新建或编辑节点表单。 */
 function submit(): void {
   if (!canSubmit.value) return
   const node = editing.value
@@ -191,7 +199,6 @@ function submit(): void {
   }
   if (isVariable.value) {
     input.data_type = dataType.value
-    // 总是显式带上：省略时后端缺省为只读，节点会静默建成不可写
     input.access_level = ACCESS_LEVELS[access.value]
     if (parsedInitial.value.value !== undefined)
       input.initial_value = parsedInitial.value.value

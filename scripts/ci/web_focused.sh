@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# 页面及跨端契约选测。仅对本轮涉及的页面统计增量覆盖率。
+# 按选测范围执行前端页面及跨端契约测试，并在 CI 模式下校验增量覆盖率。
 set -euo pipefail
 cd "$(dirname "$0")/../../web"
-filters=()
-coverage=()
+filters=() # 待执行的测试路径与匹配模式。
+coverage=() # 增量覆盖率统计的源码范围。
 if [[ -n ${CI_PAGES:-} ]]; then
   read -r -a pages <<< "$CI_PAGES"
   for page in "${pages[@]}"; do
@@ -12,7 +12,6 @@ if [[ -n ${CI_PAGES:-} ]]; then
     coverage+=("--coverage.include=app/src/pages/$page/**/*.{ts,vue}")
   done
   filters+=(app/tests/router/)
-  # 页面目录外的挂载、按源文件读取的契约和跨页引用。
   pattern="pages/(${CI_PAGES// /|})/"
   references=$(git grep -l -E "$pattern" -- app/tests ':!app/tests/pages/*/*' || test "$?" = 1)
   while IFS= read -r file; do
@@ -32,7 +31,8 @@ if [[ ${1:-} != --ci ]]; then
   exec pnpm exec vitest run "${filters[@]}"
 fi
 
-report_dir=$(mktemp -d)
+report_dir=$(mktemp -d) # 测试报告临时目录。
+# 清理测试报告临时目录。
 cleanup() {
   rm -rf "$report_dir"
 }

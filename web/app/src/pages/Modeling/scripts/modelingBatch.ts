@@ -5,17 +5,21 @@ import type { DtConfirmRequest } from '@dt/ui'
 import { BizError } from '@/api/client'
 import { describeError } from '@/composables/useAsyncList'
 
+/** 可参与建模批量操作的记录标识契约。 */
 export interface ModelingBatchRow {
   id: string
 }
+/** 单条批量操作项的执行结果状态。 */
 export type ModelingBatchOutcomeStatus =
   'succeeded' | 'failed' | 'unknown' | 'skipped'
+/** 单条批量操作项的执行结果。 */
 export interface ModelingBatchOutcome {
   id: string
   label: string
   status: ModelingBatchOutcomeStatus
   message: string
 }
+/** 批量操作的当前进度与结果状态。 */
 export interface ModelingBatchState {
   label: string
   isBusy: boolean
@@ -23,6 +27,7 @@ export interface ModelingBatchState {
   total: number
   outcomes: readonly ModelingBatchOutcome[]
 }
+/** 批量操作完成后的汇总报告。 */
 export interface ModelingBatchReport {
   outcomes: readonly ModelingBatchOutcome[]
   succeeded: number
@@ -30,6 +35,7 @@ export interface ModelingBatchReport {
   unknown: number
   skipped: number
 }
+/** 传递给批量操作回调的交互与中止上下文。 */
 export interface ModelingBatchContext {
   confirm: (request: DtConfirmRequest) => Promise<boolean>
   read: <TResult>(
@@ -38,6 +44,7 @@ export interface ModelingBatchContext {
   isActive: () => boolean
   ensureActive: () => void
 }
+/** 建模批量操作的定义与确认配置。 */
 export interface ModelingBatchAction<TRow> {
   label: string
   message: string
@@ -50,6 +57,7 @@ export interface ModelingBatchAction<TRow> {
     context: ModelingBatchContext,
   ) => Promise<{ message: string; needsConfirmation: boolean }>
 }
+/** 批次串行执行器的内部输入参数。 */
 interface Execution<TRow> {
   rows: readonly TRow[]
   operation: ModelingBatchAction<TRow>
@@ -57,10 +65,17 @@ interface Execution<TRow> {
   context: ModelingBatchContext
   onOutcome: (outcome: ModelingBatchOutcome) => void
 }
+/** 批次被停止且当前项尚未提交时抛出的错误。 */
 export class ModelingBatchStopped extends Error {}
+/** 单项操作被明确拒绝或准备读取失败时抛出的错误。 */
 export class ModelingBatchRejected extends Error {}
+/** 单项操作因条件不满足被跳过时抛出的错误。 */
 export class ModelingBatchSkipped extends Error {}
 
+/**
+ * 将单项执行异常归类为失败、待核查或已跳过状态。
+ * @param caught 捕获的异常对象
+ */
 function failureStatus(caught: unknown): 'failed' | 'unknown' | 'skipped' {
   if (
     caught instanceof ModelingBatchStopped ||
@@ -79,6 +94,10 @@ function failureStatus(caught: unknown): 'failed' | 'unknown' | 'skipped' {
   return 'failed'
 }
 
+/**
+ * 生成单项批量操作异常对应的提示文本。
+ * @param caught 捕获的异常对象
+ */
 function failureMessage(caught: unknown): string {
   if (
     caught instanceof ModelingBatchRejected ||
@@ -90,6 +109,11 @@ function failureMessage(caught: unknown): string {
   return describeError(caught)
 }
 
+/**
+ * 执行单条记录的批量操作并返回结果记录。
+ * @param row 目标记录
+ * @param input 批次执行参数
+ */
 async function executeItem<TRow extends ModelingBatchRow>(
   row: TRow,
   input: Execution<TRow>,
@@ -111,6 +135,10 @@ async function executeItem<TRow extends ModelingBatchRow>(
   }
 }
 
+/**
+ * 串行执行建模批量操作并返回结果汇总报告。
+ * @param input 批次执行参数
+ */
 export async function executeModelingBatch<TRow extends ModelingBatchRow>(
   input: Execution<TRow>,
 ): Promise<ModelingBatchReport> {

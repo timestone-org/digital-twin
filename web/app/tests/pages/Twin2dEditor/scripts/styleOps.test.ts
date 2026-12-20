@@ -1,11 +1,5 @@
 /**
- * @fileoverview 契约：样式的增删改与复制、样式内部三张小表的增删改，全是纯函数，
- * 改完再归一化不变形。
- *
- * ⚠ 改一个**还没被覆盖过的内置样式**必须在文档里落一份同 id 的覆盖，
- * 而「恢复内置」必须是把那条覆盖**删掉**——写死预置数据的话，预置库将来升级就再也
- * 修不到这张图，而用户以为自己已经恢复了。
- * ⚠ 什么都没改时必须原样返回入参那个引用：文档态按引用判要不要压一帧撤销。
+ * @fileoverview 验证节点/连线样式及端口、槽位、变体子表的纯函数增删改与引用判定契约。
  */
 import {
   TWIN_2D_BUILTIN_NODE_STYLES,
@@ -48,12 +42,10 @@ import {
   writeNodeStyle,
 } from '@/pages/Twin2dEditor/scripts/styleOps'
 
-/** 一个真存在的预置节点样式 id；改名了这条断言会先红。 */
-const BUILTIN_NODE = 'circuit-resistor'
-/** 一个真存在的预置连线样式 id。 */
-const BUILTIN_EDGE = 'steam'
+const BUILTIN_NODE = 'circuit-resistor' // 测试用预置节点样式 ID
+const BUILTIN_EDGE = 'steam' // 测试用预置连线样式 ID
 
-/** 造 id 的桩：按调用次序发号且带上真实前缀，用例才断言得出具体的 id。 */
+/** 创建按调用顺序递增并保留前缀的 ID 工厂。 */
 function idSeq(): Twin2dIdFactory {
   let seq = 0
   return (prefix) => {
@@ -62,6 +54,7 @@ function idSeq(): Twin2dIdFactory {
   }
 }
 
+/** 构造包含自建样式、节点与连线的测试配置。 */
 function configOf(): Twin2dConfig {
   return normalizeTwin2dConfig({
     styles: [{ id: 'custom', name: '自建', size: { w: 40, h: 20 } }],
@@ -88,23 +81,34 @@ function configOf(): Twin2dConfig {
   })
 }
 
-/** 当下生效的那一份节点样式；取不到就让用例当场红。 */
+/**
+ * 获取配置中生效的指定节点样式，缺失时抛出错误。
+ * @param config 画布配置
+ * @param id 节点样式 ID
+ */
 function styleOf(config: Twin2dConfig, id: string): Twin2dNodeStyle {
   const style = twin2dNodeStyleOf(config, id)
   if (style === null) throw new Error(`样式 ${id} 不在`)
   return style
 }
 
+/**
+ * 提取配置中所有文档节点样式的 ID 列表。
+ * @param config 画布配置
+ */
 function styleIds(config: Twin2dConfig): string[] {
   return config.styles.map((style) => style.id)
 }
 
+/** 验证节点与连线样式来源分类。 */
 describe('样式来路', () => {
+  /** 验证仅存在于预置库的样式判定为 builtin。 */
   it('预置库里有而文档里没有的是内置', () => {
     expect(twin2dNodeStyleOrigin(configOf(), BUILTIN_NODE)).toBe('builtin')
     expect(twin2dEdgeStyleOrigin(configOf(), BUILTIN_EDGE)).toBe('builtin')
   })
 
+  /** 验证同时存在于预置库与文档的样式判定为 override。 */
   it('两边都有的是覆盖', () => {
     const base = styleOf(configOf(), BUILTIN_NODE)
     const next = writeNodeStyle(configOf(), { ...base, name: '改过的' })
@@ -112,18 +116,22 @@ describe('样式来路', () => {
     expect(twin2dNodeStyleOrigin(next, BUILTIN_NODE)).toBe('override')
   })
 
+  /** 验证仅存在于文档的样式判定为 custom。 */
   it('只有文档里有的是自建', () => {
     expect(twin2dNodeStyleOrigin(configOf(), 'custom')).toBe('custom')
     expect(twin2dEdgeStyleOrigin(configOf(), 'my-wire')).toBe('custom')
   })
 
+  /** 验证预置库与文档均不存在的样式判定为 missing。 */
   it('哪儿都没有的是缺席', () => {
     expect(twin2dNodeStyleOrigin(configOf(), '没有这个')).toBe('missing')
     expect(twin2dEdgeStyleOrigin(configOf(), '没有这个')).toBe('missing')
   })
 })
 
+/** 验证生效样式解析优先级。 */
 describe('取当下生效的那一份', () => {
+  /** 验证节点样式查询与 twin2dStyleResolver 结果一致。 */
   it('节点样式与包里的解析器同一条口径', () => {
     const config = writeNodeStyle(configOf(), {
       ...styleOf(configOf(), BUILTIN_NODE),
@@ -136,6 +144,7 @@ describe('取当下生效的那一份', () => {
     expect(twin2dNodeStyleOf(config, '没有这个')).toBeNull()
   })
 
+  /** 验证连线样式优先取文档定义并回退到预置库。 */
   it('连线样式也是文档优先、落不到才回预置库', () => {
     const config = configOf()
 
@@ -145,7 +154,9 @@ describe('取当下生效的那一份', () => {
   })
 })
 
+/** 验证新建与复制节点和连线样式。 */
 describe('新建与复制', () => {
+  /** 验证新建节点样式追加至末尾并返回新 ID。 */
   it('新建的节点样式追加在末尾并交出新 id', () => {
     const added = addNodeStyle(configOf(), { name: '新的' }, idSeq())
 
@@ -153,6 +164,7 @@ describe('新建与复制', () => {
     expect(styleIds(added.config)).toEqual(['custom', 'style-1'])
   })
 
+  /** 验证缺失字段由归一化补全默认属性。 */
   it('缺省交给归一化补，不在这里抄一份', () => {
     const added = addNodeStyle(configOf(), { name: '新的' }, idSeq())
     const style = added.config.styles.at(-1)
@@ -162,6 +174,7 @@ describe('新建与复制', () => {
     expect(style?.prims).toEqual([])
   })
 
+  /** 验证复制内置节点样式生成新 ID 且其余字段一致。 */
   it('复制内置样式 = 另存为自定义：换个 id，其余逐字相同', () => {
     const source = styleOf(configOf(), BUILTIN_NODE)
     const added = duplicateNodeStyle(configOf(), source, idSeq())
@@ -171,6 +184,7 @@ describe('新建与复制', () => {
     expect(copy).toEqual({ ...source, id: `${BUILTIN_NODE}-1` })
   })
 
+  /** 验证复制操作不修改预置库中的原样式。 */
   it('复制不动预置库里的那一份', () => {
     const source = styleOf(configOf(), BUILTIN_NODE)
     duplicateNodeStyle(configOf(), source, idSeq())
@@ -178,6 +192,7 @@ describe('新建与复制', () => {
     expect(TWIN_2D_BUILTIN_NODE_STYLE_MAP.get(BUILTIN_NODE)).toEqual(source)
   })
 
+  /** 验证复制内置连线样式生成新 ID 且其余字段一致。 */
   it('复制内置连线样式也是换个 id、其余逐字相同', () => {
     const source = twin2dEdgeStyleOf(configOf(), BUILTIN_EDGE)
     const copied =
@@ -190,6 +205,7 @@ describe('新建与复制', () => {
     })
   })
 
+  /** 验证新建与复制结果再次归一化保持幂等。 */
   it('新建与复制之后再归一化不变形', () => {
     const added = addNodeStyle(configOf(), { name: '新的' }, idSeq())
     const source = styleOf(added.config, BUILTIN_NODE)
@@ -199,6 +215,7 @@ describe('新建与复制', () => {
     expect(normalizeTwin2dConfig(copied.config)).toEqual(copied.config)
   })
 
+  /** 验证新建连线样式追加至末尾。 */
   it('新建的连线样式追加在末尾', () => {
     const added = addEdgeStyle(configOf(), { name: '新线' }, idSeq())
 
@@ -210,7 +227,9 @@ describe('新建与复制', () => {
   })
 })
 
+/** 验证样式字段更新与覆盖写入行为。 */
 describe('改字段', () => {
+  /** 验证更新文档已有样式时就地替换而不新增。 */
   it('文档里已有的就地换掉，不新增条目', () => {
     const config = configOf()
     const next = updateNodeStyle(config, styleOf(config, 'custom'), {
@@ -221,6 +240,7 @@ describe('改字段', () => {
     expect(next.styles.at(0)?.name).toBe('改过的')
   })
 
+  /** 验证更新内置样式时在文档中写入同 ID 覆盖条目。 */
   it('改内置样式 = 在文档里落一份同 id 的覆盖', () => {
     const config = configOf()
     const next = updateNodeStyle(config, styleOf(config, BUILTIN_NODE), {
@@ -234,6 +254,7 @@ describe('改字段', () => {
     )
   })
 
+  /** 验证字段更新保留用户输入的尾随空格。 */
   it('改值不过归一化，用户敲的空格留得住', () => {
     const config = configOf()
     const next = updateNodeStyle(config, styleOf(config, 'custom'), {
@@ -243,6 +264,7 @@ describe('改字段', () => {
     expect(next.styles.at(0)?.name).toBe('一号 ')
   })
 
+  /** 验证更新内置连线样式时写入同 ID 覆盖条目。 */
   it('连线样式改字段也落同 id 的覆盖', () => {
     const config = configOf()
     const base = twin2dEdgeStyleOf(config, BUILTIN_EDGE)
@@ -256,6 +278,7 @@ describe('改字段', () => {
     expect(twin2dEdgeStyleOf(next, BUILTIN_EDGE)?.name).toBe('改过的')
   })
 
+  /** 验证整份写入按 ID 决定替换或追加。 */
   it('整份写回认同 id：有就换掉，没有才追加', () => {
     const config = configOf()
     const mine = twin2dEdgeStyleOf(config, 'my-wire')
@@ -275,7 +298,9 @@ describe('改字段', () => {
   })
 })
 
+/** 验证删除样式与恢复内置样式行为。 */
 describe('删样式与恢复内置', () => {
+  /** 验证恢复内置会移除文档中的对应覆盖项。 */
   it('恢复内置就是把那条覆盖删掉，样式表里不再有那个 id', () => {
     const config = configOf()
     const covered = updateNodeStyle(config, styleOf(config, BUILTIN_NODE), {
@@ -288,6 +313,7 @@ describe('删样式与恢复内置', () => {
     expect(styleIds(restored)).toEqual(['custom'])
   })
 
+  /** 验证恢复内置后仍可解析到预置库中的样式。 */
   it('恢复内置不把预置数据写进文档，节点仍解析得到样式', () => {
     const config = configOf()
     const covered = updateNodeStyle(config, styleOf(config, BUILTIN_NODE), {
@@ -300,6 +326,7 @@ describe('删样式与恢复内置', () => {
     )
   })
 
+  /** 验证对自建样式恢复内置返回原配置引用。 */
   it('对自建样式点恢复内置一步都不动', () => {
     const config = configOf()
 
@@ -307,6 +334,7 @@ describe('删样式与恢复内置', () => {
     expect(restoreBuiltinEdgeStyle(config, 'my-wire')).toBe(config)
   })
 
+  /** 验证无覆盖项时恢复内置返回原配置引用。 */
   it('没有覆盖时恢复内置也原样返回入参那个引用', () => {
     const config = configOf()
 
@@ -314,6 +342,7 @@ describe('删样式与恢复内置', () => {
     expect(restoreBuiltinEdgeStyle(config, BUILTIN_EDGE)).toBe(config)
   })
 
+  /** 验证连线样式恢复内置会删除对应覆盖项。 */
   it('连线样式的恢复内置同样是删覆盖', () => {
     const config = configOf()
     const base = twin2dEdgeStyleOf(config, BUILTIN_EDGE)
@@ -324,6 +353,7 @@ describe('删样式与恢复内置', () => {
     expect(restored.edgeStyles.map((style) => style.id)).toEqual(['my-wire'])
   })
 
+  /** 验证删除自建节点样式时报告悬空节点 ID。 */
   it('删自建样式要报出会因此悬空的那些节点', () => {
     const removal = removeNodeStyle(configOf(), 'custom')
 
@@ -331,6 +361,7 @@ describe('删样式与恢复内置', () => {
     expect(removal.dangling).toEqual(['n1', 'n3'])
   })
 
+  /** 验证删除节点样式覆盖项时不产生悬空节点。 */
   it('删的是内置覆盖时一个实体都不悬空', () => {
     const config = configOf()
     const covered = updateNodeStyle(config, styleOf(config, BUILTIN_NODE), {
@@ -342,6 +373,7 @@ describe('删样式与恢复内置', () => {
     expect(twin2dNodeStyleOf(removal.config, BUILTIN_NODE)).not.toBeNull()
   })
 
+  /** 验证删除不存在的样式时返回原配置引用。 */
   it('删不存在的样式原样返回入参那个引用', () => {
     const config = configOf()
 
@@ -349,12 +381,14 @@ describe('删样式与恢复内置', () => {
     expect(removeEdgeStyle(config, '没有这个').config).toBe(config)
   })
 
+  /** 验证删除自建连线样式时报告悬空连线 ID。 */
   it('删连线样式报出会悬空的那些连线', () => {
     const removal = removeEdgeStyle(configOf(), 'my-wire')
 
     expect(removal.dangling).toEqual(['e1'])
   })
 
+  /** 验证删除连线样式覆盖项时不产生悬空连线。 */
   it('删的是连线样式的内置覆盖时一条线都不悬空', () => {
     const config = configOf()
     const base = twin2dEdgeStyleOf(config, BUILTIN_EDGE)
@@ -367,7 +401,9 @@ describe('删样式与恢复内置', () => {
   })
 })
 
+/** 验证样式引用关系查询。 */
 describe('谁在引用', () => {
+  /** 验证按样式 ID 准确返回引用的节点和连线 ID 列表。 */
   it('按样式 id 数出节点与连线', () => {
     const config = configOf()
 
@@ -378,7 +414,9 @@ describe('谁在引用', () => {
   })
 })
 
+/** 验证样式端口子表的新增与删除。 */
 describe('端口', () => {
+  /** 验证未指定端口 ID 时由工厂生成新 ID。 */
   it('不点名 id 就现造一个', () => {
     const config = configOf()
     const added = addPort(config, styleOf(config, 'custom'), {}, idSeq())
@@ -389,6 +427,7 @@ describe('端口', () => {
     ])
   })
 
+  /** 验证指定端口 ID 时原样采用。 */
   it('点名的 id 就用点名的那个', () => {
     const config = configOf()
     const added = addPort(
@@ -401,6 +440,7 @@ describe('端口', () => {
     expect(added.id).toBe('GND')
   })
 
+  /** 验证指定重复端口 ID 时拒绝新增并返回原配置引用。 */
   it('点名的 id 撞了就加不进去，配置原样返回', () => {
     const config = configOf()
     const once = addPort(
@@ -420,6 +460,7 @@ describe('端口', () => {
     expect(twice.config).toBe(once.config)
   })
 
+  /** 验证给内置样式新增端口会在文档中写入覆盖项。 */
   it('给内置样式加端口会落一份覆盖', () => {
     const config = configOf()
     const added = addPort(
@@ -435,6 +476,7 @@ describe('端口', () => {
     ).toBe('extra')
   })
 
+  /** 验证删除端口有效且缺失端口时返回原配置引用。 */
   it('删端口；删不存在的原样返回入参那份配置', () => {
     const config = configOf()
     const added = addPort(
@@ -449,6 +491,7 @@ describe('端口', () => {
     expect(removePort(added.config, style, '没有这个')).toBe(added.config)
   })
 
+  /** 验证新增端口结果再次归一化保持幂等。 */
   it('加端口之后再归一化不变形', () => {
     const config = configOf()
     const added = addPort(
@@ -462,7 +505,9 @@ describe('端口', () => {
   })
 })
 
+/** 验证样式槽位子表的新增与删除。 */
 describe('槽位', () => {
+  /** 验证新增槽位按顺序追加至末尾。 */
   it('新槽追加在末尾：文档序就是绑定行的行序', () => {
     const config = configOf()
     const first = addSlot(
@@ -484,6 +529,7 @@ describe('槽位', () => {
     ])
   })
 
+  /** 验证未指定槽键时自动生成新键。 */
   it('不点名槽键就现造一个', () => {
     const config = configOf()
     const added = addSlot(config, styleOf(config, 'custom'), {}, idSeq())
@@ -491,6 +537,7 @@ describe('槽位', () => {
     expect(added.id).toBe('slot-1')
   })
 
+  /** 验证槽键重复时拒绝新增并返回原配置引用。 */
   it('槽键撞了就加不进去，配置原样返回', () => {
     const config = configOf()
     const once = addSlot(
@@ -510,6 +557,7 @@ describe('槽位', () => {
     expect(twice.config).toBe(once.config)
   })
 
+  /** 验证删除槽位有效且缺失槽键时返回原配置引用。 */
   it('删槽位；删不存在的原样返回入参那份配置', () => {
     const config = configOf()
     const added = addSlot(
@@ -527,10 +575,11 @@ describe('槽位', () => {
   })
 })
 
+/** 验证样式变体子表的增删改与排序。 */
 describe('变体', () => {
-  /** 一条认得出的条件。 */
   const WHEN = { kind: 'state', state: 'hover' } as const
 
+  /** 验证缺少合法触发条件时拒绝新增并返回原配置引用。 */
   it('条件认不出就加不进去，配置原样返回', () => {
     const config = configOf()
     const added = addVariant(config, styleOf(config, 'custom'), {}, idSeq())
@@ -539,6 +588,7 @@ describe('变体', () => {
     expect(added.config).toBe(config)
   })
 
+  /** 验证新变体按文档顺序追加至末尾。 */
   it('新变体追加在末尾：文档序就是覆盖序', () => {
     const config = configOf()
     const first = addVariant(
@@ -559,6 +609,7 @@ describe('变体', () => {
     ).toEqual(['variant-1', 'variant-2'])
   })
 
+  /** 验证按 ID 更新变体且缺失时返回原配置引用。 */
   it('改变体按 id 寻址，不在就原样返回入参那份配置', () => {
     const config = configOf()
     const added = addVariant(
@@ -585,6 +636,7 @@ describe('变体', () => {
     expect(missing).toBe(added.config)
   })
 
+  /** 验证删除变体有效且缺失时返回原配置引用。 */
   it('删变体；删不存在的原样返回入参那份配置', () => {
     const config = configOf()
     const added = addVariant(
@@ -601,6 +653,7 @@ describe('变体', () => {
     expect(removeVariant(added.config, style, '没有这个')).toBe(added.config)
   })
 
+  /** 验证变体排序可调整顺序且在边界时返回原配置引用。 */
   it('调次序就是调覆盖序；已经到顶再上移原样返回入参那份配置', () => {
     const config = configOf()
     const first = addVariant(
@@ -628,8 +681,9 @@ describe('变体', () => {
   })
 })
 
+/** 验证样式与变体更新的结构共享语义。 */
 describe('只动点名的那一条', () => {
-  /** 两条样式、两条连线样式、样式里三张小表各两条。 */
+  /** 构造包含成对样式及子表项的测试配置。 */
   function pairsConfig(): Twin2dConfig {
     return normalizeTwin2dConfig({
       styles: [
@@ -652,6 +706,7 @@ describe('只动点名的那一条', () => {
     })
   }
 
+  /** 验证更新单个样式时保留同表其余条目引用。 */
   it('样式表里别的条目连引用都不换', () => {
     const config = pairsConfig()
     const style = styleOf(config, 's2')
@@ -666,6 +721,7 @@ describe('只动点名的那一条', () => {
     expect(nextEdge.edgeStyles.at(1)?.name).toBe('换过')
   })
 
+  /** 验证更新单个变体时保留同表其余条目引用。 */
   it('变体表里别的条目也连引用都不换', () => {
     const config = pairsConfig()
     const style = styleOf(config, 's2')
@@ -682,7 +738,9 @@ describe('只动点名的那一条', () => {
   })
 })
 
+/** 验证实体存在性判定规则。 */
 describe('悬空判定', () => {
+  /** 验证节点与连线样式存在性同时检索文档与预置库。 */
   it('两条样式轴连预置库一起认，文档里没有也算在', () => {
     const config = normalizeTwin2dConfig({})
     const builtin = TWIN_2D_BUILTIN_NODE_STYLES[0]?.id ?? ''
@@ -696,6 +754,7 @@ describe('悬空判定', () => {
     )
   })
 
+  /** 验证画布实体存在性仅检索当前文档集合。 */
   it('画布三类只认文档里那些', () => {
     const config = normalizeTwin2dConfig({
       nodes: [{ id: 'n1', styleId: 'x' }],

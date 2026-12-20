@@ -1,4 +1,4 @@
-"""空调工作流的可复现训练数据、模型工件和运行夹具。"""
+"""提供空调工作流测试所需的训练样本、模型工件与运行辅助函数。"""
 
 import uuid
 from collections.abc import Sequence
@@ -52,16 +52,17 @@ from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 from platform_server.apps.hvac.startups import OUTCOME_USABLE
 
-NATIVE_P50 = 30.0
-SINGLE_P50 = 37.0
-ROOM_P50 = 46.0
-COMBINATION_P50 = 55.0
+NATIVE_P50 = 30.0  # 原生模型中位时长
+SINGLE_P50 = 37.0  # 单机工况中位时长
+ROOM_P50 = 46.0  # 房间通用中位时长
+COMBINATION_P50 = 55.0  # 组合工况中位时长
 
 
 class FixedDuration(DurationForest):
-    """为既有预测工件提供可核对的置信区间。"""
+    """返回固定分位时长的测试用回归器。"""
 
     def __init__(self, upper_minutes: float) -> None:
+        """初始化固定上限时长。Args: upper_minutes。"""
         super().__init__()
         self._upper_minutes = upper_minutes
 
@@ -70,14 +71,14 @@ class FixedDuration(DurationForest):
         rows: Sequence[Sequence[float]],
         levels: Sequence[Sequence[float]],
     ) -> list[list[float]]:
-        """返回设定的分位。Args: rows, levels。"""
+        """按预设值返回各行分位时长。Args: rows, levels。"""
         del rows
         known = {0.1: 1.0, 0.5: NATIVE_P50, 0.9: self._upper_minutes}
         return [[known[level] for level in group] for group in levels]
 
 
 def startup_training_reader() -> AcSourceReader:
-    """提供训练事件前一分钟的 EMS 原始读数。"""
+    """构造提供训练前置原始读数的测试读取器。"""
     local = BASE.astimezone(ZoneInfo(TZ)).replace(tzinfo=None)
     samples: list[dict[str, object]] = [
         {
@@ -91,7 +92,10 @@ def startup_training_reader() -> AcSourceReader:
 
 
 async def seed_training_episodes(session: AsyncSession, seeded: Seeded) -> None:
-    """单双机工况等量交错，单机 37 分钟、双机 55 分钟。"""
+    """写入测试用开机训练事件批次。
+
+    Args: session, seeded。
+    """
     batch = await ac_startup_batch_crud.find_current(session, seeded.room_id)
     assert batch is not None
     batch.episode_count = 80
@@ -127,7 +131,10 @@ async def seed_native_artifact(
     *,
     upper_minutes: float = 59.0,
 ) -> None:
-    """固化已有空调模型的 P10/P50/P90。"""
+    """写入测试用原生空调模型工件与指标。
+
+    Args: session, model_id, seeded, upper_minutes。
+    """
     config = await load_configuration(
         session, seeded.room_id, timezone=TZ, rules=ExtractionRules()
     )
@@ -179,7 +186,10 @@ def workflow_graph(
     *,
     precomputed_batch: uuid.UUID | None = None,
 ) -> dict[str, object]:
-    """构造按时间切分的空调回归工作流。"""
+    """构造空调回归训练工作流图定义。
+
+    Args: room_id, scope, kind, precomputed_batch。
+    """
     target = "hold_minutes" if kind == "hvac_shutdown" else "duration_minutes"
     return {
         "format_version": "1.0",
@@ -222,6 +232,7 @@ def workflow_graph(
 def _source_scope(
     scope: str | Sequence[str] | None,
 ) -> dict[str, str | list[str]]:
+    """生成数据源节点的作用域过滤配置。Args: scope。"""
     if scope is None:
         return {}
     if isinstance(scope, str):
@@ -237,7 +248,10 @@ async def train_version(
     kind: str = "hvac_startup",
     hvac_reader: AcSourceReader | None = None,
 ) -> str:
-    """通过 HTTP 排队，在 worker 取数后读取固化模型版本。"""
+    """触发空调工作流训练并返回产出的模型版本标识。
+
+    Args: context, seeded, scope, kind, hvac_reader。
+    """
     return await train_graph(
         context, workflow_graph(seeded.room_id, scope, kind), hvac_reader
     )
@@ -248,6 +262,10 @@ async def train_graph(
     graph: dict[str, object],
     hvac_reader: AcSourceReader | None = None,
 ) -> str:
+    """提交并执行指定工作流图并返回模型版本标识。
+
+    Args: context, graph, hvac_reader。
+    """
     client = context.client
     pipeline = await create_pipeline(
         client, f"hvac-{uuid.uuid4().hex[:8]}", graph
@@ -273,6 +291,7 @@ async def train_graph(
 def binding(
     serial: str | None, version: str, *, kind: str = "hvac_startup"
 ) -> dict[str, str | None]:
+    """构造模型版本绑定请求体。Args: serial, version, kind。"""
     return {
         "kind": kind,
         "serial": serial,
@@ -283,7 +302,10 @@ def binding(
 async def calibrated_room(
     context: AppContext, author: dict[str, str]
 ) -> tuple[Seeded, str, str, str]:
-    """同一房间启动专用与房间通用版本。"""
+    """准备包含原生模型与工作流版本的已校准测试房间。
+
+    Args: context, author。
+    """
     client, session = context.client, context.session
     seeded = await seed_room(session)
     await seed_training_episodes(session, seeded)

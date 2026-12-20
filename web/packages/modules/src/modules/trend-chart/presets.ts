@@ -1,21 +1,7 @@
-/**
- * @fileoverview trend-chart 的三套外观预设：素净的工艺曲线、带渐变的面积，
- * 以及带缩放条的长窗回放。
- *
- * ⚠ 每套都把观感键写全，且顺序与 `configSchema` 的书写序一致。应用预设是**浅合并**：
- * 少写一个键，上一套留在 configJson 里的那个值就原样残留，而点亮判定做的是子集
- * 比较、照样把按钮点亮——既错了又没有任何提示。
- * ⚠ `unit` / `precision` / `xAxisName` / `yAxisName` / `refLines` 五个键刻意一套都不写：
- * 前两个是这块屏的数值口径（℃ 就是 ℃），中间两个轴名多半也带着单位，最后一个是
- * 数据判据（超过 80 报警）。一套观感把它们抹成空串或空表，等于让用户配好的口径与
- * 阈值线在换个样子时消失。
- * ⚠ `title` / `series` / `emptyText` / `rightAxisName` 四个内容键同理一个都不写：
- * 预设换的是观感，写了它们就会把用户配好的系列整片抹掉。
- * ⚠ 关掉图例的那一套要在 `hint` 里说清代价：图例是逐条四档唯一的承载面，
- * 关掉之后「取不到」的那几条在屏上一个字都没有。
- */
+/** @fileoverview 趋势图模块的外观预设定义，涵盖工艺曲线、渐变面积与长窗回放。 */
 import type { ConfigPreset } from '@dt/contracts'
 
+// 各预设共用的默认字号与刻度分段数
 const FONT_SIZES = {
   timeSplits: 6,
   axisLabelFontSize: 11,
@@ -25,6 +11,7 @@ const FONT_SIZES = {
   labelFontSize: 11,
 }
 
+// 趋势图内置外观预设列表
 export const TREND_CHART_PRESETS: ConfigPreset[] = [
   {
     id: 'process-line',
@@ -38,7 +25,6 @@ export const TREND_CHART_PRESETS: ConfigPreset[] = [
       areaGradientTo: '',
       areaTopAlpha: 0.3,
       areaOpacity: 0.18,
-      // 几百个点逐点画圈会连成一条粗带，远看反而不如纯线清楚
       showSymbol: false,
       symbolSize: 6,
       showDataZoom: false,
@@ -63,7 +49,6 @@ export const TREND_CHART_PRESETS: ConfigPreset[] = [
       palette: [],
       areaSmooth: true,
       areaGradient: true,
-      // 留空由主色自动派生同色渐隐，换肤时跟着走
       areaGradientTo: '',
       areaTopAlpha: 0.35,
       areaOpacity: 0.9,
@@ -100,7 +85,6 @@ export const TREND_CHART_PRESETS: ConfigPreset[] = [
       showTimeGrid: false,
       yScale: true,
       boundaryGap: false,
-      // 缩放条自己要占掉底部一条，再摆图例就只剩一条缝画曲线
       showLegend: false,
       legendPosition: 'bottom',
       showTooltip: true,

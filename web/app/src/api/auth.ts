@@ -1,6 +1,4 @@
-/**
- * @fileoverview auth-server 的接口封装。组件不直接发请求，一律经这里与 store。
- */
+/** @fileoverview 认证服务接口封装，覆盖会话生命周期、当前用户资料与权限目录。 */
 
 import type {
   AuthUser,
@@ -12,7 +10,11 @@ import type {
 
 import { request, requestData } from './client'
 
-/** 登录并创建会话。匿名请求：此时还没有令牌。 */
+/**
+ * 使用账号密码登录并创建会话。
+ * @param username 登录用户名
+ * @param password 登录密码
+ */
 export async function createSession(
   username: string,
   password: string,
@@ -24,7 +26,10 @@ export async function createSession(
   })
 }
 
-/** 用刷新令牌换一对新令牌。⚠ 必须匿名发，否则 401 会递归触发刷新。 */
+/**
+ * 使用刷新令牌换取新的会话令牌对。
+ * @param refreshToken 刷新令牌
+ */
 export async function refreshSession(
   refreshToken: string,
 ): Promise<SessionResult> {
@@ -36,8 +41,8 @@ export async function refreshSession(
 }
 
 /**
- * 用长期 API Key 换一枚短期嵌入令牌。
- * ⚠ API Key 只经本次 Authorization 头发送，不进请求体与会话持久化。
+ * 使用 API 密钥换取短期嵌入会话令牌。
+ * @param apiKey 长期 API 密钥
  */
 export async function createSessionFromApiKey(
   apiKey: string,
@@ -48,7 +53,10 @@ export async function createSessionFromApiKey(
   })
 }
 
-/** 登出：吊销刷新令牌。重复调用无副作用。 */
+/**
+ * 登出并吊销指定刷新令牌。
+ * @param refreshToken 待吊销的刷新令牌
+ */
 export async function revokeSession(refreshToken: string): Promise<void> {
   await request<null>('/sessions:revoke', {
     method: 'POST',
@@ -57,12 +65,15 @@ export async function revokeSession(refreshToken: string): Promise<void> {
   })
 }
 
-/** 当前用户（含权限码）。 */
+/** 获取当前登录用户详情及权限码。 */
 export async function fetchMe(): Promise<AuthUser> {
   return await requestData<AuthUser>('/users/me')
 }
 
-/** 改自己的资料。 */
+/**
+ * 更新当前登录用户的个人资料。
+ * @param changes 待修改的邮箱、姓名或电话字段
+ */
 export async function updateMe(
   changes: Partial<Pick<AuthUser, 'email' | 'full_name' | 'phone'>>,
 ): Promise<AuthUser> {
@@ -72,7 +83,11 @@ export async function updateMe(
   })
 }
 
-/** 改自己的密码。 */
+/**
+ * 修改当前登录用户的密码。
+ * @param currentPassword 当前密码
+ * @param newPassword 新密码
+ */
 export async function changeMyPassword(
   currentPassword: string,
   newPassword: string,
@@ -83,7 +98,7 @@ export async function changeMyPassword(
   })
 }
 
-/** 权限目录（只读）。 */
+/** 获取只读权限目录。 */
 export async function fetchPermissionCatalog(): Promise<PermissionCatalog> {
   return await requestData<PermissionCatalog>('/permissions')
 }

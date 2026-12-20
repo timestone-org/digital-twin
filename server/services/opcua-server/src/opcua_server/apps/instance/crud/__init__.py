@@ -1,4 +1,4 @@
-"""数据访问层。只被 services 层调用，不被 api 层直接调用。"""
+"""汇总实例模块的数据访问对象。"""
 
 from opcua_server.apps.instance.crud.credential import (
     CredentialCrud,

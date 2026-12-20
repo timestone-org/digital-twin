@@ -15,6 +15,7 @@ import {
   type ResizablePane,
 } from './layoutSizes'
 
+/** 可调整布局的配置选项。 */
 export interface LayoutOptions {
   panes: readonly ResizablePane[]
   direction: LayoutDirection
@@ -22,11 +23,16 @@ export interface LayoutOptions {
   storageKey?: string | undefined
 }
 
+/**
+ * 观察宿主元素尺寸变化。
+ * @param onResize 尺寸变化回调
+ */
 function useMeasuredSize(onResize: () => void) {
   const host = ref<HTMLElement | null>(null)
   const width = ref(1024)
   const height = ref(600)
   let observer: ResizeObserver | null = null
+  /** 测量宿主元素当前宽高并通知变化。 */
   function measure(): void {
     const rect = host.value?.getBoundingClientRect()
     if (!rect || rect.width <= 0 || rect.height <= 0) return
@@ -49,6 +55,12 @@ function useMeasuredSize(onResize: () => void) {
   return { host, width, height }
 }
 
+/**
+ * 计算布局方向、尺寸分配与栅格样式。
+ * @param options 布局配置选项
+ * @param shares 当前区块份额引用
+ * @param onResize 尺寸变化回调
+ */
 export function useLayoutGeometry(
   options: LayoutOptions,
   shares: Ref<number[]>,
@@ -98,6 +110,12 @@ export function useLayoutGeometry(
   }
 }
 
+/**
+ * 生成栅格布局的内联样式。
+ * @param sizes 各区块尺寸
+ * @param handleSize 分隔条尺寸
+ * @param direction 布局方向
+ */
 function gridStyle(
   sizes: readonly number[],
   handleSize: number,

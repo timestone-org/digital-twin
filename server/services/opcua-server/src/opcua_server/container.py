@@ -1,4 +1,4 @@
-"""组合根：把配置拧成各个协作对象。装配只在这里发生，模块顶层不做副作用。"""
+"""装配本服务的协作对象依赖容器。"""
 
 from dataclasses import dataclass
 
@@ -24,15 +24,12 @@ from opcua_server.apps.instance.services.identity_directory import (
 )
 from opcua_server.settings import Settings
 
-# 幂等记录的键前缀。⚠ **不许随手改**：它是已经在 Redis 里的键，改了等于把一批
-# 还在有效期内（24h）的幂等记录一次作废，而作废的后果是客户端的一次重试真的
-# 又执行了一遍——建两个实例、或者向上位机可见的地址空间写两次
-IDEMPOTENCY_NAMESPACE = "opcua"
+IDEMPOTENCY_NAMESPACE = "opcua"  # 幂等记录命名空间
 
 
 @dataclass(frozen=True)
 class Container:
-    """一个进程内的全部长生命周期对象。"""
+    """进程内长生命周期依赖对象容器。"""
 
     settings: Settings
     database: Database
@@ -49,6 +46,10 @@ class Container:
 
 
 def _build_database(settings: Settings) -> Database:
+    """按配置构建数据库连接池对象。
+
+    Args: settings。
+    """
     return Database(
         dsn=settings.dsn(),
         profile=PoolProfile(
@@ -67,7 +68,7 @@ def _build_supervisor(
     identities: InstanceIdentityDirectory,
     on_value_change: OnValueChange | None = None,
 ) -> InstanceSupervisor:
-    """端口池与证书库都来自部署期配置，运行期不可扩。
+    """按配置构建实例监督器。
 
     Args: settings, identities, on_value_change。
     """
@@ -85,7 +86,7 @@ def _build_supervisor(
 
 
 def build_container(settings: Settings) -> Container:
-    """按配置装配容器。
+    """按配置装配服务依赖容器。
 
     Args: settings。
     """
@@ -101,8 +102,6 @@ def build_container(settings: Settings) -> Container:
         window_ms=settings.publish_window_ms,
         max_items=settings.publish_max_nodes,
     )
-    # ⚠ 监听在这里注进去而不是让实例自己找：实例是运行时对象，让它认识
-    # ValuePublisher 就等于把「有没有实时通道」搬进了 opc.tcp 那一侧
     identities = InstanceIdentityDirectory(database, PasswordHasher())
     supervisor = _build_supervisor(settings, identities, values.record)
     return Container(

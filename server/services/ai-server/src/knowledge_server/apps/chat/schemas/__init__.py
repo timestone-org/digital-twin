@@ -1,4 +1,4 @@
-"""对话面的出入参。ORM 模型不许直接返给 HTTP 层。"""
+"""导出对话接口的请求与响应模型。"""
 
 from knowledge_server.apps.chat.schemas.advance import (
     ChatAdvanceIn,

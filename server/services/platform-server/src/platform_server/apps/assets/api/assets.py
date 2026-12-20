@@ -1,9 +1,4 @@
-"""素材面：类型目录、直传三步、浏览、改名与删除。
-
-⚠ 字节不经过本服务：上传是浏览器凭签好的表单直传对象存储，下载是边缘把
-`/oss/<对象键>` 反代过去。让字节穿过 API 进程的话，一个 200MB 的模型会把
-一个 worker 占住整整几十秒。
-"""
+"""素材面 HTTP 路由：提供类型目录、直传凭证、确认、重压、浏览、改名与删除。"""
 
 import uuid
 from typing import Annotated
@@ -54,10 +49,9 @@ ViewDep = Annotated[CallerContext, Depends(require(ASSET_VIEW))]
 ManageDep = Annotated[CallerContext, Depends(require(ASSET_MANAGE))]
 DispatchDep = Annotated[CompressDispatcher, Depends(get_compress_dispatcher)]
 
-DEFAULT_PAGE_SIZE = 50
-MAX_PAGE_SIZE = 200
-# 名字关键词的长度上限，与 `AssetName` 同值
-MAX_KEYWORD_LEN = 128
+DEFAULT_PAGE_SIZE = 50  # 列表默认每页条数
+MAX_PAGE_SIZE = 200  # 列表每页最大条数
+MAX_KEYWORD_LEN = 128  # 名字关键词长度上限
 
 
 @router.get(
@@ -115,9 +109,8 @@ async def get_one(
 async def presign(
     store: StoreDep, actor: ManageDep, body: PresignUploadIn
 ) -> ApiResponse[UploadTicketOut]:
-    """铸一个素材 id 并签一张把键、类型与大小都钉死的直传表单。
+    """铸造素材标识并签发直传表单凭证，不落库记录。
 
-    ⚠ 本步**不落行**：没传成的素材不会在库里留下半条记录。
     Args: store, actor, body。
     """
     del actor
@@ -146,9 +139,8 @@ async def finalize(
     asset_id: uuid.UUID,
     body: FinalizeUploadIn,
 ) -> ApiResponse[AssetOut]:
-    """把字节搬进正式前缀并落行。重复调用返回同一个素材。
+    """确认直传完成并保存素材记录，模型类素材同时触发压缩排队。
 
-    模型类素材落行的同时排一次压缩，任务在**事务提交之后**才投。
     Args: session, store, actor, dispatcher, asset_id, body。
     """
     request = FinalizeRequest(name=body.name, actor=actor.username)
@@ -169,10 +161,8 @@ async def recompress(
     dispatcher: DispatchDep,
     asset_id: uuid.UUID,
 ) -> ApiResponse[AssetOut]:
-    """把这个模型的各档打回待压缩并重新排队。
+    """将模型各压缩档重置为待压缩状态并重新入队。
 
-    ⚠ 这是**唯一的重试入口**：worker 压不动时不自动重试（一个压不动的模型
-    重试一万次也压不动，而自动重试会把 worker 占满），由人在界面上按这一下。
     Args: session, actor, dispatcher, asset_id。
     """
     del actor
@@ -192,7 +182,7 @@ async def rename_one(
     asset_id: uuid.UUID,
     body: AssetUpdateIn,
 ) -> ApiResponse[AssetOut]:
-    """改显示名。字节与对象键都不动，故引用它的大屏无感。
+    """修改素材显示名称，不改变关联字节与对象键。
 
     Args: session, actor, asset_id, body。
     """
@@ -211,7 +201,7 @@ async def rename_one(
 async def remove_one(
     session: SessionDep, store: StoreDep, actor: ManageDep, asset_id: uuid.UUID
 ) -> Response:
-    """删素材：先删字节再删行。删不存在的素材同样是 204。
+    """删除指定素材及其存储对象，不存在时同样返回 204。
 
     Args: session, store, actor, asset_id。
     """

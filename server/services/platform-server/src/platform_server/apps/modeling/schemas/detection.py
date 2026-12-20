@@ -10,7 +10,7 @@ from platform_server.apps.modeling.schemas.deployment import (
     OpenModelWarningOut,
 )
 
-MAX_DETECT_ROWS = 256
+MAX_DETECT_ROWS = 256  # 单次异常检测最大行数
 type FiniteSensor = Annotated[float, Field(strict=True, allow_inf_nan=False)]
 type DetectionRow = dict[
     str, StrictBool | FiniteSensor | StrictInt | str | None

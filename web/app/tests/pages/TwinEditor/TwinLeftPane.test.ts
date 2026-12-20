@@ -1,8 +1,5 @@
 /**
- * @fileoverview 契约：左栏画大纲，事件（含六个文件夹事件）一路透传上去，
- * renamingFolderId 递进大纲让新夹立刻进入就地重命名。
- * ⚠ 模板里的事件名写错时 typecheck 与 lint 双双放行，父组件只是收不到——
- * 每条透传都要有「子组件抛了、父组件收到了什么」的断言。
+ * @fileoverview 孪生编辑器左栏测试：验证大纲展示、事件透传与文件夹重命名触发行为。
  */
 import { normalizeTwinConfig, type TwinConfig } from '@dt/twin-config'
 import { mount } from '@vue/test-utils'
@@ -11,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import TwinLeftPane from '@/pages/TwinEditor/components/TwinLeftPane.vue'
 import TwinOutline from '@/pages/TwinEditor/components/TwinOutline.vue'
 
+/** 构造包含锚点与文件夹的测试配置。 */
 function configOf(): TwinConfig {
   return normalizeTwinConfig({
     anchors: [{ id: 'a1', name: '进口' }],
@@ -18,6 +16,10 @@ function configOf(): TwinConfig {
   })
 }
 
+/**
+ * 挂载左栏组件。
+ * @param renamingFolderId 待进入重命名状态的文件夹标识
+ */
 function render(renamingFolderId: string | null = null) {
   return mount(TwinLeftPane, {
     props: {
@@ -29,13 +31,17 @@ function render(renamingFolderId: string | null = null) {
   })
 }
 
+/** 左栏内容渲染测试。 */
 describe('左栏', () => {
+  /** 验证左栏渲染大纲区域。 */
   it('画的就是大纲', () => {
     expect(render().find('[data-test="twin-outline"]').exists()).toBe(true)
   })
 })
 
+/** 左栏大纲事件透传测试。 */
 describe('事件透传', () => {
+  /** 验证大纲选中事件向父组件透传。 */
   it('大纲的选中一路传上去', async () => {
     const wrapper = render()
 
@@ -46,13 +52,14 @@ describe('事件透传', () => {
     ])
   })
 
-  // 重命名由 null → 夹 id 的变化沿拉起；挂载时带着旧值不误开输入框
+  /** 验证初始挂载已带 renamingFolderId 时不触发重命名输入框。 */
   it('挂载时带着 renamingFolderId 不拉起重命名', () => {
     expect(render('f1').find('[data-test="folder-rename"]').exists()).toBe(
       false,
     )
   })
 
+  /** 验证 renamingFolderId 从空变为文件夹 id 时进入就地重命名。 */
   it('renamingFolderId 从 null 变成夹 id 时大纲进入就地重命名', async () => {
     const wrapper = render()
 
@@ -61,6 +68,7 @@ describe('事件透传', () => {
     expect(wrapper.find('[data-test="folder-rename"]').exists()).toBe(true)
   })
 
+  /** 验证条目增删改移、显隐切换与批量添加事件均向父组件透传。 */
   it('大纲的增删改移显隐与批量建各自透传', () => {
     const wrapper = render()
     const outline = wrapper.getComponent(TwinOutline)
@@ -86,6 +94,7 @@ describe('事件透传', () => {
     ])
   })
 
+  /** 验证文件夹相关事件均向父组件透传。 */
   it('六个文件夹事件一路透传上去', () => {
     const wrapper = render()
     const outline = wrapper.getComponent(TwinOutline)
@@ -112,6 +121,7 @@ describe('事件透传', () => {
   })
 })
 
+/** 验证动画区位于能量流后、支持折叠，且仅定位操作触发取景。 */
 it('动画位于能量流后，支持折叠，只有定位选中才请求取景', async () => {
   const wrapper = render()
   await wrapper.setProps({

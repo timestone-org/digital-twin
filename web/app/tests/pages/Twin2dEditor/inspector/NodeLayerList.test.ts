@@ -1,11 +1,5 @@
 /**
- * @fileoverview 契约：节点级追加图元与覆盖补丁——传感器药丸不在这一段里露面，
- * 覆盖是**浅覆盖**所以清一格等于删键，覆盖入口按摊平后的样式图元树列。
- *
- * ⚠ 药丸是「图元 + 读数槽位」两半，在这一段删掉图元那一半会留下一条没人读的槽位，
- * 而界面上看不出来——所以这一段一律跳过它们。
- * ⚠ 「不覆盖」与「覆盖成缺省值」是两回事：清一格写一个缺省值进去，会把样式改过的
- * 那一格一起按回缺省，而这一步零报错。
+ * @fileoverview 节点图层列表契约测试，覆盖追加图元管理、覆盖补丁增删与合并段事件。
  */
 import {
   TWIN_2D_SENSOR_DEFAULT_AT,
@@ -21,14 +15,14 @@ import { describe, expect, it } from 'vitest'
 import PlacementField from '@/pages/Twin2dEditor/components/fields/PlacementField.vue'
 import NodeLayerList from '@/pages/Twin2dEditor/components/inspector/NodeLayerList.vue'
 
-/** 一枚温度药丸；它不该在这一段里露面。 */
+// 温度传感器药丸夹具
 const PILL = twin2dSensorPill(
   TWIN_2D_SENSOR_DEFS[0],
   TWIN_2D_SENSOR_DEFAULT_AT,
   'sensor-tt',
 )
 
-/** 两枚自己加的图元。 */
+// 自定义追加图元列表夹具
 const LAYERS: readonly Twin2dPrim[] = normalizePrims(
   [
     { id: 'note', kind: 'txt', src: { kind: 'lit', text: '备注' } },
@@ -37,7 +31,7 @@ const LAYERS: readonly Twin2dPrim[] = normalizePrims(
   0,
 )
 
-/** 样式的图元树：一枚 box 套两枚子图元，用来验摊平。 */
+// 含嵌套子图元的样式图元树夹具
 const STYLE_PRIMS: readonly Twin2dPrim[] = normalizePrims(
   [
     {
@@ -52,6 +46,12 @@ const STYLE_PRIMS: readonly Twin2dPrim[] = normalizePrims(
   0,
 )
 
+/**
+ * 挂载节点图层列表组件。
+ * @param layers 追加图元列表
+ * @param patch 样式图元覆盖补丁
+ * @param stylePrims 样式图元树
+ */
 function mountList(
   layers: readonly Twin2dPrim[] = LAYERS,
   patch: Readonly<Record<string, Twin2dPrimPatch>> = {},
@@ -60,9 +60,13 @@ function mountList(
   return mount(NodeLayerList, { props: { layers, patch, stylePrims } })
 }
 
+/** 节点图层列表挂载包装类型。 */
 type Wrapper = ReturnType<typeof mountList>
 
-/** 最后一次写回的三样：追加图元、覆盖补丁、合并键。 */
+/**
+ * 获取最后一次提交的追加图元、覆盖补丁与合并键。
+ * @param wrapper 挂好的面板
+ */
 function lastUpdate(
   wrapper: Wrapper,
 ): [
@@ -81,9 +85,9 @@ function lastUpdate(
 }
 
 /**
- * 按 `data-test` 取那一个下拉。
+ * 按 data-test 查找下拉控件实例。
  * @param wrapper 挂好的面板
- * @param test 那一格的 data-test
+ * @param test 目标下拉的 data-test
  */
 function selectBy(wrapper: Wrapper, test: string) {
   const found = wrapper
@@ -93,7 +97,9 @@ function selectBy(wrapper: Wrapper, test: string) {
   return found
 }
 
+/** 验证节点追加图元的展示、编辑与删除行为。 */
 describe('追加图元', () => {
+  /** 验证自定义追加图元逐条展示。 */
   it('自己加的逐条摆出来', () => {
     const wrapper = mountList()
 
@@ -101,7 +107,7 @@ describe('追加图元', () => {
     expect(wrapper.find('[data-test="layer-row-dot"]').exists()).toBe(true)
   })
 
-  // ⚠ 在这一段删掉药丸的图元那一半，读数槽位会留在节点上永远没人读
+  /** 验证传感器药丸不在追加图元列表中显示。 */
   it('传感器药丸不在这一段里露面', () => {
     const wrapper = mountList([PILL])
 
@@ -111,10 +117,12 @@ describe('追加图元', () => {
     expect(wrapper.find('[data-test="layer-empty"]').exists()).toBe(true)
   })
 
+  /** 验证无追加图元时显示空态提示。 */
   it('一枚都没有时给一行空态', () => {
     expect(mountList([]).find('[data-test="layer-empty"]').exists()).toBe(true)
   })
 
+  /** 验证调整图元落点携带对应合并键。 */
   it('挪落点并成一帧，键钉在这一枚上', () => {
     const wrapper = mountList()
     const field = wrapper
@@ -139,6 +147,7 @@ describe('追加图元', () => {
     expect(mergeKey).toBe('layer-at:note')
   })
 
+  /** 验证修改图元不透明度携带对应合并键。 */
   it('改不透明度并成一帧', async () => {
     const wrapper = mountList()
 
@@ -149,6 +158,7 @@ describe('追加图元', () => {
     expect(mergeKey).toBe('layer-opacity:dot')
   })
 
+  /** 验证清空不透明度按 1 写回。 */
   it('清空不透明度按不透明处理', async () => {
     const wrapper = mountList()
 
@@ -159,6 +169,7 @@ describe('追加图元', () => {
     ).toBe(1)
   })
 
+  /** 验证删除追加图元仅移除目标且保留药丸图元。 */
   it('删一枚只删那一枚，药丸原样留着', async () => {
     const wrapper = mountList([...LAYERS, PILL])
 
@@ -170,7 +181,9 @@ describe('追加图元', () => {
   })
 })
 
+/** 验证样式图元覆盖补丁的增删与字段修改行为。 */
 describe('覆盖补丁', () => {
+  /** 验证覆盖入口列出摊平后的全部样式图元。 */
   it('覆盖入口按摊平后的样式图元树列，box 的子树也在', () => {
     const options: readonly { value: string }[] = selectBy(
       mountList(),
@@ -184,6 +197,7 @@ describe('覆盖补丁', () => {
     ])
   })
 
+  /** 验证覆盖入口排除已覆盖的图元。 */
   it('覆盖入口不列已经覆盖过的那些', () => {
     const options: readonly { value: string }[] = selectBy(
       mountList(LAYERS, { title: {} }),
@@ -193,12 +207,14 @@ describe('覆盖补丁', () => {
     expect(options.map((option) => option.value)).toEqual(['shell', 'glyph'])
   })
 
+  /** 验证全部图元已覆盖时隐藏新增入口。 */
   it('样式里的都覆盖过了就不摆覆盖入口', () => {
     const wrapper = mountList(LAYERS, { shell: {}, title: {}, glyph: {} })
 
     expect(wrapper.find('[data-test="patch-add"]').exists()).toBe(false)
   })
 
+  /** 验证新增覆盖创建空补丁对象。 */
   it('新增一条覆盖是一条空补丁', () => {
     const wrapper = mountList()
 
@@ -207,6 +223,7 @@ describe('覆盖补丁', () => {
     expect(lastUpdate(wrapper)[1]).toEqual({ title: {} })
   })
 
+  /** 验证重复新增已存在覆盖时不提交变更。 */
   it('重复新增同一条不写回', () => {
     const wrapper = mountList(LAYERS, { title: {} })
 
@@ -215,6 +232,7 @@ describe('覆盖补丁', () => {
     expect(wrapper.emitted('update')).toBeUndefined()
   })
 
+  /** 验证可将图元覆盖为强制隐藏。 */
   it('覆盖成强制隐藏', () => {
     const wrapper = mountList(LAYERS, { title: {} })
 
@@ -226,6 +244,7 @@ describe('覆盖补丁', () => {
     expect(lastUpdate(wrapper)[1]).toEqual({ title: { hidden: true } })
   })
 
+  /** 验证可将图元覆盖为强制显示。 */
   it('覆盖成强制显示', () => {
     const wrapper = mountList(LAYERS, { title: { hidden: true } })
 
@@ -237,7 +256,7 @@ describe('覆盖补丁', () => {
     expect(lastUpdate(wrapper)[1]).toEqual({ title: { hidden: false } })
   })
 
-  // ⚠ 写一个缺省值进去会把样式改过的那一格一起按回缺省
+  /** 验证选择不覆盖时删除对应属性键。 */
   it('不覆盖那一档是把这个键整个去掉', () => {
     const wrapper = mountList(LAYERS, { title: { hidden: true, z: 3 } })
 
@@ -246,6 +265,7 @@ describe('覆盖补丁', () => {
     expect(lastUpdate(wrapper)[1]).toEqual({ title: { z: 3 } })
   })
 
+  /** 验证显隐三档下拉值与补丁状态一致。 */
   it('三档回显跟着补丁走', () => {
     const wrapper = mountList(LAYERS, {
       shell: {},
@@ -262,6 +282,7 @@ describe('覆盖补丁', () => {
     )
   })
 
+  /** 验证覆盖不透明度携带对应合并键。 */
   it('覆盖不透明度并成一帧', async () => {
     const wrapper = mountList(LAYERS, { title: {} })
 
@@ -274,6 +295,7 @@ describe('覆盖补丁', () => {
     ])
   })
 
+  /** 验证清空覆盖不透明度时删除对应属性键。 */
   it('清空不透明度是把这个键整个去掉', async () => {
     const wrapper = mountList(LAYERS, { title: { opacity: 0.3, z: 2 } })
 
@@ -282,6 +304,7 @@ describe('覆盖补丁', () => {
     expect(lastUpdate(wrapper)[1]).toEqual({ title: { z: 2 } })
   })
 
+  /** 验证移除覆盖仅删除目标条目。 */
   it('撤掉整条覆盖只撤那一条', async () => {
     const wrapper = mountList(LAYERS, { title: { hidden: true }, glyph: {} })
 
@@ -290,12 +313,14 @@ describe('覆盖补丁', () => {
     expect(Object.keys(lastUpdate(wrapper)[1])).toEqual(['glyph'])
   })
 
+  /** 验证无样式图元时隐藏覆盖新增入口。 */
   it('样式悬空时覆盖入口一条都不列', () => {
     const wrapper = mountList(LAYERS, {}, [])
 
     expect(wrapper.find('[data-test="patch-add"]').exists()).toBe(false)
   })
 
+  /** 验证覆盖行失焦触发断段事件。 */
   it('焦点离开就断段', async () => {
     const wrapper = mountList(LAYERS, { title: {} })
 

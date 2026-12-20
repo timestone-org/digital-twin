@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 认不出的那一路摘要：说明放第一行，原文折在下面，永不白屏。
- *
- * ⚠ 摘要撑爆字节预算时后端把这一路换成 `{kind, note}` 的桩，那时「没有可看的」
- * 与「这一步没算出东西」是两回事，摆空态会把前者说成后者。
- */
+/** @fileoverview 未知摘要格式的兜底视图，展示说明文本与原始摘要。 */
 import { computed } from 'vue'
 import { DtDisclosure } from '@dt/ui'
 
@@ -15,7 +10,7 @@ const props = defineProps<{
   raw: Record<string, unknown>
 }>()
 
-const DEFAULT_NOTE = '无法识别该输出的格式，以下为原始结果。'
+const DEFAULT_NOTE = '无法识别该输出的格式，以下为原始结果。' // 缺少说明时的默认提示
 
 const text = computed(() => props.note || DEFAULT_NOTE)
 const raw = computed(() => JSON.stringify(props.raw, null, 2))

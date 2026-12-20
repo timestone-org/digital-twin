@@ -1,4 +1,4 @@
-/** @fileoverview 工作台首载：项目列表拉失败时错误不许被随后的大屏请求抹掉。 */
+/** @fileoverview 验证工作台首次加载在项目列表请求失败时保留错误状态并停止后续大屏加载。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { effectScope } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -21,7 +21,9 @@ afterEach(() => {
   localStorage.clear()
 })
 
+/** 工作台加载流程契约。 */
 describe('useWorkbench.load', () => {
+  /** 验证项目列表失败后保持错误态且不再继续请求大屏列表。 */
   it('项目列表失败就停在错误态，不再拉大屏把错误清掉', async () => {
     writeLastProject('p-1')
     vi.spyOn(dashboardApi, 'listProjects').mockRejectedValue(new Error('500'))

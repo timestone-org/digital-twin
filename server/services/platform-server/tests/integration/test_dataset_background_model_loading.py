@@ -1,4 +1,4 @@
-"""采集与历史回填的公式模型下载不占写事务。"""
+"""采集与历史回填阶段公式模型加载行为测试。"""
 
 import uuid
 
@@ -24,7 +24,7 @@ pytestmark = pytest.mark.requires_postgres
 async def a_table_with_point_model(
     context: AppContext, archive: ArchiveWriter
 ) -> str:
-    """用已发布模型计算采集桶。Args: context, archive。"""
+    """创建包含点位列与预测公式列的台账。Args: context, archive。"""
     version = await binary_version(
         context.client, context.session, context.sessions, context.object_store
     )
@@ -46,6 +46,10 @@ async def test_collecting_a_bucket_prepares_the_model_outside_its_transaction(
     dirty: DatasetDirtyLog,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证采集写入前模型加载不处于写事务内。
+
+    Args: app_context, archive, dirty, monkeypatch。
+    """
     table = await a_table_with_point_model(app_context, archive)
     await seed(archive, CLOSED, 25.0)
     with observe_download(app_context, monkeypatch) as reads:
@@ -60,6 +64,10 @@ async def test_backfill_tail_prepares_the_model_outside_its_transaction(
     archive: ArchiveWriter,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证回填收尾重算的模型加载不处于写事务内。
+
+    Args: app_context, archive, monkeypatch。
+    """
     table = await a_table_with_point_model(app_context, archive)
     moment = bucket_ago(6)
     await seed(archive, moment, 25.0)
@@ -88,11 +96,16 @@ async def test_changing_collection_while_loading_keeps_the_old_watermark(
     dirty: DatasetDirtyLog,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证模型加载期间停用采集会放弃写入并保持原水位。
+
+    Args: app_context, archive, dirty, monkeypatch。
+    """
     table = await a_table_with_point_model(app_context, archive)
     await seed(archive, CLOSED, 25.0)
     original = app_context.object_store.get_bytes
 
     async def change_during_read(key: str) -> bytes:
+        """读取模型期间停用当前台账并继续返回内容。Args: key。"""
         response = await app_context.client.patch(
             f"/api/v1/platform/dataset-tables/{table}",
             json={"is_enabled": False},

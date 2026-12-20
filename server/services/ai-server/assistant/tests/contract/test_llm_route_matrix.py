@@ -1,11 +1,4 @@
-"""模型供应商面每条路由声明的闸 2 权限码，与闸 1（auth-server 目录）逐字一致。
-
-⚠ 双口径漂移完全静默：边缘的规则说要 `llm:view`、端点上写的是 `llm:manage`，
-两边都不会报错，只会在某个账号身上表现为「按钮亮着但点了 403」或反过来。
-
-⚠ 闸 1 的规则表在 auth-server，服务之间不许互相 import，故这里只能把那套口径
-复述成 `EXPECTED`：`llm-*` 的 GET 要 `llm:view`，其余方法要 `llm:manage`。
-"""
+"""验证模型供应商路由的权限声明矩阵与转发契约一致性。"""
 
 import json
 from pathlib import Path
@@ -21,11 +14,11 @@ from ai_server.apps.llm_providers.deps import require_service_key
 from ai_server.catalog_deps import REQUIRED_CODES_ATTR
 from ai_server.catalog_settings import API_PREFIX, INTERNAL_PREFIX
 
-# 对外端点的条数。写死是为了让「加了端点没加规则」在这里红
-PUBLIC_ROUTE_COUNT = 15
+PUBLIC_ROUTE_COUNT = 15  # 公开路由数量
 
 
 def _routes() -> list[APIRoute]:
+    """收集模型供应商模块注册的全部路由。"""
     app = FastAPI()
     for router in ROUTERS:
         app.include_router(router)
@@ -44,6 +37,10 @@ def _routes() -> list[APIRoute]:
 
 
 def _codes_of(route: APIRoute) -> frozenset[str]:
+    """提取路由依赖树中声明的权限码集合。
+
+    Args: route。
+    """
     codes: set[str] = set()
     for dependency in route.dependant.dependencies:
         declared = getattr(dependency.call, REQUIRED_CODES_ATTR, None)
@@ -57,6 +54,7 @@ def _codes_of(route: APIRoute) -> frozenset[str]:
 
 
 def _public() -> list[tuple[str, str, frozenset[str]]]:
+    """返回全部公开路由的路径、方法与权限码列表。"""
     return [
         (route.path, method, _codes_of(route))
         for route in _routes()
@@ -66,6 +64,7 @@ def _public() -> list[tuple[str, str, frozenset[str]]]:
 
 
 def test_the_public_face_has_the_documented_number_of_routes() -> None:
+    """验证公开路由总数与约定数量一致。"""
     assert len(_public()) == PUBLIC_ROUTE_COUNT
 
 
@@ -73,7 +72,7 @@ def test_the_public_face_has_the_documented_number_of_routes() -> None:
 def test_each_public_route_matches_gate_one(
     path: str, method: str, codes: frozenset[str]
 ) -> None:
-    """GET 要 view，其余要 manage——与 auth-server 的 923/924 两条逐字一致。
+    """验证每条公开路由的权限码符合网关口径。
 
     Args: path, method, codes。
     """
@@ -84,8 +83,7 @@ def test_each_public_route_matches_gate_one(
 
 
 def test_the_internal_face_is_guarded_by_the_service_key_only() -> None:
-    """内部两条都带口令等价物（明文密钥、短时令牌）：只认服务级密钥，
-    不认任何人的权限码，也一律不进 openapi。"""
+    """验证内部路由仅校验服务密钥且不暴露于开放接口文档。"""
     internal = [
         route for route in _routes() if route.path.startswith(INTERNAL_PREFIX)
     ]
@@ -105,6 +103,7 @@ def test_the_internal_face_is_guarded_by_the_service_key_only() -> None:
 
 
 def test_forwarded_contract_matches_the_serving_application() -> None:
+    """验证平台转发契约文件与当前应用 OpenAPI 定义一致。"""
     target = (
         Path(__file__).resolve().parents[4]
         / "platform-server/src/platform_server/apps/ai_gateway/management.json"

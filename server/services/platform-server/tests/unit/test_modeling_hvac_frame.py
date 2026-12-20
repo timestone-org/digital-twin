@@ -47,11 +47,12 @@ from platform_server.apps.modeling.services.hvac_frame import (
 )
 from unit.source_fakes import FakeAcSource
 
-_ROOM_ID = UUID("00000000-0000-0000-0000-000000000001")
-_START = datetime(2026, 9, 1, tzinfo=UTC)
+_ROOM_ID = UUID("00000000-0000-0000-0000-000000000001")  # 测试空调房 ID
+_START = datetime(2026, 9, 1, tzinfo=UTC)  # 测试基准起始时刻
 
 
 def _configuration() -> RoomConfiguration:
+    """构造含两台机组的测试空调房配置。"""
     rules = ExtractionRules()
     units = tuple(
         BoundUnit(
@@ -74,6 +75,10 @@ def _configuration() -> RoomConfiguration:
 def _conditions(
     running_set: tuple[str, ...], elapsed_minutes: int
 ) -> StartConditions:
+    """构造指定运行组合与偏移分钟的启动条件。
+
+    Args: running_set, elapsed_minutes。
+    """
     return StartConditions(
         started_at=_START + timedelta(minutes=elapsed_minutes),
         running_set=running_set,
@@ -86,6 +91,7 @@ def _conditions(
 
 
 def test_single_unit_source_uses_only_exact_observations() -> None:
+    """验证单机来源仅纳入精确匹配该机组的观测样本。"""
     config = _configuration()
     source = HvacSourceContract(
         "hvac_startup", str(_ROOM_ID), "K01", config.fingerprint(), 4
@@ -110,6 +116,7 @@ def test_single_unit_source_uses_only_exact_observations() -> None:
 
 
 def test_shutdown_history_requires_a_bounded_past_window() -> None:
+    """验证停机来源要求带时区且位于合理过去范围内的历史窗口。"""
     config = HvacShutdownSourceConfig(room_id=_ROOM_ID)
     window = _shutdown_window(config, _START)
     assert window.start == _START - timedelta(days=14)
@@ -127,6 +134,7 @@ def test_shutdown_history_requires_a_bounded_past_window() -> None:
 
 
 def test_censored_hold_target_rejects_trend_mode() -> None:
+    """验证删失保持目标配置拒绝趋势输入模式。"""
     with pytest.raises(ValidationError, match="仅适用于首次失标"):
         HvacShutdownSourceConfig.model_validate(
             {"room_id": _ROOM_ID, "input_mode": "trend_5m"}
@@ -134,6 +142,7 @@ def test_censored_hold_target_rejects_trend_mode() -> None:
 
 
 def test_single_unit_source_refuses_to_manufacture_training_rows() -> None:
+    """验证无匹配单机观测时构帧抛出算子错误。"""
     config = _configuration()
     source = HvacSourceContract(
         "hvac_startup", str(_ROOM_ID), "K02", config.fingerprint(), 4
@@ -148,6 +157,7 @@ def test_single_unit_source_refuses_to_manufacture_training_rows() -> None:
 
 
 def test_loss_source_freezes_exact_target_without_hold_label() -> None:
+    """验证失标来源冻结精确目标列且不包含保持时长标签。"""
     configuration = _configuration()
     config = HvacShutdownSourceConfig.model_validate(
         {"room_id": _ROOM_ID, "target": "loss_minutes", "feature_set": "room"}
@@ -179,6 +189,7 @@ def test_loss_source_freezes_exact_target_without_hold_label() -> None:
 def test_startup_source_preserves_explicit_precomputed_batch_provenance() -> (
     None
 ):
+    """验证启动来源保留显式指定的预计算批次溯源元数据。"""
     configuration = _configuration()
     batch = UUID("00000000-0000-0000-0000-000000000010")
     payload = {"room_id": str(_ROOM_ID), "precomputed_batch_id": str(batch)}
@@ -231,6 +242,10 @@ def test_exact_running_set_excludes_single_unit_observations(
     kind: Literal["hvac_startup", "hvac_shutdown"],
     target: str,
 ) -> None:
+    """验证精确运行组合过滤掉单机观测并归一化组合顺序。
+
+    Args: config_class, operator_class, kind, target。
+    """
     config = _configuration()
     selected = config_class(room_id=_ROOM_ID, running_set=("K02", "K01"))
     assert selected.running_set == ("K01", "K02")
@@ -271,6 +286,10 @@ def test_exact_running_set_excludes_single_unit_observations(
 def test_running_set_rejects_invalid_scope(
     running_set: tuple[str, ...], serial: str | None, message: str
 ) -> None:
+    """验证无效运行组合或与单机范围冲突的配置被拒绝。
+
+    Args: running_set, serial, message。
+    """
     with pytest.raises(ValidationError, match=message):
         HvacSourceConfig(
             room_id=_ROOM_ID, serial=serial, running_set=running_set
@@ -278,6 +297,7 @@ def test_running_set_rejects_invalid_scope(
 
 
 def _prestart_query() -> PredictIn:
+    """构造含两台机组读数的启动前推理请求。"""
     return PredictIn.model_validate(
         {
             "running_set": ["K01"],
@@ -307,6 +327,7 @@ def _prestart_query() -> PredictIn:
 
 
 def test_startup_raw_columns_match_inference_and_keep_stopped_units() -> None:
+    """验证启动原始特征列与推理特征一致并保留停机机组字段。"""
     configuration = _configuration()
     query = _prestart_query()
     conditions = _conditions_of(query, ["K01"], True)
@@ -345,6 +366,7 @@ def test_startup_raw_columns_match_inference_and_keep_stopped_units() -> None:
 async def test_training_replaces_first_running_frame_with_previous_minute() -> (
     None
 ):
+    """验证训练样本加载使用启动前一分钟快照替代首帧运行数据。"""
     start = _conditions(("K01",), 0)
     local = start.started_at.replace(tzinfo=None)
     reader = AcSourceReader(

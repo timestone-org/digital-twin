@@ -1,9 +1,4 @@
-"""点位当前值的读侧：从 collector 写的 Redis 快照里按点位取读数。
-
-键与字段形状的唯一真源是 `collectwire`，写侧用的是同一份（ADR-0017）。
-⚠ 只 HMGET 要用的字段，**绝不 HGETALL**：一个数据源下可能挂着上万个点位，
-而一张大屏只绑其中十几个。
-"""
+"""点位快照读取能力，键与字段形状以 collectwire 为准（ADR-0017）。"""
 
 import json
 from collections.abc import Iterable, Mapping, Sequence
@@ -38,7 +33,7 @@ _logger = get_logger("platform.collect.snapshot")
 
 @dataclass(frozen=True)
 class PointReading:
-    """一个点位的当前读数。"""
+    """单个点位的当前快照读数。"""
 
     value: object
     timestamp_ms: int
@@ -47,26 +42,26 @@ class PointReading:
 
 
 class SnapshotSource(Protocol):
-    """快照读侧的最小面。真实现打 Redis，测试用进程内假件。"""
+    """点位快照读侧接口协议。"""
 
-    async def read(
-        self, node_keys: Sequence[str]
-    ) -> dict[str, PointReading]: ...
+    async def read(self, node_keys: Sequence[str]) -> dict[str, PointReading]:
+        """批量读取指定点位的当前读数。Args: node_keys。"""
+        ...
 
-    async def ping(self) -> bool: ...
+    async def ping(self) -> bool:
+        """检测快照存储连通性。"""
+        ...
 
-    async def close(self) -> None: ...
+    async def close(self) -> None:
+        """关闭快照读取器并释放资源。"""
+        ...
 
 
 class RedisSnapshotSource:
-    """Redis 哈希实现。构造不连网。"""
+    """基于缓存服务的点位快照读取器。"""
 
     def __init__(self, *, url: str, timeout_s: float = 1.0) -> None:
-        """按连接串初始化。
-
-        Args: url, timeout_s。
-        """
-        # pyright: ignore 的理由 —— redis-py 的 from_url 形参标成 Unknown
+        """初始化快照读取器连接配置。Args: url, timeout_s。"""
         self._client: Redis = (
             Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
                 url,
@@ -77,17 +72,10 @@ class RedisSnapshotSource:
         )
 
     async def read(self, node_keys: Sequence[str]) -> dict[str, PointReading]:
-        """取一批点位的当前读数。取不到的点位**不出现在结果里**。
-
-        ⚠ 缺失与「值是 0」必须分得开：补一个零值等于凭空造一条现场读数。
-        调用方据「不在结果里」判定取不到，并把它如实标成 error。
-
-        Args: node_keys。
-        """
+        """批量读取点位当前读数，缺失点位不出现在结果中。Args: node_keys。"""
         grouped = group_by_source(node_keys)
         if not grouped:
             return {}
-        # 读数、属主与当前租约必须同一事务读取，避免换主时混成两任。
         pipeline = self._client.pipeline(transaction=True)
         pipeline.get(COLLECT_LEASE_KEY)
         for source_id, codes in grouped.items():
@@ -102,7 +90,7 @@ class RedisSnapshotSource:
         }
 
     async def ping(self) -> bool:
-        """连通性自检。不抛，供启动自检复用。"""
+        """检测快照存储连通性。"""
         try:
             await self._client.ping()  # pyright: ignore[reportUnknownMemberType]
         except RedisError as error:
@@ -111,11 +99,12 @@ class RedisSnapshotSource:
         return True
 
     async def close(self) -> None:
-        """关闭连接池。"""
+        """关闭快照读取器并释放连接资源。"""
         await self._client.aclose()
 
     @staticmethod
     async def _run(awaitable: Any) -> Any:
+        """执行快照存储请求并转换依赖异常。Args: awaitable。"""
         try:
             return await awaitable
         except RedisError as error:
@@ -125,12 +114,7 @@ class RedisSnapshotSource:
 
 
 def group_by_source(node_keys: Iterable[str]) -> dict[UUID, tuple[str, ...]]:
-    """把点位身份按数据源分组，组内按 `point_code` 排序去重。
-
-    形状不合法的身份直接丢掉：它取不到值，调用方会把它标成 error，而不是让
-    整批读数一起失败。
-    Args: node_keys。
-    """
+    """将合法点位标识按数据源分组并去重排序。Args: node_keys。"""
     grouped: dict[UUID, set[str]] = {}
     for node_key in node_keys:
         try:
@@ -152,7 +136,10 @@ def _owned_keys(
     owners: Sequence[Sequence[object]],
     lease_token: object,
 ) -> set[str]:
-    """核对点位属主与读数。Args: grouped, payloads, owners, lease_token。"""
+    """核对点位读数与当前采集租约属主是否匹配。
+
+    Args: grouped, payloads, owners, lease_token。
+    """
     if not isinstance(lease_token, str) or not lease_token:
         return set()
     return {
@@ -169,9 +156,9 @@ def _owned_keys(
 def decode_rows(
     grouped: Mapping[UUID, tuple[str, ...]], rows: Sequence[Any]
 ) -> dict[str, PointReading]:
-    """把 HMGET 的逐行结果解码成按点位身份索引的读数。
+    """将批量原始记录解码为按点位标识索引的读数映射。
 
-    Args: grouped（与 rows 同序）, rows。
+    Args: grouped, rows。
     """
     readings: dict[str, PointReading] = {}
     for (source_id, codes), values in zip(grouped.items(), rows, strict=False):
@@ -183,13 +170,7 @@ def decode_rows(
 
 
 def decode_reading(raw: object) -> PointReading | None:
-    """把一个哈希字段解码成读数；缺失或损坏返回 None。
-
-    ⚠ 损坏不当成「值是 null」：那会让一次编码事故看起来像现场真的报了空值。
-    ⚠ NaN / Infinity 不算损坏，照样是读数：设备确实报了它，点位状态据此分类；
-    推不推得出去由 `point_frames` 判。
-    Args: raw。
-    """
+    """将单条原始快照记录解码为读数对象。Args: raw。"""
     if not isinstance(raw, str):
         return None
     try:
@@ -199,8 +180,6 @@ def decode_reading(raw: object) -> PointReading | None:
         return None
     if not isinstance(parsed, dict):
         return None
-    # cast 的理由 —— json.loads 的返回是 Any，isinstance 只能窄到
-    # dict[Unknown, Unknown]；键类型由 JSON 语法保证是 str
     fields = cast("dict[str, Any]", parsed)
     timestamp_ms = fields.get(FIELD_TIMESTAMP_MS)
     if not isinstance(timestamp_ms, int):

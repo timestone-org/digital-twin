@@ -1,16 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左栏「组合覆盖」：每个运行组合攒下了多少可用事件，点一条就把
- * 右边的事件列表筛到它。
- *
- * ⚠ 这是页面上最能指导决策的一块——它直接回答「哪些组合的历史够建模、哪些还
- * 差得远」。条数少的必须照样列出来并且看得见，藏起来等于把「这个组合没数据」
- * 说成「这个组合没问题」。
- * ⚠ 一个房间六台空调就是三十多个组合，所以这一栏自己滚，不许把右边的事件挤到
- * 折叠线以下。
- * ⚠ 选中态写回工具条上那个「运行组合」下拉，不另开第二个筛选器：两个控件各记
- * 各的，界面就会出现「列表已筛过、下拉却显示全部」。
- */
+/** @fileoverview 展示各运行组合的可用事件覆盖度，并支持按组合筛选事件。 */
 import { computed } from 'vue'
 import type { CombinationCoverage } from '@dt/contracts'
 import { DtCard, DtEmpty, DtProgress, DtTag } from '@dt/ui'
@@ -19,7 +8,7 @@ import { THIN_THRESHOLD, coverageRows } from '../scripts/startupView'
 
 const props = defineProps<{
   items: readonly CombinationCoverage[]
-  /** 当前选中的组合，逗号连接的序号串；空串是「全部组合」。 */
+  /** 当前选中的运行组合标识，空串表示全部组合。 */
   selected: string
 }>()
 
@@ -27,7 +16,10 @@ const emit = defineEmits<{ select: [value: string] }>()
 
 const rows = computed(() => coverageRows(props.items))
 
-/** 再点一次选中的那条就回到「全部组合」，不必绕去工具条上取消。 */
+/**
+ * 切换选中的运行组合，再次点击已选组合时清除筛选。
+ * @param value 运行组合标识
+ */
 function toggle(value: string): void {
   emit('select', props.selected === value ? '' : value)
 }

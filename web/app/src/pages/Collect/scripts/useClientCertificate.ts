@@ -1,4 +1,4 @@
-/** @fileoverview 采集器证书的读取、手动签发和指纹核对，写操作失败后只允许重新读取。 */
+/** @fileoverview 管理采集器客户端证书的读取、创建、更换与导出。 */
 import { computed, onScopeDispose, ref, proxyRefs, watch, type Ref } from 'vue'
 import type { CollectClientCertificate } from '@dt/contracts'
 import { useConfirm, useToast } from '@dt/ui'
@@ -14,8 +14,13 @@ import { copyText } from '@/utils/clipboard'
 import { formatDateTime } from '@/utils/datetime'
 import { downloadBytes } from '@/utils/downloadJson'
 
+/** 客户端证书请求操作类型。 */
 type Action = 'read' | 'create' | { replace: string }
 
+/**
+ * 计算证书有效期状态与展示文本。
+ * @param current 当前客户端证书
+ */
 function validityOf(current: CollectClientCertificate | null) {
   if (!current) return null
   const now = Date.now()
@@ -30,10 +35,15 @@ function validityOf(current: CollectClientCertificate | null) {
   }
 }
 
+/**
+ * 提供证书指纹复制与公钥导出操作。
+ * @param certificate 当前客户端证书引用
+ */
 function usePublicCertificate(
   certificate: Ref<CollectClientCertificate | null>,
 ) {
   const toast = useToast()
+  /** 复制当前证书的 SHA-256 指纹。 */
   async function copyFingerprint(): Promise<void> {
     const current = certificate.value
     if (!current) return
@@ -43,7 +53,7 @@ function usePublicCertificate(
     else toast.error('复制失败，请选中指纹后手动复制')
   }
 
-  /** 下载预览对应的同一张公钥证书，避免换证时导出不同的文件。 */
+  /** 下载当前预览对应的公钥证书文件。 */
   function download(): void {
     const current = certificate.value
     if (!current) return
@@ -63,6 +73,7 @@ function usePublicCertificate(
   return { copyFingerprint, download }
 }
 
+/** 创建客户端证书状态与请求控制容器。 */
 function certificateState() {
   const certificate = ref<CollectClientCertificate | null>(null)
   const loading = ref(false)
@@ -70,6 +81,7 @@ function certificateState() {
   const error = ref('')
   const validity = computed(() => validityOf(certificate.value))
   const race = useRacedFetch()
+  /** 取消在途请求并重置证书状态。 */
   function reset(): void {
     race.cancel()
     certificate.value = null
@@ -82,12 +94,21 @@ function certificateState() {
   return { certificate, loading, writing, error, validity, race, reset }
 }
 
+/**
+ * 按操作类型发起客户端证书接口请求。
+ * @param action 证书操作类型
+ * @param signal 取消信号
+ */
 function requestCertificate(action: Action, signal: AbortSignal) {
   if (action === 'read') return readOpcuaClientCertificate(signal)
   if (action === 'create') return createOpcuaClientCertificate(signal)
   return replaceOpcuaClientCertificate(action.replace, signal)
 }
 
+/**
+ * 封装带状态更新与提示的证书请求执行器。
+ * @param state 证书状态容器
+ */
 function useCertificateRequest(state: ReturnType<typeof certificateState>) {
   const { certificate, loading, writing, error, race } = state
   const toast = useToast()
@@ -118,7 +139,10 @@ function useCertificateRequest(state: ReturnType<typeof certificateState>) {
   }
 }
 
-/** 查看或管理同一份客户端证书。@param visible 当前入口是否可见 */
+/**
+ * 查看或管理客户端证书。
+ * @param visible 当前入口是否可见
+ */
 export function useClientCertificate(visible: Readonly<Ref<boolean>>) {
   const confirm = useConfirm()
   const state = certificateState()
@@ -134,13 +158,16 @@ export function useClientCertificate(visible: Readonly<Ref<boolean>>) {
     { immediate: true },
   )
 
+  /** 读取当前客户端证书。 */
   function load(): void {
     run('read')
   }
+  /** 创建新的客户端证书。 */
   function create(): void {
     if (!loading.value && !error.value && !certificate.value) run('create')
   }
 
+  /** 经用户确认后更换客户端证书。 */
   async function replace(): Promise<void> {
     const current = certificate.value
     if (!current?.can_replace || loading.value) return
@@ -168,7 +195,10 @@ export function useClientCertificate(visible: Readonly<Ref<boolean>>) {
   }
 }
 
-/** 将证书保留在表单中，避免更新提示时重新请求。@param visible 是否显示加密配置 */
+/**
+ * 为加密配置表单提供客户端证书就绪状态与操作。
+ * @param visible 是否显示加密配置
+ */
 export function useClientCertificateRequirement(
   visible: Readonly<Ref<boolean>>,
 ) {

@@ -1,4 +1,4 @@
-"""回归测试：e5b7c2a91d46.downgrade 与初始建表结构一致（BUG-333）。"""
+"""验证旧版向量表迁移回滚语句与初始表结构契约一致。"""
 
 from __future__ import annotations
 
@@ -10,10 +10,15 @@ from types import ModuleType
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
+# 迁移脚本目录
 MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "migrations" / "versions"
 
 
 def _load_migration(filename: str) -> ModuleType:
+    """按文件名加载迁移脚本模块。
+
+    Args: filename。
+    """
     path = MIGRATIONS_DIR / filename
     spec = importlib.util.spec_from_file_location(path.stem, path)
     assert spec is not None
@@ -24,6 +29,10 @@ def _load_migration(filename: str) -> ModuleType:
 
 
 def _compile_sql(callback: object) -> str:
+    """将迁移回调编译为 SQL 文本。
+
+    Args: callback。
+    """
     buffer = io.StringIO()
     context = MigrationContext.configure(
         dialect_name="postgresql",
@@ -36,7 +45,7 @@ def _compile_sql(callback: object) -> str:
 
 
 def test_drop_legacy_vector_tables_downgrade_matches_original_schema() -> None:
-    """downgrade 必须恢复 id PK、embedding bytea、两个 CHECK 与两个索引。"""
+    """验证回滚脚本恢复主键、向量列、约束与索引定义。"""
     module = _load_migration(
         "2026_09_03_1200-e5b7c2a91d46_drop_legacy_vector_tables.py"
     )

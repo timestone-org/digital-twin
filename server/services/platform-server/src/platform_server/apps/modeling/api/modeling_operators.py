@@ -1,8 +1,4 @@
-"""算子目录。读用 `modeling:view`。
-
-⚠ 现取不落库：schema 存 DB 会有两份，一处不同步就出现「界面上的表单和实际参数
-对不上」（docs/MODELING_DESIGN.md D15）。
-"""
+"""提供算子目录查询接口。"""
 
 from typing import Annotated
 
@@ -32,10 +28,7 @@ ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
 async def list_operators(
     _viewer: ViewDep,
 ) -> ApiResponse[list[CanvasOperatorOut]]:
-    """全部算子的完整描述：端口、契约、参数 schema 一次给全。
-
-    Args: _viewer。
-    """
+    """列出全部算子的端口、契约与参数模式定义。Args: _viewer。"""
     return ok(
         [
             CanvasOperatorOut.model_validate(spec.model_dump())

@@ -17,13 +17,19 @@ import {
   workbookSampleRows,
 } from '@/pages/Collect/scripts/pointWorkbook'
 
+/**
+ * 复制字节数组为独立 ArrayBuffer。
+ * @param bytes 待复制的字节视图
+ */
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength)
   copy.set(bytes)
   return copy.buffer
 }
 
+/** Excel 工作簿模板生成与导入解析往返契约。 */
 describe('Excel 模板生成与解析往返', () => {
+  /** 验证各协议 Excel 模板导出后可完整解析并通过行级校验。 */
   it.each<CollectProtocol>(['s7', 'modbus_tcp', 'http', 'opcua'])(
     '%s 协议 Excel 模板可完整往返解析并通过行级校验',
     async (protocol) => {
@@ -44,6 +50,7 @@ describe('Excel 模板生成与解析往返', () => {
     },
   )
 
+  /** 验证现有点位导出为 Excel 后再解析可还原原始配置。 */
   it('现有点位导出为 Excel 后可原样导回', async () => {
     const points: CollectPoint[] = [
       {
@@ -112,6 +119,7 @@ describe('Excel 模板生成与解析往返', () => {
     })
   })
 
+  /** 验证损坏的非压缩文件被拒绝并返回可读错误。 */
   it('损坏的非 ZIP 文件会被拦截并给出可读错误', async () => {
     const broken = new TextEncoder().encode('not-a-valid-xlsx-file').buffer
     const parsed = await parsePointWorkbookBuffer(broken)
@@ -119,6 +127,7 @@ describe('Excel 模板生成与解析往返', () => {
     expect(parsed.fatal).toContain('Excel')
   })
 
+  /** 验证缺少必填列或仅有表头的工作簿会被准确拒绝。 */
   it('缺少必填表头或仅有表头的自定义工作簿会被准确拒绝', async () => {
     const book = new ExcelJS.Workbook()
     const sheet = book.addWorksheet('Sheet1')
@@ -137,6 +146,7 @@ describe('Excel 模板生成与解析往返', () => {
     expect(emptyParsed.fatal).toBe('文件仅包含表头，未找到数据行')
   })
 
+  /** 验证支持解析富文本与带缓存结果的公式单元格并保留行号。 */
   it('支持解析富文本与带缓存结果的公式单元格，并保留工作表真实行号', async () => {
     const book = new ExcelJS.Workbook()
     const sheet = book.addWorksheet('CustomSheet')
@@ -162,7 +172,9 @@ describe('Excel 模板生成与解析往返', () => {
   })
 })
 
+/** 协议模板补充规则与异常行导出契约。 */
 describe('协议模板与异常行导出补充', () => {
+  /** 验证 HTTP CSV 模板提供合法的 JSON Pointer 示例。 */
   it('HTTP CSV 模板提供合法 JSON Pointer 样例', () => {
     const parsed = parsePointCsv(templateCsv('http'))
     expect(parsed.fatal).toBeNull()
@@ -171,6 +183,7 @@ describe('协议模板与异常行导出补充', () => {
     expect(parsed.rows[1]?.item?.address).toBe('/data/running')
   })
 
+  /** 验证 S7 导入校验识别经典记法并提示规范地址格式。 */
   it('S7 批量导入识别西门子经典记法并给出规范寻址串改写建议', () => {
     const classicFloat = checkCsvRow(
       {
@@ -197,6 +210,7 @@ describe('协议模板与异常行导出补充', () => {
     expect(classicBit.error).toContain('DB10:4.3:bool')
   })
 
+  /** 验证异常行 CSV 包含表头、行号与公式注入防护前缀。 */
   it('异常行 CSV 导出包含表头、行号与防公式注入保护', () => {
     const csv = errorRowsToCsv([
       {

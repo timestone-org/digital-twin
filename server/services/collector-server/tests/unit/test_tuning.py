@@ -1,8 +1,4 @@
-"""运行参数在采集侧的取值：覆盖值压过默认值，形状不对按没覆盖处理。
-
-分组与键名是与 platform 参数目录的**复述契约**，这里把字面量钉死——两边任何
-一侧改名，覆盖值都会静默失效（界面显示改成功了，采集器按旧值跑）。
-"""
+"""验证运行参数在采集侧的字面量契约、类型校验、覆盖优先级与归档总开关。"""
 
 from typing import Any
 
@@ -15,11 +11,11 @@ from collector_server.apps.collect.runtime.sink import SnapshotSink
 from collector_server.settings import Settings
 from unit.test_runtime_sink import RecordingStore
 
-TS_MS = 1_767_323_045_000
+TS_MS = 1_767_323_045_000  # 测试用固定时间戳
 
 
 def test_the_section_and_key_literals_are_pinned() -> None:
-    # 逐字复述 platform `apps/runtime_params/catalog.py` 的分组与键名
+    """验证参数分组与键名字面量符合跨服务契约。"""
     assert tuning.SECTION_COLLECT == "collect"
     assert tuning.SECTION_ARCHIVE == "archive"
     assert tuning.KEY_SNAPSHOT_FLUSH_MS == "snapshot_flush_interval_ms"
@@ -35,6 +31,10 @@ def test_the_section_and_key_literals_are_pinned() -> None:
 
 
 def test_a_missing_override_reads_as_none(build_plan: Any) -> None:
+    """验证未配置覆盖值或无计划时读取返回空值。
+
+    Args: build_plan。
+    """
     plan = build_plan()
     key = tuning.KEY_SNAPSHOT_FLUSH_MS
     assert tuning.int_param(plan, tuning.SECTION_COLLECT, key) is None
@@ -42,6 +42,10 @@ def test_a_missing_override_reads_as_none(build_plan: Any) -> None:
 
 
 def test_an_int_override_reads_back(build_plan: Any) -> None:
+    """验证整数覆盖值可正确读取。
+
+    Args: build_plan。
+    """
     plan = build_plan(params={"collect": {tuning.KEY_SNAPSHOT_FLUSH_MS: 500}})
     found = tuning.int_param(
         plan, tuning.SECTION_COLLECT, tuning.KEY_SNAPSHOT_FLUSH_MS
@@ -50,7 +54,10 @@ def test_an_int_override_reads_back(build_plan: Any) -> None:
 
 
 def test_a_boolean_never_reads_back_as_an_int(build_plan: Any) -> None:
-    # bool 是 int 的子类：`true` 静默变 1 是最难查的那类错
+    """验证布尔值不会被误读取为整数参数。
+
+    Args: build_plan。
+    """
     plan = build_plan(params={"collect": {tuning.KEY_SNAPSHOT_FLUSH_MS: True}})
     found = tuning.int_param(
         plan, tuning.SECTION_COLLECT, tuning.KEY_SNAPSHOT_FLUSH_MS
@@ -59,6 +66,10 @@ def test_a_boolean_never_reads_back_as_an_int(build_plan: Any) -> None:
 
 
 def test_an_int_never_reads_back_as_a_switch(build_plan: Any) -> None:
+    """验证整数值不会被误读取为布尔开关参数。
+
+    Args: build_plan。
+    """
     plan = build_plan(params={"archive": {tuning.KEY_ARCHIVE_ENABLED: 1}})
     found = tuning.bool_param(
         plan, tuning.SECTION_ARCHIVE, tuning.KEY_ARCHIVE_ENABLED
@@ -67,6 +78,10 @@ def test_an_int_never_reads_back_as_a_switch(build_plan: Any) -> None:
 
 
 def test_a_float_param_accepts_ints_too(build_plan: Any) -> None:
+    """验证浮点参数读取兼容整数覆盖值。
+
+    Args: build_plan。
+    """
     plan = build_plan(params={"collect": {tuning.KEY_HEARTBEAT_S: 5}})
     found = tuning.float_param(
         plan, tuning.SECTION_COLLECT, tuning.KEY_HEARTBEAT_S
@@ -77,6 +92,10 @@ def test_a_float_param_accepts_ints_too(build_plan: Any) -> None:
 def test_the_sink_follows_the_plan_override(
     build_plan: Any, build_plan_view: Any
 ) -> None:
+    """验证快照接收器优先采用计划中的周期与 TTL 覆盖值。
+
+    Args: build_plan, build_plan_view。
+    """
     plan = build_plan(
         params={
             "collect": {
@@ -98,6 +117,10 @@ def test_the_sink_follows_the_plan_override(
 def test_the_sink_falls_back_to_the_environment_default(
     build_plan_view: Any,
 ) -> None:
+    """验证无计划时快照接收器回退到环境默认周期与 TTL。
+
+    Args: build_plan_view。
+    """
     sink = SnapshotSink(
         store=RecordingStore(),
         interval_ms=300,
@@ -115,7 +138,10 @@ async def test_the_archive_master_switch_short_circuits_the_buffer(
     build_source: Any,
     source_id: Any,
 ) -> None:
-    # ⚠ 总开关压过点位各自的「记录历史」：关掉之后一行都不该进缓冲
+    """验证归档总开关关闭时新读数不会进入归档缓冲。
+
+    Args: archive_stream, build_plan, build_plan_view, build_source, source_id。
+    """
     plan = build_plan(
         sources=(build_source(source_id=source_id),),
         params={"archive": {tuning.KEY_ARCHIVE_ENABLED: False}},
@@ -142,6 +168,10 @@ async def test_flipping_the_switch_back_on_resumes_archiving(
     build_source: Any,
     source_id: Any,
 ) -> None:
+    """验证归档总开关重新打开后恢复数据缓冲。
+
+    Args: archive_stream, build_plan, build_plan_view, build_source, source_id。
+    """
     view = build_plan_view(
         build_plan(
             sources=(build_source(source_id=source_id),),
@@ -169,6 +199,10 @@ async def test_flipping_the_switch_back_on_resumes_archiving(
 def test_the_switch_env_default_gates_without_any_override(
     archive_stream: Any, build_plan_view: Any, source_id: Any
 ) -> None:
+    """验证无覆盖值时归档总开关遵循环境默认值。
+
+    Args: archive_stream, build_plan_view, source_id。
+    """
     buffer = ArchiveBuffer(
         stream=archive_stream,
         plan=build_plan_view(),
@@ -185,5 +219,5 @@ def test_the_switch_env_default_gates_without_any_override(
 
 
 def test_the_archive_enabled_env_default_is_on() -> None:
-    # 出厂默认开着：默认关的话，装好就丢历史而且完全没有报错
+    """验证归档总开关默认配置为开启。"""
     assert Settings.model_fields["archive_enabled"].default is True

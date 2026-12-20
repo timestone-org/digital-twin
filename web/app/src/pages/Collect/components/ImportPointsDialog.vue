@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 从 Excel（.xlsx）或 CSV 批量导入点位：下模板 → 拖拽/选文件 → 预检预览 → 逐批提交。
- *
- * 预检的三类问题分开讲（见 `useCsvPreflight`）；这里只管把它们摆出来。
- *
- * ⚠ 提交按批走，且失败按批列出来：后端一批 200 条且整批原子，前面几批已经
- * 进库了——只说「失败」会让用户以为一条都没进，然后重导一次撞一堆 409。
- */
+/** @fileoverview 批量导入点位弹窗，支持模板下载、文件上传预检与分批提交。 */
 import { computed, ref, watch } from 'vue'
 import type { CollectSource } from '@dt/contracts'
 import { COLLECT_POINT_BATCH_MAX } from '@dt/contracts'
@@ -43,9 +36,11 @@ const emit = defineEmits<{
   imported: []
 }>()
 
+// 允许上传的文件类型
 const FILE_ACCEPT =
   '.xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
+// 必填列显示名称
 const REQUIRED_LABELS = CSV_COLUMNS.filter((column) => column.required)
   .map((column) => column.label)
   .join('、')
@@ -84,7 +79,6 @@ const progress = ref({ done: 0, total: 0 })
 const outcome = ref<CsvImportOutcome | null>(null)
 const isDirty = computed(() => fileName.value !== '' && outcome.value === null)
 
-// ⚠ 逐项监听避免单 getter 返回新数组：数据源 10 秒轮询换引用时会误重置已选文件
 watch([() => props.modelValue, () => props.source.id], ([open]) => {
   if (!open) {
     cancel()
@@ -96,6 +90,10 @@ watch([() => props.modelValue, () => props.source.id], ([open]) => {
   void reset(props.source.id)
 })
 
+/**
+ * 响应弹窗开关状态变更，提交中阻止关闭。
+ * @param open 目标开关状态
+ */
 function handleModalUpdate(open: boolean): void {
   if (!open && busy.value) return
   emit('update:modelValue', open)
@@ -111,6 +109,10 @@ const percent = computed(() =>
     : Math.round((progress.value.done / progress.value.total) * 100),
 )
 
+/**
+ * 选择待导入文件并触发预检。
+ * @param files 选中的文件列表
+ */
 async function onSelect(files: File[]): Promise<void> {
   const file = files[0]
   if (file === undefined) return
@@ -118,6 +120,10 @@ async function onSelect(files: File[]): Promise<void> {
   await take(file)
 }
 
+/**
+ * 处理文件拖拽离开事件并更新拖拽态。
+ * @param event 拖拽离开事件
+ */
 function onDragLeave(event: DragEvent): void {
   const current = event.currentTarget
   const related = event.relatedTarget
@@ -130,6 +136,10 @@ function onDragLeave(event: DragEvent): void {
   isDragging.value = false
 }
 
+/**
+ * 处理文件拖放事件并开始解析首个文件。
+ * @param event 拖放事件
+ */
 function onDrop(event: DragEvent): void {
   isDragging.value = false
   if (busy.value || isReading.value) return
@@ -137,11 +147,13 @@ function onDrop(event: DragEvent): void {
   if (file !== undefined) void onSelect([file])
 }
 
+/** 清空已选文件与当前导入结果。 */
 function handleClearFile(): void {
   outcome.value = null
   clearFile()
 }
 
+/** 下载当前协议的 Excel 导入模板。 */
 async function downloadExcelTemplate(): Promise<void> {
   if (downloadingXlsx.value) return
   downloadingXlsx.value = true
@@ -154,10 +166,12 @@ async function downloadExcelTemplate(): Promise<void> {
   }
 }
 
+/** 下载当前协议的 CSV 导入模板。 */
 function downloadCsvTemplate(): void {
   downloadCsv(templateCsv(props.source.protocol), '点位导入模板')
 }
 
+/** 导出当前数据源已有点位为 Excel 文件。 */
 async function exportExistingXlsx(): Promise<void> {
   if (exportingExisting.value || existingList.value.length === 0) return
   exportingExisting.value = true
@@ -175,10 +189,12 @@ async function exportExistingXlsx(): Promise<void> {
   }
 }
 
+/** 导出预检异常行 CSV 文件。 */
 function handleExportErrors(): void {
   downloadCsv(errorRowsToCsv(errorRows.value), '点位导入异常行')
 }
 
+/** 分批提交通过预检的点位导入数据。 */
 async function submit(): Promise<void> {
   const items = submittable.value
   if (

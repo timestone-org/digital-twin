@@ -1,11 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 一张信息牌上的字段列表：增删改与上下移。
- *
- * ⚠ 本模块最安静的一个坑：牌上字段的实时值是按「**所有信息牌的字段摊平之后**」
- * 的文档序对齐的（见 `flattenPanelFields`）。在前面插一个字段，会让它之后的每一行
- * ——包括后面每一张牌——整体后移一格。所以每一行都标出它当前的行号，让用户看得见
- * 自己动了什么；`rowOffset` 是本牌之前已有多少行，页面知道全部牌时传进来。
+ * @fileoverview 信息牌与部件详情共用的字段列表编辑组件，支持字段增删改、排序、常用测点添加及行号与重名提示。
  */
 import {
   type TwinPanel,
@@ -32,12 +27,9 @@ import PanelFieldGraph from './PanelFieldGraph.vue'
 const props = withDefaults(
   defineProps<{
     panel: TwinPanel
-    /** 本牌之前已有多少行摊平字段；不给就按本牌内序号显示，不假装知道全局位置。 */
+    /** 当前容器之前已有的字段行数，省略时按本容器内序号显示。 */
     rowOffset?: number | undefined
-    /**
-     * 这批字段长在什么上面，用于行号与提示文案。
-     * ⚠ 部件详情复用同一份列表：文案写死「牌」会让部件那边说的是另一件东西。
-     */
+    /** 字段所属容器的名称，用于行号与空态提示文案。 */
     owner?: string
   }>(),
   { rowOffset: undefined, owner: '信息牌' },
@@ -45,7 +37,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{ 'update:fields': [TwinPanelField[]] }>()
 
-const DECIMALS_RANGE = { min: 0, max: 10, step: 1 }
+const DECIMALS_RANGE = { min: 0, max: 10, step: 1 } // 小数位输入范围
 
 const rowKeys = useRowKeys(() => props.panel.fields.length)
 
@@ -69,10 +61,7 @@ const rowLabel = computed(() =>
   props.rowOffset === undefined ? `本${props.owner}第` : '第',
 )
 
-/**
- * ⚠ 实时值按 `<牌 id>::<字段 key>` 索引：牌内键重了，两个字段会抢同一份值，
- * 界面上看不出是重名造成的。
- */
+/** 列表内存在重复的字段键集合。 */
 const duplicateKeys = computed(() => {
   const seen = new Set<string>()
   const clashed = new Set<string>()
@@ -83,11 +72,19 @@ const duplicateKeys = computed(() => {
   return [...clashed]
 })
 
+/**
+ * 发出更新后的字段列表。
+ * @param next 新的字段列表
+ */
 function write(next: TwinPanelField[]): void {
   emit('update:fields', next)
 }
 
-/** 改一行的若干属性；整份换新数组，不就地改。 */
+/**
+ * 更新指定下标字段的局部属性。
+ * @param index 目标字段下标
+ * @param next 需要合并的字段属性
+ */
 function patch(index: number, next: Partial<TwinPanelField>): void {
   write(
     props.panel.fields.map((field, at) =>
@@ -96,7 +93,7 @@ function patch(index: number, next: Partial<TwinPanelField>): void {
   )
 }
 
-/** 牌内不重名的新键。 */
+/** 生成当前列表内唯一的字段键。 */
 function freshKey(): string {
   const taken = new Set(props.panel.fields.map((field) => field.key))
   let serial = props.panel.fields.length + 1
@@ -113,6 +110,10 @@ const presetItems = computed<DtMenuItem[]>(() =>
   })),
 )
 
+/**
+ * 按选中的常用测点预设追加一个字段。
+ * @param item 选中的预设菜单项
+ */
 function addPreset(item: DtMenuItem): void {
   const preset = PANEL_FIELD_PRESETS.find((entry) => entry.id === item.value)
   if (preset === undefined) return
@@ -134,6 +135,7 @@ function addPreset(item: DtMenuItem): void {
   ])
 }
 
+/** 追加一个默认文本字段。 */
 function add(): void {
   write([
     ...props.panel.fields,
@@ -152,15 +154,19 @@ function add(): void {
   ])
 }
 
+/**
+ * 删除指定下标的字段。
+ * @param index 待删除字段的下标
+ */
 function removeAt(index: number): void {
   rowKeys.removeAt(index)
   write(props.panel.fields.filter((_, at) => at !== index))
 }
 
 /**
- * 挪动一行。
- * @param index 当前位置
- * @param delta -1 上移，1 下移
+ * 上下移动指定下标的字段。
+ * @param index 当前下标
+ * @param delta 移动偏移量（-1 上移，1 下移）
  */
 function move(index: number, delta: number): void {
   const to = index + delta
@@ -173,7 +179,11 @@ function move(index: number, delta: number): void {
   write(next)
 }
 
-/** 小数位有「不定位数」这一档：null ≠ 0，0 是「取整」。 */
+/**
+ * 切换字段是否固定小数位数。
+ * @param index 目标字段下标
+ * @param on 是否启用固定小数位数
+ */
 function toggleDecimals(index: number, on: boolean): void {
   patch(index, { decimals: on ? 0 : null })
 }
@@ -324,8 +334,6 @@ function toggleDecimals(index: number, on: boolean): void {
       <DtButton variant="soft" size="sm" icon="plus" block @click="add">
         添加字段
       </DtButton>
-      <!-- 现场牌面上多半就是这十来种量，省掉逐个填标签单位小数位 -->
-      <!-- ⚠ DtDropdownMenu 没有 icon prop，想换触发图标只能自供 trigger 插槽 -->
       <DtDropdownMenu
         size="sm"
         label="常用测点"

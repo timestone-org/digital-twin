@@ -1,28 +1,27 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtSkeleton —— 加载骨架（流光）。
- * ⚠ 它只占位，不表达「正在加载」：读屏要知道的话由外面的 aria-busy 说。
- */
+/** @fileoverview 加载占位骨架组件。 */
 import { computed } from 'vue'
 
-// 多行骨架里末行的宽度，短一截才像一段自然结束的文字
-const LAST_LINE_WIDTH = '60%'
+const LAST_LINE_WIDTH = '60%' // 多行骨架末行宽度。
 
 const props = withDefaults(
   defineProps<{
-    /** 行数，>0 时渲染多行文本骨架。 */
+    /** 多行文本骨架的行数。 */
     lines?: number
-    /** 圆形，用于头像与状态点。 */
+    /** 是否渲染为圆形占位。 */
     circle?: boolean
   }>(),
   { lines: 0, circle: false },
 )
 
-/** 非有限值（NaN / Infinity）与非正数一律当 0，否则 v-for 会拿到非整数。 */
 const lineCount = computed(() =>
   Number.isFinite(props.lines) && props.lines > 0 ? Math.floor(props.lines) : 0,
 )
 
+/**
+ * 计算指定骨架行的宽度。
+ * @param index 从 1 开始的行号
+ */
 function lineWidth(index: number): string {
   return index === lineCount.value && lineCount.value > 1
     ? LAST_LINE_WIDTH
@@ -57,7 +56,6 @@ function lineWidth(index: number): string {
     rgba(var(--accent-primary-rgb), 0.1) 50%,
     var(--surface-sunken) 70%
   );
-  // 背景铺两倍宽才有东西可以推着走，1 倍时整块只会闪
   background-size: 200% 100%;
   animation: dt-skeleton-shimmer 1.6s linear infinite;
 

@@ -1,4 +1,4 @@
-"""检索的读写编排：挑策略、跑、摊成出参。"""
+"""编排知识库检索与问答流程并转换输出结构。"""
 
 import uuid
 from dataclasses import asdict
@@ -33,6 +33,10 @@ from knowledge_server.apps.knowledge.services.retrieval import (
 
 
 def _locator_out(hit: Hit) -> LocatorOut:
+    """将命中条目的位置信息转换为响应结构。
+
+    Args: hit。
+    """
     raw = asdict(hit.locator)
     return LocatorOut(
         page=raw["page"],
@@ -45,7 +49,7 @@ def _locator_out(hit: Hit) -> LocatorOut:
 
 
 def hit_out(hit: Hit) -> HitOut:
-    """一条召回摊成出参。
+    """将单条检索命中转换为响应结构。
 
     Args: hit。
     """
@@ -62,7 +66,7 @@ def hit_out(hit: Hit) -> HitOut:
 
 
 def search_out(made: RetrievalResult) -> SearchOut:
-    """一次检索的结果摊成出参。
+    """将检索结果转换为响应结构。
 
     Args: made。
     """
@@ -80,7 +84,10 @@ async def _confirm_read(
     base_id: uuid.UUID,
     published: tuple[str | None, uuid.UUID | None],
 ) -> None:
-    """整轮问答都应属于同一已发布代次。Args: session, base_id, published。"""
+    """校验知识库的已发布向量代次在查询期间未发生变化。
+
+    Args: session, base_id, published。
+    """
     current = (
         await session.execute(
             select(
@@ -99,10 +106,7 @@ async def search(
     base_id: uuid.UUID,
     body: SearchIn,
 ) -> SearchOut:
-    """按库上配的（或这次点名的）策略跑一次检索。
-
-    ⚠ 检索不了时**抛**而不是回空表：空表与「确实没有相关内容」长得一模一样，
-    而调用方会把它读成「查过了，没有」然后接着往下走。
+    """按指定或默认策略执行知识库检索，不可用时抛出异常。
 
     Args: session, strategies, base_id, body。
     """
@@ -129,10 +133,7 @@ async def ask(
     base_id: uuid.UUID,
     body: AskIn,
 ) -> AskOut:
-    """按库上配的（或这次点名的）策略问一句话，回带引用的答案。
-
-    ⚠ 只召回不作答的策略在这里**当场拒**（409），并指路去 `:search`：
-    回一个空答案的话，用户会以为库里没有，然后不再找了。
+    """按指定或默认策略执行问答并返回带引用的答案，不支持作答的策略会被拒绝。
 
     Args: session, strategies, base_id, body。
     """

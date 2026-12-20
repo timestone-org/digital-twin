@@ -34,7 +34,10 @@ from lib.crypto import SecretCipher
 async def test_changing_provider_origin_without_new_api_key_is_rejected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """更换供应商端点源站且未提供新密钥时必须拒绝，防明文密钥外泄。"""
+    """验证更换供应商源站或降级 TLS 且未重填密钥时会被拒绝。
+
+    Args: monkeypatch。
+    """
     cipher = SecretCipher("k" * 32, label="test")
     pid = uuid.uuid4()
     now = dt.datetime.now(dt.UTC)
@@ -73,7 +76,6 @@ async def test_changing_provider_origin_without_new_api_key_is_rejected(
             actor="admin-1",
         )
 
-    # 同源微调路径（或保持原地址）无需重填密钥，保持存量编辑体验兼容
     updated = await provider_service.update_provider(
         session,
         pid,
@@ -83,7 +85,6 @@ async def test_changing_provider_origin_without_new_api_key_is_rejected(
     )
     assert updated.base_url == "https://api.openai.com/v1/beta"
 
-    # TLS 降级（https -> http）仍须重填密钥，防止凭据被降级明文窃取
     with pytest.raises(LlmProviderShapeRejected, match="API 密钥"):
         await provider_service.update_provider(
             session,
@@ -97,7 +98,10 @@ async def test_changing_provider_origin_without_new_api_key_is_rejected(
 async def test_same_host_tls_upgrade_keeps_key_blocks_downgrade(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """同主机默认端口升 TLS 保留已存密钥，换端口或降级仍须重填。"""
+    """验证同主机默认端口升级 TLS 可保留密钥，换端口、降级或补填地址须重填。
+
+    Args: monkeypatch。
+    """
     cipher = SecretCipher("k" * 32, label="test")
     pid = uuid.uuid4()
     now = dt.datetime.now(dt.UTC)
@@ -136,7 +140,6 @@ async def test_same_host_tls_upgrade_keeps_key_blocks_downgrade(
     )
     assert upgraded.base_url == "wss://speech.internal/new/"
 
-    # 从 wss 降级回 ws 必须拒绝
     with pytest.raises(LlmProviderShapeRejected, match="API 密钥"):
         await provider_service.update_provider(
             session,
@@ -146,7 +149,6 @@ async def test_same_host_tls_upgrade_keeps_key_blocks_downgrade(
             actor="admin-1",
         )
 
-    # 非默认端口升到 443（实质换了端口）也必须拒绝
     row.base_url = "ws://speech.internal:10095/recognize/"
     with pytest.raises(LlmProviderShapeRejected, match="API 密钥"):
         await provider_service.update_provider(
@@ -157,7 +159,6 @@ async def test_same_host_tls_upgrade_keeps_key_blocks_downgrade(
             actor="admin-1",
         )
 
-    # 原地址为空时补填地址仍要求确认密钥
     row.base_url = None
     with pytest.raises(LlmProviderShapeRejected, match="API 密钥"):
         await provider_service.update_provider(
@@ -186,7 +187,10 @@ async def test_same_host_tls_upgrade_keeps_key_blocks_downgrade(
 def test_provider_url_blocks_cloud_metadata_userinfo_query_and_fragment(
     bad_url: str,
 ) -> None:
-    """供应商端点必须拒绝云元数据、链路本地、凭据片段与非法查询串。"""
+    """验证供应商端点拒绝云元数据、链路本地、凭据、查询串与片段地址。
+
+    Args: bad_url。
+    """
     with pytest.raises(ValidationError):
         LlmProviderIn.model_validate(
             {
@@ -218,7 +222,10 @@ def test_provider_url_blocks_cloud_metadata_userinfo_query_and_fragment(
 def test_provider_url_allows_on_prem_lan_and_loopback_hosts(
     lan_url: str,
 ) -> None:
-    """工业现场内网与本机部署的模型服务地址必须保持兼容放行。"""
+    """验证内网与本机部署的模型服务地址可通过校验。
+
+    Args: lan_url。
+    """
     item = LlmProviderIn.model_validate(
         {
             "name": "local-ollama",
@@ -235,6 +242,10 @@ async def test_probe_rejects_metadata_and_fragment_before_sending() -> None:
     sent: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        """记录被触发的出站请求并返回空数据响应。
+
+        Args: request。
+        """
         sent.append(str(request.url))
         return httpx.Response(200, json={"data": []})
 

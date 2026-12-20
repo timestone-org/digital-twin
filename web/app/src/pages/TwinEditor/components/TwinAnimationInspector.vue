@@ -67,6 +67,10 @@ const status = computed(() => {
       ? '条件命中：播放'
       : '条件未命中：停止'
 })
+/**
+ * 更新当前动画的配置草稿。
+ * @param patch 待合并的动画控制字段
+ */
 function write(patch: Partial<TwinAnimationControl>): void {
   const current = control.value
   if (current === undefined) return
@@ -98,16 +102,29 @@ const stops = [
   { value: 'pause', label: '暂停，保留当前位置' },
   { value: 'reset', label: '停止，复位到初始状态' },
 ]
+/**
+ * 更新当前动画的控制方式。
+ * @param value 目标控制方式
+ */
 function writeMode(value: string): void {
   if (value === 'off' || value === 'always' || value === 'point')
     write({ mode: value })
 }
+/**
+ * 更新点位触发动画的比较运算符。
+ * @param value 目标比较运算符
+ */
 function writeOperator(value: string): void {
   const matched = normalizeAnimationControls([
     { clip: props.clip, operator: value },
   ])[0]
   if (matched !== undefined) write({ operator: matched.operator })
 }
+/**
+ * 更新动画停止策略或无数据策略。
+ * @param value 目标停止动作
+ * @param missing 是否写入无有效数据时的策略
+ */
 function writeStop(value: string, missing = false): void {
   if (value !== 'pause' && value !== 'reset') return
   write(missing ? { missing: value } : { stop: value })

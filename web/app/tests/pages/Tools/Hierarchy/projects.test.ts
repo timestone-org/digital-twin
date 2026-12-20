@@ -16,6 +16,7 @@ afterEach(() => {
   vi.resetAllMocks()
   useConfirm().resolve(false)
 })
+/** 创建项目管理测试上下文并安装默认项目。 */
 function setup() {
   return harness(() => {
     const editor = useHierarchyDocument()
@@ -24,6 +25,7 @@ function setup() {
     return { editor, saving, projects: useHierarchyProjects(saving) }
   })
 }
+/** 验证慢请求不覆盖后选项目且失败时保留当前项目。 */
 it('先发的慢请求不得覆盖后选项目，失败保留当前项目', async () => {
   const {
     state: { saving, projects },
@@ -49,6 +51,7 @@ it('先发的慢请求不得覆盖后选项目，失败保留当前项目', asyn
   expect(projects.error.value).toBe('无法连接')
   wrapper.unmount()
 })
+/** 验证搜索重置页码以及恢复和删除需经确认。 */
 it('搜索重置页码，历史恢复与删除需明确确认', async () => {
   const {
     state: { saving, projects },
@@ -96,6 +99,7 @@ it('搜索重置页码，历史恢复与删除需明确确认', async () => {
   wrapper.unmount()
 })
 
+/** 验证重新加载可解除冲突且不重复提交旧草稿。 */
 it('明确重新加载可恢复冲突，不再次提交旧版本草稿', async () => {
   const {
     state: { editor, saving, projects },

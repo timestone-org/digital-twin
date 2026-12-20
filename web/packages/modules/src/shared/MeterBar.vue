@@ -1,12 +1,7 @@
 <script setup lang="ts">
 /**
- * @fileoverview 进度件的**画法**：`bar` 是细条（小字 + 占比读数 + 可选发光圆点 + 轨道），
- * `track` 是粗轨道（四根等距刻度 + 虚线目标标记 + 轨道内 pill），
- * `segments` 是一排离散格子，按点亮数上色。
- *
- * ⚠ 它只画，不算：`MeterView` 进来时百分比已经算完了。算法是各模块自己的行/格语义，
- * 画法是同一件事——两者分家才有得复用（MODULE_DATA_CARD_DESIGN §5.1）。
- * ⚠ 尺寸与配色**只认 `--dt-meter-*` 变量**，由调用方注入（`shared/meter.ts`）。
+ * @fileoverview 通用进度展示组件，支持细条、粗轨道与分段格子三种模式，
+ * 按传入的进度数据与主题样式变量完成渲染。
  */
 import { computed, type CSSProperties } from 'vue'
 
@@ -16,7 +11,7 @@ import type { MeterKind, MeterScale, MeterView } from './meter'
 const props = withDefaults(
   defineProps<{
     meter: MeterView
-    /** 条前面的 4px 发光圆点 */
+    /** 条前面的发光圆点。 */
     dot: boolean
     kind?: MeterKind
     scale?: MeterScale | null
@@ -24,22 +19,19 @@ const props = withDefaults(
   { kind: 'bar', scale: null },
 )
 
-// 「万」的门槛，也是量程上界够不够格走这一档的判据
-const WAN = 10000
-// 刻度根数，首末两根落在轨道两端
-const TICK_COUNT = 4
-// 贴到轨道两端多近就换对齐基准
-const EDGE_FRAC = 0.02
+const WAN = 10000 // 「万」单位换算门槛
+const TICK_COUNT = 4 // 粗轨道刻度数量
+const EDGE_FRAC = 0.02 // 贴边对齐切换阈值
 
-/** 「万」格式此刻生不生效。⚠ 量程上界不到一万时整件回落，不只回落刻度。 */
+/** 是否启用「万」单位格式。 */
 const useWan = computed(() => {
   const scale = props.scale
   return scale !== null && scale.wanFormat && scale.max >= WAN
 })
 
 /**
- * 刻度文案：整数，或「万」。
- * @param value 刻度处的量程值
+ * 格式化刻度值文本。
+ * @param value 刻度处量程值
  */
 function tickText(value: number): string {
   const digits = props.scale?.wanDigits ?? 0
@@ -49,8 +41,8 @@ function tickText(value: number): string {
 }
 
 /**
- * pill 与目标标签的读数：按量程的小数位，或「万」。
- * @param value 要写出来的原值
+ * 格式化轨道读数与目标标签文本。
+ * @param value 原始数值
  */
 function readoutText(value: number): string {
   const scale = props.scale
@@ -60,7 +52,7 @@ function readoutText(value: number): string {
 }
 
 /**
- * 贴边的那一根换对齐基准，否则居中的一半会溢出卡片被裁掉。
+ * 计算贴近轨道两端时的水平对齐偏移量。
  * @param frac 落点在量程上的比例
  */
 function edgeShift(frac: number): string {
@@ -68,7 +60,7 @@ function edgeShift(frac: number): string {
   return frac >= 1 - EDGE_FRAC ? '-100%' : '-50%'
 }
 
-/** 目标标记落在量程上的比例；量程倒挂、非粗轨道档或没配目标一律不画。 */
+/** 目标标记落在量程上的比例；无有效目标或非粗轨道模式时为空。 */
 const targetFrac = computed(() => {
   const scale = props.scale
   if (props.kind !== 'track' || scale === null || scale.target === null) {
@@ -92,7 +84,7 @@ const targetLabelStyle = computed<CSSProperties>(() => {
   return { left: `${frac * 100}%`, transform: `translateX(${edgeShift(frac)})` }
 })
 
-/** 四根等距刻度，只有粗轨道档带有效量程时才画。 */
+/** 粗轨道模式下的等距刻度列表。 */
 const ticks = computed(() => {
   const scale = props.scale
   if (scale === null || props.kind !== 'track') return []
@@ -111,10 +103,7 @@ const ticks = computed(() => {
   })
 })
 
-/**
- * 分段档那一排格子。
- * ⚠ 点亮数由取值层算好（`litSegments`）：这里只按下标比大小。
- */
+/** 分段模式下的格子点亮列表。 */
 const blocks = computed(() => {
   const seg = props.meter.segments
   if (props.kind !== 'segments' || seg === null) return []
@@ -124,7 +113,7 @@ const blocks = computed(() => {
   }))
 })
 
-/** 轨道内 pill：读数 + 单位 +（占比算得出来时）占比。 */
+/** 粗轨道内展示的读数、单位与占比文本。 */
 const pillText = computed(() => {
   const scale = props.scale
   if (props.kind !== 'track' || scale === null || scale.pillValue === null) {
@@ -188,10 +177,6 @@ const pillText = computed(() => {
 
 <style scoped lang="scss">
 .dt-meter {
-  // 条色只在这一层解析一次，下面四处都读它
-  /* 颜色三级回落：调用方显式给的 → 调用方声明的「跟随行/格色」→ 主题强调色。
-     ⚠ 第二级是给 info-list 这类**按行染色**的调用方留的口子：它的行色靠 CSS 级联
-     往下走，逐行注入 meter 色表达不了。⚠ 这里只认中性名，不认任何一个模块自己的变量。 */
   --dt-meter-ink: var(
     --dt-meter-color,
     var(--dt-meter-base, var(--accent-primary))
@@ -254,15 +239,12 @@ const pillText = computed(() => {
   min-height: 2px;
 }
 
-// 粗轨道要露出目标标记与它上方的标签，所以这一档不裁
 .dt-meter--track .dt-meter__track {
   overflow: visible;
   height: 18px;
   background: color-mix(in srgb, var(--border-strong) 55%, transparent);
 }
 
-// 分段档：一排等宽格子，靠 flex 均分而不是按格数算宽度——算出来的宽度在容器
-// 变窄时会溢出，而格子数是用户配的，多到十几格很常见
 .dt-meter__blocks {
   display: flex;
   gap: var(--dt-meter-gap, 3px);
@@ -274,7 +256,6 @@ const pillText = computed(() => {
   min-width: 0;
   height: var(--dt-meter-h, 8px);
   border-radius: 1px;
-  // 灭着的格子只留一点底，与轨道底同一个口径
   background: color-mix(in srgb, var(--text-primary) 12%, transparent);
   transition: background 0.3s ease;
 }

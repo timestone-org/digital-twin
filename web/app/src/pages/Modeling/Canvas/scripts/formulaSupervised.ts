@@ -1,14 +1,16 @@
-/** @fileoverview 通用回归和分类各算法的计算口径，实参来自运行时配置快照。 */
+/** @fileoverview 监督学习回归与分类算子的公式说明与参数映射。 */
 import type { FormulaContext } from './formulaArgs'
 import { hyperAt, textAt } from './formulaArgs'
 import { tableExplanation } from './formulaTabularArgs'
 import { fieldsOf } from '@/features/modeling-config/scripts/schemaForm'
 
+/** 单个监督学习算法的公式说明结构。 */
 interface AlgorithmExplanation {
   title: string
   expression: string
   note: string
 }
+// 回归算法说明映射
 const REGRESSION: Readonly<Record<string, AlgorithmExplanation>> = {
   xgboost: {
     title: 'XGBoost 回归',
@@ -102,6 +104,7 @@ const REGRESSION: Readonly<Record<string, AlgorithmExplanation>> = {
     note: '隐藏层宽度和激活函数决定网络结构，末层输出连续数值；本系统不使用测试帧提前停止。',
   },
 }
+// 分类算法说明映射
 const CLASSIFICATION: Readonly<Record<string, AlgorithmExplanation>> = {
   xgboost: {
     title: 'XGBoost 分类',
@@ -200,6 +203,7 @@ const CLASSIFICATION: Readonly<Record<string, AlgorithmExplanation>> = {
     note: '隐藏层输出经分类输出层形成类别概率；训练收敛和泛化仍需独立测试评估。',
   },
 }
+// 监督学习常用超参数标签列表
 const PARAMETERS: readonly (readonly [string, string])[] = [
   ['algorithm', '本次算法'],
   ['should_standardize', '训练内标准化'],
@@ -215,6 +219,11 @@ const PARAMETERS: readonly (readonly [string, string])[] = [
   ['hidden_layers', '隐藏层宽度'],
   ['class_weight', '类别权重'],
 ]
+/**
+ * 获取当前监督学习算法需要展示的参数标签列表。
+ * @param context 公式上下文
+ * @param algorithm 算法标识
+ */
 function supervisedParameters(
   context: FormulaContext,
   algorithm: string,
@@ -230,6 +239,11 @@ function supervisedParameters(
   )
 }
 
+/**
+ * 构建监督学习算子的公式说明。
+ * @param context 公式上下文
+ * @param task 学习任务类型
+ */
 function supervised(
   context: FormulaContext,
   task: 'regression' | 'classification',
@@ -255,6 +269,7 @@ function supervised(
     ],
   })
 }
+// 监督学习算子公式构建器映射
 export const SUPERVISED_FORMULAS = {
   regression_model: [
     (context: FormulaContext) => supervised(context, 'regression'),

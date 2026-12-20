@@ -1,43 +1,36 @@
-/**
- * @fileoverview `dashboard.save` 的工具结果形状（docs/AI_ASSISTANT_DESIGN.md §4.2）。
- *
- * ⚠ 保存**必须**是一个工具：publisher 按落库的绑定组装推送计划，草稿里的绑定
- * 它一条都看不见——不保存的话，助手绑完一屏点，画面上一个数都不会变。
- * ⚠ 失败一律**抛**，尤其是 409：静默吞掉会让模型接着往下绑，而每一条都存不进去。
- */
+/** @fileoverview 定义并执行大屏保存工具，返回保存结果与版本号。 */
 
-/** 保存成功之后回给模型的东西。 */
+/** 保存工具成功后的返回结果。 */
 export interface SaveToolResult {
   ok: true
-  /** 落库后的行版本；取不到给 null。 */
+  /** 保存后的版本号；不可用时为 null。 */
   saved_version: number | null
   note: string
 }
 
-/** 保存动作的结论：成功与否，以及失败时那句给人看的原因。 */
+/** 保存操作的结果描述。 */
 export interface SaveOutcome {
   isSaved: boolean
-  /** 失败原因（冲突文案优先）；没有就是 null。 */
+  /** 失败原因；成功或无说明时为 null。 */
   message: string | null
 }
 
+/** 执行保存工具所需的外部依赖。 */
 export interface SaveToolDeps {
-  /** 页面**现有**的那条保存路径。⚠ 不许另写一套：双轴保存的顺序不变量只有那份是对的。 */
+  /** 执行页面保存动作。 */
   save: () => Promise<SaveOutcome>
-  /** 落库之后的行版本；取不到给 null。 */
+  /** 获取保存后的版本号；不可用时为 null。 */
   version: () => number | null
 }
 
-/** 保存失败又说不出原因时的兜底话。 */
-const FAILED = '保存失败'
-
-/** 保存成功之后那句话。⚠ 它要说清「保存的是整份草稿」。 */
+const FAILED = '保存失败' // 默认失败提示
+// 保存成功说明文案
 const NOTE =
   '已保存完整草稿，包含此前未保存的修改。新增点位绑定将在下一次实时推送时生效。'
 
 /**
- * 跑一次保存工具。
- * @param deps 页面现有的保存路径与行版本
+ * 执行一次保存工具并在失败时抛出异常。
+ * @param deps 保存动作与版本号读取依赖
  */
 export async function runSaveTool(deps: SaveToolDeps): Promise<SaveToolResult> {
   const outcome = await deps.save()

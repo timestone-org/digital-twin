@@ -1,8 +1,4 @@
-/**
- * @fileoverview 列表取数状态机的契约：三态、分页、以及**乱序返回时丢弃旧结果**。
- * ⚠ 竞态那条是测试规范 §3.6 的强制项：没有它，删掉序号判断也没人发现，
- * 而线上表现是「快速切筛选后看到过期数据且没有任何报错」。
- */
+/** @fileoverview 验证异步列表取数的三态处理、错误文案格式化、分页切换与并发竞态丢弃行为。 */
 import { describe, expect, it, vi } from 'vitest'
 import { effectScope } from 'vue'
 import type { Page } from '@dt/contracts'
@@ -16,12 +12,18 @@ import {
   type AsyncListPage,
 } from '@/composables/useAsyncList'
 
+/**
+ * 构造测试分页结果。
+ * @param items 当前页条目
+ * @param total 总条目数
+ */
 function page<T>(items: T[], total = items.length): Page<T> {
   return { items, page: 1, size: 20, total }
 }
 
-/** 手动控制何时 resolve，用来编排乱序返回。 */
+/** 创建可手动完成的延迟 Promise。 */
 function deferred<T>() {
+  /** 占位完成函数。 */
   let settle: (value: T) => void = () => undefined
   const promise = new Promise<T>((done) => {
     settle = done
@@ -29,7 +31,9 @@ function deferred<T>() {
   return { promise, settle }
 }
 
+/** 验证异步列表的加载成功与失败状态。 */
 describe('useAsyncList 取数三态', () => {
+  /** 验证取数成功时更新条目并清空错误。 */
   it('成功后填数据并清掉错误', async () => {
     const list = useAsyncList(() => Promise.resolve(page(['a'], 7)))
     await list.reload()
@@ -39,6 +43,7 @@ describe('useAsyncList 取数三态', () => {
     expect(list.loading.value).toBe(false)
   })
 
+  /** 验证取数失败时设置错误原因并清空数据。 */
   it('失败时给可读原因，并把上一批数据清掉', async () => {
     const list = useAsyncList(() => Promise.resolve(page(['a'])))
     await list.reload()
@@ -51,6 +56,7 @@ describe('useAsyncList 取数三态', () => {
     expect(failing.total.value).toBe(0)
   })
 
+  /** 验证未知异常会被转换为默认错误文案。 */
   it('未知异常也归一成一句人话，而不是抛出去', async () => {
     const list = useAsyncList(() => Promise.reject(new Error('boom')))
     await list.reload()
@@ -58,7 +64,9 @@ describe('useAsyncList 取数三态', () => {
   })
 })
 
+/** 验证错误文案格式化行为。 */
 describe('describeError 字段级说明', () => {
+  /** 验证参数校验错误会拼接字段级原因。 */
   it('参数校验失败时把 details 里逐字段的原因带出来', () => {
     const caught = new BizError(
       ERROR_CODES.validationFailed,
@@ -72,6 +80,7 @@ describe('describeError 字段级说明', () => {
     )
   })
 
+  /** 验证字段过多时截断展示并说明剩余项数。 */
   it('字段太多时只列前三条并报剩余条数', () => {
     const details = ['a', 'b', 'c', 'd', 'e'].map((field) => ({
       field,
@@ -90,6 +99,7 @@ describe('describeError 字段级说明', () => {
     )
   })
 
+  /** 验证非参数校验错误不拼接详情列表。 */
   it('其他业务码的 details 有各自的用途，不往文案里拼', () => {
     const caught = new BizError(41206, '还被 2 列引用', 409, 't', [
       { field: 'columns[x]', code: 'in_use', message: 'x' },
@@ -98,7 +108,9 @@ describe('describeError 字段级说明', () => {
   })
 })
 
+/** 验证并发请求的取消与乱序丢弃行为。 */
 describe('useAsyncList 竞态', () => {
+  /** 验证发起新查询时会中止前一次请求的信号。 */
   it('新查询中止前一次请求的取消信号', async () => {
     const pending = deferred<Page<string>>()
     const signals: AbortSignal[] = []
@@ -114,6 +126,7 @@ describe('useAsyncList 竞态', () => {
     await Promise.all([first, second])
   })
 
+  /** 验证作用域销毁时中止请求并忽略晚到结果。 */
   it('作用域销毁中止请求并丢弃之后返回的结果', async () => {
     const pending = deferred<Page<string>>()
     const scope = effectScope()
@@ -133,6 +146,7 @@ describe('useAsyncList 竞态', () => {
     expect(list.total.value).toBe(0)
   })
 
+  /** 验证先发后回的过期结果会被丢弃。 */
   it('慢的那次先发、后返回时，结果被丢弃', async () => {
     const slow = deferred<Page<string>>()
     const fast = deferred<Page<string>>()
@@ -146,16 +160,15 @@ describe('useAsyncList 竞态', () => {
 
     const first = list.reload()
     const second = list.reload()
-    // 后发的先回
     fast.settle(page(['新']))
     await second
-    // 先发的后回：必须被丢掉，否则界面显示过期数据且没有任何报错
     slow.settle(page(['旧']))
     await first
 
     expect(list.items.value).toEqual(['新'])
   })
 
+  /** 验证被丢弃请求的失败不会覆盖成功状态。 */
   it('被丢弃的那次失败不会覆盖已经成功的结果', async () => {
     const slow = deferred<Page<string>>()
     const fast = deferred<Page<string>>()
@@ -178,6 +191,7 @@ describe('useAsyncList 竞态', () => {
     expect(list.error.value).toBeNull()
   })
 
+  /** 验证被丢弃请求的完成不会提前关闭加载态。 */
   it('被丢弃的那次不会把 loading 关掉', async () => {
     const slow = deferred<Page<string>>()
     const pending = deferred<Page<string>>()
@@ -193,13 +207,14 @@ describe('useAsyncList 竞态', () => {
     void list.reload()
     slow.settle(page(['旧']))
     await first
-    // 第二次还在飞，加载态必须还亮着
     expect(list.loading.value).toBe(true)
     pending.settle(page(['新']))
   })
 })
 
+/** 验证异步列表的分页参数与翻页行为。 */
 describe('useAsyncList 分页', () => {
+  /** 验证取数时传入当前页码与页大小。 */
   it('把当前页码与页大小喂给取数函数', async () => {
     const fetcher = vi.fn(() => Promise.resolve(page<string>([], 0)))
     const list = useAsyncList(fetcher, 50)
@@ -210,6 +225,7 @@ describe('useAsyncList 分页', () => {
     )
   })
 
+  /** 验证翻页时使用新页码取数。 */
   it('翻页后按新页码取数', async () => {
     const fetcher = vi.fn(() => Promise.resolve(page<string>([], 0)))
     const list = useAsyncList(fetcher)
@@ -220,6 +236,7 @@ describe('useAsyncList 分页', () => {
     )
   })
 
+  /** 验证跳转到当前页不会重复请求。 */
   it('翻到当前页不重复取数', async () => {
     const fetcher = vi.fn(() => Promise.resolve(page<string>([], 0)))
     const list = useAsyncList(fetcher)
@@ -228,6 +245,7 @@ describe('useAsyncList 分页', () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证修改每页条数会回到第一页。 */
   it('改每页条数时回到第一页——不回就直接落到空页', async () => {
     const fetcher = vi.fn(() => Promise.resolve(page<string>([], 0)))
     const list = useAsyncList(fetcher, 10)
@@ -239,6 +257,7 @@ describe('useAsyncList 分页', () => {
     )
   })
 
+  /** 验证翻页失败时保留原有总数和目标页码。 */
   it('翻页失败时保留总数，分页器不会把页码夹回第一页', async () => {
     let fail = false
     const list = useAsyncList(() =>
@@ -254,6 +273,7 @@ describe('useAsyncList 分页', () => {
     expect(list.pager.value.page).toBe(3)
   })
 
+  /** 验证从首页刷新会重置页码为第一页。 */
   it('改筛选条件也回第一页', async () => {
     const fetcher = vi.fn(() => Promise.resolve(page<string>([], 0)))
     const list = useAsyncList(fetcher)
@@ -265,6 +285,7 @@ describe('useAsyncList 分页', () => {
     )
   })
 
+  /** 验证分页器对象结构包含页码、页大小和总数。 */
   it('pager 直接可以喂给 DtDataView', async () => {
     const list = useAsyncList(() => Promise.resolve(page(['a'], 42)), 20)
     await list.reload()

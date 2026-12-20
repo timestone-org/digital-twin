@@ -37,6 +37,7 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 async def issue_ticket(
     payload: ImportTicketIn, gate: ManageDep
 ) -> ApiResponse[ImportTicketOut]:
+    """签发 Word 模板直传凭证。Args: payload, gate。"""
     return ok(
         await upload_ticket(gate.store, str(gate.caller.user_id), payload)
     )
@@ -48,6 +49,7 @@ async def import_document(
     session: SessionDep,
     gate: ManageDep,
 ) -> ApiResponse[RenderOut]:
+    """发起已上传 Word 文档的异步导入任务。Args: payload, session, gate。"""
     actor = str(gate.caller.user_id)
     await validate_source(gate.store, actor, payload.object_key)
     context = RenderContext(

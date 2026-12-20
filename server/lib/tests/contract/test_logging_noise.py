@@ -1,4 +1,4 @@
-"""默认日志保留状态变化与故障，详细通信和成功请求只在 DEBUG 输出。"""
+"""验证默认日志噪声策略、访问日志分级与异常链路追踪上下文契约。"""
 
 import json
 import logging
@@ -21,6 +21,10 @@ def test_standard_logging_respects_noise_policy(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证标准日志输出级别遵循默认噪声抑制策略。
+
+    Args: level, explicit_level, capsys, monkeypatch。
+    """
     configure_logging(service="svc", role="api", instance="one", level=level)
     external = logging.getLogger("external.transport")
     monkeypatch.setattr(external, "level", explicit_level)
@@ -43,11 +47,16 @@ def test_standard_logging_respects_noise_policy(
 async def test_access_logs_keep_failures_and_debug_successes(
     level: str, status: int, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """验证访问日志按状态码分档记录失败请求与调试级成功请求。
+
+    Args: level, status, capsys。
+    """
     configure_logging(service="svc", role="api", instance="one", level=level)
     app = create_app(title="test", prefix="/api/v1/test")
 
     @app.get("/result")
     async def result() -> Response:
+        """返回指定的测试 HTTP 状态码。"""
         return Response(status_code=status)
 
     async with httpx.AsyncClient(
@@ -75,13 +84,16 @@ async def test_access_logs_keep_failures_and_debug_successes(
 async def test_an_unhandled_crash_still_leaves_an_access_line(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """⚠ 真崩溃是最要紧的那种 5xx，访问日志里没有它，按 status 计数的告警
-    就数不到。"""
+    """验证未捕获异常仍会输出带追踪标识的错误级访问日志。
+
+    Args: capsys。
+    """
     configure_logging(service="svc", role="api", instance="one", level="INFO")
     app = create_app(title="test", prefix="/api/v1/test")
 
     @app.get("/boom")
     async def boom() -> Response:
+        """抛出未捕获运行时异常。"""
         raise RuntimeError("崩了")
 
     async with httpx.AsyncClient(
@@ -115,14 +127,20 @@ async def test_an_unhandled_crash_still_leaves_an_access_line(
 async def test_background_crash_uses_the_sent_span_and_request_identity(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """验证响应发送后的后台任务异常沿用原请求的追踪与身份上下文。
+
+    Args: capsys。
+    """
     configure_logging(service="svc", role="api", instance="one", level="DEBUG")
     app = create_app(title="test", prefix="/api/v1/test")
 
     async def after_send() -> None:
+        """在响应发送后抛出运行时异常。"""
         raise RuntimeError("late fixture failure")
 
     @app.get("/late")
     async def late() -> Response:
+        """返回附带异常后台任务的响应。"""
         return Response("sent", background=BackgroundTask(after_send))
 
     ambient = bind_log_context(user_id="outer-task", route="outer-job")

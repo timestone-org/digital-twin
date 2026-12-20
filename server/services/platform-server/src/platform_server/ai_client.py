@@ -1,4 +1,4 @@
-"""受保护的 AI 服务客户端，管理请求只转交签名身份。"""
+"""AI 服务内部客户端，用于管理转发与点位嵌入调用。"""
 
 import asyncio
 from collections.abc import Mapping
@@ -11,13 +11,13 @@ from lib.logging import current_traceparent
 from lib.web import ApiResponse
 from llmcore.embedding_wire import EmbeddingRequest, EmbeddingResult, Space
 
-SPACE_PATH = "/internal/v1/ai/point-embeddings"
-EMBED_TIMEOUT_S = 10.0
-MANAGEMENT_TIMEOUT_S = 18.0
+SPACE_PATH = "/internal/v1/ai/point-embeddings"  # 点位嵌入内部接口路径
+EMBED_TIMEOUT_S = 10.0  # 点位嵌入请求超时秒数
+MANAGEMENT_TIMEOUT_S = 18.0  # 管理请求转发超时秒数
 
 
 class AiClient:
-    """每个运行角色复用一个连接池。"""
+    """AI 服务客户端。"""
 
     def __init__(
         self,
@@ -26,6 +26,7 @@ class AiClient:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        """初始化 AI 服务客户端。Args: url, key, transport。"""
         self._key = key
         self._http = httpx.AsyncClient(
             base_url=url,
@@ -35,12 +36,16 @@ class AiClient:
         )
 
     async def close(self) -> None:
+        """关闭客户端并释放资源。"""
         await self._http.aclose()
 
     async def forward(
         self, method: str, path: str, headers: Mapping[str, str], body: bytes
     ) -> httpx.Response:
-        """按已匹配的管理路由转发一次。Args: method, path, headers, body。"""
+        """按已匹配的管理路由转发一次请求。
+
+        Args: method, path, headers, body。
+        """
         try:
             async with asyncio.timeout(MANAGEMENT_TIMEOUT_S):
                 return await self._http.request(
@@ -53,7 +58,7 @@ class AiClient:
             raise DependencyUnavailable("AI 服务暂不可用") from exc
 
     async def space(self) -> Space | None:
-        """只获取点位嵌入空间签名。"""
+        """获取点位嵌入空间签名。"""
         result = await self._http.get(
             SPACE_PATH,
             headers=self._internal(),
@@ -66,7 +71,7 @@ class AiClient:
         return reply.data
 
     async def embed(self, batch: EmbeddingRequest) -> list[list[float]]:
-        """校验返回批次、空间与维数。Args: batch。"""
+        """请求点位文本嵌入向量并校验结果契约。Args: batch。"""
         result = await self._http.post(
             f"{SPACE_PATH}:embed",
             headers=self._internal(),
@@ -87,6 +92,7 @@ class AiClient:
         return data.vectors
 
     def _internal(self) -> dict[str, str]:
+        """构造内部服务调用请求头。"""
         return {
             "X-Service-Key": self._key.get_secret_value(),
             "traceparent": current_traceparent(),

@@ -1,4 +1,4 @@
-"""P1 台账 PREDICT 2.3 类型化实参与异常隔离回归（BUG-132）。"""
+"""验证台账 PREDICT 公式的类型化实参传递与批量异常隔离契约。"""
 
 from __future__ import annotations
 
@@ -56,6 +56,10 @@ def _edge(
     to_node: str,
     to_port: str,
 ) -> GraphEdge:
+    """构造图节点间的有向边。
+
+    Args: edge_id, from_node, from_port, to_node, to_port。
+    """
     return GraphEdge(
         id=edge_id,
         from_node=from_node,
@@ -66,6 +70,10 @@ def _edge(
 
 
 def _records_of(outcome: Any) -> dict[str, NodeRecord]:
+    """将执行结果转换映射为节点记录字典。
+
+    Args: outcome。
+    """
     return {
         node.node_id: NodeRecord(
             preview=dict(node.preview),
@@ -78,6 +86,7 @@ def _records_of(outcome: Any) -> dict[str, NodeRecord]:
 
 
 async def _publish_typed_regression() -> Any:
+    """执行并检查包含布尔与文本特征的回归发布图。"""
     frame = Frame(
         columns=(
             FrameColumn(key="cat", name="cat", dtype=DTYPE_STRING),
@@ -136,7 +145,7 @@ async def _publish_typed_regression() -> Any:
 async def test_predict_formula_preserves_typed_args_and_translates_errors() -> (
     None
 ):
-    """BUG-132: PREDICT 保持布尔/文本实参、透传批量接口并转换 OperatorError。"""
+    """验证 PREDICT 保留类型化实参并转换算子异常。"""
     verdict = await _publish_typed_regression()
     model = compile_for_formula(verdict.serving)
     assert isinstance(model, BatchAnalysisModel)
@@ -164,7 +173,6 @@ async def test_predict_formula_preserves_typed_args_and_translates_errors() -> (
     )
     assert value == pytest.approx(35.0, abs=1e-4)
 
-    # 非布尔/非文本落入布尔/文本入口列时按数值转换路径处理或报 FormulaError
     with pytest.raises(FormulaError):
         evaluate(
             parsed,
@@ -208,14 +216,20 @@ async def test_predict_formula_preserves_typed_args_and_translates_errors() -> (
 async def test_batched_recompute_answer_isolates_single_row_formula_error() -> (
     None
 ):
-    """BUG-132: 批量相位单行 FormulaError 不得打断整批，其余行照常进备忘。"""
+    """验证批量预测时单行公式错误被隔离且不影响其他行结果。"""
 
     class _FlakyBatchModel:
+        """在负数输入上抛错的批量预测测试模型。"""
+
         should_batch = True
 
         def predict(
             self, args: Sequence[PredictArg], at: datetime | None = None
         ) -> float | None:
+            """执行单行预测并在负数输入时抛出公式错误。
+
+            Args: args, at。
+            """
             del at
             first = args[0]
             if isinstance(first, (int, float)) and not isinstance(first, bool):
@@ -228,6 +242,10 @@ async def test_batched_recompute_answer_isolates_single_row_formula_error() -> (
             self,
             rows: Sequence[tuple[Sequence[PredictArg], datetime | None]],
         ) -> list[float | None]:
+            """逐行执行批量预测。
+
+            Args: rows。
+            """
             return [self.predict(args, at) for args, at in rows]
 
     model = _FlakyBatchModel()

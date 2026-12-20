@@ -30,29 +30,35 @@ class _FakeDatabase:
     """为并发编排单测提供无真实库依赖的异步会话上下文。"""
 
     def __init__(self) -> None:
+        """初始化模拟异步会话对象。"""
         self.session_mock = AsyncMock(spec=AsyncSession)
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
+        """产出模拟异步会话上下文。"""
         yield self.session_mock
 
 
 class _SharedLockSupervisor:
-    """提供与 InstanceSupervisor 同口径的 operation_lock 并记录调用轨迹。"""
+    """提供实例级操作锁并记录生命周期调用轨迹的替身。"""
 
     def __init__(self) -> None:
+        """初始化锁映射、事件日志与运行实例表。"""
         self._operation_locks: dict[UUID, asyncio.Lock] = {}
         self.events: list[str] = []
         self.stopped: list[UUID] = []
         self.running: dict[UUID, object] = {}
 
     def operation_lock(self, instance_id: UUID) -> asyncio.Lock:
+        """获取或创建指定实例的操作锁。Args: instance_id。"""
         return self._operation_locks.setdefault(instance_id, asyncio.Lock())
 
     def find(self, instance_id: UUID) -> object | None:
+        """按实例标识查找模拟运行对象。Args: instance_id。"""
         return self.running.get(instance_id)
 
     async def launch(self, spec: InstanceSpec) -> tuple[object, bool]:
+        """模拟启动实例并记录起止轨迹。Args: spec。"""
         self.events.append("launch:start")
         await asyncio.sleep(0)
         marker = object()
@@ -61,6 +67,7 @@ class _SharedLockSupervisor:
         return marker, True
 
     async def restart(self, spec: InstanceSpec) -> object:
+        """模拟重启实例并记录起止轨迹。Args: spec。"""
         self.events.append("restart:start")
         await asyncio.sleep(0)
         marker = object()
@@ -69,16 +76,19 @@ class _SharedLockSupervisor:
         return marker
 
     async def stop(self, instance_id: UUID) -> None:
+        """模拟停止实例并移除运行记录。Args: instance_id。"""
         self.events.append("stop")
         self.running.pop(instance_id, None)
         self.stopped.append(instance_id)
 
 
 def _dummy_spec(instance_id: UUID) -> InstanceSpec:
+    """构造仅含实例标识的规格替身。Args: instance_id。"""
     return cast(InstanceSpec, type("Spec", (), {"instance_id": instance_id})())
 
 
 def _fake_instance(instance_id: UUID) -> Instance:
+    """构造测试用实例模型对象。Args: instance_id。"""
     now = utcnow()
     row = Instance(
         id=instance_id,
@@ -99,6 +109,7 @@ def _fake_instance(instance_id: UUID) -> Instance:
 
 
 def _fake_node(instance_id: UUID, node_id: UUID, access_level: int = 1) -> Node:
+    """构造测试用节点模型对象。Args: instance_id, node_id, access_level。"""
     now = utcnow()
     row = Node(
         id=node_id,
@@ -123,7 +134,7 @@ def _fake_node(instance_id: UUID, node_id: UUID, access_level: int = 1) -> Node:
 async def test_settle_stops_launched_server_when_instance_row_disappeared(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-038: _settle 遇到库行已删除时必须回滚停服，防止孤儿端口监听。"""
+    """验证实例行已删除时启动收尾会回滚停服。Args: monkeypatch。"""
     instance_id = uuid4()
     database = _FakeDatabase()
     supervisor = _SharedLockSupervisor()
@@ -138,6 +149,7 @@ async def test_settle_stops_launched_server_when_instance_row_disappeared(
     async def _require(
         _session: AsyncSession, _id: UUID, *, should_lock: bool = False
     ) -> Instance:
+        """模拟目标实例不存在。Args: _session, _id, should_lock。"""
         del should_lock
         raise InstanceNotFound("实例不存在")
 
@@ -166,7 +178,7 @@ async def test_settle_stops_launched_server_when_instance_row_disappeared(
 async def test_create_node_and_start_instance_serialize_on_operation_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-040: create_node 与 start_instance 按实例锁串行，避免脑裂删库。"""
+    """验证建节点与起实例按实例操作锁串行。Args: monkeypatch。"""
     instance_id = uuid4()
     database = _FakeDatabase()
     supervisor = _SharedLockSupervisor()
@@ -186,6 +198,7 @@ async def test_create_node_and_start_instance_serialize_on_operation_lock(
     release_activate = asyncio.Event()
 
     async def _refresh(row: Node) -> None:
+        """填充模拟节点标识与时间。Args: row。"""
         now = utcnow()
         row.id = uuid4()
         row.created_at = now
@@ -206,6 +219,7 @@ async def test_create_node_and_start_instance_serialize_on_operation_lock(
     async def _activate(
         _instance_id: UUID, _node_id: UUID, _definition: object
     ) -> None:
+        """阻塞激活以测锁互斥。Args: _instance_id, _node_id, _definition。"""
         supervisor.events.append("activate:start")
         entered_activate.set()
         await release_activate.wait()
@@ -214,6 +228,7 @@ async def test_create_node_and_start_instance_serialize_on_operation_lock(
     monkeypatch.setattr(nodes._sync, "activate", _activate)
 
     async def _load_spec(_id: UUID) -> InstanceSpec:
+        """记录启动读库并返回测试规格。Args: _id。"""
         supervisor.events.append("start:load_spec")
         return _dummy_spec(_id)
 
@@ -233,7 +248,6 @@ async def test_create_node_and_start_instance_serialize_on_operation_lock(
     await asyncio.wait_for(entered_activate.wait(), timeout=1.0)
     start_task = asyncio.create_task(instances.start_instance(instance_id))
     await asyncio.sleep(0)
-    # ⚠ create_node 尚未退出操作锁，start_instance 绝不能提前读库起服
     assert "start:load_spec" not in supervisor.events
     release_activate.set()
     await asyncio.gather(create_task, start_task)
@@ -245,7 +259,7 @@ async def test_create_node_and_start_instance_serialize_on_operation_lock(
 async def test_concurrent_update_node_preserves_access_level_commit_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-043: 并发切换 access_level 时按提交顺序热改，杜绝权限倒挂。"""
+    """验证并发更新访问级别按提交顺序生效。Args: monkeypatch。"""
     instance_id = uuid4()
     node_id = uuid4()
     database = _FakeDatabase()
@@ -276,6 +290,7 @@ async def test_concurrent_update_node_preserves_access_level_commit_order(
     async def _rewrite_access(
         _instance_id: UUID, _identifier: str, *, is_writable: bool
     ) -> bool:
+        """记录写权限热改顺序。Args: _instance_id, _identifier, is_writable。"""
         if is_writable:
             first_rewrite_started.set()
             await release_first_rewrite.wait()
@@ -292,7 +307,6 @@ async def test_concurrent_update_node_preserves_access_level_commit_order(
         nodes.update_node(instance_id, node_id, NodeUpdateIn(access_level=1))
     )
     await asyncio.sleep(0)
-    # 第二次撤销写权限必须等待第一次热改完成，避免后发先至反被第一次覆盖成可写
     assert applied_order == []
     release_first_rewrite.set()
     await asyncio.gather(grant_task, revoke_task)
@@ -303,7 +317,7 @@ async def test_concurrent_update_node_preserves_access_level_commit_order(
 async def test_cold_update_node_does_not_block_on_inflight_restart_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """实例重建持有 operation_lock 期间，纯冷字段 update_node 不阻塞。"""
+    """验证实例重建锁持有期间纯冷字段更新不阻塞。Args: monkeypatch。"""
     instance_id = uuid4()
     node_id = uuid4()
     database = _FakeDatabase()

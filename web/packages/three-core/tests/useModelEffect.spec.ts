@@ -1,6 +1,4 @@
-/**
- * @fileoverview useModelEffect、ModelEffectHost、程序化贴图与快捷控制条组件的完整单测。
- */
+/** @fileoverview 模型特效加载、程序化贴图绘制、宿主生命周期与快捷控制组件的单元测试。 */
 import { normalizeModelEffect } from '@dt/twin-config'
 import { mount } from '@vue/test-utils'
 import * as THREE from 'three'
@@ -21,6 +19,7 @@ import {
   type ModelEffectDockController,
 } from '../src/modelEffects/useModelEffect'
 
+/** 构造包含主题、透视、工况与图层定义的测试特效包。 */
 function sampleEffectJson(): Record<string, unknown> {
   return {
     schemaVersion: 1,
@@ -72,6 +71,7 @@ function sampleEffectJson(): Record<string, unknown> {
   }
 }
 
+/** 创建含单个命名机柜网格的测试模型根节点。 */
 function makeModelRoot(): THREE.Group {
   const root = new THREE.Group()
   const cabinet = new THREE.Mesh(
@@ -83,6 +83,10 @@ function makeModelRoot(): THREE.Group {
   return root
 }
 
+/**
+ * 连续等待指定轮次的微任务完成。
+ * @param rounds 需要等待的微任务轮数
+ */
 async function flushMicrotasks(rounds = 8): Promise<void> {
   for (let i = 0; i < rounds; i++) {
     await Promise.resolve()
@@ -95,7 +99,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** 验证程序化贴图在有无二维画布上下文时的生成行为。 */
 describe('textures 程序化贴图', () => {
+  /** 验证可用绘图上下文时生成画布贴图并在缺失时回退为数据贴图。 */
   it('存在 2D 上下文时绘制拉丝金属、光晕、雾滴与箭头贴图，缺失时退回 DataTexture', () => {
     const gradient = { addColorStop: vi.fn() }
     const ctxStub = {
@@ -143,10 +149,12 @@ describe('textures 程序化贴图', () => {
   })
 })
 
+/** 验证特效宿主与组合式控制器的加载、工况响应、覆写及竞态处理。 */
 describe('ModelEffectHost 与 useModelEffect', () => {
   const ASSET_REF = 'asset:0192f0aa-0000-7000-8000-000000000001'
   const EFFECT_ID = '0192f0aa-0000-7000-8000-000000000002'
 
+  /** 验证按需加载特效包、响应工况与快捷控制、支持仿真覆盖及销毁。 */
   it('按需拉取特效包、响应工况与快捷栏控制，并支持仿真覆盖和销毁', async () => {
     configureTwinModelHost({
       resolveModelUrl: () => '',
@@ -198,13 +206,11 @@ describe('ModelEffectHost 与 useModelEffect', () => {
     ctl.dock.toggleLayer('airflow')
     expect(ctl.dock.layers.value[0]?.enabled).toBe(false)
 
-    // 仿真覆盖把 coolingValve 提到 40，update 平滑追上后切换到表冷工况
     sim.value = { coolingValve: 40 }
     ctl.sync()
     for (let i = 0; i < 30; i++) ctl.update(0.05)
     expect(ctl.dock.activeScenario.value?.key).toBe('cool')
 
-    // 关闭 showControls 后快捷栏隐藏但特效继续运行
     expect(ctl.dock.hasManualOverride.value).toBe(true)
     ctl.dock.resetOverrides()
     expect(ctl.dock.hasManualOverride.value).toBe(false)
@@ -222,7 +228,6 @@ describe('ModelEffectHost 与 useModelEffect', () => {
       ]),
     )
 
-    // 节点级 showControlsOverride 覆盖场景默认 showControls
     const showOverride = ref<boolean | undefined>(true)
     const ctl2 = useModelEffect({
       root: () => root,
@@ -242,6 +247,7 @@ describe('ModelEffectHost 与 useModelEffect', () => {
     ctl.dispose()
   })
 
+  /** 验证直连预览地址、模型切换清理、错误上报与并发请求取消。 */
   it('直接预览 URL、切换模型清理、以及处理非 200 与并发竞态取消', async () => {
     configureTwinModelHost({
       resolveModelUrl: () => '',
@@ -263,7 +269,6 @@ describe('ModelEffectHost 与 useModelEffect', () => {
       theme: 'cyber',
     })
 
-    // 1. 非 200 响应上报错误并重置 loadedUrl，允许后续同 URL 重试
     vi.stubGlobal(
       'fetch',
       vi.fn(() => Promise.resolve(new Response('missing', { status: 404 }))),
@@ -273,7 +278,6 @@ describe('ModelEffectHost 与 useModelEffect', () => {
     expect(host.currentPackage()).toBeNull()
     expect(host.currentDiagnostics()).toEqual([])
 
-    // 2. 竞态：先触发旧 URL，未返回前切换 URL 或 clear，迟到结果被丢弃
     let resolveStale!: (value: Response) => void
     const stalePromise = new Promise<Response>((resolve) => {
       resolveStale = resolve
@@ -300,12 +304,10 @@ describe('ModelEffectHost 与 useModelEffect', () => {
     await flushMicrotasks()
     expect(host.currentPackage()?.name).toBe('AHU 快捷控制测试包')
 
-    // 同 URL 重复调用不重新 fetch
     host.loadFromUrl(root1, '/oss/second.json', { ...cfg, xray: true })
     host.setValues({ coolingValve: 60 }, { xray: false })
     host.update(0.1)
 
-    // 换模型根与空 URL 触发清理；fetch 抛错也安全回退
     host.loadFromUrl(root2, '', cfg)
     expect(host.currentPackage()).toBeNull()
 
@@ -324,7 +326,9 @@ describe('ModelEffectHost 与 useModelEffect', () => {
   })
 })
 
+/** 验证特效快捷控制组件的显示控制与交互事件。 */
 describe('TwinEffectControls 组件', () => {
+  /** 验证控制面板支持工况展示、主题切换、透视与图层开关及关闭交互。 */
   it('支持展开工况、主题、X-Ray 与图层开关，不可见时不渲染', async () => {
     const visible = ref(false)
     const activeTheme = ref('cyber')
@@ -404,6 +408,10 @@ describe('TwinEffectControls 组件', () => {
 
     const Host = defineComponent({
       props: { inline: { type: Boolean, default: false } },
+      /**
+       * 渲染挂载特效控制条的测试宿主组件。
+       * @param props 宿主组件属性
+       */
       setup(props) {
         return () => h(TwinEffectControls, { controller, inline: props.inline })
       },
@@ -440,11 +448,9 @@ describe('TwinEffectControls 组件', () => {
     expect(toggleXray).toHaveBeenCalledOnce()
     expect(toggleLayer).toHaveBeenCalledWith('airflow')
 
-    // 恢复自动按钮触发 resetOverrides
     await region.get('[data-test="reset-model-effects"]').trigger('click')
     expect(resetOverrides).toHaveBeenCalledOnce()
 
-    // Esc 与点击外部自动关闭弹窗
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await flushMicrotasks()
     expect(

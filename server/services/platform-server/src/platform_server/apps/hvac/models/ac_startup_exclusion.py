@@ -16,16 +16,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 from lib.db import TimestampMixin, UuidPrimaryKeyMixin
 from platform_server.apps.hvac.models.base import Base
 
-MAX_REASON_LENGTH = 500
-MAX_EXCLUDED_BY_LENGTH = 128
+MAX_REASON_LENGTH = 500  # 排除原因最大长度
+MAX_EXCLUDED_BY_LENGTH = 128  # 排除操作人标识最大长度
 
 
 class AcStartupExclusion(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一条人工排除。
-
-    ⚠ **按自然键 `(room_id, started_at)` 挂，不挂事件行**：重算会换掉整批行，
-    挂在行上的人工判断会被静默清空（docs/AC_STARTUP_DESIGN.md §4.3）。
-    """
+    """记录按房间与起始时刻标识的人工排除开机事件记录。"""
 
     __tablename__ = "hvac_ac_startup_exclusions"
 
@@ -54,5 +50,4 @@ class AcStartupExclusion(UuidPrimaryKeyMixin, TimestampMixin, Base):
             f"length(excluded_by) BETWEEN 1 AND {MAX_EXCLUDED_BY_LENGTH}",
             name="excluded_by_sized",
         ),
-        # room_id 的外键索引由上面的唯一约束以前缀列兼任，不再另建
     )

@@ -16,7 +16,7 @@ from platform_server.apps.modeling.models.pipeline_folder import (
 async def page(
     session: AsyncSession, params: PageParams
 ) -> tuple[list[tuple[ModelingPipelineFolder, int]], int]:
-    """分页读取文件夹和各自的直接工作流数。Args: session, params。"""
+    """分页查询文件夹及其直接工作流数量。Args: session, params。"""
     total = await session.scalar(
         select(func.count()).select_from(ModelingPipelineFolder)
     )
@@ -41,7 +41,7 @@ async def page(
 async def direct_workflow_count(
     session: AsyncSession, folder_id: uuid.UUID
 ) -> int:
-    """读取一个文件夹的直接工作流数。Args: session, folder_id。"""
+    """统计文件夹下的直接工作流数量。Args: session, folder_id。"""
     count = await session.scalar(
         select(func.count(ModelingPipeline.id)).where(
             ModelingPipeline.folder_id == folder_id, ~workflow_is_instance()
@@ -53,7 +53,7 @@ async def direct_workflow_count(
 async def lock(
     session: AsyncSession, folder_id: uuid.UUID
 ) -> ModelingPipelineFolder | None:
-    """串行化文件夹写入和内容移入。Args: session, folder_id。"""
+    """锁定指定工作流文件夹。Args: session, folder_id。"""
     return await session.get(
         ModelingPipelineFolder,
         folder_id,
@@ -63,7 +63,7 @@ async def lock(
 
 
 async def contains_items(session: AsyncSession, folder_id: uuid.UUID) -> bool:
-    """检查是否还有工作流或子文件夹。Args: session, folder_id。"""
+    """检查文件夹下是否仍有工作流或子文件夹。Args: session, folder_id。"""
     children = (
         select(ModelingPipelineFolder.id)
         .where(ModelingPipelineFolder.parent_id == folder_id)
@@ -78,8 +78,10 @@ async def contains_items(session: AsyncSession, folder_id: uuid.UUID) -> bool:
 
 
 def add(session: AsyncSession, row: ModelingPipelineFolder) -> None:
+    """新增工作流文件夹记录。Args: session, row。"""
     session.add(row)
 
 
 async def delete(session: AsyncSession, row: ModelingPipelineFolder) -> None:
+    """删除工作流文件夹记录。Args: session, row。"""
     await session.delete(row)

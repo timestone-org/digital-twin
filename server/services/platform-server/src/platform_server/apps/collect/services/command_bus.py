@@ -1,9 +1,4 @@
-"""命令总线的发起端：浏览、连通性测试、寻址串校验、下发写值。
-
-⚠ **平台侧不建任何现场连接**。浏览与写值都由持有会话的 collector 执行，
-platform 只发命令、等回值（ADR-0001 理由三）——自己也开一条连接，就是在物理
-设备上叠加会话，而工业设备的会话上限往往只有个位数。
-"""
+"""提供采集侧浏览、证书管理、连通性测试、寻址校验与写值命令调用面。"""
 
 import uuid
 from collections.abc import Sequence
@@ -78,8 +73,8 @@ from platform_server.apps.collect.services.command_transport import (
 
 _logger = get_logger("platform.collect.command")
 
-_MS_PER_S = 1000
-REASON_NO_REPLY = "no_reply"
+_MS_PER_S = 1000  # 秒到毫秒换算系数
+REASON_NO_REPLY = "no_reply"  # 命令无应答原因码
 
 
 class _CollectorNoReply(CollectorUnreachable):
@@ -94,7 +89,6 @@ class BrowseEntry:
     name: str
     has_children: bool
     is_variable: bool
-    # 现场说这个变量是什么类型；`None` = 采集侧没读到，不是「不是数」
     data_type: DataType | None = None
 
 
@@ -113,11 +107,7 @@ class BrowseOutcome:
 
 @dataclass(frozen=True)
 class SubtreeEntry:
-    """子树里的一项，外加它挂在谁下面。
-
-    ⚠ `parent` 不能省：调用方要靠它把平铺的结果拼回树。丢了层级，界面就只剩
-    一张几千行的清单，用户无从判断这些点位分别属于哪台设备。
-    """
+    """子树遍历条目及其父节点标识。"""
 
     parent: str | None
     entry: BrowseEntry
@@ -125,11 +115,7 @@ class SubtreeEntry:
 
 @dataclass(frozen=True)
 class SubtreeOutcome:
-    """一次子树遍历的结论。
-
-    ⚠ `is_truncated` 与条目同等重要：采集侧在预算内没走完却不说，界面就会把
-    「只收到一半」显示成「这个通道就这么多点位」。
-    """
+    """子树遍历结果及截断标志。"""
 
     entries: tuple[SubtreeEntry, ...]
     is_truncated: bool
@@ -168,7 +154,6 @@ class CommandBus:
     transport: CommandTransport
     browse_timeout_s: float
     command_timeout_s: float
-    # 走一棵子树是几百趟设备往返，与浏览一层不能共用一档预算
     subtree_timeout_s: float
 
     async def browse(
@@ -207,11 +192,9 @@ class CommandBus:
     async def browse_subtree(
         self, source_id: uuid.UUID, parent: str | None
     ) -> SubtreeOutcome:
-        """在 2000 个节点与时间预算内遍历子树。
+        """遍历指定节点下的子树并返回条目及截断状态。
 
-        ⚠ 递归在采集侧做。这一跳看着只是「多一个动作」，但它替掉的是前端逐层
-        浏览时打出的**几百个串行请求**——每一个都要过一遍边缘、总线与设备。
-        Args: source_id, parent（协议寻址串，None 表示根）。
+        Args: source_id, parent。
         """
         outcome = await self._call(
             action=ACTION_BROWSE_SUBTREE,
@@ -294,11 +277,9 @@ class CommandBus:
     async def probe(
         self, source_id: uuid.UUID, *, timeout_s: float | None = None
     ) -> str | None:
-        """连通性测试：能答上话就返回 None，否则给一句不可达的原因。
+        """测试数据源连通性；可达返回 None，否则返回不可达原因。
 
-        ⚠ 不可达不抛异常：测试端点要能把「没有活会话」如实报出来，抛异常会让
-        它与「总线坏了」在页面上长得一模一样。
-        Args: source_id, timeout_s（不给则沿用命令默认预算）。
+        Args: source_id, timeout_s。
         """
         try:
             outcome = await self._call(
@@ -316,10 +297,8 @@ class CommandBus:
     async def verify_addresses(
         self, source_id: uuid.UUID, addresses: Sequence[str]
     ) -> AddressVerification:
-        """让现场校验一批寻址串，并返回未校验的原因。
+        """校验一批寻址串并返回结论或未校验原因。
 
-        ⚠ 采集侧联系不上也走「没结论」这条路，不抛：保存点位不该因为采集进程
-        没起来就整个失败，但用户必须看见这条寻址串还没被现场确认过。
         Args: source_id, addresses。
         """
         if not addresses:
@@ -355,12 +334,7 @@ class CommandBus:
     async def write(
         self, source_id: uuid.UUID, point_code: str, value: object
     ) -> None:
-        """向现场下发一个写值。
-
-        ⚠ 超时按**不可重试**处理：超时不代表没写成功，盲目重试可能向 PLC 下发
-        两次。幂等键是唯一的解（runtime-resilience §2）。
-        Args: source_id, point_code, value。
-        """
+        """向现场下发写值命令。Args: source_id, point_code, value。"""
         outcome = await self._call(
             action=ACTION_WRITE,
             source_id=source_id,
@@ -386,7 +360,6 @@ class CommandBus:
         envelope: dict[str, Any] = {
             "request_id": request_id,
             "action": action,
-            # ⚠ 绝对墙钟：超期的请求 leader 直接丢弃不应答，免得白占一次设备往返
             "deadline_ms": _deadline_ms(timeout_s),
             TRACEPARENT_KEY: current_traceparent(),
             **fields,
@@ -427,10 +400,12 @@ def _unreachable_error(action: str, message: str) -> CollectorUnreachable:
 
 
 def _unconfirmed_write() -> CollectorWriteUnconfirmed:
+    """构造写值结果未确认错误。"""
     return CollectorWriteUnconfirmed("写值结果未确认，请先核对现场值")
 
 
 def _deadline_ms(timeout_s: float) -> int:
+    """计算命令超时的绝对毫秒时间戳。Args: timeout_s。"""
     return int(utcnow().timestamp() * _MS_PER_S) + int(timeout_s * _MS_PER_S)
 
 
@@ -442,7 +417,6 @@ def _outcome(reply: dict[str, Any]) -> CommandOutcome:
     status = reply.get("status")
     if status == STATUS_OK:
         raw = reply.get("data")
-        # JSON 的边界：isinstance 只能确认它是 dict，键值类型仍要在这里收敛
         data = cast("dict[str, Any]", raw) if isinstance(raw, dict) else {}
         return CommandOutcome(is_ok=True, data=data, reason="")
     reason = reply.get("reason") if status == STATUS_ERROR else None
@@ -470,6 +444,7 @@ def _items(data: dict[str, Any], key: str) -> list[dict[str, Any]]:
 
 
 def _browse_entry(item: dict[str, Any]) -> BrowseEntry:
+    """将应答项转换为地址空间条目。Args: item。"""
     return BrowseEntry(
         address=str(item.get("address", "")),
         name=str(item.get("name", "")),
@@ -499,19 +474,14 @@ def _browse_fields(
 
 
 def _legacy_browse_error() -> BrowsePageTooLarge:
+    """构造旧版浏览未分页时的错误。"""
     return BrowsePageTooLarge(
         "当前目录需要分页，请刷新页面或升级浏览客户端后重新浏览"
     )
 
 
 def _data_type(value: object) -> DataType | None:
-    """回包里的值类型；不在闭合集合里的一律当没读到。
-
-    ⚠ 不抛：采集侧翻出一个本侧不认识的字面量时，用户该看到的是一棵没预选
-    类型的树，而不是整个浏览 500。
-
-    Args: value。
-    """
+    """解析应答中的值类型；未知取值返回 None。Args: value。"""
     if not isinstance(value, str):
         return None
     try:
@@ -521,12 +491,7 @@ def _data_type(value: object) -> DataType | None:
 
 
 def _subtree_entry(item: dict[str, Any]) -> SubtreeEntry:
-    """把一条子树结果收敛成有类型的项。
-
-    ⚠ `parent` 缺省是 None（挂在根上），不是空串：空串会被当成一个真实存在
-    的寻址串，拼树时那一枝就永远接不上。
-    Args: item。
-    """
+    """将子树应答项转换为带父节点标识的条目。Args: item。"""
     parent = item.get("parent")
     return SubtreeEntry(
         parent=parent if isinstance(parent, str) else None,
@@ -535,6 +500,7 @@ def _subtree_entry(item: dict[str, Any]) -> SubtreeEntry:
 
 
 def _verdict(item: dict[str, Any]) -> AddressVerdict:
+    """将应答项转换为寻址串校验结论。Args: item。"""
     detail = item.get("detail")
     return AddressVerdict(
         address=str(item.get("address", "")),
@@ -560,8 +526,6 @@ def _browse_error(reason: str) -> Exception:
     if reason == REASON_SOURCE_OFFLINE:
         return SourceOffline("采集侧还没连上这个数据源")
     if reason == REASON_UNKNOWN_ACTION:
-        # ⚠ 只在两侧版本对不齐时出现（新平台 + 旧采集）。说清楚是版本问题，
-        # 否则现场只看到一句「执行失败」，会照着设备与网络查一整天
         return CommandFailed("采集侧不认识这个动作，请先把采集进程升到同版本")
     return CommandFailed("采集侧执行浏览失败")
 

@@ -1,10 +1,4 @@
-/**
- * @fileoverview 契约：部件详情这一节把标题、弹窗里那块 3D、风格与字段都配得出来，
- * 字段列表复用信息牌那一份、行号按摊平后的全局位次报。
- *
- * ⚠ 字段一律占绑定行，与「近距点击弹不弹窗」无关：这里改字段只写 `detail`，
- * 不碰点击动作。
- */
+/** @fileoverview 部件详情配置表单的标题、模型预览、风格与字段列表交互测试。 */
 import { normalizeTwinConfig } from '@dt/twin-config'
 import type { TwinPart, TwinPartDetail } from '@dt/twin-config'
 import {
@@ -21,6 +15,10 @@ import PartDetailFields from '@/pages/TwinEditor/components/fields/PartDetailFie
 import PanelFieldList from '@/pages/TwinEditor/components/fields/PanelFieldList.vue'
 import { TWIN_PREVIEW_INTENT } from '@/pages/TwinEditor/scripts/previewIntent'
 
+/**
+ * 构造测试用部件配置对象。
+ * @param over 部件字段覆盖项
+ */
 function partOf(over: Record<string, unknown> = {}): TwinPart {
   const part = normalizeTwinConfig({
     parts: [{ id: 'p1', name: '冷水机组', ...over }],
@@ -29,26 +27,43 @@ function partOf(over: Record<string, unknown> = {}): TwinPart {
   return part
 }
 
+/**
+ * 挂载部件详情配置组件。
+ * @param over 部件字段覆盖项
+ * @param rowOffset 字段行号偏移量
+ */
 function render(over: Record<string, unknown> = {}, rowOffset = 0) {
   return mount(PartDetailFields, { props: { part: partOf(over), rowOffset } })
 }
 
+/** 部件详情配置测试挂载包装类型。 */
 type Wrapper = ReturnType<typeof render>
 
+/**
+ * 读取最近一次写回的详情配置。
+ * @param wrapper 组件挂载包装
+ */
 function lastDetail(wrapper: Wrapper): TwinPartDetail {
   const events = wrapper.emitted('update:modelValue')
   if (!events?.length) throw new Error('没有写回详情')
   return events[events.length - 1]?.[0] as TwinPartDetail
 }
 
-/** 只有一个下拉：数据卡片的风格。 */
+/**
+ * 查找数据卡片风格下拉组件。
+ * @param wrapper 组件挂载包装
+ */
 function variantSelect(wrapper: Wrapper) {
   const found = wrapper.findComponent(DtSelect)
   if (!found.exists()) throw new Error('没有风格下拉')
   return found
 }
 
-/** 按可见文案找一个开关。 */
+/**
+ * 按可见文本查找开关按钮。
+ * @param wrapper 组件挂载包装
+ * @param text 开关文案关键字
+ */
 function switchByText(wrapper: Wrapper, text: string) {
   const found = wrapper
     .findAll('button[role="switch"]')
@@ -57,11 +72,14 @@ function switchByText(wrapper: Wrapper, text: string) {
   return found
 }
 
+/** 验证标题占位说明与卡片风格配置。 */
 describe('标题与风格', () => {
+  /** 验证标题留空时提示默认使用部件名。 */
   it('标题留空时把「会用部件名」写出来', () => {
     expect(render().text()).toContain('冷水机组')
   })
 
+  /** 验证切换风格仅更新风格字段。 */
   it('改风格只动 variant', () => {
     const wrapper = render({ detail: { accent: '--state-danger' } })
 
@@ -73,6 +91,7 @@ describe('标题与风格', () => {
     })
   })
 
+  /** 验证未知风格值不触发写回。 */
   it('认不出的风格一个字都不写', () => {
     const wrapper = render()
 
@@ -82,7 +101,9 @@ describe('标题与风格', () => {
   })
 })
 
+/** 验证详情弹窗内的模型预览与视角配置。 */
 describe('弹窗里那块 3D', () => {
+  /** 验证可触发独立部件视角编辑事件。 */
   it('一键打开独立部件视角编辑，不要求先调整主视口', async () => {
     const wrapper = render()
 
@@ -93,6 +114,7 @@ describe('弹窗里那块 3D', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
+  /** 验证清除视角仅清空详情取景并保留其他配置。 */
   it('恢复默认视角只清除详情取景，保留读数和弹窗尺寸', async () => {
     const wrapper = render({
       detail: {
@@ -111,6 +133,7 @@ describe('弹窗里那块 3D', () => {
     })
   })
 
+  /** 验证隐藏模型时同步隐藏视角操作按钮。 */
   it('隐藏模型时收起视角配置', () => {
     const wrapper = render({ detail: { showModel: false } })
 
@@ -122,6 +145,7 @@ describe('弹窗里那块 3D', () => {
     )
   })
 
+  /** 验证显示模型默认开启且自转默认关闭。 */
   it('缺省画模型、自转默认关闭', () => {
     const wrapper = render()
 
@@ -133,6 +157,7 @@ describe('弹窗里那块 3D', () => {
     )
   })
 
+  /** 验证关闭模型显示后隐藏自转与高度项。 */
   it('关掉「画模型」后自转与高度一并收起', () => {
     const wrapper = render({ detail: { showModel: false } })
 
@@ -140,6 +165,7 @@ describe('弹窗里那块 3D', () => {
     expect(wrapper.text()).not.toContain('模型区高度')
   })
 
+  /** 验证关闭模型显示仅更新对应字段。 */
   it('关掉「画模型」只动这一个字段', async () => {
     const wrapper = render({ detail: { autoRotate: false } })
 
@@ -151,6 +177,7 @@ describe('弹窗里那块 3D', () => {
     })
   })
 
+  /** 验证弹窗宽度与模型高度配置项均已展示。 */
   it('宽度与高度都配得动', () => {
     const wrapper = render({ detail: { width: 900, modelHeight: 400 } })
 
@@ -159,7 +186,9 @@ describe('弹窗里那块 3D', () => {
   })
 })
 
+/** 验证详情字段列表与表单事件写回。 */
 describe('字段', () => {
+  /** 验证字段列表使用部件语义与行号说明。 */
   it('用的就是信息牌那一份字段列表，措辞换成「部件」', () => {
     const wrapper = render()
 
@@ -167,7 +196,7 @@ describe('字段', () => {
     expect(wrapper.text()).toContain('字段序号对应数据绑定中的行号')
   })
 
-  // ⚠ 行号是摊平后的全局位次：按本部件内序号报会让人以为插一行只影响自己
+  /** 验证字段行号按传入偏移量累加显示。 */
   it('行号从传进来的偏移接着数', () => {
     const wrapper = render(
       { detail: { fields: [{ key: 'temp', label: '温度' }] } },
@@ -177,6 +206,7 @@ describe('字段', () => {
     expect(wrapper.text()).toContain('第 5 行')
   })
 
+  /** 验证更新字段仅写回详情对象。 */
   it('改字段只写 detail，点击动作一个字不动', () => {
     const wrapper = render({ click: { near: 'detail' } })
 
@@ -186,10 +216,12 @@ describe('字段', () => {
     expect(wrapper.emitted('update:modelValue')).toHaveLength(1)
   })
 
+  /** 验证无字段时展示部件空状态文案。 */
   it('未配置字段时显示部件空状态', () => {
     expect(render().text()).toContain('尚未配置部件字段')
   })
 
+  /** 验证各类控件变更与聚焦意图均按契约写回。 */
   it('聚焦、输入、颜色、外观来源、开关与数值边界均写回 detail', async () => {
     const onIntent = vi.fn()
     const panels = normalizeTwinConfig({

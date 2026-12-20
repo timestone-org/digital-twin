@@ -1,7 +1,4 @@
-"""发布循环的运行参数：运行参数页「大屏」那一组的读取与收敛。
-
-⚠ 页面标着「即时生效」，故循环跟对账同节奏重读，不是只在启动时读环境变量。
-"""
+"""发布循环运行参数读取与边界收敛。"""
 
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
@@ -20,12 +17,12 @@ from platform_server.settings import (
     Settings,
 )
 
-MS_PER_S = 1000
+MS_PER_S = 1000  # 秒到毫秒换算系数
 
 
 @dataclass(frozen=True)
 class PublishKnobs:
-    """运行参数页「大屏」那一组此刻的有效值。"""
+    """发布循环当前生效的运行参数。"""
 
     window_s: float
     reconcile_interval_s: float
@@ -33,16 +30,15 @@ class PublishKnobs:
 
 
 class Sessions(Protocol):
-    """开一个短事务的最小面。"""
+    """提供异步数据库会话上下文的协议。"""
 
-    def session(self) -> AbstractAsyncContextManager[AsyncSession]: ...
+    def session(self) -> AbstractAsyncContextManager[AsyncSession]:
+        """创建数据库会话上下文。"""
+        ...
 
 
 async def read_knobs(sessions: Sessions, settings: Settings) -> PublishKnobs:
-    """读「大屏」那一组运行参数：覆盖行优先，没覆盖的回落到环境变量。
-
-    Args: sessions, settings。
-    """
+    """读取大屏分组运行参数并收敛为有效配置。Args: sessions, settings。"""
     async with sessions.session() as session:
         values = await param_service.effective_values(
             session, settings=settings, section=SECTION_DASHBOARD
@@ -64,11 +60,9 @@ def knobs_of(
     max_items: int,
     lease_ttl_s: float,
 ) -> PublishKnobs:
-    """把有效值收敛成旋钮；形状不对的回落到给定的出厂值。
+    """将运行参数映射收敛为有效旋钮配置。
 
-    ⚠ 窗口封顶在租约 TTL 的一半：一拍只续一次租约，窗口拖过 TTL 就是每一拍
-    醒来租约都已过期、主在副本间来回换。
-    Args: values, window_ms, reconcile_s, max_items, lease_ttl_s（均为出厂值）。
+    Args: values, window_ms, reconcile_s, max_items, lease_ttl_s。
     """
     window = max(
         _number_or(values.get("publish_window_ms"), window_ms),
@@ -86,10 +80,7 @@ def knobs_of(
 
 
 def _number_or(raw: object, fallback: float) -> float:
-    """收窄成数，不是数就回落。⚠ 布尔是 int 的子类，要单独挡掉。
-
-    Args: raw, fallback。
-    """
+    """提取数值并在类型不符时返回默认值。Args: raw, fallback。"""
     if isinstance(raw, bool) or not isinstance(raw, int | float):
         return fallback
     return raw

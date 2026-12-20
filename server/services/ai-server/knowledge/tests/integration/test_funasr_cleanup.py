@@ -14,9 +14,11 @@ from knowledge_server.apps.speech.services.funasr import FunAsrLeg
 async def test_cancelled_close_aborts_the_upstream_transport(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证关闭被取消时仍会中止上游传输连接。Args: monkeypatch。"""
     entered_close = asyncio.Event()
 
     async def blocked_close() -> None:
+        """模拟阻塞的关闭调用。"""
         entered_close.set()
         await asyncio.Future[None]()
 
@@ -40,6 +42,10 @@ async def test_cancelled_close_aborts_the_upstream_transport(
 async def test_failed_init_releases_the_connected_transport(
     monkeypatch: pytest.MonkeyPatch, is_cancelled: bool
 ) -> None:
+    """验证初始化发送失败时仍会释放已建立的上游连接。
+
+    Args: monkeypatch, is_cancelled。
+    """
     failure = (
         asyncio.CancelledError()
         if is_cancelled
@@ -47,6 +53,7 @@ async def test_failed_init_releases_the_connected_transport(
     )
 
     async def failed_send(_leg: FunAsrLeg, _text: str) -> None:
+        """模拟初始化发送失败。Args: _leg, _text。"""
         raise failure
 
     async with (
@@ -57,6 +64,7 @@ async def test_failed_init_releases_the_connected_transport(
         async def connected(
             *_args: object, **_kwargs: object
         ) -> ClientConnection:
+            """返回预建的测试连接。Args: _args, _kwargs。"""
             return connection
 
         with monkeypatch.context() as patch:
@@ -73,12 +81,15 @@ async def test_failed_init_releases_the_connected_transport(
 async def test_failed_init_preserves_the_send_error_when_close_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证初始化与关闭均失败时保留原始异常并释放连接。Args: monkeypatch。"""
     send_error = AsrUnavailable("init failed")
 
     async def failed_send(_leg: FunAsrLeg, _text: str) -> None:
+        """模拟初始化发送异常。Args: _leg, _text。"""
         raise send_error
 
     async def failed_close() -> None:
+        """模拟关闭连接异常。"""
         raise OSError("close failed")
 
     async with (
@@ -89,6 +100,7 @@ async def test_failed_init_preserves_the_send_error_when_close_fails(
         async def connected(
             *_args: object, **_kwargs: object
         ) -> ClientConnection:
+            """返回预建的测试连接。Args: _args, _kwargs。"""
             return connection
 
         with monkeypatch.context() as patch:

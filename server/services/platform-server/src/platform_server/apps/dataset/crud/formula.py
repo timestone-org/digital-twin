@@ -1,4 +1,4 @@
-"""公式库的数据访问。"""
+"""提供公式库条目的数据访问能力。"""
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,8 +10,7 @@ from platform_server.apps.dataset.crud.table import (
 )
 from platform_server.apps.dataset.models import DatasetFormula
 
-# 列表页与插入面板都按分类分组，组内按名称。第三排序键钉住同名条目的先后
-DEFAULT_ORDER = (
+DEFAULT_ORDER = (  # 公式默认排序规则
     DatasetFormula.category.asc(),
     DatasetFormula.name.asc(),
     DatasetFormula.code.asc(),
@@ -19,15 +18,16 @@ DEFAULT_ORDER = (
 
 
 class FormulaCrud(CrudBase[DatasetFormula]):
-    """`dataset_formulas` 的数据访问。"""
+    """管理公式库条目的数据访问。"""
 
     def __init__(self) -> None:
+        """初始化公式库数据访问实例。"""
         super().__init__(DatasetFormula)
 
     async def lock_definitions(
         self, session: AsyncSession, *, is_editing_library: bool
     ) -> None:
-        """库变更排他，列定义共享，在取得任何表或列行锁之前调用。
+        """协调公式库变更与列定义校验之间的并发访问。
 
         Args: session, is_editing_library。
         """
@@ -40,11 +40,8 @@ class FormulaCrud(CrudBase[DatasetFormula]):
         await session.execute(select(lock(key)))
 
     async def list_all(self, session: AsyncSession) -> list[DatasetFormula]:
-        """全部条目，**含停用的**。
+        """按默认顺序获取全部公式条目，包含已停用项。
 
-        ⚠ 不加 `WHERE is_enabled`：快照里少了停用的那条，引用它的公式就只能
-        报「公式库里没有 X」，而真话是「X 被停用了」——前者会把人送去建一条
-        已经存在的公式（docs/DATASET_DESIGN.md §5.11）。
         Args: session。
         """
         rows = await session.execute(
@@ -59,7 +56,7 @@ class FormulaCrud(CrudBase[DatasetFormula]):
         keyword: str | None = None,
         category: str | None = None,
     ) -> list[DatasetFormula]:
-        """按关键字与分类筛。集合只有几十条，故不分页。
+        """按关键字与分类筛选公式条目。
 
         Args: session, keyword, category。
         """
@@ -78,7 +75,7 @@ class FormulaCrud(CrudBase[DatasetFormula]):
     async def get_by_code(
         self, session: AsyncSession, code: str
     ) -> DatasetFormula | None:
-        """按标识取一条。
+        """按公式标识获取单条公式条目。
 
         Args: session, code。
         """

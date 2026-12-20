@@ -1,7 +1,4 @@
-/**
- * @fileoverview 一张大屏的加载与保存的状态壳；IO 行为在 `features/dashboard/docIo.ts`。
- * ⚠ 加载防竞态（序号 + AbortController 双保险）与「409 绝不静默覆盖」的口径见那里。
- */
+/** @fileoverview 大屏文档的加载、保存、元数据更新与版本冲突状态管理。 */
 
 import { ref, type Ref } from 'vue'
 import type { DashboardPayload } from '@dt/contracts'
@@ -19,31 +16,30 @@ import {
 
 export { VERSION_CONFLICT_MESSAGE }
 
+/** 大屏文档状态与读写操作契约。 */
 export interface DashboardDoc {
-  /** 每次加载推进；保存编排用它识别已切换或重载的编辑资源。 */
+  /** 当前加载资源的递增版本号。 */
   readonly resourceVersion: number
   dashboard: Ref<DashboardPayload | null>
   loading: Ref<boolean>
   saving: Ref<boolean>
   error: Ref<string | null>
-  /** 版本冲突的提示；非 null 时界面必须挡住继续保存。 */
+  /** 版本冲突提示；非空时表示需阻止继续保存。 */
   conflict: Ref<string | null>
-  /** 加载一张大屏；返回它，被更晚的一次加载取代时返回 null。 */
+  /** 加载指定大屏；被后续加载取代时返回空值。 */
   load: (
     dashboardId: string,
     options?: DashboardLoadOptions,
   ) => Promise<DashboardPayload | null>
-  /** 整树替换；成功返回新载荷，冲突或失败返回 null。 */
+  /** 整树替换保存；成功返回新文档，冲突或失败返回空值。 */
   save: (input: ReplaceLayoutInput) => Promise<DashboardPayload | null>
-  /**
-   * 元数据轴保存（名称/尺寸/主题与外观袋）。成功后当前载荷换成服务端返回的
-   * 新版本——行版本被推进了，随后的整树替换必须用新版本号。
-   */
+  /** 保存大屏元数据并更新为服务端返回的最新版本。 */
   saveMeta: (patch: DashboardPatchInput) => Promise<DashboardPayload | null>
-  /** 卸载时掐掉在途请求。 */
+  /** 取消在途请求并释放资源。 */
   dispose: () => void
 }
 
+/** 创建大屏文档状态与读写操作。 */
 export function useDashboardDoc(): DashboardDoc {
   const state: DocState = {
     dashboard: ref<DashboardPayload | null>(null),
@@ -56,6 +52,7 @@ export function useDashboardDoc(): DashboardDoc {
   useWorkspaceDashboard(() => state.dashboard.value)
   return {
     ...state,
+    /** 读取当前文档资源的加载版本号。 */
     get resourceVersion() {
       return state.loadGeneration ?? 0
     },

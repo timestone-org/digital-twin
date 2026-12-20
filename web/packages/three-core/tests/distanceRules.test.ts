@@ -1,10 +1,4 @@
-/**
- * @fileoverview 按相机距离求显隐、淡出与点击门禁。
- *
- * ⚠ 这一层守着两个**方向相反**的兜底：显隐算不出距离时不隐藏，点击算不出距离
- * 时照样放行。统一成一个的话，总有一边会在「算不出来」时做出不可解释的行为——
- * 被错误隐藏的元素既看不见也无从追查，被错误挡掉的点击则表现为「点了没反应」。
- */
+/** @fileoverview 按相机距离判定元素显隐、淡出与点击门禁的规则契约。 */
 import type {
   TwinClickDistanceRule,
   TwinDistanceRef,
@@ -14,7 +8,10 @@ import { describe, expect, it } from 'vitest'
 
 import { resolveClickGate, resolveVisibility } from '../src/distanceRules'
 
-/** 三种参考系各给一个不同的距离，好验出用错参考系。 */
+/**
+ * 构造三种参考系各不相同的距离查询函数。
+ * @param over 需要覆盖的参考系距离值
+ */
 function distances(over: Partial<Record<TwinDistanceRef, number | null>> = {}) {
   const table: Record<TwinDistanceRef, number | null> = {
     orbit: 10,
@@ -25,6 +22,10 @@ function distances(over: Partial<Record<TwinDistanceRef, number | null>> = {}) {
   return (ref: TwinDistanceRef): number | null => table[ref]
 }
 
+/**
+ * 构造测试用显隐规则对象。
+ * @param over 需要覆盖的规则字段
+ */
 function rule(over: Partial<TwinVisibilityRule> = {}): TwinVisibilityRule {
   return {
     visible: true,
@@ -35,19 +36,26 @@ function rule(over: Partial<TwinVisibilityRule> = {}): TwinVisibilityRule {
   }
 }
 
+/**
+ * 构造测试用点击距离规则对象。
+ * @param over 需要覆盖的规则字段
+ */
 function clickRule(
   over: Partial<TwinClickDistanceRule> = {},
 ): TwinClickDistanceRule {
   return { min: null, max: null, farThreshold: null, ...over }
 }
 
+/** 验证距离显隐判定的阈值、参考系与缺省兜底语义。 */
 describe('显隐', () => {
+  /** 验证显式隐藏的元素不受距离影响始终不可见。 */
   it('作者直接关掉的，距离再合适也不显示', () => {
     expect(
       resolveVisibility(rule({ visible: false }), distances()).visible,
     ).toBe(false)
   })
 
+  /** 验证未配置任何规则时元素完全显示。 */
   it('一条规则都没配时完全显示', () => {
     expect(resolveVisibility(rule(), distances())).toEqual({
       visible: true,
@@ -55,18 +63,21 @@ describe('显隐', () => {
     })
   })
 
+  /** 验证距离小于下限阈值时元素隐藏。 */
   it('近于阈值时隐藏', () => {
     const near = rule({ hideBelow: { ref: 'orbit', value: 15 } })
 
     expect(resolveVisibility(near, distances()).visible).toBe(false)
   })
 
+  /** 验证距离大于上限阈值时元素隐藏。 */
   it('远于阈值时隐藏', () => {
     const far = rule({ hideAbove: { ref: 'orbit', value: 5 } })
 
     expect(resolveVisibility(far, distances()).visible).toBe(false)
   })
 
+  /** 验证距离恰好等于上下限阈值时保持可见。 */
   it('刚好等于阈值时不隐藏，两边都是严格比较', () => {
     const below = rule({ hideBelow: { ref: 'orbit', value: 10 } })
     const above = rule({ hideAbove: { ref: 'orbit', value: 10 } })
@@ -75,7 +86,7 @@ describe('显隐', () => {
     expect(resolveVisibility(above, distances()).visible).toBe(true)
   })
 
-  // 同一个「20」在三种参考系下是三个位置，用错参考系不会报错、只是判错
+  /** 验证显隐判定使用规则自身指定的距离参考系。 */
   it('按规则自带的参考系取距离，不是随便挑一个', () => {
     const bySelf = rule({ hideAbove: { ref: 'self', value: 15 } })
     const byOrbit = rule({ hideAbove: { ref: 'orbit', value: 15 } })
@@ -84,6 +95,7 @@ describe('显隐', () => {
     expect(resolveVisibility(byOrbit, distances()).visible).toBe(true)
   })
 
+  /** 验证上下限阈值可各自指定不同的参考系。 */
   it('两条阈值可以各用各的参考系', () => {
     const mixed = rule({
       hideBelow: { ref: 'orbit', value: 5 },
@@ -93,7 +105,7 @@ describe('显隐', () => {
     expect(resolveVisibility(mixed, distances()).visible).toBe(false)
   })
 
-  // ⚠ 反过来做的话，模型还没加载完的那几帧里所有元素会先闪一下不见
+  /** 验证距离不可用时不隐藏元素。 */
   it('距离取不到时不隐藏', () => {
     const near = rule({ hideBelow: { ref: 'orbit', value: 999 } })
 
@@ -102,6 +114,7 @@ describe('显隐', () => {
     )
   })
 
+  /** 验证距离为 NaN 时不隐藏元素。 */
   it('距离是 NaN 时同样不隐藏', () => {
     const near = rule({ hideBelow: { ref: 'orbit', value: 999 } })
 
@@ -110,7 +123,7 @@ describe('显隐', () => {
     ).toBe(true)
   })
 
-  // 「没配」是 null；配成 0 就按字面走，这正是契约里说的「后者永不成立」
+  /** 验证下限阈值为 0 时按有效阈值判定而非视作未配置。 */
   it('hideBelow 配成 0 永不成立，而不是当成没配', () => {
     const zero = rule({ hideBelow: { ref: 'orbit', value: 0 } })
 
@@ -118,7 +131,9 @@ describe('显隐', () => {
   })
 })
 
+/** 验证距离淡出规则的不透明度计算与边界夹取。 */
 describe('淡出', () => {
+  /** 验证近处淡出在距离低于阈值时应用目标不透明度。 */
   it('近处淡出：近于阈值时用配的不透明度', () => {
     const faded = rule({
       fade: {
@@ -134,6 +149,7 @@ describe('淡出', () => {
     })
   })
 
+  /** 验证远处淡出在距离高于阈值时应用目标不透明度。 */
   it('远处淡出：远于阈值时用配的不透明度', () => {
     const faded = rule({
       fade: {
@@ -146,6 +162,7 @@ describe('淡出', () => {
     expect(resolveVisibility(faded, distances()).opacity).toBe(0.3)
   })
 
+  /** 验证未进入淡出区间时保持完全不透明。 */
   it('不在淡出那一侧时完全不透明', () => {
     const faded = rule({
       fade: {
@@ -158,6 +175,7 @@ describe('淡出', () => {
     expect(resolveVisibility(faded, distances()).opacity).toBe(1)
   })
 
+  /** 验证元素已被隐藏时直接保持不可见状态。 */
   it('已经被隐藏的元素不再谈淡出', () => {
     const both = rule({
       hideAbove: { ref: 'orbit', value: 5 },
@@ -171,6 +189,7 @@ describe('淡出', () => {
     expect(resolveVisibility(both, distances()).visible).toBe(false)
   })
 
+  /** 验证淡出参考距离缺失时保持完全不透明。 */
   it('淡出阈值的距离取不到时按不淡出', () => {
     const faded = rule({
       fade: { at: { ref: 'self', value: 999 }, direction: 'below', opacity: 0 },
@@ -179,7 +198,7 @@ describe('淡出', () => {
     expect(resolveVisibility(faded, distances({ self: null })).opacity).toBe(1)
   })
 
-  // ⚠ NaN 进了 opacity 会让整块画面消失，且没有任何报错
+  /** 验证非法 NaN 不透明度回退为完全不透明。 */
   it('不透明度是 NaN 时退回不透明', () => {
     const faded = rule({
       fade: {
@@ -192,6 +211,7 @@ describe('淡出', () => {
     expect(resolveVisibility(faded, distances()).opacity).toBe(1)
   })
 
+  /** 验证越界不透明度会被夹取到 0 至 1 之间。 */
   it('不透明度超出 0..1 时夹回来', () => {
     const over = rule({
       fade: { at: { ref: 'orbit', value: 15 }, direction: 'below', opacity: 5 },
@@ -209,36 +229,42 @@ describe('淡出', () => {
   })
 })
 
+/** 验证按相机距离执行的点击门禁判定语义。 */
 describe('点击门禁', () => {
+  /** 验证未配置门禁规则时默认放行点击。 */
   it('什么都没配时放行', () => {
     expect(resolveClickGate(clickRule(), distances())).toBe('allow')
   })
 
+  /** 验证距离小于最小点击距离时阻止点击。 */
   it('近于 min 时挡掉', () => {
     const gate = clickRule({ min: { ref: 'orbit', value: 15 } })
 
     expect(resolveClickGate(gate, distances())).toBe('block')
   })
 
+  /** 验证距离大于最大点击距离时阻止点击。 */
   it('远于 max 时挡掉', () => {
     const gate = clickRule({ max: { ref: 'orbit', value: 5 } })
 
     expect(resolveClickGate(gate, distances())).toBe('block')
   })
 
+  /** 验证距离超过远近分界线时先执行拉近操作。 */
   it('远于分界时先拉近，不算真点击', () => {
     const gate = clickRule({ farThreshold: { ref: 'orbit', value: 5 } })
 
     expect(resolveClickGate(gate, distances())).toBe('approach')
   })
 
+  /** 验证距离位于远近分界线内时直接放行点击。 */
   it('近于分界时是真点击', () => {
     const gate = clickRule({ farThreshold: { ref: 'orbit', value: 50 } })
 
     expect(resolveClickGate(gate, distances())).toBe('allow')
   })
 
-  // 挡掉优先于拉近：连点都不该响应的距离，拉近了也还是不该响应
+  /** 验证同时超出上限与分界阈值时优先阻止点击。 */
   it('既超出 max 又超出分界时是挡掉，不是拉近', () => {
     const gate = clickRule({
       max: { ref: 'orbit', value: 5 },
@@ -248,7 +274,7 @@ describe('点击门禁', () => {
     expect(resolveClickGate(gate, distances())).toBe('block')
   })
 
-  // ⚠ 误挡一次点击的表现是「点了没反应」，用户找不到原因也没法自行恢复
+  /** 验证非正数阈值视为不限制。 */
   it('阈值 ≤ 0 一律不限制', () => {
     const zero = clickRule({
       min: { ref: 'orbit', value: 0 },
@@ -258,6 +284,7 @@ describe('点击门禁', () => {
     expect(resolveClickGate(zero, distances())).toBe('allow')
   })
 
+  /** 验证距离不可用时默认放行点击。 */
   it('距离取不到时一律放行', () => {
     const gate = clickRule({ max: { ref: 'part-center', value: 1 } })
 
@@ -266,6 +293,7 @@ describe('点击门禁', () => {
     )
   })
 
+  /** 验证距离为 NaN 时默认放行点击。 */
   it('距离是 NaN 时同样放行', () => {
     const gate = clickRule({ max: { ref: 'part-center', value: 1 } })
 

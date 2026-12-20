@@ -12,7 +12,10 @@ from collectwire.s7 import (
 
 
 class TestParseS7Endpoint:
+    """校验 S7 端点解析行为。"""
+
     def test_valid_ipv4_and_ipv6(self) -> None:
+        """验证合法的 IPv4 与 IPv6 S7 端点解析正确。"""
         assert parse_s7_endpoint("s7://192.168.10.20:102") == (
             "192.168.10.20",
             102,
@@ -39,12 +42,19 @@ class TestParseS7Endpoint:
         ],
     )
     def test_rejects_invalid_endpoint(self, raw: str) -> None:
+        """验证非法 S7 端点被拒绝。
+
+        Args: raw。
+        """
         with pytest.raises(S7ConfigInvalid):
             parse_s7_endpoint(raw)
 
 
 class TestParseS7Address:
+    """校验 S7 点位寻址解析行为。"""
+
     def test_db_scalar_and_bool_addresses(self) -> None:
+        """验证 DB 区标量与布尔地址解析结果正确。"""
         real = parse_s7_address("DB10:8:float32")
         assert real.area == "db"
         assert real.protocol_area == "db"
@@ -65,6 +75,7 @@ class TestParseS7Address:
         assert flag.canonical == "DB10:0.3:bool"
 
     def test_v_area_maps_to_db1_in_protocol(self) -> None:
+        """验证 V 区地址映射到协议 DB1 存储区。"""
         v_word = parse_s7_address("V:100:int16")
         assert v_word.area == "v"
         assert v_word.db_number == 0
@@ -74,6 +85,7 @@ class TestParseS7Address:
         assert v_word.canonical == "V:100:int16"
 
     def test_i_q_m_and_string_char_types(self) -> None:
+        """验证 M 区、字符串、字符数组与时间类型地址解析正确。"""
         m_bit = parse_s7_address("M:2.7:bool")
         assert m_bit.protocol_area == "m"
         assert m_bit.protocol_db_number == 0
@@ -115,12 +127,19 @@ class TestParseS7Address:
         ],
     )
     def test_rejects_invalid_addresses(self, raw: str) -> None:
+        """验证非法 S7 点位地址被拒绝。
+
+        Args: raw。
+        """
         with pytest.raises(S7AddressInvalid):
             parse_s7_address(raw)
 
 
 class TestS7Options:
+    """校验 S7 连接参数解析与边界行为。"""
+
     def test_defaults_and_derived_values(self) -> None:
+        """验证默认 S7 参数及其派生值计算正确。"""
         opts = S7Options.from_options({})
         assert opts.plc_model == "s7_1200"
         assert opts.connection_mode == "rack_slot"
@@ -134,6 +153,7 @@ class TestS7Options:
         assert opts.max_read_bytes(100) == 222
 
     def test_custom_tsap_and_pdu_bound(self) -> None:
+        """验证自定义 TSAP 与 PDU 上限计算正确。"""
         opts = S7Options.from_options(
             {
                 "plc_model": "s7_200_smart",
@@ -167,5 +187,9 @@ class TestS7Options:
         ],
     )
     def test_rejects_invalid_options(self, bad: dict[str, str]) -> None:
+        """验证非法 S7 连接参数被拒绝。
+
+        Args: bad。
+        """
         with pytest.raises(S7ConfigInvalid):
             S7Options.from_options(bad)

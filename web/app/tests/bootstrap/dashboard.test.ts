@@ -1,13 +1,5 @@
 /**
- * @fileoverview 契约：启动装配把内置模块与配置控件注册进去、把三类素材引用各接到
- * 自己那条取回地址上、把应用壳的订阅函数注入实时 provider，并把序列取数与刷新
- * 节拍接进运行时的取数源。
- * ⚠ provider 每次打开大屏都要重装：`subscribe` 闭包里绑着当前那张屏的主题，
- * 沿用上一张的会让新屏订到旧主题上——连接是通的、数据永远不来。
- * ⚠ 2D 孪生的两条素材解析分属两种 kind（图标 / 图片）：装成一条服务两种时，
- * 表现是**图标 404**（碎图或空白），零报错，所以两种各一条用例。
- * ⚠ 序列那一份是**整份覆盖**前一次注入：少装一支的表现是整屏的实时值一起
- * 变成「没有装配取数源」，所以有一条比对两次注入键集的用例。
+ * @fileoverview 大屏启动装配测试，覆盖模块与控件注册、素材地址解析、数据源注入及刷新节拍。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -45,7 +37,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 内置模块与配置控件装配测试。 */
 describe('模块与控件', () => {
+  /** 验证启动装配注册内置模块并补齐全部配置控件。 */
   it('注册内置模块并铺满配置控件', () => {
     installDashboardModules()
 
@@ -53,6 +47,7 @@ describe('模块与控件', () => {
     expect([...missingConfigControls()]).toEqual([])
   })
 
+  /** 验证重复执行模块装配保持幂等。 */
   it('重复调用只做第一次', () => {
     installDashboardModules()
     const first = listModules().length
@@ -62,10 +57,11 @@ describe('模块与控件', () => {
   })
 })
 
+/** 二维孪生素材引用地址解析测试。 */
 describe('素材引用接到取回地址上', () => {
-  /** 一枚合法素材 id；引用形状不对时拼装函数一律回空串。 */
   const REF = 'asset:0f9a2b3c-4d5e-4f70-8192-a3b4c5d6e7f8'
 
+  /** 验证图标引用解析为图标资源前缀。 */
   it('2D 孪生的图标引用拼的是图标前缀', () => {
     installDashboardModules()
 
@@ -74,6 +70,7 @@ describe('素材引用接到取回地址上', () => {
     )
   })
 
+  /** 验证底图引用解析为图片资源前缀。 */
   it('2D 孪生的底图引用拼的是图片前缀', () => {
     installDashboardModules()
 
@@ -82,23 +79,25 @@ describe('素材引用接到取回地址上', () => {
     )
   })
 
-  // ⚠ 两条拼出同一个地址就说明装成了一条服务两种 kind，而那一档的表现是图标 404
+  /** 验证图标与底图解析结果使用不同前缀。 */
   it('两条不是同一个前缀', () => {
     installDashboardModules()
 
     expect(twin2dIconUrl(REF)).not.toBe(twin2dImageUrl(REF))
   })
 
-  // ⚠ 没装之前给空串而不是一条必然 404 的地址：图元与底图两处随即整枝不画
+  /** 验证未执行装配前两类素材引用均返回空字符串。 */
   it('没装之前两条都回空串', () => {
     expect(twin2dIconUrl(REF)).toBe('')
     expect(twin2dImageUrl(REF)).toBe('')
   })
 })
 
+/** 数据源 provider 装配测试。 */
 describe('取数 provider', () => {
   const subscribe = vi.fn(() => () => undefined)
 
+  /** 验证装配后至少包含实时、静态与派生三种数据源。 */
   it('四种来源里至少装上实时 / 常量 / 派生三种', () => {
     installDashboardDataSources({ subscribe })
 
@@ -109,6 +108,7 @@ describe('取数 provider', () => {
     ).toEqual(['computed', 'opcua', 'static'])
   })
 
+  /** 验证实时数据源使用外部注入的订阅函数。 */
   it('实时 provider 用的是注入进来的订阅函数', () => {
     installDashboardDataSources({ subscribe })
 
@@ -117,6 +117,7 @@ describe('取数 provider', () => {
     expect(subscribe).toHaveBeenCalledWith(['s:1'], expect.any(Function))
   })
 
+  /** 验证提供历史取数函数时注册历史数据源。 */
   it('注入了历史取数才装历史 provider', () => {
     installDashboardDataSources({
       subscribe,
@@ -129,6 +130,7 @@ describe('取数 provider', () => {
     )
   })
 
+  /** 验证未提供历史取数函数时不注册历史数据源。 */
   it('没注入历史取数时不装它——拿实时通道里那几个点冒充历史会画出假曲线', () => {
     installDashboardDataSources({ subscribe })
 
@@ -137,6 +139,7 @@ describe('取数 provider', () => {
     )
   })
 
+  /** 验证重新装配时替换现有实时订阅函数。 */
   it('重装一次会换掉实时 provider，新屏订的是新主题', () => {
     const older = vi.fn(() => () => undefined)
     const newer = vi.fn(() => () => undefined)
@@ -150,7 +153,9 @@ describe('取数 provider', () => {
   })
 })
 
+/** 匿名快照页数据源装配测试。 */
 describe('匿名快照页的装配', () => {
+  /** 验证未注入订阅函数时跳过实时数据源并保留静态与派生源。 */
   it('不注入订阅时不装实时 provider，常量与派生照常', () => {
     installDashboardDataSources({})
 
@@ -160,7 +165,9 @@ describe('匿名快照页的装配', () => {
   })
 })
 
+/** 台账序列数据源装配测试。 */
 describe('台账序列的注入', () => {
+  /** 验证提供台账取数函数时注册台账数据源。 */
   it('注入了台账取数才装台账 provider', () => {
     installDashboardDataSources({
       fetchDatasetSeries: () =>
@@ -172,7 +179,7 @@ describe('台账序列的注入', () => {
     )
   })
 
-  // ⚠ 不注入就一条都不装：装了空壳的话台账绑定会一直等一个永远不来的结果
+  /** 验证未提供台账取数函数时不注册台账数据源。 */
   it('没注入时不装它', () => {
     installDashboardDataSources({})
 
@@ -182,7 +189,7 @@ describe('台账序列的注入', () => {
   })
 })
 
-/** 一条常量绑定，用来验证覆盖之后 `readBinding` 还在。 */
+// 测试用静态绑定对象
 const STATIC_BINDING: BindingView = {
   id: 'b-1',
   fieldKey: 'value',
@@ -195,19 +202,20 @@ const STATIC_BINDING: BindingView = {
 }
 
 /**
- * 把 `installDashboardSeries` 挂进组件，并从**子组件**里取回注入的取数源。
- * ⚠ 取数源只能在子组件里取：provide 在同一个 setup 里 inject 不到自己。
- * @param ports 要装的那几样
+ * 挂载序列取数源宿主并返回子组件读取句柄。
+ * @param ports 待注入的序列取数端口
  */
 function mountSeries(ports: DashboardSeriesPorts) {
   let source: RuntimeDataSource | null = null
   const child = defineComponent({
+    /** 读取运行时注入的数据源实例。 */
     setup() {
       source = useRuntimeData()
       return () => h('span')
     },
   })
   const host = defineComponent({
+    /** 装配序列取数端口并渲染子组件。 */
     setup() {
       installDashboardSeries(ports)
       return () => h('div', [h(child)])
@@ -217,7 +225,9 @@ function mountSeries(ports: DashboardSeriesPorts) {
   return { wrapper, read: () => source }
 }
 
+/** 序列取数源装配测试。 */
 describe('序列取数接进取数源', () => {
+  /** 验证装配后提供批量序列读取方法。 */
   it('装上了批量取数口', () => {
     const found = mountSeries({ readPoint: () => undefined })
 
@@ -225,7 +235,7 @@ describe('序列取数接进取数源', () => {
     found.wrapper.unmount()
   })
 
-  // ⚠ 这一份整份覆盖前一次注入，实时那一支漏装的表现是整屏值全变「没有装配取数源」
+  /** 验证覆盖装配后绑定读取器仍读取传入快照。 */
   it('覆盖之后绑定读取器还在，且读的是传进来的快照', () => {
     const found = mountSeries({
       readPoint: () => ({
@@ -245,6 +255,7 @@ describe('序列取数接进取数源', () => {
     found.wrapper.unmount()
   })
 
+  /** 验证静态绑定值照常就地计算。 */
   it('常量绑定照常就地算', () => {
     const found = mountSeries({ readPoint: () => undefined })
 
@@ -255,6 +266,7 @@ describe('序列取数接进取数源', () => {
     found.wrapper.unmount()
   })
 
+  /** 验证连接状态访问器按需挂载。 */
   it('给了连接态就带上，不给就没有这一支', () => {
     const withState = mountSeries({
       readPoint: () => undefined,
@@ -268,6 +280,7 @@ describe('序列取数接进取数源', () => {
     without.wrapper.unmount()
   })
 
+  /** 验证刷新节拍访问器按需挂载。 */
   it('给了节拍就带上，不给就没有这一支', () => {
     const withEpoch = mountSeries({
       readPoint: () => undefined,
@@ -282,7 +295,7 @@ describe('序列取数接进取数源', () => {
   })
 })
 
-/** 只有一个节点、一条绑定都没有的一屏，够 `useDashboardValues` 跑起来。 */
+// 测试用无绑定节点对象
 const BARE_NODE: DashboardNodeView = {
   id: 'n-1',
   parentId: null,
@@ -299,18 +312,20 @@ const BARE_NODE: DashboardNodeView = {
 }
 
 /**
- * 取一次注入的取数源上有哪些键。
- * @param install 在 setup 里把取数源装上
+ * 获取装配后运行时数据源对象暴露的键名列表。
+ * @param install 装配取数源的回调函数
  */
 function keysOfInstalled(install: () => void): string[] {
   let source: RuntimeDataSource | null = null
   const child = defineComponent({
+    /** 读取运行时注入的数据源实例。 */
     setup() {
       source = useRuntimeData()
       return () => h('span')
     },
   })
   const host = defineComponent({
+    /** 执行装配回调并渲染子组件。 */
     setup() {
       install()
       return () => h('div', [h(child)])
@@ -322,9 +337,9 @@ function keysOfInstalled(install: () => void): string[] {
   return found
 }
 
+/** 运行时数据源注入键集一致性测试。 */
 describe('两次注入的键集', () => {
-  // ⚠ 这条守的是「后装的那一份把先装的整份换掉」：`useDashboardValues` 以后
-  // 多注入一支时，这里会红，而不是等到屏上少一半能力才被发现
+  /** 验证序列取数装配包含实时取数装配的全部能力键。 */
   it('序列那一份把实时那一份的每一支都装齐了', () => {
     const nodes = ref<DashboardNodeView[]>([BARE_NODE])
     const realtime = keysOfInstalled(() => {
@@ -354,10 +369,9 @@ describe('两次注入的键集', () => {
   })
 })
 
-/** 当前这一刻页面算不算隐藏；下面那条假 `document.hidden` 读的就是它。 */
 let pageHidden = false
 
-/** 把 `document.hidden` 换成一个自己说了算的读法。 */
+/** 定义可控制的页面隐藏状态读取属性。 */
 function fakeVisibility(): void {
   Object.defineProperty(document, 'hidden', {
     configurable: true,
@@ -365,16 +379,20 @@ function fakeVisibility(): void {
   })
 }
 
-/** 切一次可见性，并像浏览器那样发出事件。 */
+/**
+ * 切换页面可见性状态并派发变更事件。
+ * @param hidden 目标隐藏状态
+ */
 function switchVisibility(hidden: boolean): void {
   pageHidden = hidden
   document.dispatchEvent(new Event('visibilitychange'))
 }
 
-/** 把节拍挂进组件。 */
+/** 挂载刷新节拍组合式函数并返回读取句柄。 */
 function mountEpoch() {
   let read: (() => number) | null = null
   const host = defineComponent({
+    /** 绑定刷新节拍读取器。 */
     setup() {
       read = useSeriesEpoch()
       return () => h('div')
@@ -384,6 +402,7 @@ function mountEpoch() {
   return { wrapper, epoch: () => read?.() ?? -1 }
 }
 
+/** 序列刷新节拍测试。 */
 describe('刷新节拍', () => {
   beforeEach(() => {
     pageHidden = false
@@ -396,6 +415,7 @@ describe('刷新节拍', () => {
     Reflect.deleteProperty(document, 'hidden')
   })
 
+  /** 验证刷新节拍按周期递增。 */
   it('每到周期 +1', () => {
     const found = mountEpoch()
 
@@ -407,7 +427,7 @@ describe('刷新节拍', () => {
     found.wrapper.unmount()
   })
 
-  // ⚠ 隐藏时必须停：每个人自己电脑上开着的那些标签页照样在按分钟问后端
+  /** 验证页面隐藏期间节拍暂停递增。 */
   it('隐藏之后不再跳', () => {
     const found = mountEpoch()
     switchVisibility(true)
@@ -418,7 +438,7 @@ describe('刷新节拍', () => {
     found.wrapper.unmount()
   })
 
-  // ⚠ 补的这一拍不能省：停拍期间取数窗口一直在往前滑，不补就停在隐藏那一刻
+  /** 验证页面重新可见时立即递增并恢复周期计数。 */
   it('重新可见时立刻补一拍，并接着按周期走', () => {
     const found = mountEpoch()
     switchVisibility(true)
@@ -432,6 +452,7 @@ describe('刷新节拍', () => {
     found.wrapper.unmount()
   })
 
+  /** 验证隐藏期间重复触发事件仍保持暂停状态。 */
   it('隐藏期间重复收到事件也只是保持停拍', () => {
     const found = mountEpoch()
     switchVisibility(true)
@@ -443,8 +464,7 @@ describe('刷新节拍', () => {
     found.wrapper.unmount()
   })
 
-  // ⚠ 已经在跑的时候不许再开一条：每收到一次事件多开一条，页面切来切去
-  // 之后就是一屏几十条定时器在按分钟一起问
+  /** 验证可见状态下再次收到可见事件不创建额外定时器。 */
   it('本来就可见时再收到一次事件，只补一拍、不多开定时器', () => {
     const found = mountEpoch()
 
@@ -455,6 +475,7 @@ describe('刷新节拍', () => {
     found.wrapper.unmount()
   })
 
+  /** 验证挂载时页面已隐藏则不启动定时器。 */
   it('挂上时页面已经是隐藏的，就一开始都不起拍', () => {
     pageHidden = true
     const found = mountEpoch()
@@ -465,7 +486,7 @@ describe('刷新节拍', () => {
     found.wrapper.unmount()
   })
 
-  // ⚠ 大屏一开就是几天，一次泄漏会持续累积
+  /** 验证组件卸载后清理定时器与可见性监听。 */
   it('卸载后定时器与可见性监听都清了', () => {
     const found = mountEpoch()
     vi.advanceTimersByTime(60_000)

@@ -13,6 +13,11 @@ import {
   type ConfirmModelingRemoval,
 } from './modelingDeletion'
 
+/**
+ * 创建单项建模删除控制器，在执行前预览影响并弹出确认。
+ * @param kind 删除资源类型
+ * @param remove 单项删除执行函数
+ */
 export function useModelingDeletion(
   kind: ModelingDeletionKind,
   remove: ConfirmModelingRemoval,
@@ -30,6 +35,11 @@ export function useModelingDeletion(
       confirm.resolve(false)
   })
 
+  /**
+   * 校验删除阻断条件并向用户弹出删除确认弹窗。
+   * @param title 确认弹窗标题
+   * @param impact 服务端返回的删除影响预览
+   */
   async function ask(
     title: string,
     impact: ModelingDeletionImpact,

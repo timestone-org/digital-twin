@@ -1,4 +1,4 @@
-"""本模块的表。迁移的 `target_metadata` 从这里取 `Base.metadata`。"""
+"""模型凭据模块的数据表模型导出。"""
 
 from ai_assistant.apps.credential.models.base import Base
 from ai_assistant.apps.credential.models.credential import ModelCredential

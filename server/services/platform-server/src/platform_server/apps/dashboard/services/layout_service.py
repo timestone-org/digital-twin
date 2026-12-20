@@ -1,8 +1,4 @@
-"""整树替换：编辑器一次保存走它。
-
-它是**批量写入面**，不是更宽松的写入面——与逐节点端点共用同一套校验，否则
-「先用批量接口写进去、再用单条接口读出来」就是绕过校验的后门（ADR-0012 三）。
-"""
+"""提供大屏整树布局替换服务，执行统一校验并保持既有标识。"""
 
 import uuid
 
@@ -54,10 +50,8 @@ async def replace_layout(
     payload: ReplaceLayoutIn,
     context: ValidationContext,
 ) -> DashboardOut:
-    """整棵树替换。版本不符即 409，校验不过即 400。
+    """替换指定大屏的整棵节点与绑定树并推进版本号。
 
-    ⚠ 要删的节点排到最后才删：绑定的外键带级联，节点先走的话，同一次替换里要
-    换到别的节点上的绑定会被数据库一起带走，而会话里的对象还以为它们在。
     Args: session, dashboard_id, payload, context。
     """
     dashboard = await locked_dashboard(session, dashboard_id)
@@ -94,11 +88,8 @@ async def replace_layout(
 async def _vacate_removed(
     session: AsyncSession, *, state: DashboardState, plan: LayoutPlan
 ) -> list[uuid.UUID]:
-    """删掉这次没出现的绑定，让要删的节点腾出占位，返回这批节点的 id。
+    """移除未保留绑定并清理待删节点的键与父子引用。
 
-    ⚠ 留下来的节点先从要删的父节点上摘下来，否则最后删节点时级联外键会把它们
-    一起带走。
-    ⚠ `client_key` 要在此腾出：节点排到最后才删，而新节点可以接它的键。
     Args: session, state, plan。
     """
     kept_nodes = plan.node_ids()
@@ -122,12 +113,8 @@ async def _vacate_removed(
 async def _park_moved_bindings(
     session: AsyncSession, *, state: DashboardState, plan: LayoutPlan
 ) -> None:
-    """要换槽的绑定先挪到临时键上，让最终写入各就各位。
+    """为发生槽位或节点迁移的绑定暂存过渡槽键以避免冲突。
 
-    ⚠ `(node_id, field_key)` 唯一且非延迟，而 flush 里 UPDATE 的先后由主键序
-    决定：删一个数组行会让后面每一行的 fieldKey 前移一格，先更新的行会撞上
-    还没让位的旧行；两行互换槽位更是怎么排序都撞。临时键带 `~` 前缀，合法
-    槽键出不来这个形状，不会与任何最终键相撞。
     Args: session, state, plan。
     """
     known = {item.id: item for item in state.bindings}
@@ -153,10 +140,8 @@ async def _park_rekeyed_nodes(
     known: dict[uuid.UUID, DashboardNode],
     plan: LayoutPlan,
 ) -> None:
-    """要换 `client_key` 的旧节点先让出键，最终写入才各就各位。
+    """清空即将变更稳定键的旧节点键以避免冲突。
 
-    ⚠ 与绑定换槽同一个坑：唯一键非延迟，两个节点互换键或链式换键时，先 UPDATE
-    的那行会撞上还没让位的另一行。`client_key` 可空，置空即让位。
     Args: session, known, plan。
     """
     parked = False
@@ -180,13 +165,8 @@ async def _write_nodes(
     state: DashboardState,
     plan: LayoutPlan,
 ) -> None:
-    """写节点，全部落盘后才轮到绑定：旧的改、新的插、再接旧节点的父子关系。
+    """按计划写入节点的更新、新增与父子关系。
 
-    ⚠ 三步各 flush 一次：同一次 flush 里 UPDATE 排在 INSERT 前面，旧节点要挂到
-    新容器下就撞自引用外键；而旧节点又得先改完，新节点才接得住它让出的
-    `client_key`，故父子关系单独放到最后。
-    ⚠ 绑定不能混进这里：自引用外键让 SQLAlchemy 的表排序失效，同一次 flush 里
-    绑定会抢在节点前面插。
     Args: session, dashboard, state, plan。
     """
     known = {node.id: node for node in state.nodes}
@@ -219,14 +199,13 @@ async def _write_nodes(
 def _write_bindings(
     session: AsyncSession, *, state: DashboardState, plan: LayoutPlan
 ) -> None:
-    """写绑定：新的插、旧的改。
+    """按计划写入全部新增与变更绑定。
 
     Args: session, state, plan。
     """
     known = {item.id: item for item in state.bindings}
     for planned in plan.nodes:
         for binding in planned.bindings:
-            # node_id 一起写：绑定可以在同一次替换里换到别的节点上
             values = {
                 **binding_values(binding.entry),
                 "node_id": binding.node_id,
@@ -242,6 +221,10 @@ def _write_bindings(
 
 
 async def _flush(session: AsyncSession) -> None:
+    """刷新布局写入并将唯一键冲突转为业务异常。
+
+    Args: session。
+    """
     try:
         await session.flush()
     except IntegrityError as error:

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 服务端票据的逐次写确认；完整展示目标、参数与影响，不接受模型自拟确认。 */
+/** @fileoverview 外部工具写操作逐次确认宿主组件，展示目标、全部参数、影响与有效期并提交用户决定。 */
 import { computed } from 'vue'
 import { DtButton, DtModal, DtNotice } from '@dt/ui'
 

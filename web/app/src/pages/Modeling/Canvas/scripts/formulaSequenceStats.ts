@@ -3,6 +3,10 @@ import type { FormulaContext } from './formulaArgs'
 import { textAt } from './formulaArgs'
 import { tableExplanation } from './formulaTabularArgs'
 
+/**
+ * 生成差分与变化率算子的口径说明。
+ * @param context 公式上下文。
+ */
 function difference(context: FormulaContext) {
   const method = textAt(context.config, 'method')
   const expressions: Record<string, string> = {
@@ -35,6 +39,10 @@ function difference(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 生成累计统计算子的口径说明。
+ * @param context 公式上下文。
+ */
 function cumulativeStats(context: FormulaContext) {
   const method = textAt(context.config, 'method')
   const policy = textAt(context.config, 'missing_policy')
@@ -65,6 +73,10 @@ function cumulativeStats(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 生成分组排名算子的口径说明。
+ * @param context 公式上下文。
+ */
 function rankRows(context: FormulaContext) {
   const method = textAt(context.config, 'method')
   const rules: Record<string, string> = {
@@ -98,6 +110,10 @@ function rankRows(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 生成描述统计算子的口径说明。
+ * @param context 公式上下文。
+ */
 function describeStats(context: FormulaContext) {
   const ddof = textAt(context.config, 'ddof')
   const divisor =
@@ -126,6 +142,10 @@ function describeStats(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 生成相关系数算子的口径说明。
+ * @param context 公式上下文。
+ */
 function correlation(context: FormulaContext) {
   const method = textAt(context.config, 'method')
   return tableExplanation(context, {
@@ -158,6 +178,10 @@ function correlation(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 生成固定边界分箱算子的口径说明。
+ * @param context 公式上下文。
+ */
 function binning(context: FormulaContext) {
   const rightClosed = context.config['is_right_closed']
   const comparison =
@@ -188,6 +212,7 @@ function binning(context: FormulaContext) {
     ],
   })
 }
+// 序列与统计算子公式注册表。
 export const SEQUENCE_STATS_FORMULAS = {
   difference: [difference],
   cumulative_stats: [cumulativeStats],

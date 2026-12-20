@@ -1,8 +1,4 @@
-/**
- * @fileoverview 画布组件：拖节点只在松手时提交一次、按住接点是拉线不是拖卡片、
- * 松手落在卡片上也算连上、连线不合法当场给人话、框选算命中、从算子面板拖进来
- * 落件、右键弹菜单、只读时手势全不生效。
- */
+/** @fileoverview 建模画布组件的节点渲染、连线交互、框选、拖拽落件、吸附对齐、缩放工具条与边层尺寸测试。 */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -18,11 +14,21 @@ import {
 } from '@/pages/Modeling/Canvas/scripts/dragMime'
 import type { NodeRuntime } from '@/pages/Modeling/Canvas/scripts/nodeState'
 
+/**
+ * 构造指定编码与端口列表的测试算子定义。
+ * @param code 算子编码
+ * @param inputs 输入端口名称列表
+ * @param outputs 输出端口名称列表
+ */
 function operator(
   code: string,
   inputs: string[],
   outputs: string[],
 ): ModelingOperator {
+  /**
+   * 构造默认帧契约端口定义。
+   * @param name 端口名称
+   */
   const port = (name: string) => ({
     name,
     contract: 'frame',
@@ -47,11 +53,13 @@ function operator(
   }
 }
 
+// 预置源与中间算子映射表
 const OPERATORS = new Map<string, ModelingOperator>([
   ['src', operator('src', [], ['out'])],
   ['mid', operator('mid', ['in'], ['out'])],
 ])
 
+// 默认双节点测试画布图
 const GRAPH: ModelingGraph = {
   format_version: '1',
   nodes: [
@@ -73,6 +81,7 @@ const GRAPH: ModelingGraph = {
   edges: [],
 }
 
+// 含观察图卡片的测试画布图
 const OBSERVED_GRAPH: ModelingGraph = {
   ...GRAPH,
   format_version: '1.1',
@@ -88,6 +97,10 @@ const OBSERVED_GRAPH: ModelingGraph = {
   ],
 }
 
+/**
+ * 挂载画布组件用于交互测试。
+ * @param over 可选覆盖的组件属性
+ */
 function open(
   over: {
     isReadonly?: boolean
@@ -104,18 +117,26 @@ function open(
       runtime: new Map<string, NodeRuntime>(),
       selection: over.selection ?? { nodes: [], edges: [] },
       isReadonly: over.isReadonly ?? false,
-      // 吸附默认关掉：开着的话拖动的位移会被吸到邻居的边线上，用例断言的是原始位移
       isSnapping: over.isSnapping ?? false,
     },
   })
 }
 
+/**
+ * 派发全局指针移动事件。
+ * @param left 指针横坐标
+ * @param top 指针纵坐标
+ */
 function move(left: number, top: number): void {
   window.dispatchEvent(
     new PointerEvent('pointermove', { clientX: left, clientY: top }),
   )
 }
 
+/**
+ * 派发指针抬起事件。
+ * @param target 接收事件的目标对象
+ */
 function up(target: EventTarget = window): void {
   target.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
 }
@@ -125,13 +146,16 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证画布基础渲染、选择、拖拽、连线、框选与只读交互。 */
 describe('画布组件', () => {
+  /** 验证每个图节点均渲染为对应卡片。 */
   it('每个节点都渲染成一张卡片', () => {
     const wrapper = open()
 
     expect(wrapper.findAll('.dt-ml-node')).toHaveLength(2)
   })
 
+  /** 验证按下节点卡片时触发单选事件。 */
   it('按在卡片上是选中它', async () => {
     const wrapper = open()
 
@@ -140,6 +164,7 @@ describe('画布组件', () => {
     expect(wrapper.emitted('pickNode')?.[0]).toEqual(['a', false])
   })
 
+  /** 验证按住 shift 点击卡片时触发加选事件。 */
   it('按住 shift 是加选', async () => {
     const wrapper = open()
 
@@ -150,6 +175,7 @@ describe('画布组件', () => {
     expect(wrapper.emitted('pickNode')?.[0]).toEqual(['a', true])
   })
 
+  /** 验证拖动节点仅在松手时提交一次位置更新。 */
   it('拖一段之后只在松手时提交一次位置', async () => {
     const wrapper = open()
     await wrapper.findAll('.dt-ml-canvas__node')[0]?.trigger('pointerdown', {
@@ -164,6 +190,7 @@ describe('画布组件', () => {
     expect(wrapper.emitted('moveNodes')).toHaveLength(1)
   })
 
+  /** 验证从输出接点按下移动时进入拉线状态而非移动卡片。 */
   it('按住输出接点是拉线，不是拖整张卡片', async () => {
     const wrapper = open()
     const port = wrapper.find('.dt-ml-node__port--out')
@@ -175,6 +202,7 @@ describe('画布组件', () => {
     expect(wrapper.find('.dt-ml-edges__line--pending').exists()).toBe(true)
   })
 
+  /** 验证拉线落到合法输入接点时触发连接事件。 */
   it('连到合法的入口上就发 connect', async () => {
     const wrapper = open()
     const out = wrapper.findAll('.dt-ml-node__port--out')[0]
@@ -190,6 +218,7 @@ describe('画布组件', () => {
     ])
   })
 
+  /** 验证连线指向自身时拒绝连接并上抛提示信息。 */
   it('连回自己身上时不连，并把人话交给页面去弹', async () => {
     const wrapper = open()
     const node = wrapper.findAll('.dt-ml-canvas__node')[1]
@@ -204,6 +233,7 @@ describe('画布组件', () => {
     expect(String(wrapper.emitted('reject')?.[0]?.[0])).toContain('自己')
   })
 
+  /** 验证空白处拖动时进行框选并报告命中节点列表。 */
   it('在空白处拖是框选，松手时给出落在框里的节点', async () => {
     const wrapper = open()
     const surface = wrapper.find('.dt-ml-canvas')
@@ -215,6 +245,7 @@ describe('画布组件', () => {
     expect(wrapper.emitted('boxSelect')?.[0]?.[0]).toEqual(['a', 'b'])
   })
 
+  /** 验证局部框选仅包含落在框内的节点。 */
   it('框只圈住一个时另一个不算命中', async () => {
     const wrapper = open()
     const surface = wrapper.find('.dt-ml-canvas')
@@ -226,6 +257,7 @@ describe('画布组件', () => {
     expect(wrapper.emitted('boxSelect')?.[0]?.[0]).toEqual(['a'])
   })
 
+  /** 验证点击空白画布触发清空选择事件。 */
   it('点空白处先清掉选中', async () => {
     const wrapper = open()
 
@@ -234,6 +266,7 @@ describe('画布组件', () => {
     expect(wrapper.emitted('pickNothing')).toHaveLength(1)
   })
 
+  /** 验证只读模式下无法拖动节点位置。 */
   it('只读时拖不动节点，空白处只能平移', async () => {
     const wrapper = open({ isReadonly: true })
     await wrapper.findAll('.dt-ml-canvas__node')[0]?.trigger('pointerdown', {
@@ -247,6 +280,7 @@ describe('画布组件', () => {
     expect(wrapper.emitted('moveNodes')).toBeUndefined()
   })
 
+  /** 验证只读模式下无法从接点发起拉线。 */
   it('只读时按接点也拉不出线来', async () => {
     const wrapper = open({ isReadonly: true })
 
@@ -258,6 +292,7 @@ describe('画布组件', () => {
     expect(wrapper.find('.dt-ml-edges__line--pending').exists()).toBe(false)
   })
 
+  /** 验证滚轮事件可调整画布缩放比例。 */
   it('滚轮缩放，画布跟着换比例', async () => {
     const wrapper = open()
     const before = wrapper.find('.dt-ml-canvas__world').attributes('style')
@@ -269,6 +304,7 @@ describe('画布组件', () => {
     )
   })
 
+  /** 验证已有连线渲染并支持点击选中。 */
   it('已有的边画成一条线，点它就选中', async () => {
     const wrapper = open({
       graph: {
@@ -290,6 +326,7 @@ describe('画布组件', () => {
     expect(wrapper.emitted('pickEdge')?.[0]).toEqual(['a:out->b:in'])
   })
 
+  /** 验证缺失端点的无效连线不会渲染。 */
   it('两端认不出来的边不画，而不是画到原点去', () => {
     const wrapper = open({
       graph: {
@@ -310,7 +347,11 @@ describe('画布组件', () => {
   })
 })
 
-/** 一份能被 `getData` 读出算子码的假 dataTransfer。 */
+/**
+ * 构造可读取指定算子编码的拖拽传输对象。
+ * @param code 算子编码
+ * @param types 拖拽数据类型列表
+ */
 function transfer(code: string, types: string[] = [OPERATOR_MIME]) {
   return {
     types,
@@ -321,13 +362,20 @@ function transfer(code: string, types: string[] = [OPERATOR_MIME]) {
   }
 }
 
+/**
+ * 构造观察图拖拽事件载荷。
+ * @param kind 观察图类型
+ * @param type 拖拽 MIME 类型
+ */
 function observerDrag(kind: string, type = OBSERVATION_MIME) {
   const dataTransfer = new DataTransfer()
   dataTransfer.setData(type, kind)
   return { dataTransfer, clientX: 301, clientY: 207 }
 }
 
+/** 验证从面板拖入观察图时的落点与来源预选逻辑。 */
 describe('从面板拖入观察图', () => {
+  /** 验证观察图拖拽虚框与吸附落点共用观察卡尺寸。 */
   it('拖过空白时虚框和吸附落点共用观察卡尺寸；松手只发起观察图选择', async () => {
     const wrapper = open({ isSnapping: true })
     const canvas = wrapper.get('.dt-ml-canvas')
@@ -348,6 +396,7 @@ describe('从面板拖入观察图', () => {
     expect(wrapper.emitted('dropOperator')).toBeUndefined()
     expect(wrapper.find('.dt-ml-canvas__ghost').exists()).toBe(false)
   })
+  /** 验证落在输出口时保留具名输出，其余部位仅预选节点。 */
   it('保留命中的具名输出；落在卡片图标或输入口只预选计算节点', async () => {
     const wrapper = open()
     const card = wrapper.get('[data-node-id="b"]')
@@ -366,6 +415,7 @@ describe('从面板拖入观察图', () => {
       ['missing_rate', at, 'b'],
     ])
   })
+  /** 验证已有观察卡不作为新观察图的来源预选。 */
   it('已有观察卡不作为另一张观察图的来源', async () => {
     const wrapper = open({ graph: OBSERVED_GRAPH })
     await wrapper
@@ -375,6 +425,7 @@ describe('从面板拖入观察图', () => {
       ['missing_rate', { left: 141, top: 95 }],
     ])
   })
+  /** 验证外部文字、未知图型与只读模式忽略观察图投放。 */
   it('外部文字、未知图型及只读模式均不新增图卡', async () => {
     const wrapper = open()
     const canvas = wrapper.get('.dt-ml-canvas')
@@ -390,6 +441,7 @@ describe('从面板拖入观察图', () => {
   })
 })
 
+/** 验证从节点输出口回连观察卡时的允许高亮与投放结果一致。 */
 it.each([
   { node: 'a', permitted: true },
   { node: 'b', permitted: false },
@@ -430,7 +482,9 @@ it.each([
   },
 )
 
+/** 验证从算子面板拖入画布时的落点预览与投放校验。 */
 describe('从算子面板拖进来', () => {
+  /** 验证合法算子拖拽松手后在对应位置落件。 */
   it('松手落在哪就在哪落一张卡片', async () => {
     const wrapper = open()
 
@@ -445,7 +499,7 @@ describe('从算子面板拖进来', () => {
     expect(dropped?.[1]).toEqual({ left: 300 - 128, top: 200 - 80 })
   })
 
-  // ⚠ 认 text/plain 的话，从别处拖进来的任意文本都会被当成一次添加
+  /** 验证非算子自定义 MIME 拖拽不会新增节点。 */
   it('不是自定义 MIME 就不落件', async () => {
     const wrapper = open()
 
@@ -458,6 +512,7 @@ describe('从算子面板拖进来', () => {
     expect(wrapper.emitted('dropOperator')).toBeUndefined()
   })
 
+  /** 验证只读模式下算子拖拽不会触发落件。 */
   it('只读时拖进来也不落件', async () => {
     const wrapper = open({ isReadonly: true })
 
@@ -470,6 +525,7 @@ describe('从算子面板拖进来', () => {
     expect(wrapper.emitted('dropOperator')).toBeUndefined()
   })
 
+  /** 验证合法算子拖过画布时展示落点预览框。 */
   it('拖到画布上空时先把卡片将落在哪儿画出来', async () => {
     const wrapper = open()
 
@@ -482,6 +538,7 @@ describe('从算子面板拖进来', () => {
     expect(wrapper.find('.dt-ml-canvas__ghost').exists()).toBe(true)
   })
 
+  /** 验证外部文件或文字拖过画布时不展示落点框。 */
   it('从别处拖来的文件或文字不画落点框，光标标成不可放', async () => {
     const wrapper = open()
     const foreign = transfer('', ['Files'])
@@ -496,6 +553,7 @@ describe('从算子面板拖进来', () => {
     expect(foreign.dropEffect).toBe('none')
   })
 
+  /** 验证拖拽离开画布后隐藏落点预览框。 */
   it('拖出画布之后那个落点框收掉', async () => {
     const wrapper = open()
     await wrapper.find('.dt-ml-canvas').trigger('dragover', {
@@ -510,8 +568,9 @@ describe('从算子面板拖进来', () => {
   })
 })
 
+/** 验证松手落在目标卡片主体时自动匹配兼容端口完成连线。 */
 describe('松手落在卡片上也算连上', () => {
-  // ⚠ 只认那个十来像素的圆点的话，十次里落空七次，看着就像连线根本用不了
+  /** 验证松手落在下游卡片空白区域时自动选取契约相符入口。 */
   it('落在下游卡片的空白处，替用户挑一个契约相符的入口', async () => {
     const wrapper = open()
     const out = wrapper.findAll('.dt-ml-node__port--out')[0]
@@ -528,6 +587,7 @@ describe('松手落在卡片上也算连上', () => {
     })
   })
 
+  /** 验证从输入口反向拖至输出口同样完成连线。 */
   it('从入口反着往回拉也认', async () => {
     const wrapper = open()
     const into = wrapper.find('.dt-ml-node__port--in')
@@ -543,6 +603,7 @@ describe('松手落在卡片上也算连上', () => {
     ])
   })
 
+  /** 验证拉线期间高亮显示可连接的端口。 */
   it('拉线时接得住的口高亮起来', async () => {
     const wrapper = open()
 
@@ -556,7 +617,9 @@ describe('松手落在卡片上也算连上', () => {
   })
 })
 
+/** 验证画布节点与空白处右键菜单事件载荷。 */
 describe('右键', () => {
+  /** 验证在卡片上右键时携带目标节点标识与坐标。 */
   it('在卡片上右键，落点带上是哪个节点', async () => {
     const wrapper = open()
 
@@ -571,6 +634,7 @@ describe('右键', () => {
     ])
   })
 
+  /** 验证在空白处右键时节点与边标识均为空。 */
   it('在空白处右键，两个身份都是空', async () => {
     const wrapper = open()
 
@@ -583,7 +647,9 @@ describe('右键', () => {
   })
 })
 
+/** 验证拖动节点时的吸附参考线显示开关。 */
 describe('吸附', () => {
+  /** 验证开启吸附且贴近邻居边界时显示对齐参考线。 */
   it('开着吸附时贴近邻居会吸上去，并画一条参考线', async () => {
     const wrapper = open({ isSnapping: true })
     await wrapper.findAll('.dt-ml-canvas__node')[0]?.trigger('pointerdown', {
@@ -591,13 +657,13 @@ describe('吸附', () => {
       clientY: 0,
     })
 
-    // b 在 left=300；把 a 拖到 297 处，差 3px 在容差内
     move(297, 0)
     await wrapper.vm.$nextTick()
 
     expect(wrapper.find('.dt-ml-canvas__guide').exists()).toBe(true)
   })
 
+  /** 验证关闭吸附时不展示对齐参考线。 */
   it('关掉吸附时不画参考线，位移原样', async () => {
     const wrapper = open({ isSnapping: false })
     await wrapper.findAll('.dt-ml-canvas__node')[0]?.trigger('pointerdown', {
@@ -612,8 +678,9 @@ describe('吸附', () => {
   })
 })
 
+/** 验证选中节点卡片的层级高于未选中卡片。 */
 describe('层序', () => {
-  // ⚠ 卡片一叠，下面那张的接点就点不到了——那正是「连不上线」的另一半原因
+  /** 验证选中节点渲染在更上层以便操作接点。 */
   it('选中的卡片压在上面', () => {
     const wrapper = open({ selection: { nodes: ['b'], edges: [] } })
 
@@ -625,12 +692,18 @@ describe('层序', () => {
   })
 })
 
-/** 工具条上的一颗按钮。⚠ 按 aria-label 找：写错事件名 typecheck 与 lint 都放行。 */
+/**
+ * 查找工具条上指定无障碍标签的按钮。
+ * @param wrapper 组件挂载包装器
+ * @param label 按钮的无障碍标签
+ */
 function tool(wrapper: ReturnType<typeof open>, label: string) {
   return wrapper.find(`[aria-label="${label}"]`)
 }
 
+/** 验证画布工具条缩放、整理、吸附开关及滚轮方向。 */
 describe('工具条', () => {
+  /** 验证缩小画布后节点仍展示参数摘要并可打开参数面板。 */
   it('缩小画布后，节点仍显示参数摘要并可打开参数', async () => {
     const wrapper = open()
     const source = {
@@ -656,8 +729,10 @@ describe('工具条', () => {
     wrapper.unmount()
   })
 
+  /** 验证放大和缩小按钮实际改变画布缩放比例。 */
   it('放大与缩小真的改画布比例', async () => {
     const wrapper = open()
+    /** 读取当前画布世界容器的内联样式字符串。 */
     const world = () =>
       wrapper.find('.dt-ml-canvas__world').attributes('style') ?? ''
     const before = world()
@@ -670,6 +745,7 @@ describe('工具条', () => {
     expect(world()).not.toBe(zoomedIn)
   })
 
+  /** 验证回到 100% 按钮将画布比例恢复为 1。 */
   it('「回到 100%」把比例拨回 1', async () => {
     const wrapper = open()
     await tool(wrapper, '放大').trigger('click')
@@ -681,6 +757,7 @@ describe('工具条', () => {
     )
   })
 
+  /** 验证一键整理与吸附开关按钮派发对应事件。 */
   it('一键整理与吸附开关交给页面去做', async () => {
     const wrapper = open()
 
@@ -691,6 +768,7 @@ describe('工具条', () => {
     expect(wrapper.emitted('toggleSnap')).toHaveLength(1)
   })
 
+  /** 验证空画布时适应视图与一键整理按钮不可用。 */
   it('空图时「适应视图」与「一键整理」都点不动', () => {
     const wrapper = open({
       graph: { format_version: '1', nodes: [], edges: [] },
@@ -700,7 +778,7 @@ describe('工具条', () => {
     expect(tool(wrapper, '一键整理').attributes('disabled')).toBeDefined()
   })
 
-  // ⚠ 滚轮方向反了的话，用户往前推滚轮画布反而缩小，手感立刻就不对
+  /** 验证滚轮向前滚动时放大画布比例。 */
   it('滚轮往前推是放大', async () => {
     const wrapper = open()
 
@@ -712,14 +790,13 @@ describe('工具条', () => {
   })
 })
 
-/** 边层组件的源码；样式契约只能从源码上钉，happy-dom 不做布局。 */
-// ⚠ vitest 的 cwd 就是 web/，不要再往上退一层
+// 边层组件源码路径
 const EDGE_LAYER_PATH = join(
   process.cwd(),
   'app/src/pages/Modeling/Canvas/components/EdgeLayer.vue',
 )
 
-/** 两张卡片之间连着一条边的图。 */
+// 含单条连线的测试画布图
 const WIRED: ModelingGraph = {
   ...GRAPH,
   edges: [
@@ -733,10 +810,9 @@ const WIRED: ModelingGraph = {
   ],
 }
 
-// ⚠ `.dt-ml-canvas__world` 是个只装 absolute 子元素的变换容器，自己是 0×0；边层
-// SVG 若按父容器的百分比取尺寸就也是 0×0，而外层 <svg> 宽或高为 0 时浏览器**整个
-// 不绘制**它，`overflow: visible` 救不回来。表象是「连线看不见」而全部单测照常绿。
+/** 验证边层 SVG 使用显式非零宽高并允许溢出绘制。 */
 describe('边层 SVG 的尺寸', () => {
+  /** 验证边层挂载时具有非零显式宽高属性。 */
   it('挂在画布上时带着非零的显式宽高，而不是父容器的百分比', () => {
     const wrapper = open({ graph: WIRED })
     const svg = wrapper.find('.dt-ml-edges')
@@ -745,6 +821,7 @@ describe('边层 SVG 的尺寸', () => {
     expect(Number(svg.attributes('height'))).toBeGreaterThan(0)
   })
 
+  /** 验证边层样式不使用百分比宽高且设置溢出可见。 */
   it('样式里不给这一层写百分比宽高，且视口外的线靠 overflow 放出来', () => {
     const source = readFileSync(EDGE_LAYER_PATH, 'utf8')
     const style = /<style[^>]*>([\s\S]*?)<\/style>/.exec(source)?.[1] ?? ''
@@ -754,6 +831,7 @@ describe('边层 SVG 的尺寸', () => {
   })
 })
 
+/** 验证多路卡片拖拽预览框与实际落点左上角一致。 */
 it('多路卡片拖动时的落点框与落下后的左上角一致', async () => {
   const wrapper = open()
   const wide = operator('wide', ['left', 'right'], ['out'])
@@ -780,40 +858,62 @@ it('多路卡片拖动时的落点框与落下后的左上角一致', async () =
   wrapper.unmount()
 })
 
+/** 验证卡片尺寸变化通知后适应视图与重置缩放仍居中对齐。 */
 it('卡片经原生只读尺寸通知后可适应视图，回到 100% 时仍围绕原中心', async () => {
+  /** 提供固定卡片尺寸的只读矩形实现。 */
   class Bounds implements DOMRectReadOnly {
+    /** 返回矩形横坐标。 */
     get x() {
       return 0
     }
+    /** 返回矩形纵坐标。 */
     get y() {
       return 0
     }
+    /** 返回矩形左边界。 */
     get left() {
       return 0
     }
+    /** 返回矩形上边界。 */
     get top() {
       return 0
     }
+    /** 返回矩形宽度。 */
     get width() {
       return 256
     }
+    /** 返回矩形高度。 */
     get height() {
       return 160
     }
+    /** 返回矩形右边界。 */
     get right() {
       return 256
     }
+    /** 返回矩形下边界。 */
     get bottom() {
       return 160
     }
+    /** 返回矩形的普通对象快照。 */
     toJSON() {
       return { x: 0, y: 0, width: 256, height: 160 }
     }
   }
+  /** 立即触发固定尺寸回调的 ResizeObserver 实现。 */
   class BrowserResize implements ResizeObserver {
+    /**
+     * 创建尺寸观察器实例。
+     * @param callback 尺寸变化回调
+     */
     constructor(private readonly callback: ResizeObserverCallback) {}
+    /** 断开全部观察目标。 */
     disconnect() {}
+    /** 取消观察指定目标。 */
     unobserve() {}
+    /**
+     * 开始观察目标并立即回报固定尺寸。
+     * @param target 待观察元素
+     */
     observe(target: Element): void {
       this.callback(
         [

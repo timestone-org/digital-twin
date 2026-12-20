@@ -1,11 +1,13 @@
-/**
- * @fileoverview 知识库对话页的交互编排：把状态与动作绑成页面手上的一件东西。
- */
+/** @fileoverview 知识库对话页的组合式交互编排入口。 */
 import type { KnowledgeReasoningEffort } from '@dt/contracts'
 import * as actions from './knowledgeChatActions'
 import { createState } from './knowledgeChatState'
 import type { KnowledgeConversation } from '@/composables/useKnowledgeConversation'
 
+/**
+ * 组合对话页状态与操作方法供页面组件使用。
+ * @param chat 可选的外部对话控制器实例
+ */
 export function useKnowledgeChatPage(chat?: KnowledgeConversation) {
   const state = createState(chat)
   return {

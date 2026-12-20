@@ -1,4 +1,4 @@
-"""用 pg_trgm GIN 索引与多词分词检索原文分块，见 ADR-0045。"""
+"""提供知识库原文分块的关键词召回能力。"""
 
 import re
 from dataclasses import dataclass
@@ -13,17 +13,16 @@ from knowledge_server.apps.knowledge.services.indexing.ports import (
 )
 from knowledge_server.settings import DB_SCHEMA
 
-TRGM = "trgm"
-MIN_MULTI_TOKENS = 2
-MAX_QUERY_TOKENS = 8
-_TOKEN_SPLIT = re.compile(r"[\s,，、;；：:/|]+")
-# ⚠ 中文提问常把年月直接粘在指标前（如「2026年5月综合能耗」），在边界拆开后
-# 标题里的年月与正文里的指标即可分别命中，且不误伤英文编码或普通词组。
+TRGM = "trgm"  # 关键词索引标识
+MIN_MULTI_TOKENS = 2  # 多词检索最小词数
+MAX_QUERY_TOKENS = 8  # 单次查询最大词数
+_TOKEN_SPLIT = re.compile(r"[\s,，、;；：:/|]+")  # 查询分词正则
+# 年月边界拆分正则
 _DATE_TOKEN = re.compile(r"(\d{2,4}年(?:\d{1,2}月)?|\d{1,2}月)")
 
-# 短词在长段落中的整体相似度可能低于 % 阈值，ILIKE 同样可用 gin_trgm_ops。
+# 单词字面与相似度检索语句
 _TRGM_SEARCH = text(
-    "SELECT c.id, CASE WHEN c.text ILIKE :literal ESCAPE '!' "  # noqa: S608
+    "SELECT c.id, CASE WHEN c.text ILIKE :literal ESCAPE '!' "  # noqa: S608  # 仅拼接内部常量表名
     "THEN 1.0 ELSE similarity(c.text, :q) END AS score "
     f"FROM {DB_SCHEMA}.kb_chunks c "
     f"JOIN {DB_SCHEMA}.kb_documents d ON d.id=c.document_id "
@@ -33,10 +32,9 @@ _TRGM_SEARCH = text(
     "ORDER BY score DESC, similarity(c.text, :q) DESC, c.id LIMIT :limit"
 )
 
-# ⚠ 多词空格查询在长段落上的整体 similarity 常低于 0.3 且整串 ILIKE 归零；
-# 按词拆分并联合标题/路径匹配，但要求正文至少命中一词以防仅凭标题召回无关块。
+# 多词覆盖与相似度检索语句
 _MULTI_TOKEN_SEARCH = text(
-    "WITH base_chunks AS ("  # noqa: S608
+    "WITH base_chunks AS ("  # noqa: S608  # 仅拼接内部常量表名
     " SELECT c.id, c.text, lower(c.text) AS lower_text,"
     " lower(d.title || E'\\n' || c.heading_path || E'\\n' || c.text)"
     " AS lower_all"
@@ -73,13 +71,13 @@ _MULTI_TOKEN_SEARCH = text(
 
 
 def _literal_pattern(query: str) -> str:
-    """按字面匹配编码中的通配符和转义符。Args: query。"""
+    """将查询文本转为字面通配匹配模式。Args: query。"""
     escaped = query.replace("!", "!!").replace("%", "!%").replace("_", "!_")
     return f"%{escaped}%"
 
 
 def query_tokens(query: str) -> list[str]:
-    """拆分并去重多词关键词，分离粘连年月并保留编号符号。Args: query。"""
+    """拆分并去重查询文本中的检索词。Args: query。"""
     tokens: list[str] = []
     for raw_part in _TOKEN_SPLIT.split(query.strip().lower()):
         if not raw_part:
@@ -94,17 +92,14 @@ def query_tokens(query: str) -> list[str]:
 
 @dataclass(frozen=True)
 class TrgmKeywordIndex:
-    """trigram 与多词词法召回。中文英文都认。"""
+    """提供知识库原文分块的关键词索引实现。"""
 
     name: str = TRGM
 
     async def search(
         self, session: AsyncSession, query: KeywordQuery
     ) -> list[Scored]:
-        """按字面、多词覆盖与 trigram 相似度取前几条。
-
-        Args: session, query。
-        """
+        """按字面、多词覆盖与相似度检索分块。Args: session, query。"""
         needle = query.text.strip()
         if not needle:
             return []

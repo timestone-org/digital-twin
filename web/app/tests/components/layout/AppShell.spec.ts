@@ -1,9 +1,4 @@
-/**
- * @fileoverview 外壳的布局契约：`<main>` 自己不滚（flex 列 + overflow-hidden，
- * 滚动交给页面里的 DtDataView），以及标题 / 返回入口 / 两个插槽的透传。
- *
- * ⚠ 主内容不许有「限宽居中」开关：一半页面限宽、一半铺满，切页时内容会左右跳。
- */
+/** @fileoverview 应用外壳布局、顶栏警告、导航适配、插槽透传与命令面板唤起测试。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -45,10 +40,12 @@ afterEach(() => {
   resetEmbedContext()
 })
 
+/** 顶栏警告预览、列表与生命周期测试。 */
 describe('顶栏警告', () => {
   const trigger = 'header [aria-label^="查看本页警告"]'
   const panel = '[role="dialog"][aria-label="本页警告"]'
 
+  /** 验证最新警告定时预览不抢焦点且支持查看全部和自动解除。 */
   it('最新警告预览 5 秒且不抢焦点，收起后可查看全部，解除后自动撤下', async () => {
     vi.useFakeTimers()
     const dirty = ref(false)
@@ -105,6 +102,7 @@ describe('顶栏警告', () => {
     }
   })
 
+  /** 验证手动收起保留计数并在内容更新时重新预览。 */
   it('手动收起保留计数，内容更新后重新预览，取消时不重播旧警告', async () => {
     const message = ref('缺少 2 条记录')
     const other = ref(false)
@@ -136,6 +134,7 @@ describe('顶栏警告', () => {
     wrapper.unmount()
   })
 
+  /** 验证离开缓存页关闭浮层且切回仅保留未解除警告。 */
   it('离开缓存页关闭浮层，切回只保留当前页未解除的警告', async () => {
     const current = ref('趋势')
     const wrapper = mount(
@@ -181,6 +180,7 @@ describe('顶栏警告', () => {
     wrapper.unmount()
   })
 
+  /** 验证紧凑顶栏通过角标打开警告列表并支持键盘关闭。 */
   it('紧凑顶栏通过角标查看本页警告，键盘可关闭', async () => {
     const query = window.matchMedia('(max-width: 1440px)')
     vi.spyOn(query, 'matches', 'get').mockReturnValue(true)
@@ -205,7 +205,9 @@ describe('顶栏警告', () => {
   })
 })
 
+/** 应用外壳布局、导航与插槽契约测试。 */
 describe('AppShell', () => {
+  /** 验证小视口切换为可展开导航且恢复桌面视口后沿用折叠偏好。 */
   it('小视口使用可展开导航，扩大窗口后恢复桌面折叠偏好', async () => {
     const query = window.matchMedia('(max-width: 1023px)')
     const matches = vi.spyOn(query, 'matches', 'get').mockReturnValue(true)
@@ -228,6 +230,7 @@ describe('AppShell', () => {
     wrapper.unmount()
   })
 
+  /** 验证小视口下嵌入与专注模式隐藏主导航入口。 */
   it('小视口的嵌入和专注模式不显示主导航入口', () => {
     const query = window.matchMedia('(max-width: 1023px)')
     vi.spyOn(query, 'matches', 'get').mockReturnValue(true)
@@ -241,6 +244,7 @@ describe('AppShell', () => {
     embedded.unmount()
   })
 
+  /** 验证主内容区容器自身不产生滚动。 */
   it('main 是 flex 列且自己不滚——滚动归页面里的数据视图', () => {
     const classes = mount(AppShell).get('main').classes()
     expect(classes).toContain('flex')
@@ -250,6 +254,7 @@ describe('AppShell', () => {
     expect(classes).not.toContain('overflow-y-auto')
   })
 
+  /** 验证默认插槽内容渲染在主内容区。 */
   it('默认插槽渲染在 main 里', () => {
     const wrapper = mount(AppShell, {
       slots: { default: '<p class="probe">页面内容</p>' },
@@ -257,6 +262,7 @@ describe('AppShell', () => {
     expect(wrapper.get('main').find('.probe').exists()).toBe(true)
   })
 
+  /** 验证动作插槽内容渲染在顶栏。 */
   it('actions 槽穿到顶栏', () => {
     const wrapper = mount(AppShell, {
       slots: { actions: '<span class="probe">新建</span>' },
@@ -264,6 +270,7 @@ describe('AppShell', () => {
     expect(wrapper.get('header').find('.probe').exists()).toBe(true)
   })
 
+  /** 验证标题与副标题正确透传至顶栏。 */
   it('标题与副标题穿到顶栏', () => {
     const wrapper = mount(AppShell, {
       props: { title: '用户管理', subtitle: '账号与角色' },
@@ -272,10 +279,12 @@ describe('AppShell', () => {
     expect(wrapper.get('header').text()).toContain('账号与角色')
   })
 
+  /** 验证未指定返回目标时顶栏不显示返回入口。 */
   it('返回入口缺省不出现', () => {
     expect(mount(AppShell).get('header').find('a').exists()).toBe(false)
   })
 
+  /** 验证指定返回目标与标签时顶栏显示对应返回入口。 */
   it('给了 backTo 才在顶栏出现返回入口，backLabel 一并透传', () => {
     const wrapper = mount(AppShell, {
       props: { backTo: '/system/users', backLabel: '返回用户列表' },
@@ -285,10 +294,12 @@ describe('AppShell', () => {
     expect(back.attributes('aria-label')).toBe('返回用户列表')
   })
 
+  /** 验证常规模式下左侧导航栏常驻。 */
   it('左侧导航常驻', () => {
     expect(mount(AppShell).find('aside').exists()).toBe(true)
   })
 
+  /** 验证嵌入模式隐藏全局导航同时保留业务侧栏插槽。 */
   it('嵌入态隐藏全局导航，但保留页面自己的 sidebar 插槽', () => {
     activateEmbed('emerald')
     const wrapper = mount(AppShell, {
@@ -299,16 +310,17 @@ describe('AppShell', () => {
     expect(wrapper.find('.business-sidebar').exists()).toBe(true)
   })
 
+  /** 验证未提供侧栏插槽时不渲染侧栏容器和分隔条。 */
   it('不填 sidebar 槽时只保留内容区且没有分隔条', () => {
     const wrapper = mount(AppShell, { attachTo: document.body })
     const root = document.querySelector('.dt-grid-bg')
-    // 导航条 + 内容列，不多不少：空插槽不许留下一个占位节点，否则 flex 会多一格
     expect(root?.children).toHaveLength(2)
     expect(wrapper.find('[data-pane="sidebar"]').exists()).toBe(false)
     expect(wrapper.find('[role="separator"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
+  /** 验证提供侧栏插槽时渲染业务侧栏与可调整分隔条。 */
   it('sidebar 槽与内容由同一布局分隔，页面动作留在内容区', () => {
     const wrapper = mount(AppShell, {
       attachTo: document.body,
@@ -322,6 +334,7 @@ describe('AppShell', () => {
     wrapper.unmount()
   })
 
+  /** 验证关闭侧栏显示开关时隐藏侧栏及分隔条。 */
   it('sidebarVisible 关闭时不占导航宽度，也不保留分隔条', async () => {
     const wrapper = mount(AppShell, {
       props: { sidebarVisible: false },
@@ -335,6 +348,7 @@ describe('AppShell', () => {
     wrapper.unmount()
   })
 })
+/** 验证专注模式仅隐藏当前页导航且退出后恢复。 */
 it('专注配置只隐藏当前页面导航，退出后恢复', async () => {
   const wrapper = mount(AppShell, { props: { focusMode: true } })
   expect(wrapper.find('aside').exists()).toBe(false)
@@ -344,22 +358,20 @@ it('专注配置只隐藏当前页面导航，退出后恢复', async () => {
   wrapper.unmount()
 })
 
+/** 验证顶栏入口与快捷键可切换命令面板并在卸载时清理监听。 */
 it('支持 ⌘K / Ctrl+K 快捷键与顶栏入口唤起命令面板，卸载后移除监听', async () => {
   const wrapper = mount(AppShell, { global: { stubs: { teleport: true } } })
   expect(wrapper.find('[data-test="command-palette"]').exists()).toBe(false)
 
-  // 点击顶栏入口打开
   await wrapper.get('[data-test="command-palette-trigger"]').trigger('click')
   expect(wrapper.find('[data-test="command-palette"]').exists()).toBe(true)
 
-  // Ctrl+K 再次按下关闭
   window.dispatchEvent(
     new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true }),
   )
   await wrapper.vm.$nextTick()
   expect(wrapper.find('[data-test="command-palette"]').exists()).toBe(false)
 
-  // Cmd+K 打开
   window.dispatchEvent(
     new KeyboardEvent('keydown', { key: 'k', metaKey: true, cancelable: true }),
   )

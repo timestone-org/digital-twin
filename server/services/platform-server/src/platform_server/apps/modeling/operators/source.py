@@ -1,8 +1,6 @@
-"""数据源算子：从数据台账取一段数据变成特征帧。
+"""声明台账取数算子的参数结构、输出帧交接与数据质量报告。
 
-⚠ 取数本身**不在算子里**：算子跑在没有数据库连接的子进程里，帧由引擎在事件
-循环侧预取好，经保留输入键交进来（docs/MODELING_DESIGN.md §3.3、D17b）。
-算子在这里的职责是声明参数 schema——引擎正是照它去取数的。
+设计背景见 docs/MODELING_DESIGN.md §3.3。
 """
 
 from dataclasses import dataclass
@@ -55,29 +53,20 @@ from platform_server.apps.modeling.operators.steps import (
     moment_text,
 )
 
-# 一次取数的行上限。硬顶与运行参数里的 MAX_SOURCE_ROWS 同量级，两者取小
-MAX_ROW_LIMIT = 200_000
-DEFAULT_ROW_LIMIT = 50_000
+MAX_ROW_LIMIT = 200_000  # 单次取数行数硬上限
+DEFAULT_ROW_LIMIT = 50_000  # 单次取数默认行数上限
 
-# 这个算子只有一路输出，讲解全挂在它上面
-PORT = "frame"
-# 台账当前一共几列、窗口里究竟命中几行——取数只把结果交进来，这两个数没跟着
-# 回来。⚠ 拿手里这一份的数去顶替就成了假账（规格 §2-P4）
+PORT = "frame"  # 输出端口名
+# 缺失总列数说明
 NOTE_LEDGER_COLUMNS = "只点名取了几列，台账当前一共几列没跟着交进来"
-NOTE_WINDOW_HIT = "触顶了，窗口里究竟命中多少行没跟着交进来"
-# 空值那一块没发时，好消息改落成漏斗上的一句话。⚠ 两句不许合并（规格 §2-P5）：
-# 一行都没取到是「数据根本没进来」，与「真的一格空值都没有」要用户做的事完全不同
-NOTE_NO_ROWS = "这段窗口里一行都没取到，空不空无从谈起"
-NOTE_NO_BLANK = "{columns} 列 {rows} 行，一格空值都没有"
-# 空值那一块里两段各叫什么。⚠ 两段互不相交：转坏的那一撮已从空的那一撮里扣掉，
-# 相加正好是这一列的空值率，界面据这两个名字把它们画成一条上的两段
-LABEL_BLANK = "空的格"
-LABEL_UNCONVERTIBLE = "转坏的格"
-# 空值率留几位小数。⚠ 再多是浮点噪声，且逐列摊开后要占讲解的字节预算
-BLANK_RATIO_DIGITS = 6
+NOTE_WINDOW_HIT = "触顶了，窗口里究竟命中多少行没跟着交进来"  # 缺失命中行数说明
+NOTE_NO_ROWS = "这段窗口里一行都没取到，空不空无从谈起"  # 空窗口提示文案
+NOTE_NO_BLANK = "{columns} 列 {rows} 行，一格空值都没有"  # 无缺失提示模板
+LABEL_BLANK = "空的格"  # 原始空值分段标签
+LABEL_UNCONVERTIBLE = "转坏的格"  # 类型转换失败分段标签
+BLANK_RATIO_DIGITS = 6  # 空值率保留小数位
 
-# 行来源。⚠ 只有采集行走桶身份、同一时刻至多一行；manual/import 的同一时刻
-# 合法地有多行，选 `all` 时时间索引不再唯一（§3.3）
+# 行来源枚举定义
 type RowSource = Literal["collect", "manual", "import", "all"]
 
 
@@ -128,7 +117,7 @@ class LedgerSourceConfig(OperatorConfig):
 
     @model_validator(mode="after")
     def unique_columns(self) -> Self:
-        """保证取数列不重复，维持特征帧列键唯一不变量。"""
+        """校验取数列清单不包含重复项。"""
         if len(self.columns) != len(set(self.columns)):
             raise ValueError("取数列不能重复")
         return self
@@ -138,13 +127,13 @@ class LedgerSourceConfig(OperatorConfig):
 class LedgerSource(OperatorBase):
     """从数据台账取一段数据。"""
 
-    CODE = "ledger_source"
-    NAME = "台账取数"
-    DESCRIPTION = "按指定时间范围读取台账记录并生成特征帧"
-    CATEGORY = "source"
-    ICON = "table"
-    CONFIG_MODEL = LedgerSourceConfig
-    OUTPUTS = (
+    CODE = "ledger_source"  # 算子标识
+    NAME = "台账取数"  # 算子名称
+    DESCRIPTION = "按指定时间范围读取台账记录并生成特征帧"  # 算子描述
+    CATEGORY = "source"  # 算子分类
+    ICON = "table"  # 算子图标
+    CONFIG_MODEL = LedgerSourceConfig  # 配置模型
+    OUTPUTS = (  # 输出端口定义
         PortSpec(
             name="frame",
             contract=CONTRACT_FRAME,
@@ -152,16 +141,17 @@ class LedgerSource(OperatorBase):
             description="取到的等宽矩阵，缺失保留为空",
         ),
     )
-    # 推理时数据由调用方逐行给，取数这一步整个跳过
-    ENABLED_IN_SERVING = False
+    ENABLED_IN_SERVING = False  # 推理链路跳过取数算子
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化台账取数算子。Args: config。"""
         super().__init__(config)
         self._taken: _Taken | None = None
 
     @property
     def _config(self) -> LedgerSourceConfig:
-        # pragma 理由 —— 参数由注册表按算子造，型别不会错
+        """返回经类型校验的取数配置。"""
+        # pragma: no cover  # 理由：注册表保证配置类型匹配
         if not isinstance(self.config, LedgerSourceConfig):  # pragma: no cover
             raise OperatorError("台账取数拿到了不匹配的参数")
         return self.config
@@ -170,13 +160,7 @@ class LedgerSource(OperatorBase):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
-        """列来自参数里挑的那几列；留空表示取全部，静态推不出来。
-
-        ⚠ 这是个**上界**而不是等式：`should_drop_empty_columns` 开着时，整列全空
-        的列会在运行时被丢掉。所以发布期那道「声明 = 实测」的核对只查推理链上的
-        步骤，取数不在其中（它 `ENABLED_IN_SERVING=False`）。
-        Args: config, inputs。
-        """
+        """声明显式选列时的输出列上界，留空返回未知。Args: config, inputs。"""
         del inputs
         picked = (
             config.columns if isinstance(config, LedgerSourceConfig) else []
@@ -184,10 +168,7 @@ class LedgerSource(OperatorBase):
         return {"frame": tuple(picked) if picked else None}
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """把引擎预取好的帧交出去，必要时先排除全空列。
-
-        Args: inputs。
-        """
+        """输出预取特征帧并按配置排除全空列。Args: inputs。"""
         frame = inputs.get(PREFETCHED_KEY)
         if not isinstance(frame, Frame):
             raise OperatorError("引擎没有为取数节点准备数据")
@@ -204,11 +185,7 @@ class LedgerSource(OperatorBase):
         return {"frame": kept}
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """取数的四块：漏斗、丢空列、时间覆盖、各列空值率与转坏格数。
-
-        ⚠ 一格空值都没有时最后那一块整个不发，改成漏斗上的一句话：照发的话每
-        列一张全零直方图，几百像素的版面说的是零（规格 §2-P5）。
-        """
+        """生成取数漏斗、全空列、质量排名与时间覆盖报告。"""
         taken = self._taken
         if taken is None:
             return ()
@@ -227,22 +204,19 @@ class LedgerSource(OperatorBase):
 
 @dataclass(frozen=True)
 class _Taken:
-    """取数这一步实际拿到了什么，`report()` 照它讲。"""
+    """记录单次取数执行的原始帧、输出帧与全空列集合。"""
 
-    #: 引擎交进来的那一份
     source: Frame
-    #: 往下走的那一份；没开丢空列时与 `source` 是同一个
     kept: Frame
-    #: 整列全空的列，不论丢没丢
     empty: tuple[str, ...]
 
 
 def _funnel_with_note(
     taken: _Taken, config: LedgerSourceConfig, quality: ReportBlock | None
 ) -> ReportBlock:
-    """取数漏斗；空值那一块没发时，那件好消息落在它身上。
+    """构造取数漏斗并在无质量明细块时附加空值提示。
 
-    Args: taken, config, quality（空值那一块，None = 这一步没发）。
+    Args: taken, config, quality。
     """
     funnel = _funnel_block(taken, config)
     if quality is not None:
@@ -251,12 +225,7 @@ def _funnel_with_note(
 
 
 def _no_blank_note(taken: _Taken) -> str:
-    """一格空值都没有那件事，落成漏斗上的一句话。
-
-    ⚠ 与「一行都没取到」分开说（规格 §2-P5）：一行都没有时空不空无从谈起，
-    两句合成一句会把「这段窗口是空的」读成「这段数据很干净」。
-    Args: taken。
-    """
+    """返回无缺失值时的漏斗提示文案。Args: taken。"""
     frame = taken.kept
     if frame.row_count <= 0:
         return NOTE_NO_ROWS
@@ -266,10 +235,7 @@ def _no_blank_note(taken: _Taken) -> str:
 
 
 def _funnel_block(taken: _Taken, config: LedgerSourceConfig) -> ReportBlock:
-    """三级列收窄接三级行收窄。
-
-    Args: taken, config。
-    """
+    """构造列与行的多级取数漏斗块。Args: taken, config。"""
     rows = taken.kept.row_count
     return rows_block(
         BlockAt(zone="step", title="取数漏斗", port=PORT, tier=TIER_SCALAR),
@@ -283,10 +249,7 @@ def _funnel_block(taken: _Taken, config: LedgerSourceConfig) -> ReportBlock:
 def _column_stages(
     taken: _Taken, config: LedgerSourceConfig
 ) -> tuple[Stage, ...]:
-    """台账多少列 → 选中几列 → 丢空列后剩几列。
-
-    Args: taken, config。
-    """
+    """生成列筛选各阶段的漏斗数据。Args: taken, config。"""
     picked = len(taken.source.columns)
     total = None if config.columns else picked
     return (
@@ -302,10 +265,7 @@ def _column_stages(
 
 
 def _row_stages(taken: _Taken, config: LedgerSourceConfig) -> tuple[Stage, ...]:
-    """窗口命中多少行 → 上限多少 → 实取多少。
-
-    Args: taken, config。
-    """
+    """生成行截取各阶段的漏斗数据。Args: taken, config。"""
     rows = taken.kept.row_count
     hit = None if taken.source.provenance.is_truncated else rows
     return (
@@ -323,10 +283,7 @@ def _row_stages(taken: _Taken, config: LedgerSourceConfig) -> tuple[Stage, ...]:
 def _empty_columns_block(
     taken: _Taken, config: LedgerSourceConfig
 ) -> ReportBlock:
-    """整列全空的那几列，丢了的与留着的说法不同。
-
-    Args: taken, config。
-    """
+    """构造全空列剔除统计报告块。Args: taken, config。"""
     dropped = taken.empty if config.should_drop_empty_columns else ()
     return columns_block(
         BlockAt(
@@ -341,10 +298,7 @@ def _empty_columns_block(
 
 
 def _empty_reason(empty: tuple[str, ...], is_dropped: bool) -> str:
-    """丢空列这一档到底发生了什么。
-
-    Args: empty, is_dropped。
-    """
+    """生成全空列处理结果说明。Args: empty, is_dropped。"""
     if is_dropped:
         return "这段时间里一个值都没有"
     if empty:
@@ -353,10 +307,7 @@ def _empty_reason(empty: tuple[str, ...], is_dropped: bool) -> str:
 
 
 def _axis_block(taken: _Taken, tz_offset_minutes: int) -> ReportBlock | None:
-    """时间覆盖：实际取到的那一段、断档、以及请求的那一段。
-
-    Args: taken, tz_offset_minutes。
-    """
+    """构造时间覆盖与请求区间报告块。Args: taken, tz_offset_minutes。"""
     index = taken.kept.index
     if not index:
         return None
@@ -381,12 +332,7 @@ def _axis_block(taken: _Taken, tz_offset_minutes: int) -> ReportBlock | None:
 
 
 def _requested(source: Provenance) -> tuple[Item, ...]:
-    """请求的那一段。
-
-    ⚠ 与实际取到的那一段分开印：触顶时留下的是**最新**那批，实际起点比请求的
-    起点晚得多，只印一个的话出处那行字是假的（规格 §1.3 的 D-7）。
-    Args: source。
-    """
+    """提取请求的时间区间分段数据。Args: source。"""
     if source.since is None or source.until is None:
         return ()
     return (
@@ -400,13 +346,7 @@ def _requested(source: Provenance) -> tuple[Item, ...]:
 
 
 def _quality_block(taken: _Taken) -> ReportBlock | None:
-    """空的格最多的那几列，转坏的格单独一段；一格空值都没有时整块不发。
-
-    ⚠ 一个空都没有的列不列进来，一列都不剩时整块不发：那几段全是 0，界面照实
-    画成一排零长的条，几百像素的版面说的是零（规格 §2-P5）。这件事是好消息，
-    改由漏斗上的一句话说。
-    Args: taken。
-    """
+    """构造按缺失与转坏格数排序的数据质量块。Args: taken。"""
     frame = taken.kept
     counted = [
         (column, sum(1 for row in frame.rows if row[position] is None))
@@ -432,20 +372,7 @@ def _quality_block(taken: _Taken) -> ReportBlock | None:
 
 
 def _column_quality(column: FrameColumn, nulls: int, total: int) -> ColumnBins:
-    """一列的空格与转坏格，两段分开，都铺成 0–1 的比率。
-
-    ⚠ 转坏的格与空的格分开数：台账 values_json 里的类型不可信，转不动的格被当
-    成缺失（`frame.py` 的 `coerce_failed`）。两者合成一个空值率之后，用户会去查
-    采集为什么没上来，而真因是这一列的类型配错了。
-    ⚠ 转坏格数是取数那一刻记下的，行少了它不跟着少，故先夹回空格数以内。
-    ⚠ 铺比率不铺行数：这两段是一列上互不相交的两小撮格，不是一条分布。铺在行数
-    轴上的话，界面照直方图画，印出的刻度、箱数与「一半」那条线量的都不是它们
-    （界面按「两端恰是 0 与 1」认出这一档改走横条）。
-    ⚠ 两段的名字必须带出去：不带名字就与「转前转后两个空值率」长得一模一样，
-    界面会把这两撮读成同一撮的前后两次。
-    ⚠ 只在真有空格的列上调用，故 `nulls` 与 `total` 都必然大于零。
-    Args: column, nulls, total。
-    """
+    """计算单列原始空值率与转换失败率。Args: column, nulls, total。"""
     bad = min(column.coerce_failed, nulls)
     return ColumnBins(
         key=column.key,

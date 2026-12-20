@@ -11,8 +11,8 @@ from platform_server.apps.report.schemas.common import (
     Label,
 )
 
-MAX_COLLECT_SOURCES = 20
-MAX_COLLECT_POINTS = 50
+MAX_COLLECT_SOURCES = 20  # 单个模板最大采集来源数
+MAX_COLLECT_POINTS = 50  # 单个采集来源最大点位数
 
 type CollectSourceMode = Literal["live", "archive"]
 type CollectBucket = Literal["raw", "minute", "hour", "day", "month"]
@@ -28,6 +28,7 @@ class ReportCollectPoint(InputModel):
 
     @model_validator(mode="after")
     def validate_node_key(self) -> Self:
+        """校验点位身份格式。"""
         source_part, sep, point_part = self.node_key.partition(":")
         if not sep or not source_part.strip() or not point_part.strip():
             raise ValueError("点位身份格式必须为 数据源ID:点位编码")
@@ -50,6 +51,7 @@ class ReportCollectSource(InputModel):
 
     @model_validator(mode="after")
     def validate_points(self) -> Self:
+        """校验来源内字段编码唯一。"""
         if len({item.key for item in self.points}) != len(self.points):
             raise ValueError("采集来源的字段编码不能重复")
         return self

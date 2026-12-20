@@ -58,6 +58,7 @@ from unit.test_modeling_run_pool import PendingExecutor
 
 
 def test_eda_side_branch_does_not_trigger_pre_split_resize_leak() -> None:
+    """验证探索分析旁路不触发切分前泄漏校验，而调整行数的节点仍会触发。"""
     graph = PipelineGraph(
         nodes=[
             node("s", "ledger_source", table_code="energy_h"),
@@ -101,18 +102,25 @@ def test_eda_side_branch_does_not_trigger_pre_split_resize_leak() -> None:
 async def test_converge_pipeline_reclaims_superseded_versions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证收敛流水线回收已被替代版本并保留部署版本。
+
+    Args: monkeypatch。
+    """
     deployed_run = uuid.uuid4()
     superseded_run = uuid.uuid4()
     seen_exclude: list[frozenset[uuid.UUID]] = []
 
     async def deployed(*_args: object) -> frozenset[uuid.UUID]:
+        """返回已部署运行 ID 集合。Args: _args。"""
         return frozenset({deployed_run})
 
     async def listed(*_args: object, **kwargs: object) -> list[uuid.UUID]:
+        """记录排除集合并返回待回收运行 ID 列表。Args: _args, kwargs。"""
         seen_exclude.append(cast("frozenset[uuid.UUID]", kwargs["exclude"]))
         return [superseded_run]
 
     async def delete_rows(*_args: object) -> int:
+        """返回模拟删除的节点运行记录数。Args: _args。"""
         return 4
 
     monkeypatch.setattr(
@@ -133,6 +141,7 @@ async def test_converge_pipeline_reclaims_superseded_versions(
 
 
 def _text_pipeline() -> tuple[PipelineGraph, Frame]:
+    """构造含文本转换节点的回归流水线与输入数据帧。"""
     original = linear_frame(120)
     source = replace(
         original,
@@ -169,6 +178,7 @@ def _text_pipeline() -> tuple[PipelineGraph, Frame]:
 async def test_text_transform_pipeline_publishes_v23_and_serves_strings() -> (
     None
 ):
+    """验证文本转换流水线发布 2.3 服务产物并按字符串输入推理。"""
     graph, source = _text_pipeline()
     outcome = await execute_graph(
         graph,
@@ -191,6 +201,7 @@ async def test_text_transform_pipeline_publishes_v23_and_serves_strings() -> (
 
 
 def _post_split_outcome(raw: Frame) -> tuple[PipelineGraph, RunOutcome]:
+    """构造切分后执行预处理的流水线与运行结果。Args: raw。"""
     assert raw.index is not None
     train_frame = replace(raw, rows=raw.rows[:30], index=raw.index[:30])
     test_frame = replace(raw, rows=raw.rows[30:], index=raw.index[30:])
@@ -235,6 +246,7 @@ def _post_split_outcome(raw: Frame) -> tuple[PipelineGraph, RunOutcome]:
 
 
 def test_make_holdout_supports_post_split_preprocessing() -> None:
+    """验证构建留出集支持切分后预处理拓扑。"""
     raw = linear_frame(40)
     graph, outcome = _post_split_outcome(raw)
     holdout = promotion_validation.make_holdout(graph, outcome, raw)
@@ -244,6 +256,7 @@ def test_make_holdout_supports_post_split_preprocessing() -> None:
 
 
 def _sample_stub_frame() -> Frame:
+    """构造用于摘要截断测试的示例数据帧。"""
     return Frame(
         columns=(
             FrameColumn(
@@ -266,6 +279,7 @@ def _sample_stub_frame() -> Frame:
 
 
 def test_stubbed_preview_recovers_entry_meta_and_moment_from_io() -> None:
+    """验证摘要截断后可从节点 IO 元数据恢复入口列信息与冒烟时刻。"""
     budget = run_executor._Budget()
     budget._used = preview.RUN_PREVIEW_MAX_BYTES - 10
     frame = _sample_stub_frame()
@@ -307,16 +321,24 @@ def test_stubbed_preview_recovers_entry_meta_and_moment_from_io() -> None:
 async def test_open_stream_reads_chunks_and_cleans_temp_file(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证打开导出流可完整读取分块并清理临时文件。
+
+    Args: monkeypatch。
+    """
     store = FakeObjectStore()
     object_key = frame_export.frame_key("run-s", "node-1", "frame")
     payload = b"ts,temperature\n2026-01-01,22.5\n"
     await store.put_bytes(object_key, payload, content_type="text/csv")
 
     class FakeRow:
+        """模拟节点运行记录对象。"""
+
         def __init__(self) -> None:
+            """初始化节点输出帧的对象键映射。"""
             self.frames_json = {"frame": {"object_key": object_key}}
 
     async def get_node(*_args: object, **_kwargs: object) -> FakeRow:
+        """返回模拟节点记录。Args: _args, _kwargs。"""
         return FakeRow()
 
     monkeypatch.setattr(frame_export.node_run_crud, "get_node", get_node)
@@ -324,15 +346,20 @@ async def test_open_stream_reads_chunks_and_cleans_temp_file(
     original_download = store.download_to
 
     async def record_download(key: str, path: Path) -> None:
+        """记录临时下载路径并执行下载。Args: key, path。"""
         downloaded_paths.append(path)
         await original_download(key, path)
 
     class FakeSession:
+        """模拟数据库会话对象。"""
+
         def in_transaction(self) -> bool:
+            """返回当前未处于事务中。"""
             return False
 
         async def commit(self) -> None:
-            return None
+            """模拟空提交操作。"""
+            return None  # noqa: RET501
 
     monkeypatch.setattr(store, "download_to", record_download)
     stream = await frame_export.open_stream(
@@ -347,9 +374,11 @@ async def test_open_stream_reads_chunks_and_cleans_temp_file(
 
 
 async def test_node_pool_runs_multiple_workers_and_isolates_timeout() -> None:
+    """验证节点池并发执行多任务且单任务超时不影响其他工作器。"""
     created: list[PendingExecutor] = []
 
     def factory() -> PendingExecutor:
+        """创建并记录待定执行器实例。"""
         executor = PendingExecutor()
         created.append(executor)
         return executor
@@ -371,6 +400,7 @@ async def test_node_pool_runs_multiple_workers_and_isolates_timeout() -> None:
 
 
 def test_operator_results_projects_diagnostic_and_alert_metrics() -> None:
+    """验证算子结果指标投影包含空值率、诊断指标、报告明细与告警计数。"""
     sample_preview = {
         "frame": {
             "shape": {"rows": 100, "cols": 3},

@@ -1,4 +1,4 @@
-"""层级图服务组合根。"""
+"""提供层级图服务的依赖装配容器。"""
 
 from dataclasses import dataclass
 
@@ -10,7 +10,7 @@ from lib.idempotency import IdempotencyStore
 
 @dataclass(frozen=True)
 class Container:
-    """一个进程一份的协作件：配置、连接池、缓存与幂等存储。"""
+    """封装层级图服务进程级共享依赖。"""
 
     settings: Settings
     database: Database
@@ -19,7 +19,7 @@ class Container:
 
 
 def build_container(settings: Settings) -> Container:
-    """装配连接池与幂等存储。Args: settings。"""
+    """构建并装配层级图服务依赖容器。Args: settings。"""
     database = Database(
         dsn=settings.dsn(),
         search_path=settings.postgres_schema,

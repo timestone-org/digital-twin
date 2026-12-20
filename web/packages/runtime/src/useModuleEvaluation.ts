@@ -1,8 +1,4 @@
-/**
- * @fileoverview 一格模块的「取数 → 状态 → meta」这一段，从装配点里抽出来。
- * 入参全是 getter，所以它不认识 props、也不 inject 任何东西——装配点之外
- * （测试、别的宿主）能直接装上它。
- */
+/** @fileoverview 单格模块求值逻辑，汇总绑定值、运行状态、元信息与状态浮层决策。 */
 import type {
   BindingView,
   ModuleConnectionState,
@@ -24,37 +20,45 @@ import {
   type ModuleValues,
 } from './moduleValues'
 
+/** 模块求值输入参数。 */
 export interface ModuleEvaluationInput {
+  /** 返回模块清单。 */
   manifest: () => ModuleManifest | undefined
+  /** 返回节点绑定列表。 */
   bindings: () => readonly BindingView[]
+  /** 返回节点标识。 */
   nodeId: () => string | undefined
-  /** 取数读取器。⚠ 每次求值都重新调它，响应式依赖靠这次调用建立。 */
+  /** 返回绑定值读取器。 */
   read: () => BindingValueReader
-  /** 这一格是不是已经渲染失败了（失败时状态直接是 error）。 */
+  /** 返回当前节点是否处于渲染错误态。 */
   hasRenderError: () => boolean
-  /** 本节点真配了以它为源的联动规则；无联动运行时给 undefined。 */
+  /** 返回节点是否作为联动源参与交互。 */
   interactive: () => boolean | undefined
-  /** 联动推出的当前选中值；推不出或无联动运行时给空串。 */
+  /** 返回当前联动激活值。 */
   activeValue: () => string
+  /** 返回是否保持当前激活值。 */
   holdActiveValue: () => boolean
-  /** 实时通道连接态；设计态与独立渲染时给 undefined，那时永不降 `stale`。 */
+  /** 返回实时通道连接状态。 */
   connectionState: () => ModuleConnectionState | undefined
 }
 
+/** 模块求值输出结果。 */
 export interface ModuleEvaluation {
+  /** 响应式绑定求值结果。 */
   evaluated: ComputedRef<ModuleValues>
+  /** 响应式模块元信息。 */
   meta: ComputedRef<ModuleMeta>
-  /** 要不要盖整格或角标状态浮层，理由见 `resolveOverlayStatus`。 */
+  /** 是否展示状态浮层。 */
   showStatusOverlay: ComputedRef<boolean>
-  /** 实际交给 `ModuleStatusOverlay` 的档位；`null` 表示不渲染浮层。 */
+  /** 应展示的状态浮层档位；`null` 表示不展示。 */
   overlayStatus: ComputedRef<ModuleStatus | null>
 }
 
 /**
- * 折状态要的那几样：渲染失败、必绑缺口、各档槽计数与连接态。
- * @param input 装配点注入的 getter 们
- * @param values 这一轮的求值结果
- * @param connection 连接态；缺席就是这里没有实时通道
+ * 组装模块状态计算所需的输入对象。
+ * @param input 求值输入参数
+ * @param values 当前绑定求值结果
+ * @param connection 当前连接状态
  */
 function statusInputOf(
   input: ModuleEvaluationInput,
@@ -75,15 +79,18 @@ function statusInputOf(
   }
 }
 
-/** 状态条只放得下一句，取第一条槽的原因；逐槽原因在求值结果里。 */
+/**
+ * 提取首条绑定槽错误原因文案。
+ * @param errors 槽错误原因映射
+ */
 function firstReason(errors: Readonly<Record<string, string>>): string {
   const [first] = Object.entries(errors)
   return first === undefined ? '' : `${first[0]}：${first[1]}`
 }
 
 /**
- * 装上一格的求值。
- * @param input 清单、绑定、节点身份与取数读取器，全部以 getter 注入
+ * 创建单格模块的响应式求值与状态计算。
+ * @param input 模块求值输入参数
  */
 export function useModuleEvaluation(
   input: ModuleEvaluationInput,
@@ -96,7 +103,6 @@ export function useModuleEvaluation(
     }),
   )
 
-  // ⚠ 连接态在 computed 里取：取好再传进来的话，通道断了这一格也不会重算
   const connectionState = computed(() => input.connectionState())
 
   const statusInput = computed(() =>
@@ -105,7 +111,6 @@ export function useModuleEvaluation(
 
   const status = computed(() => computeModuleStatus(statusInput.value))
 
-  // 模块自报「逐格状态我自己交代」
   const ownsStatus = computed(
     () => input.manifest()?.ownsStatusDisplay === true,
   )
@@ -118,7 +123,6 @@ export function useModuleEvaluation(
     const value: ModuleMeta = { status: status.value }
     const nodeId = input.nodeId()
     if (nodeId !== undefined) value.nodeId = nodeId
-    // ⚠ 逐槽结论只下发给自报的模块：其余模块读了也没有地方画
     if (ownsStatus.value) value.slots = evaluated.value.slots
     if (evaluated.value.valueTimeMs !== null) {
       value.valueTimeMs = evaluated.value.valueTimeMs
@@ -127,7 +131,6 @@ export function useModuleEvaluation(
     if (reason !== '') value.errorMessage = reason
     const interactive = input.interactive()
     if (interactive !== undefined) value.interactive = interactive
-    // 空串是「推不出」而不是一个能比中的值，缺席掉，别让模块拿空串去找格子
     const activeValue = input.activeValue()
     if (activeValue !== '') {
       value.activeValue = activeValue

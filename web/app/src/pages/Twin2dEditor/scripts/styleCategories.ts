@@ -1,9 +1,8 @@
 /**
- * @fileoverview 节点样式分栏的显示名：调色板与节点检查器的样式下拉共用这一份。
- * ⚠ `category` 只用于分栏显示，不参与任何渲染判断（docs/MODULE_TWIN_2D_DESIGN.md §7 #55）。
+ * @fileoverview 节点样式分栏显示名映射工具，供调色板与检查器共用。
  */
 
-/** 预置库那几个分栏的显示名；认不出的原样显示，用户自建的分栏照样成栏。 */
+// 预置样式分栏的显示名映射
 const CATEGORY_LABELS: Readonly<Record<string, string>> = {
   source: '热源',
   vessel: '容器',
@@ -13,12 +12,11 @@ const CATEGORY_LABELS: Readonly<Record<string, string>> = {
   circuit: '电路符号',
 }
 
-/** 没分栏的样式归到的那一栏。 */
-const UNCATEGORIZED = '未分类'
+const UNCATEGORIZED = '未分类' // 空分栏的默认显示名
 
 /**
- * 一个分栏的显示名。
- * @param category 样式上的分栏名
+ * 获取节点样式分栏的显示名称。
+ * @param category 分栏标识
  */
 export function twin2dCategoryLabel(category: string): string {
   if (category === '') return UNCATEGORIZED

@@ -1,15 +1,11 @@
 /**
- * @fileoverview 采集协议的人话标签：挑点位时要说清一个数据源跑的是哪种协议。
- *
- * ⚠ 认不出的协议原样显示，绝不隐藏：后端接进第二种驱动而这里还没跟上时，
- * 「显示成空白」会被读成「这个数据源没配协议」。
- * ⚠ 协议清单与文案保持一致；点位身份
- * `{source_id}:{point_code}` 与它背后跑的是哪种协议无关（ADR-0011）。
+ * @fileoverview 提供采集协议的展示名称与管理页面配置信息。
  */
 
 import { COLLECT_READABLE_PROTOCOLS } from '@dt/contracts'
 import type { CollectProtocol, CollectReadableProtocol } from '@dt/contracts'
 
+// 可读采集协议对应的展示标签
 const PROTOCOL_LABELS: Record<CollectReadableProtocol, string> = {
   http: 'HTTP / HTTPS',
   modbus_tcp: 'Modbus TCP',
@@ -17,6 +13,7 @@ const PROTOCOL_LABELS: Record<CollectReadableProtocol, string> = {
   s7: '西门子 S7',
 }
 
+// 各采集协议对应的管理页面元信息
 export const COLLECT_PROTOCOL_PAGES: Record<
   CollectProtocol,
   { path: string; title: string; subtitle: string; selectionHint: string }
@@ -52,8 +49,8 @@ export const COLLECT_PROTOCOL_PAGES: Record<
 }
 
 /**
- * 协议的人话标签；不认识的取值原样回。
- * @param protocol 后端给的协议取值
+ * 返回采集协议的展示名称；未识别的协议原样返回。
+ * @param protocol 协议标识
  */
 export function protocolLabel(protocol: string): string {
   const known = COLLECT_READABLE_PROTOCOLS.find((one) => one === protocol)

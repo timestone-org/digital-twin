@@ -1,15 +1,11 @@
 <script setup lang="ts">
-/**
- * @fileoverview 点位表顶上的提示：实时通道断了。
- *
- * ⚠ 不能省：断了不说，最后一批值会一直挂着冒充现值。
- */
+/** @fileoverview 点位表顶部的实时通道断连提示组件。 */
 import type { CollectSource } from '@dt/contracts'
 import PageWarning from '@/components/layout/PageWarning.vue'
 
 defineProps<{
   source: CollectSource
-  /** 实时通道此刻是否连着。 */
+  /** 实时通道当前是否连接。 */
   isConnected: boolean
 }>()
 </script>

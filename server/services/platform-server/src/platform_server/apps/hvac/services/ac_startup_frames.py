@@ -37,7 +37,7 @@ DECISION_METRICS = (
 
 # 车间温度的合理区间，超出即判为尖峰（实测有 273305 这类值）
 MIN_PLAUSIBLE_CELSIUS = -20.0
-MAX_PLAUSIBLE_CELSIUS = 60.0
+MAX_PLAUSIBLE_CELSIUS = 60.0  # 车间温度合理上限（℃）
 
 
 def build_frames(
@@ -130,7 +130,6 @@ def _to_frame(
         running=frozenset(
             serial
             for serial, values in readings.items()
-            # 频率缺测（未知）在帧上按未运行处理；那一帧另有 is_valid 拦着
             if running_state(values) is True
         ),
         is_valid=is_valid,

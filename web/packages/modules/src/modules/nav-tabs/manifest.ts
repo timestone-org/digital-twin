@@ -1,18 +1,4 @@
-/**
- * @fileoverview nav-tabs —— 页签栏：一排互斥的页签，点一格上抛一次 `select`
- * 联动事件。跳到哪张大屏、显隐哪一组节点都由大屏级联动规则决定，
- * 模块自己不认识任何一种动作（与 action-button 同一条口径）。
- *
- * ⚠ 目标大屏存在规则里而不是这份配置里：节点配置是**逐字透传**给公开载荷的，
- * 把大屏 id 配进页签等于让匿名页面带上内部标识（ADR-0014），而公开态要的是
- * 目标屏的公开令牌——服务端只改写 `chromeJson.interactions` 里的句柄
- * （DASHBOARD_NAV_DESIGN §6）。「当前在哪一格」同样由规则推：宿主拿当前这张屏的
- * 句柄跟路由目标比，比中的那一格就是高亮（`meta.activeValue`）。
- *
- * ⚠ 类型 id 是 `nav-tabs` 而不是 `tabs`：守「运行时与编辑器里零模块类型
- * 字面量」的两道闸按已注册的 type 逐个 grep 源码，而 `tabs` 是 DtSegmented
- * 的一个 variant 取值，叫它会红在一堆与模块毫不相干的地方。
- */
+/** @fileoverview nav-tabs 互斥页签栏模块清单与配置模式定义。 */
 import { initialTabSelection } from './look'
 import { defineModule } from '../../registry'
 import {
@@ -48,15 +34,11 @@ export default defineModule({
     '分段',
     '控件',
   ],
-  // 自己画完整的轨道与格子：再套一层卡片框就是两层边框，且圆角与切角对不齐
   chrome: 'bare',
   chromeConfigurable: false,
   defaultSize: { width: 420, height: 48, minWidth: 80, minHeight: 28 },
-  // ⚠ 不开 hostClickable：每一格自己就是那个可点的东西，整块再兜底一次的话，
-  // 格子之外的空白也能点，且那一次点击不带值，会命中「值留空」那条路径
   emitsInteractions: true,
   initialSelection: initialTabSelection,
-  // 只发「选项点击」：它是带值的那一档，也是进场重放互斥组认的那一档
   interactionEvents: ['select'],
   bindings: [],
   contentKeys: ['items', 'activeIndex'],
@@ -110,7 +92,6 @@ export default defineModule({
         trackPadding: 4,
         borderWidth: 1,
         indicator: 'none',
-        // ⚠ 切角档的 clip-path 会把格外的分隔线一起削掉，这一套不开它
         divider: false,
         glow: true,
         glowRadius: 14,
@@ -145,8 +126,6 @@ export default defineModule({
       itemLabelKey: 'label',
       minItems: 1,
       maxItems: 12,
-      // ⚠ 出厂给三格并且各自带上联动值：空轨道看着像模块坏了，而带标签不带值
-      //   的出厂配置会让第一次试点击静默无反应
       default: [
         { label: '总览', emitValue: 'overview' },
         { label: '能耗', emitValue: 'energy' },

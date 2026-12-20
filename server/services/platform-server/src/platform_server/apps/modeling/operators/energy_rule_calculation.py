@@ -43,6 +43,7 @@ def evaluate_energy_rule(
 def _calculate(
     config: EnergyRulesConfig, row: Mapping[str, object]
 ) -> dict[str, object]:
+    """按规则类型分派并执行单条观测核算。Args: config, row。"""
     if config.kind == "energy_aggregation":
         return _aggregate(config, row)
     if config.kind == "energy_trace":
@@ -66,6 +67,7 @@ def _calculate(
 def _compliance(
     config: EnergyRulesConfig, values: RuleValues
 ) -> dict[str, object]:
+    """核算温湿度达标状态及越界明细。Args: config, values。"""
     parameters = config.parameters
     limits = (
         ("temperature", parameters.temperature_min, parameters.temperature_max),
@@ -85,6 +87,7 @@ def _compliance(
 
 
 def _violations(value: Decimal, lower: float, upper: float) -> list[str]:
+    """判断数值相对于上下限的越界方向。Args: value, lower, upper。"""
     if value < Decimal(str(lower)):
         return ["low"]
     if value > Decimal(str(upper)):
@@ -93,12 +96,14 @@ def _violations(value: Decimal, lower: float, upper: float) -> list[str]:
 
 
 def _observations(values: RuleValues, places: int) -> dict[str, str]:
+    """按指定小数位数格式化观测值字典。Args: values, places。"""
     return {key: decimal_text(value, places) for key, value in values.items()}
 
 
 def _fluctuation(
     config: EnergyRulesConfig, values: RuleValues
 ) -> dict[str, object]:
+    """核算当前能效相对于基准能效的波动率与判定。Args: config, values。"""
     change = (
         divide(
             values["current_efficiency"] - values["reference_efficiency"],
@@ -119,6 +124,7 @@ def _fluctuation(
 def _unit_consumption(
     config: EnergyRulesConfig, values: RuleValues
 ) -> dict[str, object]:
+    """核算期间能耗与产量的单位能耗比值。Args: config, values。"""
     value = divide(values["energy"], values["output"])
     return {
         "energy": decimal_text(
@@ -137,6 +143,7 @@ def _unit_consumption(
 def _benchmark(
     config: EnergyRulesConfig, values: RuleValues
 ) -> dict[str, object]:
+    """核算实际单位能耗与对标值的偏差及分级。Args: config, values。"""
     ratio = divide(values["actual_intensity"], values["benchmark_intensity"])
     deviation = (ratio - 1) * PERCENT
     grade = "inefficient"
@@ -158,6 +165,7 @@ def _benchmark(
 def _equipment(
     config: EnergyRulesConfig, values: RuleValues
 ) -> dict[str, object]:
+    """核算设备能效比 COP 及分级结果。Args: config, values。"""
     cop = divide(values["useful_output"], values["input_power"])
     threshold = Decimal(str(config.parameters.cop_min))
     return {
@@ -172,6 +180,7 @@ def _equipment(
 def _diagnosis(
     config: EnergyRulesConfig, values: RuleValues
 ) -> dict[str, object]:
+    """核算供应指标越界并输出异常诊断命中项。Args: config, values。"""
     hits: list[dict[str, object]] = []
     for key, lower, upper, low_code, high_code in _supply_limits(
         config.parameters
@@ -199,6 +208,7 @@ def _diagnosis(
 def _supply_limits(
     parameters: EnergyRuleParameters,
 ) -> tuple[tuple[str, float, float, str, str], ...]:
+    """构造供应诊断指标的上下限与异常代码配置。Args: parameters。"""
     return (
         (
             "voltage",
@@ -234,6 +244,7 @@ def _supply_limits(
 def _aggregate(
     config: EnergyRulesConfig, row: Mapping[str, object]
 ) -> dict[str, object]:
+    """按计量分类汇总能耗、分单位总量与折标煤总量。Args: config, row。"""
     grouped: dict[tuple[str, str], tuple[Decimal, Decimal]] = {}
     by_unit: dict[str, Decimal] = {}
     meters: list[dict[str, object]] = []
@@ -282,6 +293,10 @@ def _aggregate(
 def _meter_detail(
     meter: EnergyMeter, value: Decimal, standard: Decimal, places: int
 ) -> dict[str, object]:
+    """生成单个计量列的能耗与折标煤核算明细。
+
+    Args: meter, value, standard, places。
+    """
     return {
         "column": meter.column,
         "category": meter.category,

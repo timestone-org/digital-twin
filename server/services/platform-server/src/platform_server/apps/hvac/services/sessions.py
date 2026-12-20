@@ -7,11 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 
 class Sessions(Protocol):
-    """开一个短事务的最小面。
+    """提供开启数据库短事务会话的最小接口。"""
 
-    ⚠ 只认这一个方法而不认 `Database`：下发要开三个互不相干的短事务
-    （读配置、算、记心跳），把它收成一个面，用例才能把那条回滚事务包进来，
-    而不必让被测代码知道自己跑在用例里。
-    """
-
-    def session(self) -> AbstractAsyncContextManager[AsyncSession]: ...
+    def session(self) -> AbstractAsyncContextManager[AsyncSession]:
+        """返回一个异步数据库事务会话上下文管理器。"""
+        ...

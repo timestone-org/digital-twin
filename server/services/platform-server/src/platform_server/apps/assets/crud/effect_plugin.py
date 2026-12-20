@@ -1,4 +1,4 @@
-"""特效插件主表、版本表与引用关联表的数据访问函数。"""
+"""提供特效插件、版本及引用关联表的数据访问。"""
 
 import uuid
 from dataclasses import dataclass
@@ -80,6 +80,7 @@ class PluginReferenceRow:
 
 
 def _apply_filters(stmt: Any, query: PluginQuery) -> Any:
+    """向插件查询语句追加过滤条件。Args: stmt, query。"""
     if query.category:
         stmt = stmt.where(EffectPlugin.category == query.category)
     if query.runtime:
@@ -153,7 +154,7 @@ async def list_versions(
 async def list_versions_for_plugins(
     session: AsyncSession, plugin_ids: list[uuid.UUID]
 ) -> list[EffectPluginVersion]:
-    """批量拉取一批插件的全部版本，避免 N+1。Args: session, plugin_ids。"""
+    """批量读取多个插件的全部版本。Args: session, plugin_ids。"""
     if not plugin_ids:
         return []
     stmt = (
@@ -178,7 +179,7 @@ async def get_version(
 async def resolve_versions_by_pairs(
     session: AsyncSession, pairs: list[tuple[str, str]]
 ) -> dict[tuple[str, str], tuple[EffectPlugin, EffectPluginVersion]]:
-    """按 (slug, version) 批量解析插件与版本行。Args: session, pairs。"""
+    """按 (slug, version) 批量解析插件与版本记录。Args: session, pairs。"""
     if not pairs:
         return {}
     slugs = sorted({slug for slug, _ in pairs})
@@ -202,7 +203,7 @@ async def resolve_versions_by_pairs(
 async def insert_plugin(
     session: AsyncSession, data: PluginCreateData
 ) -> EffectPlugin:
-    """新增插件主表行并 flush。Args: session, data。"""
+    """新增插件记录并返回刷新后的对象。Args: session, data。"""
     row = EffectPlugin(
         id=data.plugin_id,
         slug=data.slug,
@@ -226,7 +227,7 @@ async def insert_plugin(
 async def insert_version(
     session: AsyncSession, data: PluginVersionWriteData
 ) -> EffectPluginVersion:
-    """新增插件不可变版本行并 flush。Args: session, data。"""
+    """新增插件版本记录并返回刷新后的对象。Args: session, data。"""
     row = EffectPluginVersion(
         id=data.version_id,
         plugin_id=data.plugin_id,
@@ -252,7 +253,7 @@ async def insert_version(
 async def count_references_by_versions(
     session: AsyncSession, version_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, int]:
-    """批量统计每个插件版本被引用的模型特效数量。Args: session, version_ids。"""
+    """批量统计每个插件版本被引用的特效数量。Args: session, version_ids。"""
     if not version_ids:
         return {}
     stmt = (
@@ -345,7 +346,7 @@ async def replace_effect_plugin_refs(
     effect_id: uuid.UUID,
     version_ids: list[uuid.UUID],
 ) -> None:
-    """在当前事务内同步某模型特效方案的插件版本引用集。
+    """替换指定模型特效方案关联的插件版本引用。
 
     Args: session, effect_id, version_ids。
     """
@@ -364,7 +365,7 @@ async def replace_effect_plugin_refs(
 
 
 async def remove_version(session: AsyncSession, version_id: uuid.UUID) -> None:
-    """删除单个插件版本行并立即触发外键校验。Args: session, version_id。"""
+    """删除单个插件版本记录。Args: session, version_id。"""
     await session.execute(
         delete(EffectPluginVersion).where(EffectPluginVersion.id == version_id)
     )
@@ -372,7 +373,7 @@ async def remove_version(session: AsyncSession, version_id: uuid.UUID) -> None:
 
 
 async def remove_plugin(session: AsyncSession, plugin_id: uuid.UUID) -> None:
-    """删除插件主表行并立即触发外键校验。Args: session, plugin_id。"""
+    """删除插件主表记录。Args: session, plugin_id。"""
     await session.execute(
         delete(EffectPlugin).where(EffectPlugin.id == plugin_id)
     )

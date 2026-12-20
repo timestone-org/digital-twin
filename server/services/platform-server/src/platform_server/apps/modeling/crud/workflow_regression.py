@@ -1,4 +1,4 @@
-"""按冻结的训练来源或版本集合批量读取可推理回归模型。"""
+"""可推理回归模型及其产物的批量读取。"""
 
 import uuid
 from collections.abc import AsyncIterator, Collection
@@ -18,6 +18,7 @@ type RegressionRow = tuple[ModelingModelVersion, ModelingModelArtifact | None]
 def _regressions() -> (
     Select[tuple[ModelingModelVersion, ModelingModelArtifact]]
 ):
+    """构建可推理回归模型与产物的查询语句。"""
     model = ModelingModelVersion
     artifact = ModelingModelArtifact
     return (
@@ -48,7 +49,7 @@ def _regressions() -> (
 async def for_source(
     session: AsyncSession, source_key: str, scope: dict[str, str | int]
 ) -> AsyncIterator[RegressionRow]:
-    """按来源分批读取版本。Args: session, source_key, scope。"""
+    """按来源条件流式读取可推理回归模型。Args: session, source_key, scope。"""
     model = ModelingModelVersion
     statement = (
         _regressions()
@@ -67,7 +68,7 @@ async def for_source(
 async def for_versions(
     session: AsyncSession, version_ids: Collection[uuid.UUID]
 ) -> list[RegressionRow]:
-    """一起取出绑定的版本与制品。Args: session, version_ids。"""
+    """按版本标识批量查询回归模型与产物。Args: session, version_ids。"""
     if not version_ids:
         return []
     rows = await session.execute(
@@ -79,7 +80,7 @@ async def for_versions(
 async def lock_versions(
     session: AsyncSession, version_ids: Collection[uuid.UUID]
 ) -> None:
-    """在同一事务内按主键顺序锁定各待绑定版本。Args: session, version_ids。"""
+    """锁定待绑定的模型版本集合。Args: session, version_ids。"""
     if version_ids:
         await session.execute(
             select(ModelingModelVersion.id)

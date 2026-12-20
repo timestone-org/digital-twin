@@ -1,10 +1,5 @@
 /**
- * @fileoverview 趋势图的取值规则：哪些列画得出、勾选怎么变、取回来的序列怎么
- * 摊成 `DtChartSeries`，以及截断该怎么说。纯函数，与 Vue 无关。
- *
- * ⚠ 「勾了但这一次没取过数」的那几条**不进图**：勾选是即时的、取数不是，把
- * 刚勾上的列直接画进去只会得到一条有图例、没有线的空曲线，看的人会判成
- * 「这一列没数据」而不是「我还得再点一次查询」。
+ * @fileoverview 趋势图可绘制项筛选、序列选择管理、图表序列转换与截断提示纯函数。
  */
 import type {
   DatasetColumn,
@@ -13,16 +8,14 @@ import type {
 } from '@dt/contracts'
 import type { DtChartPoint, DtChartSeries } from '@dt/ui'
 
-/** 一次最多画几条：再多就分不清颜色，也读不出交叉。 */
-export const MAX_TREND_SERIES = 8
+export const MAX_TREND_SERIES = 8 // 单图最多同时绘制序列数
 
-/** 进面板时先勾上几条，免得一进来是一张空图。 */
-export const SEEDED_TREND_SERIES = 3
+export const SEEDED_TREND_SERIES = 3 // 初始默认勾选序列数
 
-/** 被砍掉的是哪一头。 */
+/** 被截断的时间端方向。 */
 export type TrendCutEnd = 'earlier' | 'later'
 
-/** 勾选清单里的一项。 */
+/** 趋势图可选序列项描述。 */
 export interface TrendItem {
   sourceId?: string
   decimals?: number | undefined
@@ -30,24 +23,15 @@ export interface TrendItem {
   label: string
   /** 量纲，同量纲共用一条 Y 轴。 */
   unit: string
-  /**
-   * 这一项到底画不画得出线。
-   * ⚠ 画不出的照样列在清单里、也勾得上——藏起来的话，用户会在采集面看见这个
-   * 点位、在这里找不到它，然后去查是不是权限出了问题。它只是默认被筛掉。
-   */
+  /** 是否支持绘制曲线。 */
   isDrawable: boolean
-  /**
-   * 空档最多结转多久（毫秒），取这个点位的归档心跳。
-   * ⚠ 台账列一律 0（不结转）：那一路的空桶是「这一格算不出来」，抄上一格的值
-   * 会让断采期间的曲线看起来一切正常（DATASET_DESIGN D3）。点位历史那一路
-   * 相反——订阅模式下「没有新读数」的正常含义就是「值没变」。
-   */
+  /** 空档值允许结转的最大时长（毫秒），0 表示不结转。 */
   holdMs: number
 }
 
 /**
- * 只有数值列画得出曲线。
- * @param columns 台账的全部列
+ * 筛选可用于绘制趋势曲线的数值列。
+ * @param columns 台账全部列
  */
 export function numericTrendColumns(
   columns: readonly DatasetColumn[],
@@ -56,8 +40,8 @@ export function numericTrendColumns(
 }
 
 /**
- * 把数值列摊成勾选项。
- * @param columns 数值列
+ * 将数值列转换为趋势图可勾选项。
+ * @param columns 数值列集合
  */
 export function columnTrendItems(
   columns: readonly DatasetColumn[],
@@ -74,17 +58,17 @@ export function columnTrendItems(
 }
 
 /**
- * 默认勾上的那几条：前几项。
- * @param items 全部勾选项
+ * 生成默认勾选的前若干项键名列表。
+ * @param items 全部可勾选项
  */
 export function seedTrendSelection(items: readonly TrendItem[]): string[] {
   return items.slice(0, SEEDED_TREND_SERIES).map((item) => item.key)
 }
 
 /**
- * 勾选一项时的下一份取值；到上限就不再加。
- * @param selected 当前已选
- * @param key 被点的那一项
+ * 切换指定项的勾选状态，新增时受最大序列数限制。
+ * @param selected 当前已选键名
+ * @param key 待切换项键名
  */
 export function toggleTrendKey(
   selected: readonly string[],
@@ -96,9 +80,8 @@ export function toggleTrendKey(
 }
 
 /**
- * 一个取值能不能画成点。
- * ⚠ 认不出来的取值画成 `null`（断档）而不是跳过：跳过会让缺口被连成一条直线。
- * @param value 后端给的原值
+ * 将原始读数转换为图表数值；无法识别时返回 null。
+ * @param value 原始读数
  */
 function toChartValue(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null
@@ -110,11 +93,10 @@ function toChartValue(value: unknown): number | null {
 }
 
 /**
- * 把台账序列摊成折线图的系列。
- * ⚠ 只摊 `fetched` 里真有的那几个 key：没取过数的列不画（见文件头）。
- * @param fetched 上一次查询取回来的序列
- * @param items 勾选项，用来取名字与量纲
- * @param selected 当前勾选
+ * 将已查询的台账序列转换为图表绘制系列。
+ * @param fetched 已查询的序列数据
+ * @param items 可勾选项列表
+ * @param selected 当前勾选键名
  */
 export function datasetChartSeries(
   fetched: Readonly<Record<string, readonly DatasetSeriesPoint[]>>,
@@ -143,10 +125,10 @@ export function datasetChartSeries(
 }
 
 /**
- * 把点位历史摊成折线图的系列。
- * @param fetched 上一次查询取回来的读数，按点位身份归档
- * @param items 勾选项
- * @param selected 当前勾选
+ * 将已查询的点位历史转换为图表绘制系列。
+ * @param fetched 已查询的点位历史数据
+ * @param items 可勾选项列表
+ * @param selected 当前勾选键名
  */
 export function pointChartSeries(
   fetched: Readonly<Record<string, readonly HistoryPoint[]>>,
@@ -174,10 +156,10 @@ export function pointChartSeries(
 }
 
 /**
- * 勾选是否已经超出上一次查询的结果——超出就得提示重查。
- * @param hasQueried 这一面查过没有
- * @param selected 当前勾选
- * @param fetched 上一次查询取回来的那几个 key
+ * 判断当前勾选是否包含尚未查询的项。
+ * @param hasQueried 是否已执行过查询
+ * @param selected 当前勾选键名
+ * @param fetched 已查询的数据字典
  */
 export function isSelectionDirty(
   hasQueried: boolean,
@@ -188,19 +170,18 @@ export function isSelectionDirty(
 }
 
 /**
- * 一次查询条件的指纹：条件相同，指纹相同。
- * @param choice 时间范围、折算档位等界面上的取值
+ * 生成查询条件对象的稳定指纹串。
+ * @param choice 查询条件对象
  */
 export function trendChoiceKey(choice: object): string {
   return JSON.stringify(choice)
 }
 
 /**
- * 图上画的是否已经不是眼下这组勾选与查询条件。
- * ⚠ 只看勾选的话，换了时间范围或折算档位之后图上还是上一次的曲线，且没有提示。
- * @param fetched 上一次查询取回来的那几个 key
- * @param selected 当前勾选
- * @param keys 上一次成功查询的条件指纹（没查过是 null）与眼下的条件指纹
+ * 判断当前勾选或查询条件是否与上次成功查询结果不一致。
+ * @param fetched 已查询的数据字典
+ * @param selected 当前勾选键名
+ * @param keys 上次与当前查询条件指纹
  */
 export function isQueryDirty(
   fetched: Readonly<Record<string, unknown>>,
@@ -214,11 +195,9 @@ export function isQueryDirty(
 }
 
 /**
- * 截断的那一句。
- * ⚠ 必须说清砍掉的是哪一头：曲线开头凭空少一截会被读成「采集那阵子坏了」，
- * 而它其实只是没画（docs/DATASET_DESIGN.md §6.2）。
- * @param cut 被砍掉的是更早还是更晚那一段
- * @param limit 后端这一次的上限
+ * 生成结果数量超出上限时的截断提示文案。
+ * @param cut 被截断的一端
+ * @param limit 查询数量上限
  */
 export function truncationHint(cut: TrendCutEnd, limit: number): string {
   const kept = cut === 'earlier' ? '最近' : '最早'
@@ -230,8 +209,8 @@ export function truncationHint(cut: TrendCutEnd, limit: number): string {
 }
 
 /**
- * 图上一共多少个点。
- * @param series 全部系列
+ * 统计全部系列的数据点总数。
+ * @param series 图表系列集合
  */
 export function countTrendPoints(series: readonly DtChartSeries[]): number {
   return series.reduce((total, item) => total + item.points.length, 0)

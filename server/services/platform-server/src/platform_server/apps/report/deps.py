@@ -43,6 +43,11 @@ def manage_gate(
     store: Annotated[ObjectStore, Depends(get_object_store)],
     stream: Annotated[StreamLike, Depends(get_stream)],
 ) -> ReportManageGate:
+    """构建报告管理操作依赖上下文。
+
+    Args:
+        container, caller, key, store, stream。
+    """
     return ReportManageGate(
         idempotency=container.idempotency,
         idempotency_key=key,
@@ -59,6 +64,7 @@ def schedule_gate(
     key: Annotated[str | None, Depends(get_idempotency_key)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> WriteGate:
+    """构建报告定时调度依赖上下文。Args: container, caller, key, session。"""
     return WriteGate(
         idempotency=container.idempotency,
         idempotency_key=key,
@@ -73,6 +79,7 @@ def render_context(
     key: Annotated[str | None, Depends(get_idempotency_key)],
     stream: Annotated[StreamLike, Depends(get_stream)],
 ) -> RenderContext:
+    """构建报告生成调用上下文。Args: container, caller, key, stream。"""
     return RenderContext(
         actor=str(caller.user_id),
         stream=stream,

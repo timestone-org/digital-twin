@@ -1,4 +1,4 @@
-"""项目事务、乐观版本和历史恢复。"""
+"""提供层级图项目的业务操作、版本控制与历史恢复能力。"""
 
 import base64
 import hashlib
@@ -29,16 +29,19 @@ from lib.errors import ValidationFailed
 from lib.idempotency import IdempotencyStore
 from lib.utils.ids import uuid7
 
+# 幂等创建命名空间
 CREATE_NAMESPACE: UUID = UUID("9bb998de-9c15-5e9e-85c5-0082658bfcca")
 
 
 def _document_digest(document: HierarchyDocument) -> str:
+    """计算层级图文档内容的摘要值。Args: document。"""
     return hashlib.sha256(
         document.model_dump_json(by_alias=True).encode()
     ).hexdigest()
 
 
 def _normalize_idempotency_key(key: str | None) -> str | None:
+    """校验并规范化幂等键。Args: key。"""
     if key is None:
         return None
     cleaned = key.strip()
@@ -48,12 +51,12 @@ def _normalize_idempotency_key(key: str | None) -> str | None:
 
 
 def meter_count(document: HierarchyDocument) -> int:
-    """项目的 `node_count`：只数计量节点，汇流点不算。Args: document。"""
+    """统计文档中计量节点的数量。Args: document。"""
     return sum(node.kind == "meter" for node in document.nodes)
 
 
 def present(project: Project) -> HierarchyProject:
-    """把项目行转成含整图的对外形状。Args: project。"""
+    """将项目记录转换为详情响应模型。Args: project。"""
     return HierarchyProject(
         id=project.id,
         title=project.title,
@@ -65,7 +68,7 @@ def present(project: Project) -> HierarchyProject:
 
 
 def summary(project: Project) -> HierarchySummary:
-    """把项目行转成列表摘要。Args: project。"""
+    """将项目记录转换为列表摘要模型。Args: project。"""
     return HierarchySummary(
         id=project.id,
         title=project.title,
@@ -76,7 +79,7 @@ def summary(project: Project) -> HierarchySummary:
 
 
 def decode_cursor(cursor: str | None) -> int | None:
-    """读取有界版本游标。Args: cursor。"""
+    """解析并校验历史版本游标。Args: cursor。"""
     if cursor is None:
         return None
     try:
@@ -93,7 +96,7 @@ def decode_cursor(cursor: str | None) -> int | None:
 async def require_project(
     session: AsyncSession, owner: UUID, project_id: UUID
 ) -> Project:
-    """取属于该账号的项目，取不到抛 `ProjectMissing`。
+    """查询指定账号拥有的项目，不存在时抛出异常。
 
     Args: session, owner, project_id。
     """
@@ -105,7 +108,7 @@ async def require_project(
 
 @dataclass(frozen=True)
 class ProjectService:
-    """项目的增删改查、历史与恢复；事务在这一层持有。"""
+    """提供层级图项目的增删改查、历史查询与版本恢复服务。"""
 
     database: Database
     idempotency: IdempotencyStore
@@ -113,7 +116,10 @@ class ProjectService:
     async def list(
         self, owner: UUID, query: str, window: tuple[int, int]
     ) -> HierarchyPage:
-        """分页列出该账号的项目。Args: owner, query, window（页码, 页大小）。"""
+        """分页查询当前账号的层级图项目。
+
+        Args: owner, query, window（页码, 页大小）。
+        """
         async with self.database.session() as session:
             projects, total = await crud.list_projects(
                 session, owner, query, window
@@ -126,18 +132,22 @@ class ProjectService:
             )
 
     async def get(self, owner: UUID, project_id: UUID) -> HierarchyProject:
-        """读一个项目。Args: owner, project_id。"""
+        """查询指定层级图项目详情。Args: owner, project_id。"""
         async with self.database.session() as session:
             return present(await require_project(session, owner, project_id))
 
     async def create(
         self, owner: UUID, document: HierarchyDocument, key: str | None
     ) -> HierarchyProject:
-        """新建项目，提交成功后才缓存创建回执。Args: owner, document, key。"""
+        """幂等创建层级图项目并校验同键请求一致性。
+
+        Args: owner, document, key。
+        """
         cleaned_key = _normalize_idempotency_key(key)
         digest = _document_digest(document)
 
         async def action() -> HierarchyProject:
+            """执行单次项目创建操作。"""
             return await self._create(
                 owner, document, cleaned_key, digest=digest
             )
@@ -149,8 +159,6 @@ class ProjectService:
             model=HierarchyProject,
             action=action,
         )
-        # ⚠ 24h Redis 缓存按 (endpoint, key, caller) 命中，不含请求体摘要；
-        # 必须复核创建快照摘要，防止同键不同内容静默返回旧项目。
         if (
             cleaned_key is not None
             and _document_digest(project.document) != digest
@@ -166,10 +174,7 @@ class ProjectService:
         *,
         digest: str,
     ) -> HierarchyProject:
-        """落库并回首次内容；同键重放回的是创建那一刻的快照。
-
-        Args: owner, document, key, digest。
-        """
+        """持久化新项目并返回初始快照。Args: owner, document, key, digest。"""
         project_id = (
             uuid7()
             if key is None
@@ -193,7 +198,6 @@ class ProjectService:
                 raise RevisionConflict("同一个幂等键不能用于不同的项目内容")
             if inserted:
                 await crud.append_version(session, project)
-            # ⚠ 数据库提交后缓存失败时，稳定 ID 与首次内容摘要避免再次创建项目。
             return HierarchyProject(
                 id=project.id,
                 title=document.title,
@@ -206,7 +210,7 @@ class ProjectService:
     async def save(
         self, owner: UUID, project_id: UUID, change: HierarchySave
     ) -> HierarchyProject:
-        """按乐观版本号整图保存。Args: owner, project_id, change。"""
+        """按版本号保存层级图项目。Args: owner, project_id, change。"""
         async with self.database.session() as session:
             project = await require_project(session, owner, project_id)
             return await self._replace(session, project, change)
@@ -214,7 +218,7 @@ class ProjectService:
     async def _replace(
         self, session: AsyncSession, project: Project, change: HierarchySave
     ) -> HierarchyProject:
-        """条件替换并追加一个历史版本；版本号对不上抛冲突。
+        """按版本号条件更新项目并记录历史版本。
 
         Args: session, project, change。
         """
@@ -239,14 +243,17 @@ class ProjectService:
         return present(project)
 
     async def delete(self, owner: UUID, project_id: UUID) -> None:
-        """删除项目，重复删除不报错。Args: owner, project_id。"""
+        """删除指定账号拥有的层级图项目。Args: owner, project_id。"""
         async with self.database.session() as session:
             await crud.remove_project(session, owner, project_id)
 
     async def history(
         self, owner: UUID, project_id: UUID, cursor: str | None, limit: int
     ) -> HierarchyHistory:
-        """按版本号倒序分页列出历史。Args: owner, project_id, cursor, limit。"""
+        """按版本号倒序分页查询历史版本。
+
+        Args: owner, project_id, cursor, limit。
+        """
         before = decode_cursor(cursor)
         async with self.database.session() as session:
             await require_project(session, owner, project_id)
@@ -272,7 +279,10 @@ class ProjectService:
     async def restore(
         self, owner: UUID, project_id: UUID, change: HierarchyRestore
     ) -> HierarchyProject:
-        """把某个历史版本存成新的当前版本。Args: owner, project_id, change。"""
+        """将项目恢复至指定历史版本并生成新版本。
+
+        Args: owner, project_id, change。
+        """
         async with self.database.session() as session:
             project = await require_project(session, owner, project_id)
             version = await crud.find_version(

@@ -1,21 +1,18 @@
-/**
- * @fileoverview 快捷键清单。
- *
- * ⚠ 与 `useCanvasShortcuts` / `menuItems` 是同一批键的**三处表述**：这里是给人看的
- * 说明，那两处是真实绑定与菜单里的提示。改了绑定要一起改这里——一份对不上的说明
- * 比没有说明更糟。
- */
+/** @fileoverview 提供画布操作快捷键与交互说明的分组清单。 */
 
+/** 单条快捷键说明项。 */
 export interface ShortcutRow {
   keys: string
   desc: string
 }
 
+/** 快捷键说明分组。 */
 export interface ShortcutSection {
   title: string
   rows: readonly ShortcutRow[]
 }
 
+// 与平台无关的静态快捷键分组。
 const STATIC_SECTIONS: readonly ShortcutSection[] = [
   {
     title: '布局',
@@ -44,9 +41,8 @@ const STATIC_SECTIONS: readonly ShortcutSection[] = [
 ]
 
 /**
- * 按平台把修饰键换成 ⌘ 或 Ctrl。
- *
- * @param mod 修饰键的显示名，由 `modLabel(navigator.platform)` 给
+ * 生成包含平台修饰键的完整快捷键说明分组。
+ * @param mod 当前平台主修饰键显示名。
  */
 export function shortcutSections(mod: string): ShortcutSection[] {
   return [

@@ -2,6 +2,7 @@
 import type { ModelingTask } from '@dt/contracts'
 import type { ModelingServingAction } from '@/api/modelingServing'
 
+// 模型任务类型的中文显示名称
 const TASK_LABELS: Readonly<Record<ModelingTask, string>> = {
   regression: '回归',
   classification: '分类',
@@ -9,10 +10,18 @@ const TASK_LABELS: Readonly<Record<ModelingTask, string>> = {
   rule_calculation: '规则计算',
 }
 
+/**
+ * 获取模型任务类型的中文展示名称。
+ * @param task 模型任务类型
+ */
 export function taskLabel(task: ModelingTask): string {
   return TASK_LABELS[task]
 }
 
+/**
+ * 根据模型任务类型解析对应的试算调用动作。
+ * @param task 模型签名声明的任务类型
+ */
 export function servingAction(task: unknown): ModelingServingAction {
   if (task === 'anomaly_detection') return 'detect'
   if (task === 'rule_calculation') return 'calculate'

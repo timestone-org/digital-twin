@@ -1,4 +1,4 @@
-/** @fileoverview 采集点位的交互与数据完整性契约。 */
+/** @fileoverview 采集点位批量编辑弹窗的预览、保存与重试契约测试。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { CollectPoint } from '@dt/contracts'
@@ -28,7 +28,9 @@ afterEach(() => {
   vi.restoreAllMocks()
   document.body.innerHTML = ''
 })
+/** 验证批量编辑弹窗交互契约。 */
 describe('批量编辑交互', () => {
+  /** 验证预览前禁用保存且部分失败后仅重试失败项。 */
   it('预览之前不能保存，部分失败只重试失败项', async () => {
     const update = vi
       .mocked(collect.updatePoint)
@@ -39,6 +41,10 @@ describe('批量编辑交互', () => {
       props: { points: [point, { ...point, id: 'p2', name: '压力' }] },
       global: { stubs: { teleport: true } },
     })
+    /**
+     * 按文案查找弹窗中的按钮。
+     * @param text 目标按钮文案
+     */
     const button = (text: string) => {
       const found = wrapper.findAll('button').find((one) => one.text() === text)
       if (!found) throw new Error(text)

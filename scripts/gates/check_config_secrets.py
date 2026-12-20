@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""配置与密钥闸：config-and-secrets.md §3–§6、§8。
-
-弱默认的密钥等于没有密钥；回退链少写一处就是非对称失效；而模板漏一项，
-下一个部署的人会撞上一个没有文档的启动失败。
-"""
+"""校验配置默认值、环境分支、模板同步及 Compose 变量透传约束。"""
 
 from __future__ import annotations
 
@@ -27,25 +23,22 @@ from _report import (
     service_dirs,
 )
 
-# ⚠ 配置组不止 base.py 一处（对象存储那组在 lib/objectstore/settings.py）。
-# 只认 base.py 的话，别处那些组的字段对本闸是隐形的——模板漏了也不会红。
-LIB_ROOT = ROOT / "server" / "lib" / "src" / "lib"
-COMPOSE = ROOT / "docker" / "compose.yml"
-ROOT_ENV_EXAMPLE = ROOT / ".env.example"
-ROOT_ENV_TEMPLATE = ROOT / ".env.template"
+LIB_ROOT = ROOT / "server" / "lib" / "src" / "lib"  # 共享基础库源码目录
+COMPOSE = ROOT / "docker" / "compose.yml"  # Compose 编排配置文件
+ROOT_ENV_EXAMPLE = ROOT / ".env.example"  # 兼容用根环境模板
+ROOT_ENV_TEMPLATE = ROOT / ".env.template"  # 根环境变量主模板
 
-SECRET_WORDS = re.compile(
+SECRET_WORDS = re.compile(  # 凭据与密钥字段名匹配模式
     r"secret|password|passwd|token|_key$|^key$|credential"
 )
-# 一旦有 if env == "prod"，生产上跑的那条分支从未在任何地方被测试过
+# 环境标识字段名集合
 ENV_NAMES = frozenset({"env", "environment", "stage", "profile", "mode"})
-ENV_VALUES = frozenset(
+ENV_VALUES = frozenset(  # 环境取值字面量集合
     {"prod", "production", "dev", "development", "test", "staging"}
 )
-ENV_VARIABLE = re.compile(r"^\s*#?\s*([A-Z][A-Z0-9_]*)=")
-CHINESE_COMMENT = re.compile(r"[\u4e00-\u9fff]")
-# 固定拓扑：角色、探针与网关端口、schema 所有权、证书挂载路径。
-FIXED_COMPOSE_FIELDS = frozenset(
+ENV_VARIABLE = re.compile(r"^\s*#?\s*([A-Z][A-Z0-9_]*)=")  # 模板变量行模式
+CHINESE_COMMENT = re.compile(r"[\u4e00-\u9fff]")  # 中文说明字符匹配模式
+FIXED_COMPOSE_FIELDS = frozenset(  # 不要求逐项透传的固定拓扑字段
     {
         "app_name",
         "app_role",
@@ -60,7 +53,7 @@ FIXED_COMPOSE_FIELDS = frozenset(
 def _class_fields(
     tree: ast.Module,
 ) -> dict[str, list[tuple[str, ast.expr | None]]]:
-    """按类名收集 `字段: 类型 = 默认值` 形式的配置字段。
+    """按类名收集模块内的配置字段及其默认值表达式。
 
     Args: tree。
     """
@@ -77,13 +70,11 @@ def _class_fields(
     return classes
 
 
-# 数着数的类型。⚠ 密钥永远不是数：`max_input_tokens: int` 里的 token 是模型
-# 那个 token，与凭据没有一点关系，而只按名字判会把它当成密钥
-_COUNTING = frozenset({"int", "float", "bool"})
+_COUNTING = frozenset({"int", "float", "bool"})  # 非凭据计量类型集合
 
 
 def _numeric_fields(tree: ast.Module) -> set[tuple[str, str]]:
-    """标注成数值类型的字段，按 (类名, 字段名) 索引。
+    """收集标注为计量类型的字段标识。
 
     Args: tree。
     """
@@ -102,7 +93,7 @@ def _numeric_fields(tree: ast.Module) -> set[tuple[str, str]]:
 
 
 def _annotation_name(node: ast.expr) -> str:
-    """标注摊成一个名字；`int | None` 取 `int`，认不出给空串。
+    """提取类型标注的主名称，无法识别时返回空串。
 
     Args: node。
     """
@@ -114,6 +105,10 @@ def _annotation_name(node: ast.expr) -> str:
 
 
 def _base_names(tree: ast.Module, name: str) -> list[str]:
+    """获取指定类的直接基类名称列表。
+
+    Args: tree, name。
+    """
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and node.name == name:
             return [b.id for b in node.bases if isinstance(b, ast.Name)]
@@ -121,9 +116,8 @@ def _base_names(tree: ast.Module, name: str) -> list[str]:
 
 
 def _has_string_default(value: ast.expr | None) -> bool:
-    """`= None` 是 fail-closed 的缺省，`= "dev-secret"` 才是把密钥发布出去。
+    """判断配置字段表达式是否指定了非空默认值。
 
-    ⚠ `Field(min_length=32)` 是约束不是默认值：只有带 `default` 的才算。
     Args: value。
     """
     if value is None:
@@ -137,7 +131,7 @@ def _has_string_default(value: ast.expr | None) -> bool:
 
 
 def check_secrets_have_no_default() -> list[Violation]:
-    """密钥类配置绝不能有默认值——未设置就该 fail-closed 拒绝启动。"""
+    """校验密钥类配置字段未设置默认值。"""
     found: list[Violation] = []
     for path in python_sources():
         if not (path.name.endswith("settings.py") or path.name == "base.py"):
@@ -150,8 +144,6 @@ def check_secrets_have_no_default() -> list[Violation]:
             for name, value in fields:
                 if not SECRET_WORDS.search(name):
                     continue
-                # ⚠ 数值字段放行：`token` 这个词在 LLM 语境里是计量单位
-                # （`max_input_tokens`），而密钥永远不是一个数
                 if (owner, name) in counting:
                     continue
                 if _has_string_default(value):
@@ -166,6 +158,10 @@ def check_secrets_have_no_default() -> list[Violation]:
 
 
 def _compares_environment(node: ast.Compare) -> bool:
+    """判断比较表达式是否按环境标识字面量分支。
+
+    Args: node。
+    """
     left = node.left
     name = ""
     if isinstance(left, ast.Attribute):
@@ -183,7 +179,7 @@ def _compares_environment(node: ast.Compare) -> bool:
 
 
 def check_no_environment_branch() -> list[Violation]:
-    """环境差异只能是取值，不能是行为。"""
+    """校验源码未按环境名称切换行为分支。"""
     found: list[Violation] = []
     for path in python_sources():
         tree = parse(path)
@@ -202,7 +198,7 @@ def check_no_environment_branch() -> list[Violation]:
 
 
 def check_no_dangerous_defaults() -> list[Violation]:
-    """危险的默认值正是「看起来最方便」的那个。"""
+    """校验配置与代码中不存在危险默认值。"""
     found: list[Violation] = []
     for path in python_sources():
         tree = parse(path)
@@ -216,7 +212,10 @@ def check_no_dangerous_defaults() -> list[Violation]:
 
 
 def _settings_fields(path: Path) -> tuple[str, list[str]] | None:
-    """取配置字段名（含继承）与它的环境变量前缀。"""
+    """提取配置文件的环境变量前缀与全部配置字段名。
+
+    Args: path。
+    """
     if not path.is_file():
         return None
     tree = parse(path)
@@ -231,6 +230,10 @@ def _settings_fields(path: Path) -> tuple[str, list[str]] | None:
 
 
 def _class_bases(tree: ast.Module) -> dict[str, list[str]]:
+    """收集模块内所有类与其直接基类名称的映射。
+
+    Args: tree。
+    """
     return {
         node.name: _base_names(tree, node.name)
         for node in tree.body
@@ -241,6 +244,7 @@ def _class_bases(tree: ast.Module) -> dict[str, list[str]]:
 def _settings_classes() -> (
     tuple[dict[str, list[tuple[str, ast.expr | None]]], dict[str, list[str]]]
 ):
+    """汇总共享基础库内的配置类字段与继承关系。"""
     classes: dict[str, list[tuple[str, ast.expr | None]]] = {}
     bases: dict[str, list[str]] = {}
     for path in sorted(LIB_ROOT.rglob("*.py")):
@@ -257,6 +261,10 @@ def _inherited_fields(
     bases: dict[str, list[str]],
     visited: frozenset[str] = frozenset(),
 ) -> set[str]:
+    """收集指定类及其基类声明的全部字段名。
+
+    Args: name, classes, bases, visited。
+    """
     if name in visited:
         return set()
     names = {field for field, _ in classes.get(name, [])}
@@ -266,6 +274,10 @@ def _inherited_fields(
 
 
 def _env_prefix(tree: ast.Module) -> str:
+    """提取配置类声明的环境变量前缀。
+
+    Args: tree。
+    """
     for node in ast.walk(tree):
         if (
             isinstance(node, ast.keyword)
@@ -277,7 +289,7 @@ def _env_prefix(tree: ast.Module) -> str:
 
 
 def check_env_example_lists_every_variable() -> list[Violation]:
-    """新增一个配置项时，同一个提交里就要改模板。"""
+    """校验各服务 .env.example 列全对应配置变量。"""
     found: list[Violation] = []
     for scope in _settings_scopes():
         resolved = _settings_fields(scope.path)
@@ -300,7 +312,7 @@ def check_env_example_lists_every_variable() -> list[Violation]:
 
 
 def compose_variables() -> dict[str, set[str]]:
-    """取全部 Compose 输入变量及完整回退链，包含嵌套引用。"""
+    """收集 Compose 中引用的变量及其回退形态。"""
     if not COMPOSE.is_file():
         return {}
     found: dict[str, set[str]] = {}
@@ -310,7 +322,7 @@ def compose_variables() -> dict[str, set[str]]:
 
 
 def check_fallback_chains_are_uniform() -> list[Violation]:
-    """⚠ 共享值的回退链必须每个服务都写全，否则是非对称失效。"""
+    """校验共享配置变量在各处引用中的回退链保持一致。"""
     return [
         Violation(
             "共享配置的回退链必须一致",
@@ -323,7 +335,7 @@ def check_fallback_chains_are_uniform() -> list[Violation]:
 
 
 def check_compose_variables_are_documented() -> list[Violation]:
-    """编排引用的每个变量都要在根 `.env.template` 里有一行。"""
+    """校验 Compose 引用的每个变量均已登记在根模板。"""
     if not ROOT_ENV_TEMPLATE.is_file():
         return []
     documented = _template_variables(ROOT_ENV_TEMPLATE)
@@ -339,6 +351,10 @@ def check_compose_variables_are_documented() -> list[Violation]:
 
 
 def _template_variables(path: Path) -> set[str]:
+    """提取环境模板文件中声明的变量名集合。
+
+    Args: path。
+    """
     if not path.is_file():
         return set()
     return {
@@ -349,7 +365,7 @@ def _template_variables(path: Path) -> set[str]:
 
 
 def check_root_template_lists_every_variable() -> list[Violation]:
-    """根模板列全各服务的 Settings 字段，包括继承与固定拓扑项。"""
+    """校验根模板列全各服务的全部配置变量。"""
     documented = _template_variables(ROOT_ENV_TEMPLATE)
     found: list[Violation] = []
     for scope in _settings_scopes():
@@ -370,7 +386,7 @@ def check_root_template_lists_every_variable() -> list[Violation]:
 
 
 def check_root_template_comments() -> list[Violation]:
-    """每个变量的前一行都要有独立的中文说明。"""
+    """校验根模板中每个变量前一行均附有中文说明。"""
     if not ROOT_ENV_TEMPLATE.is_file():
         return []
     lines = read(ROOT_ENV_TEMPLATE).splitlines()
@@ -397,7 +413,7 @@ def check_root_template_comments() -> list[Violation]:
 
 
 def check_root_templates_are_synchronized() -> list[Violation]:
-    """兼容入口 .env.example 与主模板 .env.template 保持逐字一致。"""
+    """校验根 .env.example 与 .env.template 内容完全一致。"""
     missing = [
         Violation("根环境变量模板必须存在", at(path), path.name)
         for path in (ROOT_ENV_TEMPLATE, ROOT_ENV_EXAMPLE)
@@ -415,6 +431,10 @@ def check_root_templates_are_synchronized() -> list[Violation]:
 
 
 def _runtime_units(service: Path) -> tuple[str, ...]:
+    """返回指定服务对应的 Compose 运行单元名称。
+
+    Args: service。
+    """
     if service.name == "platform-server":
         return "platform-server", "platform-worker", "platform-publisher"
     return (service.name,)
@@ -422,12 +442,15 @@ def _runtime_units(service: Path) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class _SettingsScope:
+    """描述单个配置模块的源码路径、模板路径与运行单元。"""
+
     path: Path
     template: Path
     units: tuple[str, ...]
 
 
 def _settings_scopes() -> Iterator[_SettingsScope]:
+    """枚举仓库内需要校验的全部配置模块作用域。"""
     for service in service_dirs():
         if service.name == "ai-server":
             yield from _ai_settings_scopes(service)
@@ -439,6 +462,10 @@ def _settings_scopes() -> Iterator[_SettingsScope]:
 
 
 def _ai_settings_scopes(service: Path) -> Iterator[_SettingsScope]:
+    """枚举 ai-server 目录下各子模块的配置作用域。
+
+    Args: service。
+    """
     src = service / "src"
     yield _SettingsScope(
         src / "ai_server" / "settings.py",
@@ -458,7 +485,7 @@ def _ai_settings_scopes(service: Path) -> Iterator[_SettingsScope]:
 
 
 def check_compose_passes_every_setting() -> list[Violation]:
-    """所有可调 Settings 都要透传到每个运行角色，固定拓扑项除外。"""
+    """校验各运行单元均已透传全部可调配置变量。"""
     environments = compose_environments(read(COMPOSE))
     found: list[Violation] = []
     for scope in _settings_scopes():
@@ -485,7 +512,7 @@ def check_compose_passes_every_setting() -> list[Violation]:
 
 
 def check_migration_credentials_are_isolated() -> list[Violation]:
-    """迁移账号只给部署作业，未配置时回退应用数据库账号。"""
+    """校验迁移凭据仅注入迁移作业且回退至应用数据库账号。"""
     found: list[Violation] = []
     for service, entries in compose_environments(read(COMPOSE)).items():
         if service == "database-migrate":
@@ -511,7 +538,7 @@ def check_migration_credentials_are_isolated() -> list[Violation]:
     return found
 
 
-CHECKS = (
+CHECKS = (  # 本门禁启用的全部检查项
     check_secrets_have_no_default,
     check_no_environment_branch,
     check_no_dangerous_defaults,

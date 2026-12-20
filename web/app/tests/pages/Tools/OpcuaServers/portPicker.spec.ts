@@ -1,13 +1,4 @@
-/**
- * @fileoverview 建实例时的端口选择。
- *
- * ⚠ 端口只能从池里挑。池外的端口没有容器映射：服务 bind 得上，上位机连不上，
- * 而实例状态显示「运行中」——这是最难查的一类故障。所以这里给的是候选清单
- * 而不是一个自由输入框，池外取值后端也会以 42113 拒绝。
- *
- * ⚠ 被 42113 拒绝时页面**不许自作主张换一个端口重试**：那会把一个明确的
- * 拒绝变成沉默的错，用户以为自己拿到了 4841，实际跑在别处。
- */
+/** @fileoverview 创建实例弹窗的端口池展示、端口选择、冲突报错与字段校验测试。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -35,6 +26,10 @@ vi.mock('@dt/ui', async () => {
   }
 })
 
+/**
+ * 构造测试用端口池状态对象。
+ * @param over 需要覆盖的端口池字段
+ */
 function pool(over: Partial<OpcuaPortPool> = {}): OpcuaPortPool {
   return {
     total: 10,
@@ -47,6 +42,10 @@ function pool(over: Partial<OpcuaPortPool> = {}): OpcuaPortPool {
   }
 }
 
+/**
+ * 构造测试用 OPC UA 实例对象。
+ * @param over 需要覆盖的实例字段
+ */
 function instance(over: Partial<OpcuaInstance> = {}): OpcuaInstance {
   return {
     id: 'i1',
@@ -72,7 +71,11 @@ function instance(over: Partial<OpcuaInstance> = {}): OpcuaInstance {
   }
 }
 
-/** 直接挂表单本体，省掉列表页那一层。 */
+/**
+ * 挂载实例表单弹窗并预置端口池接口响应。
+ * @param poolResult 端口池响应数据或错误对象
+ * @param target 编辑的目标实例，新建时为 null
+ */
 async function dialog(
   poolResult: OpcuaPortPool | Error = pool(),
   target: OpcuaInstance | null = null,
@@ -88,18 +91,25 @@ async function dialog(
   return wrapper
 }
 
-/** 弹窗内容进的是 body（teleport），按文字找按钮要从那里找。 */
+/**
+ * 按按钮文本在文档主体中查找按钮元素。
+ * @param text 按钮显示文本
+ */
 function bodyButton(text: string): HTMLButtonElement | undefined {
   return [...document.body.querySelectorAll('button')].find(
     (item) => item.textContent?.trim() === text,
   )
 }
 
+/** 获取当前文档主体的全部纯文本内容。 */
 function bodyText(): string {
   return document.body.textContent ?? ''
 }
 
-/** 点一个单选项。DtRadio 是 `role="radio"` 的 div，不是原生 input。 */
+/**
+ * 按标签选中单选选项。
+ * @param label 目标选项包含的文本
+ */
 async function pickMode(label: string): Promise<void> {
   const radio = [...document.body.querySelectorAll('[role="radio"]')].find(
     (item) => item.textContent?.includes(label),
@@ -108,7 +118,7 @@ async function pickMode(label: string): Promise<void> {
   await flushPromises()
 }
 
-/** 展开端口下拉，回它当前给出的候选。DtSelect 是 combobox + listbox。 */
+/** 展开端口下拉列表并返回当前全部候选项文本。 */
 async function portOptions(): Promise<(string | undefined)[]> {
   const trigger = [...document.body.querySelectorAll('[role="combobox"]')].at(
     -1,
@@ -142,7 +152,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证端口池容量、异常与耗尽状态展示。 */
 describe('端口池的用量摆在明处', () => {
+  /** 验证展示端口池总量、已用量、可用量与实例上限。 */
   it('说清池子多大、用了几个、还能选几个、实例上限多少', async () => {
     await dialog()
     const text = bodyText()
@@ -152,12 +164,14 @@ describe('端口池的用量摆在明处', () => {
     expect(text).toContain('实例上限 10')
   })
 
+  /** 验证端口池加载失败时显示明确错误提示。 */
   it('端口池取不到时如实说，而不是装作可以随便填', async () => {
     await dialog(new BizError(50000, '端口池服务不可用', 500, 't'))
     expect(bodyText()).toContain('端口池加载失败')
     expect(bodyText()).toContain('端口池服务不可用')
   })
 
+  /** 验证端口池耗尽时隐藏指定端口选项并提示扩池说明。 */
   it('⚠ 池子用尽时不给「指定端口」这个选项，并说明扩池是部署期的事', async () => {
     await dialog(pool({ free_ports: [], available: 0, used: 10 }))
     expect(bodyText()).toContain('端口池已用尽')
@@ -166,7 +180,9 @@ describe('端口池的用量摆在明处', () => {
   })
 })
 
+/** 验证端口分配方式切换与候选项约束。 */
 describe('挑一个端口', () => {
+  /** 验证默认选中自动分配且不展示端口下拉框。 */
   it('默认自动分配——多数人并不在意具体是哪个', async () => {
     const wrapper = await dialog()
     expect(bodyText()).toContain('自动分配')
@@ -174,12 +190,14 @@ describe('挑一个端口', () => {
     wrapper.unmount()
   })
 
+  /** 验证切换指定端口后仅展示空闲端口候选清单。 */
   it('切到指定端口后只给池里的空闲端口，一个都不多', async () => {
     await dialog()
     await pickMode('指定端口')
     expect(await portOptions()).toEqual(['4842', '4843', '4844'])
   })
 
+  /** 验证指定端口通过下拉选择而非自由输入。 */
   it('⚠ 选项是候选清单不是自由输入——池外的端口根本敲不进来', async () => {
     await dialog()
     await pickMode('指定端口')
@@ -188,7 +206,12 @@ describe('挑一个端口', () => {
   })
 })
 
+/** 验证创建与编辑表单提交的端口参数。 */
 describe('创建时下发的入参', () => {
+  /**
+   * 填写必填表单项并触发创建提交事件。
+   * @param wrapper 已挂载的表单弹窗组件包装器
+   */
   async function fill(wrapper: Awaited<ReturnType<typeof dialog>>) {
     const inputs = [...document.body.querySelectorAll('input')].filter(
       (item) => item.type !== 'radio' && item.type !== 'checkbox',
@@ -208,6 +231,7 @@ describe('创建时下发的入参', () => {
     return wrapper.emitted('create')?.[0]?.[0]
   }
 
+  /** 验证自动分配模式下提交载荷不包含 port 字段。 */
   it('自动分配时不带 port 字段', async () => {
     const wrapper = await dialog()
     const input = await fill(wrapper)
@@ -215,6 +239,7 @@ describe('创建时下发的入参', () => {
     expect(Object.keys(input ?? {})).not.toContain('port')
   })
 
+  /** 验证指定端口模式下提交数字类型的 port 字段。 */
   it('指定端口时带上选中的那个，且是数字不是字符串', async () => {
     const wrapper = await dialog()
     await pickMode('指定端口')
@@ -222,6 +247,7 @@ describe('创建时下发的入参', () => {
     expect(input).toMatchObject({ port: 4842 })
   })
 
+  /** 验证编辑既有实例时不请求端口池也不显示端口选择项。 */
   it('编辑既有实例时压根不问端口——改端口等于换一个对方连不上的地址', async () => {
     const spy = vi.spyOn(opcuaApi, 'getPortPool').mockResolvedValue(pool())
     mount(InstanceFormDialog, {
@@ -234,7 +260,9 @@ describe('创建时下发的入参', () => {
   })
 })
 
+/** 验证端口冲突拒绝响应的处理行为。 */
 describe('⚠ 42113 被拒绝时', () => {
+  /** 验证端口被拒绝时直接展示错误且不自动换端口重试。 */
   it('原样展示后端的话，绝不换个端口重试', async () => {
     vi.spyOn(opcuaApi, 'listInstances').mockResolvedValue({
       items: [],
@@ -258,7 +286,6 @@ describe('⚠ 42113 被拒绝时', () => {
       ?.trigger('click')
     await flushPromises()
     await pickMode('指定端口')
-    // ⚠ 只在弹窗里找输入框：列表页自己也有一个搜索框，从 body 全局取会串
     const modal = document.body.querySelector('.dt-modal')
     const inputs = [...(modal?.querySelectorAll('input') ?? [])].filter(
       (item) => item.type !== 'radio' && item.type !== 'checkbox',
@@ -276,13 +303,15 @@ describe('⚠ 42113 被拒绝时', () => {
     bodyButton('创建')?.click()
     await flushPromises()
     expect(errorToast).toHaveBeenCalledWith('端口 4842 已被占用')
-    // 只发过一次：没有偷偷换个端口再试
     expect(create).toHaveBeenCalledTimes(1)
   })
 })
 
+/** 验证端口池加载中的提示与提交禁用状态。 */
 describe('端口池还在读', () => {
+  /** 验证端口池未返回时不误报耗尽且确认耗尽后禁用创建按钮。 */
   it('⚠ 池子没拿回来时不闪「端口池已用尽」；真用尽才说，并且不让建', async () => {
+    /** 占位端口池响应完成回调。 */
     let resolve: (value: OpcuaPortPool) => void = () => undefined
     vi.spyOn(opcuaApi, 'getPortPool').mockReturnValue(
       new Promise<OpcuaPortPool>((done) => {
@@ -302,12 +331,19 @@ describe('端口池还在读', () => {
   })
 })
 
+/** 验证表单输入时的就地校验与命名空间自动联动。 */
 describe('字段就地校验', () => {
+  /** 查询当前文档主体中的所有文本输入框。 */
   function textInputs(): HTMLInputElement[] {
     return [...document.body.querySelectorAll('input')].filter(
       (item) => item.type !== 'radio' && item.type !== 'checkbox',
     )
   }
+  /**
+   * 向指定序号的文本输入框写入内容并触发输入事件。
+   * @param index 输入框索引
+   * @param value 要填入的文本值
+   */
   function type(index: number, value: string): void {
     const field = textInputs()[index]
     if (field === undefined) throw new Error(`没有第 ${index} 个输入框`)
@@ -315,6 +351,7 @@ describe('字段就地校验', () => {
     field.dispatchEvent(new Event('input', { bubbles: true }))
   }
 
+  /** 验证命名空间随名称自动填充并在手动修改后停止联动。 */
   it('命名空间按名称预填，用户自己改过就不再跟着名称走', async () => {
     await dialog()
     type(0, 'plant2')
@@ -326,6 +363,7 @@ describe('字段就地校验', () => {
     expect(textInputs()[3]?.value).toBe('urn:custom')
   })
 
+  /** 验证实例名称不合规时显示错误并阻止提交。 */
   it('名称不合规时就地说明，不发一个注定 400 的请求', async () => {
     const wrapper = await dialog()
     type(0, '中文名')
@@ -336,6 +374,7 @@ describe('字段就地校验', () => {
     expect(wrapper.emitted('create')).toBeUndefined()
   })
 
+  /** 验证编辑实例支持修改名称清空描述并保留原命名空间。 */
   it('编辑实例时可更新名称并清空描述，命名空间保留原值', async () => {
     const wrapper = await dialog(pool(), instance({ description: '原描述' }))
     expect(textInputs()[0]?.value).toBe('plant')
@@ -351,6 +390,7 @@ describe('字段就地校验', () => {
     })
   })
 
+  /** 验证编辑实例时拦截不合规的名称输入。 */
   it('编辑实例时拦住不合规的名称', async () => {
     const wrapper = await dialog(pool(), instance())
     type(0, '4plant')
@@ -361,6 +401,7 @@ describe('字段就地校验', () => {
     expect(wrapper.emitted('update')).toBeUndefined()
   })
 
+  /** 验证提交创建时标记全部空缺或非法的必填项。 */
   it('点创建时把空着的必填项逐个标出来，端点路径也算', async () => {
     const wrapper = await dialog()
     type(2, '')

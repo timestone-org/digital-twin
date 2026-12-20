@@ -1,24 +1,23 @@
-/**
- * @fileoverview 从左栏打开批量建部件弹窗，并提供模型节点候选。
- */
+/** @fileoverview 批量创建部件弹窗的状态与节点候选列表。 */
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 
 import type { TwinConfig } from '@dt/twin-config'
 
 import { bulkPartCandidates, type BulkPartCandidate } from './bulkParts'
 
+/** 批量建部件弹窗的响应式状态与操作。 */
 export interface BulkParts {
   open: Ref<boolean>
-  /** 模型节点配上「已被谁认领」。 */
+  /** 模型节点及其当前归属信息。 */
   candidates: ComputedRef<readonly BulkPartCandidate[]>
-  /** 从左栏按钮开。 */
+  /** 打开空白批量建部件弹窗。 */
   openBlank: () => void
 }
 
 /**
- * 装上批量建部件。
- * @param config 取当前配置；null = 还没读出来
- * @param modelNodes 取模型里的全部节点名
+ * 创建批量建部件状态与候选列表。
+ * @param config 获取当前孪生配置
+ * @param modelNodes 获取模型全部节点名列表
  */
 export function useBulkParts(
   config: () => TwinConfig | null,

@@ -5,6 +5,10 @@ import { computed, ref } from 'vue'
 
 import { useResultPanel } from '@/pages/Modeling/Canvas/scripts/useResultPanel'
 
+/**
+ * 构造仅含单个节点的测试建模图。
+ * @param operator 节点绑定的算子标识
+ */
 function graph(operator: string): ModelingGraph {
   return {
     format_version: '1.0',
@@ -21,6 +25,11 @@ function graph(operator: string): ModelingGraph {
   }
 }
 
+/**
+ * 构造含单个输出端口的测试算子定义。
+ * @param code 算子标识
+ * @param label 输出端口显示名称
+ */
 function operator(code: string, label: string): ModelingOperator {
   return {
     code,
@@ -47,7 +56,9 @@ function operator(code: string, label: string): ModelingOperator {
   }
 }
 
+/** 验证历史结果面板按运行快照中的算子读取输出端口标签。 */
 describe('历史结果端口标签', () => {
+  /** 验证编辑图更换算子后仍保留运行快照中的输出标签。 */
   it('编辑图改过同一节点的算子后仍使用运行快照中的输出标签', async () => {
     const panel = useResultPanel({
       graph: ref(graph('new_operator')),

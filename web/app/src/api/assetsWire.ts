@@ -1,8 +1,5 @@
 /**
- * @fileoverview 素材出参的线形（后端 snake_case）与它到载荷（camelCase）的映射。
- *
- * ⚠ 逐字段窄化，不写 `as`：后端与前端各改各的时，断言会让错形状一路流进界面，
- * 最后崩在某个深层组件里，而不是在这里说「形状不对」。
+ * @fileoverview 素材与模型特效接口数据的传输形状定义及前端领域对象映射函数。
  */
 import type {
   AssetKind,
@@ -22,27 +19,27 @@ import { ASSET_KINDS, DERIVED_MODEL_VARIANTS } from '@dt/contracts'
 
 import { TransportError } from './client'
 
-/** 一档压缩产物的状态。⚠ 与服务端 `VARIANT_STATUSES` 逐字一致。 */
-export const VARIANT_STATUSES = ['pending', 'ready', 'failed'] as const
+export const VARIANT_STATUSES = ['pending', 'ready', 'failed'] as const // 模型压缩产物状态集合
+/** 模型压缩产物状态类型。 */
 export type VariantStatus = (typeof VARIANT_STATUSES)[number]
 
-/** 一个模型素材的一档压缩产物。 */
+/** 模型素材单档压缩产物信息。 */
 export interface AssetVariant {
   variant: DerivedModelVariant
   label: string
   hint: string
   status: VariantStatus
-  /** 未压成时为 null，不是 0——0 会在界面上显示成「0 B」，那是个假事实。 */
+  /** 未生成时为 null。 */
   sizeBytes: number | null
   checksum: string | null
-  /** 失败原因；其余状态是空串。 */
+  /** 失败原因描述，其余状态为空串。 */
   error: string
 }
 
-/** 一个素材。 */
+/** 素材领域对象。 */
 export interface Asset {
   id: string
-  /** 落库用的引用串 `asset:<uuid>`。 */
+  /** 持久化素材引用标识。 */
   ref: string
   kind: AssetKind
   name: string
@@ -51,13 +48,13 @@ export interface Asset {
   checksum: string
   createdAt: string
   createdBy: string
-  /** 压缩档。⚠ 只有模型才有，图片与图标一律空数组。 */
+  /** 模型压缩产物列表，非模型素材为空数组。 */
   variants: AssetVariant[]
-  /** 关联的模型特效数量；非模型素材为 0。 */
+  /** 关联的模型特效数量。 */
   effectCount?: number
 }
 
-/** 一类素材的登记信息，给文件选择器做 accept 与预检。 */
+/** 素材类型规格信息，用于选择过滤与上传校验。 */
 export interface AssetKindSpec {
   kind: AssetKind
   label: string
@@ -65,16 +62,16 @@ export interface AssetKindSpec {
   maxBytes: number
 }
 
-/** 一次直传的表单凭证。 */
+/** 直传表单凭证。 */
 export interface UploadTicket {
   assetId: string
   url: string
-  /** ⚠ 必须原样按序写进表单，且**文件字段排在最后**（见 uploadAsset）。 */
+  /** 需随上传表单提交的签名字段。 */
   fields: Record<string, string>
   expiresSeconds: number
 }
 
-/** 一个素材的线形。⚠ 键名以 openapi 的 `AssetOut` 为准，由契约用例钉住。 */
+/** 素材传输对象结构。 */
 export interface AssetWire {
   id: string
   ref: string
@@ -89,7 +86,7 @@ export interface AssetWire {
   effect_count?: unknown
 }
 
-/** 一档压缩产物的线形。⚠ 键名以 openapi 的 `AssetVariantOut` 为准。 */
+/** 模型压缩产物传输对象结构。 */
 export interface AssetVariantWire {
   variant: string
   label: string
@@ -122,7 +119,7 @@ export interface ModelEffectOptionWire {
   label: string
 }
 
-/** 模型特效变量摘要线形。⚠ 键名与 OpenAPI `ModelEffectVariableOut` 对齐。 */
+/** 模型特效变量摘要传输对象结构。 */
 export interface ModelEffectVariableWire {
   key: string
   label: string
@@ -169,7 +166,7 @@ export interface ModelEffectScenarioWire {
   preset_values?: Record<string, number>
 }
 
-/** 模型特效清单线形。⚠ 键名与 OpenAPI `ModelEffectManifestOut` 对齐。 */
+/** 模型特效清单传输对象结构。 */
 export interface ModelEffectManifestWire {
   variables?: ModelEffectVariableWire[]
   themes?: ModelEffectThemeWire[]
@@ -179,7 +176,7 @@ export interface ModelEffectManifestWire {
   scenarios?: ModelEffectScenarioWire[]
 }
 
-/** 模型特效元信息线形。⚠ 键名与 OpenAPI `ModelEffectOut` 对齐。 */
+/** 模型特效元信息传输对象结构。 */
 export interface ModelEffectWire {
   id: string
   asset_id: string
@@ -194,30 +191,46 @@ export interface ModelEffectWire {
   created_by: string
 }
 
+/**
+ * 判断值是否为非数组普通对象。
+ * @param value 待检查的值
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * 将未知值安全规范化为字符串。
+ * @param value 待转换的值
+ */
 function text(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
+/**
+ * 将未知值安全规范化为有限数字。
+ * @param value 待转换的值
+ */
 function count(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
 
-/** 后端给的类型串收窄成闭合联合；不认识的一律拒。 */
+/**
+ * 校验并将未知值转换为支持的素材类型。
+ * @param value 待转换的素材类型值
+ */
 function assetKind(value: unknown): AssetKind {
   const found = ASSET_KINDS.find((kind) => kind === value)
   if (found === undefined) {
-    // ⚠ 不静默回落到某一类：回落的那一类会用错误的对象键去取回，
-    // 表现是 404 而不是「这是个没见过的素材类型」
     throw new TransportError(0, `未知的素材类型：${text(value)}`)
   }
   return found
 }
 
-/** 后端给的档名收窄成闭合联合；不认识的一律拒。 */
+/**
+ * 校验并将未知值转换为支持的模型压缩档名称。
+ * @param value 待转换的压缩档值
+ */
 function variantName(value: unknown): DerivedModelVariant {
   const found = DERIVED_MODEL_VARIANTS.find((name) => name === value)
   if (found === undefined) {
@@ -226,12 +239,18 @@ function variantName(value: unknown): DerivedModelVariant {
   return found
 }
 
-/** 状态同理收窄；不认识的当成待压缩，界面上至少不会显示成「已就绪」。 */
+/**
+ * 将未知值转换为压缩档状态，未知值视为待处理。
+ * @param value 待转换的状态值
+ */
 function variantStatus(value: unknown): VariantStatus {
   return VARIANT_STATUSES.find((name) => name === value) ?? 'pending'
 }
 
-/** 线形 → 一档。⚠ 大小与校验和保留 null，不折成 0/空串。 */
+/**
+ * 将压缩档传输数据映射为领域对象。
+ * @param raw 原始压缩档数据
+ */
 function toAssetVariant(raw: unknown): AssetVariant {
   if (!isRecord(raw)) throw new TransportError(0, '压缩档数据格式不对')
   return {
@@ -245,7 +264,10 @@ function toAssetVariant(raw: unknown): AssetVariant {
   }
 }
 
-/** 线形 → 载荷。 */
+/**
+ * 将素材传输数据映射为领域对象。
+ * @param raw 原始素材数据
+ */
 export function toAsset(raw: unknown): Asset {
   const wire = isRecord(raw) ? (raw as unknown as AssetWire) : null
   if (wire === null) throw new TransportError(0, '素材数据格式不对')
@@ -266,7 +288,10 @@ export function toAsset(raw: unknown): Asset {
   }
 }
 
-/** 线形 → 类型登记。 */
+/**
+ * 将素材类型传输数据映射为规格对象。
+ * @param raw 原始类型数据
+ */
 export function toAssetKindSpec(raw: unknown): AssetKindSpec {
   if (!isRecord(raw)) throw new TransportError(0, '素材类型数据格式不对')
   const types = raw.content_types
@@ -278,7 +303,10 @@ export function toAssetKindSpec(raw: unknown): AssetKindSpec {
   }
 }
 
-/** 线形 → 直传凭证。 */
+/**
+ * 将直传凭证传输数据映射为凭证对象。
+ * @param raw 原始凭证数据
+ */
 export function toUploadTicket(raw: unknown): UploadTicket {
   if (!isRecord(raw)) throw new TransportError(0, '直传凭证格式不对')
   const fields = raw.fields
@@ -294,15 +322,27 @@ export function toUploadTicket(raw: unknown): UploadTicket {
   }
 }
 
+/**
+ * 将未知值转换为三维向量元组。
+ * @param raw 原始坐标数据
+ */
 function toVec3(raw: unknown): [number, number, number] {
   if (!Array.isArray(raw) || raw.length < 3) return [0, 0, 0]
   return [count(raw[0]), count(raw[1]), count(raw[2])]
 }
 
+/**
+ * 将未知值规范化为模型特效变量类型。
+ * @param raw 原始变量类型值
+ */
 function toVarKind(raw: unknown): ModelEffectVarKind {
   return raw === 'boolean' || raw === 'enum' ? raw : 'number'
 }
 
+/**
+ * 将未知值规范化为模型特效图层类型。
+ * @param raw 原始图层类型值
+ */
 function toLayerKind(raw: unknown): ModelEffectLayerKind {
   if (raw === 'thermal' || raw === 'builtin.thermal') return 'thermal'
   if (raw === 'mechanics' || raw === 'builtin.mechanics') return 'mechanics'
@@ -310,6 +350,10 @@ function toLayerKind(raw: unknown): ModelEffectLayerKind {
   return 'airflow'
 }
 
+/**
+ * 将原始数据映射为枚举变量选项，无效时返回 null。
+ * @param raw 原始选项数据
+ */
 function toEffectOption(raw: unknown): ModelEffectOption | null {
   if (!isRecord(raw)) return null
   const value = text(raw.value)
@@ -317,6 +361,10 @@ function toEffectOption(raw: unknown): ModelEffectOption | null {
   return { value, label: text(raw.label) || value }
 }
 
+/**
+ * 将未知值规范化为变量默认值。
+ * @param raw 原始默认值
+ */
 function toDefaultValue(raw: unknown): number | boolean | string {
   if (
     typeof raw === 'boolean' ||
@@ -328,10 +376,18 @@ function toDefaultValue(raw: unknown): number | boolean | string {
   return 0
 }
 
+/**
+ * 将未知值转换为可选数值。
+ * @param raw 原始数值
+ */
 function toOptNumber(raw: unknown): number | null {
   return typeof raw === 'number' ? raw : null
 }
 
+/**
+ * 将原始数据映射为特效变量摘要，无效时返回 null。
+ * @param raw 原始变量数据
+ */
 function toEffectVariable(raw: unknown): ModelEffectVariable | null {
   if (!isRecord(raw)) return null
   const key = text(raw.key)
@@ -354,6 +410,10 @@ function toEffectVariable(raw: unknown): ModelEffectVariable | null {
   }
 }
 
+/**
+ * 将原始数据映射为特效主题摘要，无效时返回 null。
+ * @param raw 原始主题数据
+ */
 function toEffectTheme(raw: unknown): ModelEffectTheme | null {
   if (!isRecord(raw)) return null
   const key = text(raw.key)
@@ -365,6 +425,10 @@ function toEffectTheme(raw: unknown): ModelEffectTheme | null {
   }
 }
 
+/**
+ * 将原始数据映射为特效图层摘要，无效时返回 null。
+ * @param raw 原始图层数据
+ */
 function toEffectLayer(raw: unknown): ModelEffectLayer | null {
   if (!isRecord(raw)) return null
   const key = text(raw.key)
@@ -377,6 +441,10 @@ function toEffectLayer(raw: unknown): ModelEffectLayer | null {
   }
 }
 
+/**
+ * 将原始数据映射为推荐视点，无效时返回 null。
+ * @param raw 原始视点数据
+ */
 function toEffectCameraPreset(raw: unknown): ModelEffectCameraPreset | null {
   if (!isRecord(raw)) return null
   const key = text(raw.key)
@@ -390,6 +458,10 @@ function toEffectCameraPreset(raw: unknown): ModelEffectCameraPreset | null {
   }
 }
 
+/**
+ * 将原始数据映射为自动工况摘要，无效时返回 null。
+ * @param raw 原始工况数据
+ */
 function toEffectScenario(raw: unknown): ModelEffectScenario | null {
   if (!isRecord(raw)) return null
   const key = text(raw.key)
@@ -410,6 +482,10 @@ function toEffectScenario(raw: unknown): ModelEffectScenario | null {
   }
 }
 
+/**
+ * 将原始数据映射为模型特效清单对象。
+ * @param raw 原始清单数据
+ */
 function toEffectManifest(raw: unknown): ModelEffectManifest {
   if (!isRecord(raw)) {
     return {
@@ -451,7 +527,10 @@ function toEffectManifest(raw: unknown): ModelEffectManifest {
   }
 }
 
-/** 线形 → 模型特效载荷。 */
+/**
+ * 将模型特效传输数据映射为领域对象。
+ * @param raw 原始特效数据
+ */
 export function toModelEffect(raw: unknown): ModelEffect {
   if (!isRecord(raw)) throw new TransportError(0, '模型特效数据格式不对')
   return {

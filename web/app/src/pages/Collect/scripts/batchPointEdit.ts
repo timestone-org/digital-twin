@@ -5,6 +5,7 @@ import {
   COLLECT_MIN_INTERVAL_MS,
 } from '@dt/contracts'
 
+// 支持批量修改的点位字段选项
 export const BATCH_FIELDS = [
   { value: 'unit', label: '单位' },
   { value: 'sampling_interval_ms', label: '采样间隔（毫秒）' },
@@ -13,6 +14,7 @@ export const BATCH_FIELDS = [
   { value: 'name_prefix', label: '名称添加前缀' },
 ]
 
+// 各批量编辑字段的输入占位与提示文案
 export const BATCH_FIELD_GUIDES: Readonly<
   Record<string, { readonly placeholder: string; readonly hint: string }>
 > = {
@@ -37,6 +39,7 @@ export const BATCH_FIELD_GUIDES: Readonly<
     hint: '批量在现有点位名称前添加前缀，总长度不超过 128 字符。',
   },
 }
+/** 单条点位批量编辑的变更预览与更新载荷。 */
 export interface PointEditPreview {
   id: string
   name: string
@@ -45,6 +48,12 @@ export interface PointEditPreview {
   input: CollectPointUpdateInput
 }
 
+/**
+ * 校验目标值并生成所选点位的批量编辑预览列表。
+ * @param points 待修改的点位集合
+ * @param field 目标字段名
+ * @param value 目标字段输入值
+ */
 export function previewPointEdits(
   points: readonly CollectPoint[],
   field: string,
@@ -74,6 +83,13 @@ export function previewPointEdits(
     .filter((row) => row.before !== row.after)
 }
 
+/**
+ * 构造单个点位的字段更新载荷。
+ * @param point 目标点位
+ * @param field 目标字段名
+ * @param text 去除首尾空白后的输入文本
+ * @param number 解析后的数值
+ */
 function patchOf(
   point: CollectPoint,
   field: string,
@@ -94,6 +110,11 @@ function patchOf(
   throw new Error('不支持的批量字段')
 }
 
+/**
+ * 校验批量编辑输入值并返回解析后的数值。
+ * @param field 目标字段名
+ * @param text 去除首尾空白后的输入文本
+ */
 function validateValue(field: string, text: string): number {
   if (field === 'name_prefix' && text === '') throw new Error('请填写名称前缀')
   const number = Number(text)
@@ -106,6 +127,12 @@ function validateValue(field: string, text: string): number {
   return number
 }
 
+/**
+ * 校验数值型批量编辑字段的合法性与取值下限。
+ * @param field 目标字段名
+ * @param text 去除首尾空白后的输入文本
+ * @param number 解析后的数值
+ */
 function validateNumber(field: string, text: string, number: number): void {
   if (text === '' || !Number.isFinite(number) || number < 0)
     throw new Error('请填写有效的非负数')

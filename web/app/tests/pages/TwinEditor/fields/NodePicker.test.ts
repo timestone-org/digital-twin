@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import NodePicker from '@/pages/TwinEditor/components/fields/NodePicker.vue'
 
+/** 验证一次搜索可连续添加节点并保留已有项。 */
 it('一次搜索可连续添加节点，保留已有项且不重复添加', async () => {
   const wrapper = mount(NodePicker, {
     props: {
@@ -41,6 +42,7 @@ it('一次搜索可连续添加节点，保留已有项且不重复添加', asyn
   wrapper.unmount()
 })
 
+/** 验证少量候选也支持搜索以及移除后重新选择。 */
 it('少量候选也能搜索，全部选完后可移除并重新选择', async () => {
   const wrapper = mount(NodePicker, {
     props: {
@@ -65,6 +67,7 @@ it('少量候选也能搜索，全部选完后可移除并重新选择', async (
   wrapper.unmount()
 })
 
+/** 验证全选搜索结果、全选剩余候选与清空已选。 */
 it('全选仅添加当前搜索结果，保留已有项；清除搜索后可全选剩余候选并清空', async () => {
   const wrapper = mount(NodePicker, {
     props: {

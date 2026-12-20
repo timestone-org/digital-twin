@@ -1,10 +1,4 @@
-"""装了哪几种切法，以及按名字挑其中一种。
-
-⚠ 注册是**显式元组**，不靠 import 副作用（ADR-0029 决策四）。
-
-⚠ 认不出的名字**当场抛**，不退回默认：退回默认的表现是「库上配的切法一直
-没生效」，而配置面看着一切正常。
-"""
+"""维护文档切分器注册表，并提供按名称查询切分器的能力。"""
 
 from knowledge_server.apps.knowledge.services.chunking.ports import Chunker
 from knowledge_server.apps.knowledge.services.chunking.rows import RowChunker
@@ -15,26 +9,23 @@ from knowledge_server.apps.knowledge.services.chunking.window import (
     FixedWindowChunker,
 )
 
-# 装了哪几种。⚠ 顺序即优先级，第一路是没配时的默认
-CHUNKERS: tuple[Chunker, ...] = (
+CHUNKERS: tuple[Chunker, ...] = (  # 已注册切分器列表（首项为默认）
     StructuralChunker(),
     RowChunker(),
     FixedWindowChunker(),
 )
 
-# 没配时用哪一种。⚠ 结构切是默认，因为它切出来的块每一块都是完整意思单元；
-# 定长切留着是当对照组，不是当默认
-DEFAULT_CHUNKER = "structural"
+DEFAULT_CHUNKER = "structural"  # 默认切分器名称
 
 
 class UnknownChunker(LookupError):
-    """注册表里没有这个切法名。"""
+    """表示请求的切分器名称未在注册表中找到。"""
 
 
 def chunker_names(
     chunkers: tuple[Chunker, ...] = CHUNKERS,
 ) -> tuple[str, ...]:
-    """装了哪几种，按注册序。
+    """返回已注册切分器的名称列表。
 
     Args: chunkers。
     """
@@ -42,9 +33,9 @@ def chunker_names(
 
 
 def chunker_for(name: str, chunkers: tuple[Chunker, ...] = CHUNKERS) -> Chunker:
-    """按名字挑一种；认不出就抛。
+    """按名称获取已注册的切分器实例。
 
-    Args: name（空串即默认那一种）, chunkers。
+    Args: name（空串取默认值）, chunkers。
     """
     wanted = name or DEFAULT_CHUNKER
     for one in chunkers:

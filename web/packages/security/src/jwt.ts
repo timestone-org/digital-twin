@@ -1,10 +1,11 @@
 /**
- * @fileoverview 只读地解 JWT 的 exp，用来在到期前主动刷新。
- * ⚠ 这里**不做任何校验**：前端解出来的载荷只用于安排定时器，
- * 真正的校验在服务端。任何解析失败都按「不做主动刷新」处理。
+ * @fileoverview 令牌过期时间读取与过期判定工具，仅用于前端刷新时机决策，不承担服务端鉴权校验。
  */
 
-/** 取 access token 的过期时刻（Unix 秒）；非 JWT 或缺 exp 返回 null。 */
+/**
+ * 读取访问令牌中的过期时间戳（Unix 秒）；无法解析或缺少过期字段时返回空值。
+ * @param token 待读取过期时间的访问令牌
+ */
 export function readTokenExpiry(token: string): number | null {
   const payload = token.split('.')[1]
   if (payload === undefined) return null
@@ -26,12 +27,10 @@ export function readTokenExpiry(token: string): number | null {
 }
 
 /**
- * 令牌是否已过期（可留出提前量）。
- * ⚠ 无 token 视为过期；解不出 exp 视为**未**过期——那种情况交给
- * 被动 401 兜底，比误把人踢下线好。
- * @param token 待判定的 access token
- * @param skewSeconds 提前量，到期前这么久即视为过期
- * @param nowMs 当前时刻，测试注入
+ * 判断访问令牌是否已过期或进入提前刷新窗口；空令牌视为过期，无法读取过期时间时视为未过期。
+ * @param token 待判定的访问令牌
+ * @param skewSeconds 提前判定过期的秒数缓冲
+ * @param nowMs 用于比较的当前时间戳（毫秒）
  */
 export function isTokenExpired(
   token: string | null,

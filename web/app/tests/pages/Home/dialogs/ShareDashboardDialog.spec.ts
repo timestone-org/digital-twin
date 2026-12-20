@@ -1,10 +1,5 @@
 /**
- * @fileoverview 契约：分享弹窗自己发布 / 撤回，链接形状是
- * `<origin>/ai/public/<token>`，重新发布与撤回都要先过二次确认——「再点一次发布」
- * 不是幂等的，它会把已经发出去的链接全废掉。
- *
- * ⚠ 当前链接必须从**发布面**取（`getDashboardPublication`）：大屏详情不带
- * 令牌，从那里读永远是 null，而这件事在打桩的用例里看不出来——桩比真实现宽。
+ * @fileoverview 分享弹窗的发布、重新发布确认、撤回、并发竞态防护与链接复制契约测试。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -15,6 +10,10 @@ import * as clipboard from '@/utils/clipboard'
 import type { DashboardSummary } from '@/api/dashboardWire'
 import ShareDashboardDialog from '@/pages/Home/components/ShareDashboardDialog.vue'
 
+/**
+ * 构造测试用大屏摘要数据。
+ * @param isPublic 是否处于已公开状态
+ */
 function summary(isPublic: boolean): DashboardSummary {
   return {
     id: 'd1',
@@ -32,6 +31,10 @@ function summary(isPublic: boolean): DashboardSummary {
   }
 }
 
+/**
+ * 挂载分享大屏弹窗组件。
+ * @param isPublic 大屏初始是否已公开
+ */
 function mountDialog(isPublic: boolean) {
   return mount(ShareDashboardDialog, {
     props: { open: true, dashboard: summary(isPublic) },
@@ -39,6 +42,11 @@ function mountDialog(isPublic: boolean) {
   })
 }
 
+/**
+ * 点击文本包含指定关键字的按钮。
+ * @param wrapper 组件挂载包装器
+ * @param label 按钮文本关键字
+ */
 async function clickText(
   wrapper: ReturnType<typeof mountDialog>,
   label: string,
@@ -76,7 +84,9 @@ afterEach(() => {
   useConfirm().resolve(false)
 })
 
+/** 验证未公开大屏的发布提示、关联检查与首次发布流程。 */
 describe('未公开', () => {
+  /** 验证展示未发布的跳转目标而不自动触发发布。 */
   it('只读取发布态，为尚未发布的跳转目标列出项目和大屏', async () => {
     vi.spyOn(shareApi, 'getDashboardPublication').mockResolvedValue({
       dashboardId: 'd1',
@@ -98,6 +108,7 @@ describe('未公开', () => {
     expect(wrapper.find('input').exists()).toBe(false)
   })
 
+  /** 验证未公开状态下展示免登录查看与可撤回提示。 */
   it('说清发布后是匿名可读，并且随时能撤回', () => {
     const wrapper = mountDialog(false)
 
@@ -105,6 +116,7 @@ describe('未公开', () => {
     expect(wrapper.text()).toContain('持有链接的人可免登录查看')
   })
 
+  /** 验证首次发布无需二次确认并输出公开链接与更新事件。 */
   it('首次发布不拦二次确认，成功后把链接摆出来并 emit updated', async () => {
     const wrapper = mountDialog(false)
 
@@ -120,6 +132,7 @@ describe('未公开', () => {
     )
   })
 
+  /** 验证发布失败时维持未公开状态且不触发更新事件。 */
   it('发布失败时不切成已公开态', async () => {
     vi.spyOn(shareApi, 'publishDashboard').mockRejectedValue(new Error('炸了'))
     const wrapper = mountDialog(false)
@@ -132,6 +145,7 @@ describe('未公开', () => {
   })
 })
 
+/** 验证已公开大屏的链接展示、重新发布与撤回确认流程。 */
 describe('已公开', () => {
   beforeEach(() => {
     vi.stubEnv('BASE_URL', '/ai/')
@@ -143,6 +157,7 @@ describe('已公开', () => {
     })
   })
 
+  /** 验证打开弹窗时加载并展示当前公开链接。 */
   it('打开时向发布面要一次当前链接，并把它显示出来', async () => {
     const wrapper = mountDialog(true)
     await flushPromises()
@@ -152,6 +167,7 @@ describe('已公开', () => {
     )
   })
 
+  /** 验证界面明确提示重新发布会使旧链接立即失效。 */
   it('界面上写清「重新发布会让旧链接立即失效」', async () => {
     const wrapper = mountDialog(true)
     await flushPromises()
@@ -160,6 +176,7 @@ describe('已公开', () => {
     expect(wrapper.text()).toContain('原链接将立即失效')
   })
 
+  /** 验证取消重新发布确认后不发起发布请求。 */
   it('重新发布先问一遍，答不换就一个请求都不发', async () => {
     const wrapper = mountDialog(true)
     await flushPromises()
@@ -171,6 +188,7 @@ describe('已公开', () => {
     expect(shareApi.publishDashboard).not.toHaveBeenCalled()
   })
 
+  /** 验证确认重新发布后刷新并展示新链接。 */
   it('答应换新之后才发布，并换成新令牌', async () => {
     const wrapper = mountDialog(true)
     await flushPromises()
@@ -185,6 +203,7 @@ describe('已公开', () => {
     )
   })
 
+  /** 验证确认撤回公开后切换状态并通知上层更新。 */
   it('撤回也先问一遍，答应后切回未公开态并 emit updated', async () => {
     const wrapper = mountDialog(true)
     await flushPromises()
@@ -201,6 +220,7 @@ describe('已公开', () => {
   })
 })
 
+/** 验证二次确认期间弹窗关闭后的安全取消行为。 */
 describe('问确认的过程中弹窗被关掉', () => {
   beforeEach(() => {
     vi.stubEnv('BASE_URL', '/ai/')
@@ -212,6 +232,7 @@ describe('问确认的过程中弹窗被关掉', () => {
     })
   })
 
+  /** 验证弹窗关闭后确认重新发布不再执行发布。 */
   it('答「确定」也不发布——旧链接不该在人已经离开这个面之后被换掉', async () => {
     const wrapper = mountDialog(true)
     await flushPromises()
@@ -224,6 +245,7 @@ describe('问确认的过程中弹窗被关掉', () => {
     expect(shareApi.publishDashboard).not.toHaveBeenCalled()
   })
 
+  /** 验证弹窗关闭后确认撤回不再执行撤回。 */
   it('撤回同理：弹窗已经不在了，就不许悄悄把链接关掉', async () => {
     const wrapper = mountDialog(true)
     await flushPromises()
@@ -237,10 +259,11 @@ describe('问确认的过程中弹窗被关掉', () => {
   })
 })
 
+/** 验证链接加载与重新发布并发时的结果一致性与错误处理。 */
 describe('取当前链接与发布抢着写', () => {
+  /** 验证迟到的旧查询结果不会覆盖新发布的公开链接。 */
   it('慢的那次读回来，不许把刚换发的新令牌盖回旧的', async () => {
-    // ⚠ 这是「重新发布之后链接又变回旧的」的成因：读是打开弹窗就发的，
-    // 发布是后按的，先发的那条后回来，落地的就是换发**之前**那一个
+    /** 释放挂起的发布态查询请求。 */
     let settle: (publication: DashboardPublicationState) => void = () =>
       undefined
     vi.spyOn(shareApi, 'getDashboardPublication').mockReturnValue(
@@ -266,6 +289,7 @@ describe('取当前链接与发布抢着写', () => {
     )
   })
 
+  /** 验证当前链接加载失败时展示错误提示。 */
   it('读不出当前链接时说出来，而不是一直挂着「正在取」', async () => {
     vi.spyOn(shareApi, 'getDashboardPublication').mockRejectedValue(
       new Error('炸了'),
@@ -278,6 +302,7 @@ describe('取当前链接与发布抢着写', () => {
   })
 })
 
+/** 验证公开链接复制操作与失败提示。 */
 describe('复制链接', () => {
   beforeEach(() => {
     vi.stubEnv('BASE_URL', '/ai/')
@@ -289,6 +314,7 @@ describe('复制链接', () => {
     })
   })
 
+  /** 验证点击复制链接时将当前公开地址写入剪贴板。 */
   it('走 copyText——现场是纯 HTTP，navigator.clipboard 在那里不存在', async () => {
     const copy = vi.spyOn(clipboard, 'copyText').mockResolvedValue(true)
     const wrapper = mountDialog(true)
@@ -299,6 +325,7 @@ describe('复制链接', () => {
     expect(copy).toHaveBeenCalledWith(`${location.origin}/ai/public/tok-old`)
   })
 
+  /** 验证复制失败时提示用户手动选中链接。 */
   it('复制失败时告诉人手动选中，而不是假装成功', async () => {
     vi.spyOn(clipboard, 'copyText').mockResolvedValue(false)
     mount(DtToastHost)

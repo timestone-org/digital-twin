@@ -1,29 +1,25 @@
 <script setup lang="ts">
 /**
- * @fileoverview DtPopover —— 点击展开的锚定浮层原语，DropdownMenu / HelpTip 都建在它上面。
- * 默认插槽是触发器（拿到 toggle 与 isOpen），content 插槽是面板内容（拿到 close）。
+ * @fileoverview 点击展开的锚定浮层原语组件，支持受控与非受控开合及焦点管理。
  */
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useAnchoredOverlay } from '../../overlay/useAnchoredOverlay'
 import type { DtOverlayAlign, DtOverlaySide } from '../../overlay/placement'
 
-// 面板里优先接管焦点的元素。没有可聚焦子元素时退回面板本身
+// 面板内可聚焦元素选择器
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 const props = withDefaults(
   defineProps<{
-    /** 受控开合。不传就由组件自己管。 */
+    /** 受控开合状态。 */
     open?: boolean | undefined
-    // 上游会原样转发自己的这几个 prop，必须接得住 undefined（同 DtField）
     side?: DtOverlaySide | undefined
     align?: DtOverlayAlign | undefined
     disabled?: boolean | undefined
-    /** role=dialog 面板的可访问名称。 */
+    /** 浮层面板的可访问名称。 */
     panelLabel?: string | undefined
   }>(),
-  // ⚠ open 必须显式给 undefined：Boolean 型 prop 缺省会被 Vue 强制成 false，
-  // 那样「没传 open」和「传了 false」就分不开，受控判定永远为真
   { open: undefined, side: 'bottom', align: 'center', disabled: false },
 )
 
@@ -39,12 +35,10 @@ const overlay = useAnchoredOverlay({
   panel,
   side: () => props.side,
   align: () => props.align,
-  // 外点走同一条关闭路径，受控时才不会绕过父组件的回写
   onOutside: () => {
     requestClose()
   },
 })
-// ⚠ 不能直接叫 side：它与同名 prop 撞，模板里取到的会是哪一个说不准
 const { host, style, side: placedSide, arrowOffset } = overlay
 
 const isControlled = computed(() => typeof props.open === 'boolean')
@@ -54,6 +48,7 @@ const isOpen = computed(() =>
 
 let restoreFocusTo: HTMLElement | null = null
 
+/** 将焦点移入浮层面板内首个可聚焦元素或面板本身。 */
 function focusIntoPanel(): void {
   void nextTick(() => {
     const node = panel.value
@@ -61,12 +56,13 @@ function focusIntoPanel(): void {
   })
 }
 
-/** 关闭时把焦点还给触发器，否则焦点会掉回 body、Tab 从头开始。 */
+/** 关闭浮层时将焦点归还给打开前记录的元素。 */
 function restoreFocus(): void {
   restoreFocusTo?.focus()
   restoreFocusTo = null
 }
 
+/** 请求打开浮层面板。 */
 function requestOpen(): void {
   if (props.disabled || isOpen.value) return
   emit('update:open', true)
@@ -76,6 +72,7 @@ function requestOpen(): void {
   focusIntoPanel()
 }
 
+/** 请求关闭浮层面板。 */
 function requestClose(): void {
   if (!isOpen.value) return
   emit('update:open', false)
@@ -84,21 +81,22 @@ function requestClose(): void {
   restoreFocus()
 }
 
-/** 仅在已展开时消费 Esc；关闭状态继续交给外层快捷键。 */
+/**
+ * 响应 Esc 按键并在已展开时关闭浮层。
+ * @param event 键盘事件对象
+ */
 function closeFromEscape(event: KeyboardEvent): void {
   if (!isOpen.value) return
   event.stopPropagation()
   requestClose()
 }
 
+/** 切换浮层开合状态。 */
 function toggle(): void {
   if (isOpen.value) requestClose()
   else requestOpen()
 }
 
-// 受控模式下真正的开合由父组件回写驱动，副作用只在这里做一次。
-// ⚠ immediate 不能省：挂载时就带着 open=true 的话，不跑一次就永远不会起跟踪，
-// 表现是「一上来就开着的浮层点外面关不掉」。
 watch(
   () => isOpen.value,
   (next) => {
@@ -152,7 +150,6 @@ defineExpose({ open: requestOpen, close: requestClose, toggle })
 .dt-popover {
   display: inline-flex;
 
-  // 按内容取宽：fixed 面板按剩余空间收缩的话，贴右对齐时会被压成一百来像素
   &__panel {
     width: max-content;
     max-width: min(22rem, 100vw - 16px);

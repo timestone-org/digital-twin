@@ -34,7 +34,6 @@ const endpointPath = computed(() => {
     : ''
 })
 
-/** 调用地址。⚠ 摆出来是为了让人直接复制，不必去翻文档。 */
 const endpoint = computed(() =>
   endpointPath.value ? `POST ${endpointPath.value}` : '',
 )
@@ -72,6 +71,11 @@ const pythonSnippet = computed(() =>
 )
 const copiedKey = ref('')
 let copyTimer = 0
+/**
+ * 复制指定文本并更新短暂的已复制提示状态。
+ * @param key 剪贴板反馈标识
+ * @param text 待复制的文本内容
+ */
 async function copySnippet(key: string, text: string): Promise<void> {
   if (!text) return
   if (await copyText(text)) {

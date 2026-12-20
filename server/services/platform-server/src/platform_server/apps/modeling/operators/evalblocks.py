@@ -1,10 +1,4 @@
-"""五个评估算子的块拼装：算料在 `evalstats.py`，这里只把它们摆进区里。
-
-⚠ 拼装与算料一起放进算子类的话，两个贴着行数上限的算子文件下一次谁都改不动
-（docs/MODELING_RESULT_VIEW_DESIGN.md §8.1）。
-⚠ 一项都算不出来的块不摆：空块在界面上与「这一步本来就没有这张图」长得一模
-一样，而两者要用户做的事不同（规格 §2-P5）。
-"""
+"""评估算子的报告块拼装工具。"""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -70,43 +64,39 @@ from platform_server.apps.modeling.operators.steps import (
     spread_of,
 )
 
-# 五个评估算子的输出端口都叫这个名字
-PORT = "metrics"
-# 残差那一列在图上的名字
-RESIDUAL_KEY = "residual"
-# 没有基线分读不出重要性的量级，这句话跟着基线一起摆
-BASELINE_NOTE = (
+PORT = "metrics"  # 评估算子统一输出端口名
+RESIDUAL_KEY = "residual"  # 残差分布字段名
+BASELINE_NOTE = (  # 基线分说明文案
     "请结合置换前的基准评分解读降幅。例如基准 R² 为 0.90，下降 0.12 后为 0.78。"
 )
-# 每折的分是什么口径
-FOLD_NOTE = "各折评分采用回归决定系数（R²）或分类准确率"
-_ZERO = 0.0
+FOLD_NOTE = "各折评分采用回归决定系数（R²）或分类准确率"  # 折评分口径说明
+_ZERO = 0.0  # 零值判据
 
 
 @dataclass(frozen=True)
 class Classified:
-    """分类评估这一步实际看到了什么，`report()` 照它讲。"""
+    """分类评估结果快照。"""
 
     metrics: dict[str, float | None]
     labels: tuple[str, ...]
     matrix: tuple[tuple[int, ...], ...]
-    #: 正类在界面上的写法。⚠ config 里那个是浮点数，摘要里的类目是字符串
+    #: 正类展示文本
     positive_text: str
     rows: int
-    #: 每行的正类概率；None = 这份打分结果里没有可用的概率列
+    #: 每行正类概率，缺失时为空
     probabilities: tuple[float, ...] | None = None
-    #: 每行的真实类目是不是正类。三条曲线全部相对它算
+    #: 每行真实值是否为正类
     actual_positive: tuple[bool, ...] = ()
-    #: 每行被判成的是不是正类。用来反推打分时站的那个阈值
+    #: 每行预测值是否为正类
     predicted_positive: tuple[bool, ...] = ()
     average: str = "binary"
 
 
 @dataclass(frozen=True)
 class Importances:
-    """置换重要性这一步实际算出了什么。"""
+    """特征重要性评估结果快照。"""
 
-    #: 已按重要性降序排好；`feature_keys` 原序在图上读不出任何东西
+    #: 按重要性降序排列的条目
     items: tuple[dict[str, Any], ...]
     baseline: float | None
     score_kind: str
@@ -116,10 +106,10 @@ class Importances:
 
 @dataclass(frozen=True)
 class Folds:
-    """交叉验证这一步实际切了什么、跑出了什么。"""
+    """交叉验证评估结果快照。"""
 
     scores: tuple[float, ...]
-    #: 每一折的 (训练行下标, 测试行下标)
+    #: 各折的训练与测试行下标区间
     spans: tuple[tuple[Sequence[int], Sequence[int]], ...]
     configured: int
     rows: int
@@ -312,22 +302,14 @@ def fold_blocks(view: Folds) -> tuple[ReportBlock, ...]:
 def _at(
     zone: Zone, title: str, tier: int, *, is_primary: bool | None = None
 ) -> BlockAt:
-    """一块摆在哪儿。五个评估算子都只有一路输出，端口名都一样。
-
-    Args: zone, title, tier, is_primary（图区必填）。
-    """
+    """构造评估报告块的位置信息。Args: zone, title, tier, is_primary。"""
     return BlockAt(
         zone=zone, title=title, port=PORT, tier=tier, is_primary=is_primary
     )
 
 
 def _bins_block(residuals: Sequence[float], buckets: int) -> ReportBlock:
-    """残差分布，带零线、偏均值与 ±1σ 三种参考线，以及同参数的正态曲线。
-
-    ⚠ 正态参考曲线与那两个数出自同一份残差：只印偏均值与离散度两个数字的话，
-    「这堆残差正不正态」还是要读者自己在脑子里画一遍（规格 §5-22）。
-    Args: residuals, buckets。
-    """
+    """构建带参考线与正态参考曲线的残差分布块。Args: residuals, buckets。"""
     mean = _ZERO if not residuals else sum(residuals) / len(residuals)
     deviation = deviation_of(residuals) or _ZERO
     column = column_bins(
@@ -396,14 +378,7 @@ def _scope_block(view: Classified) -> ReportBlock:
 
 
 def _probability_blocks(view: Classified) -> list[ReportBlock]:
-    """概率侧那四样：两个关键数字、ROC、PR、校准曲线，以及阈值网格。
-
-    ⚠ 画不出来的那几张一块都不摆：空块与「这一步本来就没有这张图」在屏幕上长得
-    一模一样，而两者的原因已经在第一区那条告警里分开说过了。
-    ⚠ 打分那一档要在抽样**之前**先算出来交给 `curves_of`：抽完再标的话它常常
-    不在网格上，滑杆默认停到旁边一档，四格与 ② 区的指标卡对不上账。
-    Args: view。
-    """
+    """构建概率评估指标、曲线与阈值网格报告块。Args: view。"""
     if (
         view.average != "binary"
         or view.probabilities is None
@@ -427,12 +402,7 @@ def _probability_blocks(view: Classified) -> list[ReportBlock]:
 
 
 def _probability_stats(curves: Curves, view: Classified) -> ReportBlock:
-    """AUC / AP / 正类占比三个关键数字。
-
-    ⚠ 三个都不套阈值染色：AUC 的随机线在 0.5、AP 的随机线是正类占比，两条都与
-    准确率那套档位对不上，套上去会把 AUC=0.55 印成绿的（规格 §2-P3）。
-    Args: curves, view。
-    """
+    """构建 AUC、AP 与正类占比指标块。Args: curves, view。"""
     block = breakdown_block(
         _at("stats", "概率评估", TIER_SCALAR),
         Scale(label=PROBABILITY_NOTE),
@@ -494,13 +464,8 @@ def _curve_blocks(
 def _scoring_threshold(
     probabilities: Sequence[float], predicted_positive: Sequence[bool]
 ) -> float | None:
-    """打分那一刀反推出来的阈值：判成正类的行里最低的那个概率。
+    """反推与当前正类预测一致的最小概率阈值。
 
-    ⚠ 只能反推：分类评估的入口只有一份打分帧，超参在模型那一侧的负载上，这里拿
-    不到。反推值与真超参可以不同（配 0.5、反推得 0.5405），但两者切出来的正类行
-    **是同一批**，故网格上这一档的四格与同屏指标卡逐个相等。
-    ⚠ 不写死 0.5：阈值是逻辑回归的超参，写死之后网格上那条竖线会指在一个模型
-    根本没用过的位置，而同屏的指标卡是按真阈值算的。
     Args: probabilities, predicted_positive。
     """
     seats = [
@@ -514,10 +479,7 @@ def _scoring_threshold(
 
 
 def _stat(name: str, key: str, value: float | None) -> dict[str, Any]:
-    """一个没有公认好坏线的关键数字。
-
-    Args: name, key, value。
-    """
+    """构造无预设评分档位的指标项。Args: name, key, value。"""
     return {
         "name": name,
         "key": key,
@@ -585,10 +547,7 @@ def _fold_size_stages(view: Folds) -> tuple[Stage, ...]:
 
 
 def _score_name(score_kind: str) -> str:
-    """基线分那一项在界面上叫什么。
-
-    Args: score_kind。
-    """
+    """返回评分口径的展示名称。Args: score_kind。"""
     if score_kind == "r2":
         return "R²"
     return "准确率" if score_kind == "accuracy" else "基线分"

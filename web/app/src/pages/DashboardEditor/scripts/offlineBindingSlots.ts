@@ -7,7 +7,10 @@ import { nodeLabelOf } from '@/features/dashboard/nodeLabel'
 
 import type { OfflineBindingSlot } from './offlineBindingTypes'
 
-/** 当前实时或归档绑定指向的点位。 */
+/**
+ * 提取实时或归档绑定当前指向的点位标识。
+ * @param binding 节点绑定记录
+ */
 function offlineBindingNodeKey(binding?: BindingPayload): string | null {
   if (binding?.sourceKind === 'opcua') return binding.nodeKey
   const detail = binding?.detailJson
@@ -16,7 +19,10 @@ function offlineBindingNodeKey(binding?: BindingPayload): string | null {
     : null
 }
 
-/** 当前标量台账绑定指向的列。 */
+/**
+ * 提取标量台账绑定当前指向的台账列标识。
+ * @param binding 节点绑定记录
+ */
 function offlineBindingDatasetKey(binding?: BindingPayload): string | null {
   const detail = binding?.detailJson
   return binding?.sourceKind === 'dataset' && detail && 'datasetKey' in detail
@@ -24,7 +30,11 @@ function offlineBindingDatasetKey(binding?: BindingPayload): string | null {
     : null
 }
 
-/** 按模块清单与当前配置列出可编辑的绑定槽。 */
+/**
+ * 根据模块清单与当前配置列出所有可离线编辑的绑定槽。
+ * @param nodes 大屏节点列表
+ * @param getManifest 模块清单读取函数
+ */
 export function listOfflineBindingSlots(
   nodes: readonly DashboardNodePayload[],
   getManifest: GetModuleManifest,
@@ -32,6 +42,11 @@ export function listOfflineBindingSlots(
   return nodes.flatMap((node) => slotsOf(node, getManifest))
 }
 
+/**
+ * 列出单个节点可离线编辑的绑定槽。
+ * @param node 目标大屏节点
+ * @param getManifest 模块清单读取函数
+ */
 function slotsOf(
   node: DashboardNodePayload,
   getManifest: GetModuleManifest,

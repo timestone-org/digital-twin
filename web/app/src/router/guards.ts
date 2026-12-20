@@ -1,6 +1,4 @@
-/**
- * @fileoverview 路由守卫：普通登录/权限门禁，以及 API Key 嵌入首航与续航门禁。
- */
+/** @fileoverview 安装路由鉴权守卫，统一处理登录态权限校验与 API Key 嵌入会话准入。 */
 
 import type {
   LocationQuery,
@@ -26,10 +24,11 @@ import {
 } from '@/features/embed/context'
 import { setUnauthorizedRedirect, useAuthStore } from '@/stores/auth'
 
-const EMBED_UNSUPPORTED_ERROR = '当前页面不支持嵌入，请在数字孪生平台中直接打开'
-const EMBED_INVALID_TOKEN_ERROR = '嵌入地址中的 API Key 格式不正确'
-const EMBED_PERMISSION_ERROR = 'API Key 对应用户没有访问此页面所需的权限'
+const EMBED_UNSUPPORTED_ERROR = '当前页面不支持嵌入，请在数字孪生平台中直接打开' // 嵌入模式不支持目标页面时的提示
+const EMBED_INVALID_TOKEN_ERROR = '嵌入地址中的 API Key 格式不正确' // 嵌入令牌格式无效时的提示
+const EMBED_PERMISSION_ERROR = 'API Key 对应用户没有访问此页面所需的权限' // 嵌入会话权限不足时的提示
 
+// 不允许通过 API Key 嵌入访问的路由名集合
 const EMBED_EXCLUDED_ROUTES = new Set([
   'login',
   'public-dashboard',
@@ -39,38 +38,60 @@ const EMBED_EXCLUDED_ROUTES = new Set([
 ])
 
 declare module 'vue-router' {
+  /** 路由元信息扩展字段。 */
   interface RouteMeta {
-    /** 匿名可达。缺省即要求登录。 */
+    /** 是否允许匿名访问。 */
     anonymous?: boolean
-    /** 进入该路由所需的权限码。 */
+    /** 访问路由所需的权限码列表。 */
     permissions?: readonly string[]
-    /** 多码时的判定模式，默认 `all`。 */
+    /** 多权限码校验模式。 */
     permissionMode?: 'all' | 'any'
+    /** 页面标题。 */
     title?: string
   }
 }
 
-/** 只允许站内相对路径回跳，防开放重定向。 */
+/**
+ * 校验并规范化回跳地址，仅允许站内相对路径。
+ * @param raw 原始回跳参数
+ */
 export function safeReturnTarget(raw: unknown): string {
   if (typeof raw !== 'string' || raw === '') return '/'
   return raw.startsWith('/') && !raw.startsWith('//') ? raw : '/'
 }
 
+/**
+ * 从查询参数值中提取单一字符串，非字符串返回 null。
+ * @param raw 原始查询参数值
+ */
 function singleQueryValue(raw: unknown): string | null {
   return typeof raw === 'string' ? raw : null
 }
 
+/**
+ * 判断查询参数对象是否自身包含指定键。
+ * @param query 路由查询参数对象
+ * @param key 待检查的键名
+ */
 function hasQuery(query: LocationQuery, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(query, key)
 }
 
-/** 登录、安全管理与错误页不接受 API Key 派生的嵌入会话。 */
+/**
+ * 判断目标路由是否允许通过嵌入会话访问。
+ * @param to 目标路由对象
+ */
 export function isEmbeddableRoute(to: RouteLocationNormalized): boolean {
   if (to.path === '/profile' || to.path.startsWith('/system/')) return false
   if (to.meta.anonymous) return false
   return !EMBED_EXCLUDED_ROUTES.has(String(to.name ?? ''))
 }
 
+/**
+ * 生成移除嵌入令牌并写入嵌入标记与主题参数后的替换地址。
+ * @param to 目标路由对象
+ * @param themeId 生效的嵌入主题标识
+ */
 function cleanedEmbedLocation(
   to: RouteLocationNormalized,
   themeId: string,
@@ -82,25 +103,35 @@ function cleanedEmbedLocation(
   return { path: to.path, query, hash: to.hash, replace: true }
 }
 
+/** 认证状态仓库类型。 */
 type AuthStore = ReturnType<typeof useAuthStore>
+/** 嵌入上下文类型。 */
 type EmbedContext = ReturnType<typeof useEmbedContext>
+/** 路由守卫返回值类型。 */
 type GuardResult = true | RouteLocationRaw
 
+/** 嵌入查询参数检查结果。 */
 interface EmbedQueryState {
   hasToken: boolean
 }
 
+/** 在途嵌入会话兑换任务信息。 */
 interface PendingEmbedExchange {
   generation: number
   result: Promise<boolean>
 }
 
+/** 嵌入导航代际与在途兑换任务状态。 */
 interface EmbedNavigationState {
   generation: number
   pending: PendingEmbedExchange | null
 }
 
-/** 首先标记模式，保证随后创建的 auth store 不会读取普通 localStorage 会话。 */
+/**
+ * 根据路由查询参数预置嵌入模式与刷新错误状态。
+ * @param to 目标路由对象
+ * @param embed 嵌入上下文
+ */
 function prepareEmbedQuery(
   to: RouteLocationNormalized,
   embed: EmbedContext,
@@ -116,6 +147,13 @@ function prepareEmbedQuery(
   return { hasToken }
 }
 
+/**
+ * 基于查询参数中的 API Key 启动嵌入会话并返回脱敏后的目标地址。
+ * @param to 目标路由对象
+ * @param auth 认证状态仓库
+ * @param embed 嵌入上下文
+ * @param navigation 嵌入导航状态
+ */
 function startEmbedFromQuery(
   to: RouteLocationNormalized,
   auth: AuthStore,
@@ -149,6 +187,10 @@ function startEmbedFromQuery(
   return cleaned
 }
 
+/**
+ * 等待当前最新的在途嵌入会话兑换完成。
+ * @param navigation 嵌入导航状态
+ */
 async function awaitPendingEmbedExchange(
   navigation: EmbedNavigationState,
 ): Promise<void> {
@@ -162,6 +204,13 @@ async function awaitPendingEmbedExchange(
   }
 }
 
+/**
+ * 执行已激活嵌入模式下的路由准入、续期与权限校验。
+ * @param to 目标路由对象
+ * @param auth 认证状态仓库
+ * @param embed 嵌入上下文
+ * @param navigation 嵌入导航状态
+ */
 async function guardEmbeddedRoute(
   to: RouteLocationNormalized,
   auth: AuthStore,
@@ -192,6 +241,14 @@ async function guardEmbeddedRoute(
   return true
 }
 
+/**
+ * 处理嵌入模式下的导航判定；非嵌入访问返回 null。
+ * @param to 目标路由对象
+ * @param auth 认证状态仓库
+ * @param embed 嵌入上下文
+ * @param query 嵌入查询参数检查结果
+ * @param navigation 嵌入导航状态
+ */
 async function guardEmbedMode(
   to: RouteLocationNormalized,
   auth: AuthStore,
@@ -204,6 +261,11 @@ async function guardEmbedMode(
   return await guardEmbeddedRoute(to, auth, embed, navigation)
 }
 
+/**
+ * 将当前地址规范化为不含 API Key 的嵌入地址。
+ * @param embed 嵌入上下文
+ * @param address 待规范化的地址字符串
+ */
 function persistEmbedAddress(
   embed: EmbedContext,
   address = window.location.href,
@@ -226,6 +288,11 @@ function persistEmbedAddress(
   window.history.replaceState(state, '', target)
 }
 
+/**
+ * 执行普通浏览器访问下的登录态、令牌续期与权限校验。
+ * @param to 目标路由对象
+ * @param auth 认证状态仓库
+ */
 async function guardBrowserRoute(
   to: RouteLocationNormalized,
   auth: AuthStore,
@@ -248,7 +315,6 @@ async function guardBrowserRoute(
     isTokenExpired(auth.accessToken, REFRESH_SKEW_S) &&
     !(await auth.refresh())
   ) {
-    // 传输层故障保留会话由后台重试恢复：放行进入页面而非跳登录页与 /login 互跳死循环
     if (!auth.isRefreshRetryPending) {
       return { name: 'login', query: { returnUrl: to.fullPath } }
     }
@@ -259,6 +325,10 @@ async function guardBrowserRoute(
     : { name: 'forbidden' }
 }
 
+/**
+ * 在路由实例上注册认证、权限与嵌入会话守卫及标题同步钩子。
+ * @param router 应用路由实例
+ */
 export function installAuthGuard(router: Router): void {
   const embedNavigation: EmbedNavigationState = {
     generation: 0,

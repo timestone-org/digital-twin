@@ -1,7 +1,9 @@
 /** @fileoverview 分类计量与有向能流的文本行转换、默认示例与边界检查。 */
 import { recordOf, textOf } from './energyRuleForm'
 
+/** 能源规则行编辑模式。 */
 export type EnergyRowsMode = 'meters' | 'topology'
+/** 能源规则单行数据。 */
 export interface EnergyRow {
   id: string
   category: string
@@ -11,6 +13,10 @@ export interface EnergyRow {
   unit: string
   decimal: string
 }
+/**
+ * 生成指定模式的默认示例行。
+ * @param mode 编辑模式。
+ */
 export function defaultEnergyRows(
   mode: EnergyRowsMode,
 ): Record<string, string>[] {
@@ -38,6 +44,12 @@ export function defaultEnergyRows(
     })),
   ]
 }
+/**
+ * 将原始对象解析为能源规则行。
+ * @param value 原始行对象。
+ * @param id 行唯一标识。
+ * @param mode 编辑模式。
+ */
 export function energyRowOf(
   value: unknown,
   id: string,
@@ -57,6 +69,11 @@ export function energyRowOf(
     ),
   }
 }
+/**
+ * 将能源规则行转为提交载荷。
+ * @param rows 规则行列表。
+ * @param mode 编辑模式。
+ */
 export function energyPayload(
   rows: readonly EnergyRow[],
   mode: EnergyRowsMode,
@@ -78,6 +95,11 @@ export function energyPayload(
         },
   )
 }
+/**
+ * 校验全部能源规则行并返回首条错误提示。
+ * @param rows 规则行列表。
+ * @param mode 编辑模式。
+ */
 export function energyRowsError(
   rows: readonly EnergyRow[],
   mode: EnergyRowsMode,
@@ -91,6 +113,11 @@ export function energyRowsError(
     return '计量列不能重复使用'
   return mode === 'topology' ? topologyError(rows) : ''
 }
+/**
+ * 校验单条能源规则行。
+ * @param row 规则行数据。
+ * @param mode 编辑模式。
+ */
 function rowError(row: EnergyRow, mode: EnergyRowsMode): string {
   const names = mode === 'meters' ? [row.category] : [row.source, row.target]
   if ([...names, row.column, row.unit].some((value) => !value.trim()))
@@ -105,6 +132,11 @@ function rowError(row: EnergyRow, mode: EnergyRowsMode): string {
     return '来源节点与去向节点不能相同'
   return decimalError(row.decimal, mode)
 }
+/**
+ * 校验折标系数或传输效率的数值范围与精度。
+ * @param decimal 十进制字符串。
+ * @param mode 编辑模式。
+ */
 function decimalError(decimal: string, mode: EnergyRowsMode): string {
   if (!/^\d+(\.\d{1,12})?$/.test(decimal))
     return '系数须为正十进制数，最多 12 位小数'
@@ -117,6 +149,10 @@ function decimalError(decimal: string, mode: EnergyRowsMode): string {
   if (digits > (mode === 'meters' ? 20 : 13)) return '系数的有效位数过多'
   return ''
 }
+/**
+ * 校验有向能流拓扑的单位、重边、环路与路径上限。
+ * @param rows 规则行列表。
+ */
 function topologyError(rows: readonly EnergyRow[]): string {
   if (new Set(rows.map((row) => row.unit)).size > 1)
     return '所有能源流向必须使用相同单位'

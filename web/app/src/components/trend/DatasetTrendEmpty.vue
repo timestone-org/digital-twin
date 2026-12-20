@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 台账查询成功但时段无记录时，按需定位末条数据。 */
+/** @fileoverview 台账查询无记录时查找并提示最近数据时间，提供快捷切换时段入口。 */
 import { onMounted, onBeforeUnmount, ref } from 'vue'
 import { DtEmpty, DtButton } from '@dt/ui'
 import { listDatasetRecords } from '@/api/dataset'

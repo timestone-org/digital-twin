@@ -43,16 +43,18 @@ from platform_server.apps.report.services.worker import (
 )
 from platform_server.settings import Settings
 
-TEST_POSTGRES_PORT = 55433
-TEST_REDIS_PORT = 56380
+TEST_POSTGRES_PORT = 55433  # 隔离验证数据库端口
+TEST_REDIS_PORT = 56380  # 隔离验证缓存端口
 
 
 def check(condition: bool, message: str) -> None:
+    """断言验收条件成立，失败时抛出错误。Args: condition, message。"""
     if not condition:
         raise RuntimeError(message)
 
 
 async def docker(action: str, container: str) -> None:
+    """对指定验证容器执行启停命令。Args: action, container。"""
     async with asyncio.timeout(20):
         process = await asyncio.create_subprocess_exec(
             "docker",
@@ -67,6 +69,7 @@ async def docker(action: str, container: str) -> None:
 
 
 async def make_due(database: Database, identity: uuid.UUID) -> None:
+    """将报告任务的下次投递时间调整为已到期。Args: database, identity。"""
     async with database.session() as session:
         row = await renders.get(session, identity)
         if row is None:
@@ -80,6 +83,10 @@ async def make_due(database: Database, identity: uuid.UUID) -> None:
 
 
 async def verify(settings: Settings, container: str) -> dict[str, object]:
+    """校验验证环境隔离性并执行 Redis 停机恢复验收。
+
+    Args: settings, container。
+    """
     if (
         settings.postgres_port != TEST_POSTGRES_PORT
         or settings.redis_port != TEST_REDIS_PORT
@@ -132,6 +139,10 @@ async def verify(settings: Settings, container: str) -> dict[str, object]:
 
 
 async def outage(database, stream, raw, identity, container):
+    """模拟 Redis 停机恢复并验证报告任务仅投递和执行一次。
+
+    Args: database, stream, raw, identity, container。
+    """
     template_id, actor = identity
     try:
         await docker("stop", container)
@@ -188,6 +199,7 @@ async def outage(database, stream, raw, identity, container):
 
 
 def main() -> None:
+    """解析容器参数并运行报告投递恢复验证。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("redis_container")
     args = parser.parse_args()

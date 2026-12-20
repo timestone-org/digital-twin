@@ -1,4 +1,4 @@
-"""对外模型。"""
+"""通道域请求与响应模型导出。"""
 
 from realtime_hub.apps.channel.schemas.grant import (
     PublicGrantDeclareIn,

@@ -21,6 +21,7 @@ const identity = computed(() =>
   ]),
 )
 
+/** 发起全量结果下载并更新状态。 */
 function save(): void {
   const target = props.target
   if (target === null || isLoading.value) return
@@ -44,6 +45,7 @@ function save(): void {
   })
 }
 
+/** 取消当前下载并重置状态。 */
 function cancel(): void {
   race.cancel()
   isLoading.value = false

@@ -1,8 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview 项目设置：常规 / 品牌 / 主题三档，外加危险区的删除入口。
- * 三个权限判定由父页面按码算好传进来——弹窗不碰 auth store，也不发写请求。
- */
+/** @fileoverview 项目设置弹窗，管理常规信息、品牌配置、主题及删除入口。 */
+
 import { computed, ref, watch } from 'vue'
 import {
   DtButton,
@@ -59,14 +57,14 @@ const emit = defineEmits<{
   'delete-theme': [theme: ProjectThemePayload]
 }>()
 
+// 设置分组页签
 const TABS: readonly DtSegmentedOption[] = [
   { value: 'general', label: '常规', icon: 'settings' },
   { value: 'brand', label: '品牌', icon: 'sparkles' },
   { value: 'theme', label: '主题', icon: 'palette' },
 ]
 
-/** 项目默认主题落在 `themeJson.__base` 上；空串即回退内置默认。 */
-const BASE_KEY = '__base'
+const BASE_KEY = '__base' // 默认主题字段键名
 
 const tab = ref('general')
 const name = ref('')
@@ -76,7 +74,6 @@ const logoUrl = ref('')
 const footerNote = ref('')
 const themeBase = ref('')
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty(
   [name, description, productName, logoUrl, footerNote, themeBase],
   () => props.open,
@@ -111,7 +108,11 @@ watch(
   { immediate: true },
 )
 
-/** 增改主题都带多个参数（含回执），模板里的 `$event` 只喂得进第一个，故走具名处理器。 */
+/**
+ * 转发创建自定义主题请求。
+ * @param input 主题创建参数
+ * @param done 保存结果回调
+ */
 function onThemeCreate(
   input: ProjectThemeCreateInput,
   done: ThemeWriteDone,
@@ -119,6 +120,12 @@ function onThemeCreate(
   emit('create-theme', input, done)
 }
 
+/**
+ * 转发更新自定义主题请求。
+ * @param themeId 目标主题标识
+ * @param patch 主题更新字段
+ * @param done 保存结果回调
+ */
 function onThemeUpdate(
   themeId: string,
   patch: ProjectThemePatchInput,
@@ -127,9 +134,9 @@ function onThemeUpdate(
   emit('update-theme', themeId, patch, done)
 }
 
+/** 提交项目常规、品牌与默认主题设置。 */
 function save(): void {
   if (!canSubmit.value) return
-  // 品牌里留空的项直接不写：空串会被当成「明确设成空」，从而盖掉平台默认
   const brandJson: Record<string, unknown> = {}
   if (productName.value.trim() !== '') {
     brandJson.productName = productName.value.trim()

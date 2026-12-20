@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtButton —— 两条正交轴：variant（实心/柔和/幽灵/描边）×
- * intent（语义色），加统一 size。loading 自动禁用并内建 spinner；
- * pressed 提供开关按钮语义（外观 + aria-pressed）。
- * ⚠ icon-only 按钮必须传 aria-label（透传到根 button），否则读屏读不到名称。
- */
+/** @fileoverview 通用按钮组件，支持多种变体、语义色、尺寸、加载态与开关态。 */
 import { computed, useSlots } from 'vue'
 import { DT_CONTROL_DEFAULT_SIZE, DT_CONTROL_ICON_PX } from '@dt/contracts'
 import type { DtButtonVariant, DtIntent, DtSize } from '@dt/contracts'
@@ -12,16 +7,10 @@ import DtIcon from '../DtIcon/DtIcon.vue'
 import { INTENT_COLORS } from '../../shared/intentColors'
 
 const props = withDefaults(
-  // ⚠ 转发进来的档位与禁用态显式写出 `| undefined`：开着 exactOptionalPropertyTypes
-  // 时 withDefaults 不收窄读取端的类型，上游组件把自己的 `size` 原样传进来必然带上
-  // undefined，不接就整条 typecheck 红（同 DtField）。
   defineProps<{
     variant?: DtButtonVariant
     intent?: DtIntent
-    /**
-     * `xs` 是 20px 高的微型行内动作档（塞进 20px 行高的行内动作）；不带标签时压成
-     * 20×20 的正方形图标键，带标签时宽度跟着文字走。
-     */
+    /** 行内微型档位或常规控件尺寸档。 */
     size?: DtSize | 'xs' | undefined
     type?: 'button' | 'submit' | 'reset'
     disabled?: boolean | undefined
@@ -29,10 +18,7 @@ const props = withDefaults(
     block?: boolean
     icon?: string
     iconRight?: string
-    /**
-     * 传了即为开关语义：true → soft/primary，false → ghost/neutral，并落
-     * aria-pressed。此时外观由 pressed 决定，显式传入的 variant/intent 被忽略。
-     */
+    /** 开关按钮的按下状态；传入时覆盖外观变体与语义色。 */
     pressed?: boolean | undefined
   }>(),
   {
@@ -43,8 +29,6 @@ const props = withDefaults(
     disabled: false,
     loading: false,
     block: false,
-    // ⚠ 必须显式 default undefined：不写会触发 Boolean prop 缺省强转成 false，
-    // 「不传 = 旧行为」分支变死代码，全仓普通按钮都会被当成未按下的开关
     pressed: undefined,
   },
 )
@@ -60,7 +44,7 @@ const iconSize = computed(() =>
   props.size === 'xs' ? XS_ICON_PX : DT_CONTROL_ICON_PX[props.size],
 )
 
-/** 开关语义下外观由 pressed 决定，见 props.pressed 的注释。 */
+/** 根据开关态解析实际生效的按钮变体。 */
 const effectiveVariant = computed<DtButtonVariant>(() => {
   if (props.pressed === undefined) return props.variant
   return props.pressed ? 'soft' : 'ghost'
@@ -69,7 +53,7 @@ const effectiveIntent = computed<DtIntent>(() => {
   if (props.pressed === undefined) return props.intent
   return props.pressed ? 'primary' : 'neutral'
 })
-/** 无文字内容时压成正方形，否则图标键会被文字档的横向内边距撑成扁矩形。 */
+/** 判断按钮是否为仅含图标的形态。 */
 const isIconOnly = computed(
   () => !slots.default && Boolean(props.icon || slots.leading),
 )
@@ -84,12 +68,15 @@ const accentVars = computed<Record<string, string>>(() => {
     '--_a-rgb': tintRgb,
     '--_on': onFill,
     '--_foreground': neutral ? 'var(--text-secondary)' : foreground,
-    // 中性描边与同排输入框沿用同一个强调色族。
     '--_tint-rgb': neutral ? 'var(--accent-primary-rgb)' : tintRgb,
     '--_lit': foreground,
   }
 })
 
+/**
+ * 响应按钮点击并向父级派发点击事件。
+ * @param event 原生鼠标点击事件
+ */
 function onClick(event: MouseEvent): void {
   if (isDisabled.value) return
   emit('click', event)
@@ -115,7 +102,6 @@ function onClick(event: MouseEvent): void {
     @click="onClick"
   >
     <span v-if="loading" class="dt-btn__spinner" aria-hidden="true" />
-    <!-- icon 与 leading 槽同时给时槽优先，避免出现两个前置元素 -->
     <DtIcon
       v-else-if="icon && !$slots.leading"
       :name="icon"
@@ -165,7 +151,6 @@ function onClick(event: MouseEvent): void {
   @include ctl.focus-ring(var(--_a-rgb));
 
   &:active:not(:disabled) {
-    // ⚠ 位移会撑出滚动条，导致贴底的分页按钮在松手前移出鼠标命中区。
     opacity: 0.8;
   }
 
@@ -186,28 +171,19 @@ function onClick(event: MouseEvent): void {
 @each $size in ctl.$sizes {
   .dt-btn--#{$size} {
     @include ctl.control-box($size, 'btn-px');
-    // ⚠ height 会参与纵向 flex 收缩；min-height 才能守住控件尺寸档
     min-height: var(--ctl-h-#{$size});
     @include ctl.control-font($size);
   }
 
-  // 内边距必须写在复合选择器上：与 .dt-btn--{size} 同特异度时靠后者胜出，
-  // 单类选择器压不掉档位的横向内边距。
   .dt-btn--icon-only.dt-btn--#{$size} {
     width: var(--ctl-h-#{$size});
     padding: 0;
   }
 }
 
-// xs 不在 --ctl-* 尺寸轴上：它为「塞进 20px 行高的行内动作」而设，所以只钉高不钉宽
-// ⚠ 宽度只在 icon-only 时才压成正方形，与上面那几档同一个写法：无条件钉死 20px 宽的话，
-//   带标签的那些会被裁成两个字加一个省略号（`.dt-btn__label` 上有 truncate），而
-//   typecheck、lint 与全部单测一律放行——只有人眼盯着那一处才看得见
 .dt-btn--xs {
   height: 20px;
   min-height: 20px;
-  // 横向内边距是 sm 档（--ctl-btn-px-sm: 12px）的一半：xs 不在 --ctl-* 尺寸轴上，
-  // 与上面那 20px / 12px 一样只能就地写
   gap: 4px;
   padding: 0 6px;
   border-radius: var(--radius-sm);
@@ -233,7 +209,6 @@ function onClick(event: MouseEvent): void {
       0 3px 12px -4px rgba(var(--_a-rgb), 0.65);
   }
 
-  // 只压透明度时禁用的实心键仍是一整块主题色；提交中（aria-busy）保留主题色
   &:disabled:not([aria-busy='true']) {
     opacity: 1;
     background: rgba(var(--neutral-fg-rgb), 0.12);
@@ -261,10 +236,6 @@ function onClick(event: MouseEvent): void {
   }
 }
 
-// outline 是次级动作档，出现得最多的地方是工具条里跟 DtInput / DtSelect 并排，故走
-// 与那些控件同一套工业底盘：下沉底色 + 上沿高光 + 主题色描边。底色不能留空——一圈裸
-// 描边浮在面板上读成占位框而不是能按的控件；描边则比 --border-default 重一档，才和
-// 旁边的输入框拉开「这个能按」的差别。染色一律走 --_tint-rgb，理由见 accentVars。
 .dt-btn--outline {
   background: var(--surface-sunken);
   color: var(--_foreground);
@@ -300,7 +271,6 @@ function onClick(event: MouseEvent): void {
   align-items: center;
 }
 
-// flex 子项需 min-width:0 才允许收缩，否则超长文本会撑破父容器
 .dt-btn__label {
   display: block;
   min-width: 0;

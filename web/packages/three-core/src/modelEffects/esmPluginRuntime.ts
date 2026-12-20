@@ -1,20 +1,24 @@
-/**
- * @fileoverview 受控 ESM 特效插件运行时（runtime="esm"）。
- * 通过 Blob URL 动态导入已过服务端安检与客户端哈希核验的 `entry.mjs`，
- * 并以连续帧异常熔断器保护主渲染循环不被单个故障插件拖垮。
- */
+/** @fileoverview 受控 ESM 特效插件运行时，负责加载插件入口并提供运行异常保护。 */
 import type {
   EffectFrameState,
   EffectPluginContext,
   EffectPluginRuntimeInstance,
 } from './pluginTypes'
 
-const MAX_CONSECUTIVE_FRAME_ERRORS = 3
+const MAX_CONSECUTIVE_FRAME_ERRORS = 3 // 连续帧异常熔断阈值
 
+/**
+ * 判断值是否为非空对象记录。
+ * @param value 待检测值
+ */
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
+/**
+ * 校验并适配插件工厂返回值为标准运行时实例。
+ * @param candidate 工厂返回的候选对象
+ */
 function validatePluginInstance(
   candidate: unknown,
 ): EffectPluginRuntimeInstance {
@@ -59,24 +63,37 @@ function validatePluginInstance(
   return instance
 }
 
+/**
+ * 安全调用插件卸载方法并忽略其异常。
+ * @param inner 内部插件实例
+ * @param ctx 插件运行上下文
+ */
 function safeDispose(
   inner: EffectPluginRuntimeInstance,
   ctx: EffectPluginContext,
 ): void {
   try {
     inner.dispose?.(ctx)
-  } catch {
-    // 卸载兜底
-  }
+    // eslint-disable-next-line no-empty
+  } catch {}
 }
 
-/** 包装插件实例：连续出错超过阈值后自动熔断并触发回调，不崩溃主渲染循环。 */
+/**
+ * 包装插件实例以在连续异常超限时自动停用并触发通知。
+ * @param inner 待保护的插件实例
+ * @param onTrip 触发保护时的回调
+ */
 export function wrapWithCircuitBreaker(
   inner: EffectPluginRuntimeInstance,
   onTrip: (message: string) => void,
 ): EffectPluginRuntimeInstance {
   let tripped = false
   let consecutiveErrors = 0
+  /**
+   * 停用插件实例、尝试清理并上报错误信息。
+   * @param ctx 插件运行上下文
+   * @param err 捕获的异常对象
+   */
   const trip = (ctx: EffectPluginContext, err: unknown): void => {
     tripped = true
     safeDispose(inner, ctx)
@@ -121,7 +138,12 @@ export function wrapWithCircuitBreaker(
   return wrapped
 }
 
-/** 动态导入 ESM 插件源码并返回受熔断器保护的实例。 */
+/**
+ * 加载 ESM 插件入口并返回受异常保护的运行时实例。
+ * @param ctx 插件运行上下文
+ * @param entryFile 入口文件路径
+ * @param onTrip 触发异常保护时的回调
+ */
 export async function loadEsmPlugin(
   ctx: EffectPluginContext,
   entryFile: string,

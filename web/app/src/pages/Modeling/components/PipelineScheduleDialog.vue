@@ -41,9 +41,8 @@ const savedMessage = computed(() =>
 )
 let isDisposed = false
 const canPublish = computed(() => auth.can([PERMISSION_CODES.modelingPublish]))
-/** 训练间隔的上下限（分钟）；与后端校验一致。 */
-const MIN_INTERVAL = 5
-const MAX_INTERVAL = 525600
+const MIN_INTERVAL = 5 // 最短训练间隔（分钟）
+const MAX_INTERVAL = 525600 // 最长训练间隔（分钟）
 const intervalError = computed(() => {
   const value = interval.value
   if (value === undefined) return '请填写训练间隔'
@@ -54,6 +53,7 @@ const intervalError = computed(() => {
 })
 const isValid = computed(() => intervalError.value === '')
 
+/** 加载当前工作流的定时训练配置。 */
 async function load(): Promise<void> {
   const pipeline = props.pipeline
   if (!pipeline) return
@@ -77,10 +77,15 @@ async function load(): Promise<void> {
   })
 }
 
+/**
+ * 判断指定工作流是否仍为当前打开且未卸载的弹窗目标。
+ * @param id 工作流标识
+ */
 function isCurrent(id: string): boolean {
   return !isDisposed && props.pipeline?.id === id
 }
 
+/** 保存当前工作流的定时训练设置。 */
 async function save(): Promise<void> {
   const pipeline = props.pipeline
   const current = schedule.value

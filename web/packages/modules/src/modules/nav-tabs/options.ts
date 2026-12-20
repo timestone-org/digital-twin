@@ -1,19 +1,17 @@
-/**
- * @fileoverview 页签栏的取值表：风格、语义色、轮廓、指示条、排布与动效各一组，
- * 外加每一格可选的图标菜单。
- * ⚠ 清单与渲染组件**共用这一份**。各抄一份的话，加一档必然有一边漏，
- * 表现是面板能选、渲染静默回落默认档——「选了没反应」最常见的来源。
- */
+/** @fileoverview 页签栏外观、布局、交互反馈与可选图标的枚举选项表。 */
 import type { ConfigOption } from '@dt/contracts'
 
-/** 取值数组：`readEnum` 的白名单直接从选项表推，不再手抄一遍。 */
+/**
+ * 从选项表提取枚举取值列表。
+ * @param options 配置选项列表
+ */
 function valuesOf<T extends string>(
   options: readonly { value: T; label: string }[],
 ): readonly T[] {
   return options.map((option) => option.value)
 }
 
-/** 整条轨道与选中格的五种长相。 */
+// 页签栏视觉风格选项
 export const TABS_VARIANTS = [
   { value: 'track', label: '凹槽' },
   { value: 'underline', label: '页签' },
@@ -23,10 +21,11 @@ export const TABS_VARIANTS = [
   { value: 'gradient', label: '双色渐变' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 页签栏视觉风格取值。 */
 export type TabsVariant = (typeof TABS_VARIANTS)[number]['value']
-export const TABS_VARIANT_VALUES = valuesOf(TABS_VARIANTS)
+export const TABS_VARIANT_VALUES = valuesOf(TABS_VARIANTS) // 视觉风格白名单
 
-/** 语义色。⚠ 一律取主题变量，换肤时整屏页签跟着走。 */
+// 语义色选项
 export const TABS_TONES = [
   { value: 'primary', label: '主色' },
   { value: 'success', label: '正常' },
@@ -36,21 +35,17 @@ export const TABS_TONES = [
   { value: 'custom', label: '自定义' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 语义色取值。 */
 export type TabsTone = (typeof TABS_TONES)[number]['value']
-export const TABS_TONE_VALUES = valuesOf(TABS_TONES)
+export const TABS_TONE_VALUES = valuesOf(TABS_TONES) // 语义色白名单
 
-/** 一档语义色的两个色：主色与压在主色上的文字色。 */
+/** 单档语义色的主色与前景文字色。 */
 export interface TabsToneColors {
   accent: string
-  /** 实心档压在主色底上的文字色，必须与 `accent` 有足够对比。 */
   on: string
 }
 
-/**
- * 语义色 → 两个主题变量。
- * ⚠ 预警档的文字色是深色而不是 `--text-on-emphasis`：黄底上的浅字读不出来，
- * 这一档与 DtButton、action-button 的口径逐字相同。
- */
+// 语义色到主题色变量映射
 export const TABS_TONE_COLORS: Record<
   Exclude<TabsTone, 'custom'>,
   TabsToneColors
@@ -62,7 +57,7 @@ export const TABS_TONE_COLORS: Record<
   neutral: { accent: 'var(--text-secondary)', on: 'var(--text-inverse)' },
 }
 
-/** 每一格的轮廓。`cut` 是斜切角，大屏上最常配「科技」风格。 */
+// 页签轮廓选项
 export const TABS_SHAPES = [
   { value: 'rounded', label: '圆角' },
   { value: 'pill', label: '胶囊' },
@@ -70,38 +65,42 @@ export const TABS_SHAPES = [
   { value: 'cut', label: '切角' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 页签轮廓取值。 */
 export type TabsShape = (typeof TABS_SHAPES)[number]['value']
-export const TABS_SHAPE_VALUES = valuesOf(TABS_SHAPES)
+export const TABS_SHAPE_VALUES = valuesOf(TABS_SHAPES) // 轮廓白名单
 
-/** 选中格上那一道指示条画在哪。 */
+// 选中指示条位置选项
 export const TABS_INDICATORS = [
   { value: 'none', label: '无' },
   { value: 'bar', label: '底部横条' },
   { value: 'edge', label: '首侧竖条' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 选中指示条位置取值。 */
 export type TabsIndicator = (typeof TABS_INDICATORS)[number]['value']
-export const TABS_INDICATOR_VALUES = valuesOf(TABS_INDICATORS)
+export const TABS_INDICATOR_VALUES = valuesOf(TABS_INDICATORS) // 指示条白名单
 
-/** 横排还是竖排。竖排用来当左侧或右侧的一列导航。 */
+// 排布方向选项
 export const TABS_ORIENTATIONS = [
   { value: 'row', label: '横排' },
   { value: 'column', label: '竖排' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 排布方向取值。 */
 export type TabsOrientation = (typeof TABS_ORIENTATIONS)[number]['value']
-export const TABS_ORIENTATION_VALUES = valuesOf(TABS_ORIENTATIONS)
+export const TABS_ORIENTATION_VALUES = valuesOf(TABS_ORIENTATIONS) // 排布方向白名单
 
-/** 轨道占满整个模块矩形，还是按内容收缩后摆在矩形里。 */
+// 轨道尺寸模式选项
 export const TABS_SIZINGS = [
   { value: 'fill', label: '充满模块' },
   { value: 'auto', label: '按内容' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 轨道尺寸模式取值。 */
 export type TabsSizing = (typeof TABS_SIZINGS)[number]['value']
-export const TABS_SIZING_VALUES = valuesOf(TABS_SIZINGS)
+export const TABS_SIZING_VALUES = valuesOf(TABS_SIZINGS) // 尺寸模式白名单
 
-/** 悬停反馈。触摸屏上只有「按下」那一档看得到，故两档分开配。 */
+// 悬停反馈选项
 export const TABS_HOVERS = [
   { value: 'none', label: '无' },
   { value: 'tint', label: '染色' },
@@ -110,54 +109,55 @@ export const TABS_HOVERS = [
   { value: 'glow', label: '辉光' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 悬停反馈取值。 */
 export type TabsHover = (typeof TABS_HOVERS)[number]['value']
-export const TABS_HOVER_VALUES = valuesOf(TABS_HOVERS)
+export const TABS_HOVER_VALUES = valuesOf(TABS_HOVERS) // 悬停反馈白名单
 
-/** 按下反馈。 */
+// 按下反馈选项
 export const TABS_PRESSES = [
   { value: 'none', label: '无' },
   { value: 'sink', label: '下沉' },
   { value: 'shrink', label: '缩小' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 按下反馈取值。 */
 export type TabsPress = (typeof TABS_PRESSES)[number]['value']
-export const TABS_PRESS_VALUES = valuesOf(TABS_PRESSES)
+export const TABS_PRESS_VALUES = valuesOf(TABS_PRESSES) // 按下反馈白名单
 
-/** 一格之内，图标与文案靠哪一边。竖排导航一般靠左，横排一般居中。 */
+// 页签内部内容对齐选项
 export const TABS_ITEM_ALIGNS = [
   { value: 'center', label: '居中' },
   { value: 'left', label: '靠左' },
   { value: 'right', label: '靠右' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 页签内部对齐取值。 */
 export type TabsItemAlign = (typeof TABS_ITEM_ALIGNS)[number]['value']
-export const TABS_ITEM_ALIGN_VALUES = valuesOf(TABS_ITEM_ALIGNS)
+export const TABS_ITEM_ALIGN_VALUES = valuesOf(TABS_ITEM_ALIGNS) // 内部对齐白名单
 
-/** 按内容尺寸时，轨道落在模块矩形的哪一处。 */
+// 轨道水平位置选项
 export const TABS_ALIGNS = [
   { value: 'left', label: '左' },
   { value: 'center', label: '中' },
   { value: 'right', label: '右' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 轨道水平位置取值。 */
 export type TabsAlign = (typeof TABS_ALIGNS)[number]['value']
-export const TABS_ALIGN_VALUES = valuesOf(TABS_ALIGNS)
+export const TABS_ALIGN_VALUES = valuesOf(TABS_ALIGNS) // 水平位置白名单
 
+// 轨道垂直位置选项
 export const TABS_VALIGNS = [
   { value: 'top', label: '上' },
   { value: 'center', label: '中' },
   { value: 'bottom', label: '下' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 轨道垂直位置取值。 */
 export type TabsVAlign = (typeof TABS_VALIGNS)[number]['value']
-export const TABS_VALIGN_VALUES = valuesOf(TABS_VALIGNS)
+export const TABS_VALIGN_VALUES = valuesOf(TABS_VALIGNS) // 垂直位置白名单
 
-/**
- * 每一格可挂的图标：值是 DtIcon 注册表里的名字。
- * ⚠ 只列已登记的名字，不给一个能自由填的框：DtIcon 遇到没登记的名字
- * **不报错也不渲染**，自由填的结果是「配了图标但那一格永远空着」。
- * 空串是「不要图标」，排在第一档。
- */
+// 可选页签图标选项
 export const TABS_ICONS = [
   { value: '', label: '无' },
   { value: 'layout-grid', label: '总览' },
@@ -187,5 +187,6 @@ export const TABS_ICONS = [
   { value: 'alert-triangle', label: '告警' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 可选页签图标取值。 */
 export type TabsIcon = (typeof TABS_ICONS)[number]['value']
-export const TABS_ICON_VALUES = valuesOf(TABS_ICONS)
+export const TABS_ICON_VALUES = valuesOf(TABS_ICONS) // 可选图标白名单

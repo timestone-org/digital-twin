@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ReportSchemas } from '@dt/contracts'
 
-// OpenAPI 构建产物的结构边界，不是业务响应断言。
 const spec = JSON.parse(
   readFileSync(
     join(
@@ -345,7 +344,9 @@ const enums = {
   ] satisfies ReportSchemas['TimeWindowMode'][],
 }
 
+/** 校验报告前端类型与枚举均与规范一致。 */
 describe('报告线形', () => {
+  /** 校验各报告模型的字段集合与规范一致。 */
   it.each(Object.entries(shapes))('%s 字段一致', (name, fields) => {
     expect(spec.components.schemas[name]).toBeDefined()
     expect(Object.keys(fields).sort()).toEqual(
@@ -353,6 +354,7 @@ describe('报告线形', () => {
     )
   })
 
+  /** 校验各报告枚举取值与规范一致。 */
   it.each(Object.entries(enums))('%s 枚举一致', (name, values) => {
     expect(spec.components.schemas[name]).toBeDefined()
     expect([...values].sort()).toEqual(

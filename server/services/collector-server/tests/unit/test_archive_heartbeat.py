@@ -1,8 +1,6 @@
-"""守心跳补发：订阅着却一直不变的点位，归档缓冲要主动替它补行。
+"""验证归档心跳补发、时钟锚定、在线状态与计划变更下的补行契约。
 
-⚠ 订阅只在值变了才回调，准入里「心跳到期」那条对稳定的点位永远等不到；
-不补的话它在库里就是几个月一行，台账任何按桶的口径都取不到它
-（COLLECT_DESIGN.md §4.3 ③'）。
+设计背景见 COLLECT_DESIGN.md §4.3。
 """
 
 from collections.abc import Mapping, Sequence
@@ -17,26 +15,30 @@ from collector_server.apps.collect.archive.buffer import (
 )
 from collectwire import CollectPlan, PlanPoint, PlanSource
 
-SOURCE_ID = UUID("0192f000-0000-7000-8000-000000000001")
-TS_MS = 1_767_323_045_000
-# 心跳周期。⚠ 取得比扫描周期宽：用例里的每一次拨钟都同时跨过两道门槛
-HEARTBEAT_MS = 2_000
-OPTIONS = ArchiveOptions(
+SOURCE_ID = UUID("0192f000-0000-7000-8000-000000000001")  # 测试数据源标识
+TS_MS = 1_767_323_045_000  # 测试固定毫秒时间戳
+HEARTBEAT_MS = 2_000  # 测试心跳周期毫秒数
+OPTIONS = ArchiveOptions(  # 默认归档缓冲配置
     flush_interval_ms=300, max_rows=100, batch_rows=10, stream_maxlen=1000
 )
 
 
 class FakeClock:
-    """可拨的时钟。"""
+    """提供可手动推进的测试毫秒时钟。"""
 
     def __init__(self, now_ms: int) -> None:
+        """初始化当前模拟时间戳。
+
+        Args: now_ms。
+        """
         self.now_ms = now_ms
 
     def __call__(self) -> int:
+        """返回当前模拟毫秒时间戳。"""
         return self.now_ms
 
     def advance(self, delta_ms: int) -> None:
-        """往前拨。
+        """按指定毫秒数推进时钟。
 
         Args: delta_ms。
         """
@@ -44,7 +46,7 @@ class FakeClock:
 
 
 class FakeLiveness:
-    """`SourceLiveness` 的假件：两个集合，订阅着的数据源一定也在线。"""
+    """模拟数据源在线与订阅状态查询接口。"""
 
     def __init__(
         self,
@@ -52,17 +54,29 @@ class FakeLiveness:
         subscribing: Sequence[UUID] = (),
         polling: Sequence[UUID] = (),
     ) -> None:
+        """初始化处于订阅或轮询状态的数据源集合。
+
+        Args: subscribing, polling。
+        """
         self.subscribing = set(subscribing)
         self.online = set(subscribing) | set(polling)
 
     def is_online(self, source_id: UUID) -> bool:
+        """判断指定数据源当前是否在线。
+
+        Args: source_id。
+        """
         return source_id in self.online
 
     def is_subscribing(self, source_id: UUID) -> bool:
+        """判断指定数据源当前是否处于订阅模式。
+
+        Args: source_id。
+        """
         return source_id in self.subscribing
 
     def go_offline(self, source_id: UUID) -> None:
-        """让一个数据源掉线。
+        """将指定数据源标记为离线。
 
         Args: source_id。
         """
@@ -70,7 +84,7 @@ class FakeLiveness:
         self.subscribing.discard(source_id)
 
     def come_back(self, source_id: UUID) -> None:
-        """让一个数据源以订阅方式重新连上。
+        """将指定数据源恢复为在线订阅模式。
 
         Args: source_id。
         """
@@ -79,7 +93,7 @@ class FakeLiveness:
 
 
 def _subscribing(*source_ids: UUID) -> FakeLiveness:
-    """在线且订阅着这些数据源的假件。
+    """构造指定数据源均处于在线订阅状态的假件。
 
     Args: *source_ids。
     """
@@ -87,7 +101,7 @@ def _subscribing(*source_ids: UUID) -> FakeLiveness:
 
 
 def _payloads(archive_stream: Any) -> list[Mapping[str, object]]:
-    """按顺序摊平推进流里的全部行。
+    """按写入顺序展开归档流中的全部行载荷。
 
     Args: archive_stream。
     """
@@ -95,7 +109,7 @@ def _payloads(archive_stream: Any) -> list[Mapping[str, object]]:
 
 
 def _row(value: object, ts_ms: int, quality: str = "good") -> dict[str, object]:
-    """`outlet_temp` 的一行载荷。
+    """构造测试点位的期望归档行载荷。
 
     Args: value, ts_ms, quality。
     """
@@ -115,13 +129,21 @@ def build_heartbeat_buffer(
     build_source: Any,
     build_point: Any,
 ) -> Any:
-    """造一个绑了时钟与在线面、点位配了心跳的缓冲，策略表已按计划建好。"""
+    """返回构造预热心跳归档缓冲实例的工厂函数。
+
+    Args: archive_stream, build_plan_view, build_plan, build_source,
+        build_point。
+    """
 
     async def build(
         clock: FakeClock,
         liveness: FakeLiveness | None,
         **point_overrides: object,
     ) -> ArchiveBuffer:
+        """创建并初始化绑定时钟与在线状态的归档缓冲。
+
+        Args: clock, liveness, **point_overrides。
+        """
         fields: dict[str, object] = {"archive_max_interval_ms": HEARTBEAT_MS}
         fields.update(point_overrides)
         plan = build_plan(
@@ -137,8 +159,6 @@ def build_heartbeat_buffer(
         )
         if liveness is not None:
             buffer.bind_liveness(liveness)
-        # 真进程里缓冲比会话先起、第一拍就建好策略表；不预热的话读数会按缺省
-        # 策略（没有心跳）收进来
         await buffer.flush_once()
         return buffer
 
@@ -148,6 +168,10 @@ def build_heartbeat_buffer(
 async def test_a_subscribed_point_that_never_changes_still_gets_heartbeat_rows(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
+    """验证值恒定的订阅点位在心跳到期后会补发归档行。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     clock = FakeClock(TS_MS)
     buffer = await build_heartbeat_buffer(clock, _subscribing(SOURCE_ID))
     buffer.sink_for(SOURCE_ID)("outlet_temp", 21.5, TS_MS, "good")
@@ -161,6 +185,10 @@ async def test_a_subscribed_point_that_never_changes_still_gets_heartbeat_rows(
 
 
 async def test_heartbeats_are_counted(build_heartbeat_buffer: Any) -> None:
+    """验证心跳补发记录会被正确计数。
+
+    Args: build_heartbeat_buffer。
+    """
     clock = FakeClock(TS_MS)
     buffer = await build_heartbeat_buffer(clock, _subscribing(SOURCE_ID))
     buffer.sink_for(SOURCE_ID)("outlet_temp", 21.5, TS_MS, "good")
@@ -173,6 +201,10 @@ async def test_heartbeats_are_counted(build_heartbeat_buffer: Any) -> None:
 async def test_a_source_that_is_not_subscribing_gets_no_heartbeat(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
+    """验证非订阅数据源不会生成心跳补发记录。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     clock = FakeClock(TS_MS)
     buffer = await build_heartbeat_buffer(clock, FakeLiveness())
     buffer.sink_for(SOURCE_ID)("outlet_temp", 21.5, TS_MS, "good")
@@ -185,6 +217,10 @@ async def test_a_source_that_is_not_subscribing_gets_no_heartbeat(
 async def test_without_a_liveness_face_nothing_is_ever_made_up(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
+    """验证未绑定在线状态接口时不会补发任何心跳记录。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     clock = FakeClock(TS_MS)
     buffer = await build_heartbeat_buffer(clock, None)
     buffer.sink_for(SOURCE_ID)("outlet_temp", 21.5, TS_MS, "good")
@@ -197,6 +233,10 @@ async def test_without_a_liveness_face_nothing_is_ever_made_up(
 async def test_a_point_without_a_heartbeat_is_left_alone(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
+    """验证未配置心跳周期的点位不会触发补发。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     clock = FakeClock(TS_MS)
     buffer = await build_heartbeat_buffer(
         clock, _subscribing(SOURCE_ID), archive_max_interval_ms=0
@@ -211,8 +251,10 @@ async def test_a_point_without_a_heartbeat_is_left_alone(
 async def test_the_heartbeat_keeps_the_device_clock_of_the_last_reading(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
-    # 本地时钟比设备快 800ms：心跳的时刻要跟着设备走，否则它会排到下一条
-    # 实测读数之后，台账取末值就取到这条陈值
+    """验证心跳补发时刻延续最近一次设备读数的时钟基准。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     clock = FakeClock(TS_MS + 800)
     buffer = await build_heartbeat_buffer(clock, _subscribing(SOURCE_ID))
     buffer.sink_for(SOURCE_ID)("outlet_temp", 21.5, TS_MS, "good")
@@ -225,8 +267,10 @@ async def test_the_heartbeat_keeps_the_device_clock_of_the_last_reading(
 async def test_a_stale_initial_value_anchors_the_grid_on_the_local_clock(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
-    # 订阅的初值带的是上一次变化的时刻（三天前）：从它外推的心跳会整批落进
-    # 过去、与旧行撞主键而静默丢掉，于是当下这一分钟仍然一行都没有
+    """验证过旧初值会以本地时钟重新锚定心跳时间网格。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     three_days_ms = 3 * 86_400_000
     clock = FakeClock(TS_MS + three_days_ms)
     buffer = await build_heartbeat_buffer(clock, _subscribing(SOURCE_ID))
@@ -242,6 +286,10 @@ async def test_a_stale_initial_value_anchors_the_grid_on_the_local_clock(
 async def test_a_polling_source_is_neither_heartbeated_nor_forgotten(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
+    """验证轮询源不触发订阅心跳但切回订阅后保留观测状态。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     clock = FakeClock(TS_MS)
     liveness = FakeLiveness(polling=(SOURCE_ID,))
     buffer = await build_heartbeat_buffer(clock, liveness)
@@ -250,7 +298,6 @@ async def test_a_polling_source_is_neither_heartbeated_nor_forgotten(
     clock.advance(HEARTBEAT_MS)
     await buffer.flush_once()
     assert _payloads(archive_stream) == [_row(21.5, TS_MS)]
-    # 切成订阅之后不必再等一条读数：轮询期间「见过」的读数没有被忘掉
     liveness.come_back(SOURCE_ID)
     clock.advance(HEARTBEAT_MS)
     await buffer.flush_once()
@@ -260,6 +307,10 @@ async def test_a_polling_source_is_neither_heartbeated_nor_forgotten(
 async def test_a_held_device_timestamp_does_not_stop_polling_history(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
+    """验证设备时间戳停滞时轮询归档仍按心跳节奏推进。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     clock = FakeClock(TS_MS)
     buffer = await build_heartbeat_buffer(
         clock, FakeLiveness(polling=(SOURCE_ID,))
@@ -285,6 +336,10 @@ async def test_a_held_device_timestamp_does_not_stop_polling_history(
 async def test_a_failed_poll_does_not_use_the_observation_clock(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
+    """验证轮询失败坏读数不会使用观测时钟重复补行。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     clock = FakeClock(TS_MS)
     buffer = await build_heartbeat_buffer(
         clock, FakeLiveness(polling=(SOURCE_ID,))
@@ -298,6 +353,10 @@ async def test_a_failed_poll_does_not_use_the_observation_clock(
 
 
 def _archive_plan(version: str, *, is_enabled: bool) -> CollectPlan:
+    """构造单点位归档开关可配的采集计划。
+
+    Args: version, is_enabled。
+    """
     return CollectPlan(
         version=version,
         sources=(
@@ -324,6 +383,10 @@ def _archive_plan(version: str, *, is_enabled: bool) -> CollectPlan:
 async def test_enabling_archiving_uses_the_latest_live_subscription_value(
     archive_stream: Any, build_plan_view: Any, was_enabled: bool
 ) -> None:
+    """验证开启或恢复归档时采用最新有效订阅读数。
+
+    Args: archive_stream, build_plan_view, was_enabled。
+    """
     clock = FakeClock(TS_MS)
     plan = build_plan_view(_archive_plan("initial", is_enabled=was_enabled))
     buffer = ArchiveBuffer(
@@ -350,6 +413,10 @@ async def test_enabling_archiving_uses_the_latest_live_subscription_value(
 async def test_enabling_archiving_waits_for_the_next_valid_observation(
     archive_stream: Any, build_plan_view: Any
 ) -> None:
+    """验证最新观测质量异常时开启归档会等待下一条有效读数。
+
+    Args: archive_stream, build_plan_view。
+    """
     clock = FakeClock(TS_MS)
     plan = build_plan_view(_archive_plan("initial", is_enabled=False))
     buffer = ArchiveBuffer(
@@ -370,6 +437,10 @@ async def test_enabling_archiving_waits_for_the_next_valid_observation(
 async def test_resuming_a_held_poll_records_the_first_new_observation(
     archive_stream: Any, build_plan_view: Any
 ) -> None:
+    """验证恢复轮询归档后首条新观测会被记录。
+
+    Args: archive_stream, build_plan_view。
+    """
     clock = FakeClock(TS_MS)
     plan = build_plan_view(_archive_plan("initial", is_enabled=True))
     buffer = ArchiveBuffer(
@@ -395,6 +466,10 @@ async def test_resuming_a_held_poll_records_the_first_new_observation(
 async def test_disabling_globally_resets_the_baseline_without_a_new_reading(
     archive_stream: Any, build_plan_view: Any
 ) -> None:
+    """验证全局关闭再恢复归档后会重置基线并补记当前读数。
+
+    Args: archive_stream, build_plan_view。
+    """
     clock = FakeClock(TS_MS + 800)
     active = _archive_plan("initial", is_enabled=True)
     plan = build_plan_view(active)
@@ -426,6 +501,10 @@ async def test_disabling_globally_resets_the_baseline_without_a_new_reading(
 async def test_invalidating_a_point_discards_its_archive_observation(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
+    """验证显式失效点位会清除其待补发观测与基线。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     clock = FakeClock(TS_MS)
     buffer = await build_heartbeat_buffer(clock, _subscribing(SOURCE_ID))
     sink = buffer.sink_for(SOURCE_ID)
@@ -444,6 +523,10 @@ async def test_invalidating_a_point_discards_its_archive_observation(
 async def test_the_heartbeat_carries_the_latest_reading_inside_the_deadband(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
+    """验证心跳补发会携带死区内的最新读数。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     clock = FakeClock(TS_MS)
     buffer = await build_heartbeat_buffer(
         clock, _subscribing(SOURCE_ID), deadband=0.5
@@ -463,8 +546,10 @@ async def test_the_heartbeat_carries_the_latest_reading_inside_the_deadband(
 async def test_heartbeats_land_on_a_grid_from_the_last_real_reading(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
-    # 扫描有抖动：发出的时刻晚了几百毫秒，落下的时间戳仍在整格上，否则
-    # 相邻两行的间隔会比心跳宽、隔一阵就漏掉一个台账桶
+    """验证存在扫描抖动时心跳时间戳仍对齐到固定周期网格。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     clock = FakeClock(TS_MS)
     buffer = await build_heartbeat_buffer(clock, _subscribing(SOURCE_ID))
     buffer.sink_for(SOURCE_ID)("outlet_temp", 21.5, TS_MS, "good")
@@ -483,6 +568,10 @@ async def test_heartbeats_land_on_a_grid_from_the_last_real_reading(
 async def test_a_long_stall_yields_the_latest_slot_only(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
+    """验证长时间停顿恢复后仅补发最新一个网格槽位。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     clock = FakeClock(TS_MS)
     buffer = await build_heartbeat_buffer(clock, _subscribing(SOURCE_ID))
     buffer.sink_for(SOURCE_ID)("outlet_temp", 21.5, TS_MS, "good")
@@ -498,6 +587,10 @@ async def test_a_long_stall_yields_the_latest_slot_only(
 async def test_the_same_slot_is_never_sent_twice(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
+    """验证同一心跳网格槽位不会重复发送。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     clock = FakeClock(TS_MS)
     buffer = await build_heartbeat_buffer(clock, _subscribing(SOURCE_ID))
     buffer.sink_for(SOURCE_ID)("outlet_temp", 21.5, TS_MS, "good")
@@ -512,6 +605,10 @@ async def test_the_same_slot_is_never_sent_twice(
 async def test_a_real_reading_restarts_the_heartbeat_grid(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
+    """验证收到新真实读数后会以新时刻重新起算心跳网格。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     clock = FakeClock(TS_MS)
     buffer = await build_heartbeat_buffer(clock, _subscribing(SOURCE_ID))
     sink = buffer.sink_for(SOURCE_ID)
@@ -532,6 +629,10 @@ async def test_a_real_reading_restarts_the_heartbeat_grid(
 async def test_a_source_seen_offline_is_not_heartbeated_until_it_reads_again(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
+    """验证数据源掉线重连后需收到新读数才恢复心跳补发。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     clock = FakeClock(TS_MS)
     liveness = _subscribing(SOURCE_ID)
     buffer = await build_heartbeat_buffer(clock, liveness)
@@ -541,12 +642,10 @@ async def test_a_source_seen_offline_is_not_heartbeated_until_it_reads_again(
     liveness.go_offline(SOURCE_ID)
     clock.advance(HEARTBEAT_MS)
     await buffer.flush_once()
-    # 重连上了，但订阅还没把初值推回来：谁也不知道现场的值还是不是 21.5
     liveness.come_back(SOURCE_ID)
     clock.advance(HEARTBEAT_MS)
     await buffer.flush_once()
     assert _payloads(archive_stream) == [_row(21.5, TS_MS)]
-    # 初值一到（离上一条已超过一个心跳，按准入本身就该收），网格从它重新起算
     sink("outlet_temp", 21.5, TS_MS + 2 * HEARTBEAT_MS, "good")
     await buffer.flush_once()
     clock.advance(HEARTBEAT_MS)
@@ -565,6 +664,11 @@ async def test_a_point_dropped_from_the_plan_stops_heartbeating(
     build_plan: Any,
     build_source: Any,
 ) -> None:
+    """验证从采集计划移除的点位不再触发心跳补发。
+
+    Args: build_heartbeat_buffer, archive_stream, build_plan_view, build_plan,
+        build_source。
+    """
     clock = FakeClock(TS_MS)
     buffer = await build_heartbeat_buffer(clock, _subscribing(SOURCE_ID))
     buffer.sink_for(SOURCE_ID)("outlet_temp", 21.5, TS_MS, "good")
@@ -582,6 +686,10 @@ async def test_a_point_dropped_from_the_plan_stops_heartbeating(
 async def test_poll_archive_uses_observation_when_device_clock_is_ahead(
     build_heartbeat_buffer: Any, archive_stream: Any
 ) -> None:
+    """验证设备时钟超前时轮询归档使用观测时钟生成周期行。
+
+    Args: build_heartbeat_buffer, archive_stream。
+    """
     clock = FakeClock(TS_MS)
     buffer = await build_heartbeat_buffer(
         clock, FakeLiveness(polling=(SOURCE_ID,))

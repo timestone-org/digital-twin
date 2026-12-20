@@ -33,12 +33,19 @@ export function spliceText(
   return { text: head + snippet + text.slice(to), start: at, end: at }
 }
 
-/** 本表列引用写法：`{列key}`。 */
+/**
+ * 生成本表列引用占位文本。
+ * @param key 列键名
+ */
 export function columnRef(key: string): string {
   return `{${key}}`
 }
 
-/** 跨表列引用写法：`{表code.列key}`。 */
+/**
+ * 生成跨表列引用占位文本。
+ * @param tableCode 来源台账编码
+ * @param key 来源列键名
+ */
 export function externalRef(tableCode: string, key: string): string {
   return `{${tableCode}.${key}}`
 }

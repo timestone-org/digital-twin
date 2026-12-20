@@ -18,6 +18,10 @@ const open = ref(false)
 const toast = useToast()
 const shortened = ref(false)
 const presentation = computed(() => props.renderNotation?.(columnText))
+/**
+ * 为非空公式片段附加块级展示前缀。
+ * @param latex 原始公式表达式
+ */
 function display(latex: string | null) {
   return latex ? '\\displaystyle ' + latex : null
 }
@@ -31,6 +35,11 @@ const compact = computed(() => {
     string,
     { name: string; symbol: string; key: string }
   >()
+  /**
+   * 为变量分配或复用简写符号。
+   * @param name 变量展示名
+   * @param key 变量唯一键
+   */
   const variable: VariablePrinter = (name, key) => {
     const existing = variables.get(key)
     if (existing) return existing.symbol
@@ -58,6 +67,7 @@ watch(
   },
 )
 
+/** 复制公式原文并提示操作结果。 */
 async function copy(): Promise<void> {
   if (await copyText(props.source)) toast.success('公式原文已复制')
   else toast.error('复制失败，请手动选中原文')

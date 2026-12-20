@@ -1,12 +1,4 @@
-/**
- * @fileoverview 把大屏、素材与点位历史的线形钉在 platform-server 的
- * openapi.json 上。做法与 auth 那份一致：`Record<keyof T, true>` 在**类型层**
- * 枚举一遍键（漏一个或多一个都过不了 typecheck），再与 openapi 的 properties 比对。
- *
- * ⚠ 手写类型比真接口宽松时编译器无从发现：页面照着读一个后端并不返回的字段，
- * 运行时取到 undefined，崩在渲染里而不是取数处。哪些形状必须在这里出现，
- * 由 `scripts/gates/check_wire_shapes.py` 守——它把「有没有人想到写」变成红灯。
- */
+/** @fileoverview 校验大屏、素材、模型效果及点位历史相关前端线形类型与平台 OpenAPI 契约字段一致。 */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -55,11 +47,12 @@ import type {
   UploadTicketWire,
 } from '@/api/assetsWire'
 
+/** OpenAPI Schema 字段定义。 */
 interface OpenApiSchema {
   properties?: Record<string, unknown>
 }
 
-// ⚠ 用 process.cwd()（= web/）而不是 import.meta.url：happy-dom 下后者不是 file URL
+// 平台服务 OpenAPI 契约文件路径
 const SPEC_PATH = join(
   process.cwd(),
   '..',
@@ -75,9 +68,10 @@ const schemas = (
   }
 ).components.schemas
 
-/** 键集的类型层枚举。少写一个键、或写了接口上没有的键，vue-tsc 直接红。 */
+/** 类型键集完整性校验辅助类型。 */
 type Keys<T> = Record<keyof T, true>
 
+// 契约名与前端线形键集的映射表
 const SHAPES = {
   PublicDatasetLatestOut: {
     items: true,
@@ -380,7 +374,9 @@ const SHAPES = {
   } satisfies Keys<ModelEffectWire>,
 }
 
+/** 验证大屏与素材相关线形定义与 OpenAPI 契约一致。 */
 describe('大屏与素材线形与 openapi 一致', () => {
+  /** 验证各线形映射键集与契约声明字段一致。 */
   it.each(Object.keys(SHAPES))('%s 的键与后端逐字相等', (name) => {
     const declared = Object.keys(schemas[name]?.properties ?? {}).sort()
     expect(declared.length).toBeGreaterThan(0)
@@ -398,6 +394,7 @@ describe('大屏与素材线形与 openapi 一致', () => {
     expect(expected).toEqual(declared)
   })
 
+  /** 验证导入结果中的派生绑定警告结构与契约一致。 */
   it('已发布的派生绑定警告逐字段与后端一致', () => {
     const declared =
       schemas.DashboardImportOut?.properties?.computed_binding_warnings
@@ -420,6 +417,7 @@ describe('大屏与素材线形与 openapi 一致', () => {
     ])
   })
 
+  /** 验证发布状态转换兼容缺少未发布目标列表的响应。 */
   it('继续读取旧服务的发布令牌', () => {
     expect(
       toPublicationState({

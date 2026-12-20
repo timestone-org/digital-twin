@@ -1,4 +1,4 @@
-"""本模块的表。迁移的 `target_metadata` 从这里取 `Base.metadata`。"""
+"""导出会话域全部 ORM 模型及其声明基类。"""
 
 from ai_assistant.apps.chat.models.base import Base
 from ai_assistant.apps.chat.models.knowledge import KnowledgeChunk

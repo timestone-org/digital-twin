@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview Umo Editor 报告正文壳，保留结构化业务节点、离线字体、图片直传与自适应纸面缩放。 */
+/** @fileoverview 报告正文编辑器，支持结构化业务节点、图片上传与自适应纸面缩放。 */
 import {
   nextTick,
   onActivated,
@@ -58,6 +58,7 @@ import NodeDialog from './NodeDialog.vue'
 import ReportPaperTheme from './ReportPaperTheme.vue'
 import { canonicalDocument, documentFrom } from '../../scripts/reportDocument'
 
+/** 数据源列目录只读视图。 */
 interface SourceCatalogView {
   columnsOf: (source: string) => SourceColumn[]
   labelOf: (source: string) => string
@@ -104,6 +105,7 @@ const isEditingNode = ref(false)
 let applyNode: ((attrs: Record<string, unknown>) => boolean) | null = null
 const assetHydrator = useReportAssetHydrator(containerRef)
 
+/** 响应节点编辑事件并打开配置弹窗。 @param event 节点编辑自定义事件 */
 function editNode(event: Event): void {
   if (props.disabled || !(event instanceof CustomEvent)) return
   const detail: unknown = event.detail
@@ -113,6 +115,7 @@ function editNode(event: Event): void {
   isEditingNode.value = true
 }
 
+/** 将编辑后的节点属性写回正文。 @param node 更新后的节点数据 */
 function updateNode(node: ReportDocument): void {
   if (!props.disabled) applyNode?.(node.attrs ?? {})
 }
@@ -121,7 +124,8 @@ let emitted = ''
 let pendingPage: ReportPage | null = null
 let syncDepth = 0
 
-const DEFAULT_MARGIN_CM = { top: 2.54, bottom: 2.54, left: 3.18, right: 3.18 }
+const DEFAULT_MARGIN_CM = { top: 2.54, bottom: 2.54, left: 3.18, right: 3.18 } // 默认页边距（厘米）
+// 默认水印配置
 const DEFAULT_WATERMARK = {
   alpha: 0.1,
   fontFamily: 'SimSun',
@@ -130,15 +134,16 @@ const DEFAULT_WATERMARK = {
   text: '',
   type: 'spacious',
 }
-const PAPER_INK_VARIABLE = '--fx-const-ink'
-// ⚠ Umo 的 setWatermark 超过 30 字会抛错；长水印仅进 Word，纸面清空旧水印避免残留。
-const UMO_WATERMARK_MAX_LENGTH = 30
-const PX_PER_CM = 96 / 2.54
+const PAPER_INK_VARIABLE = '--fx-const-ink' // 纸面水印墨色变量名
+const UMO_WATERMARK_MAX_LENGTH = 30 // 纸面水印最大字符数
+const PX_PER_CM = 96 / 2.54 // 厘米转像素系数
 
+/** 判断值是否为普通记录对象。 @param value 待检测值 */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+/** 转换报告文档节点为编辑器可识别结构。 @param node 报告文档节点 */
 function editorDocument(node: ReportDocument): Record<string, unknown> {
   return {
     type: node.type,
@@ -151,6 +156,7 @@ function editorDocument(node: ReportDocument): Record<string, unknown> {
   }
 }
 
+/** 合并并向外发出页面配置变更。 @param patch 局部页面配置 */
 function patchPage(patch: Partial<ReportPage>): void {
   if (syncDepth > 0) return
   const base = pendingPage ?? props.page
@@ -160,11 +166,12 @@ function patchPage(patch: Partial<ReportPage>): void {
   emit('update:page', next)
 }
 
+/** 判断数值是否落在闭区间内。 @param value 待检测数值 @param range 允许范围 */
 function inRange(value: number, range: { min: number; max: number }): boolean {
   return Number.isFinite(value) && value >= range.min && value <= range.max
 }
 
-/** Umo 实例上推页面设置的方法；运行时检查后再调用。 */
+/** 页面与水印控制接口。 */
 interface UmoPageApi {
   setPage: (options: Record<string, unknown>) => void
   setWatermark: (options: Record<string, unknown>) => void
@@ -175,6 +182,7 @@ interface UmoPageApi {
   }
 }
 
+/** 检查编辑器实例是否提供页面控制接口。 @param value 待检测实例 */
 function hasPageApi(value: unknown): value is UmoPageApi {
   return (
     isRecord(value) &&
@@ -183,6 +191,7 @@ function hasPageApi(value: unknown): value is UmoPageApi {
   )
 }
 
+/** 将纸张尺寸、方向与边距同步到编辑器。 @param editor 编辑器页面接口 @param page 页面配置 */
 function syncPaperSizeToUmo(editor: UmoPageApi, page: ReportPage): void {
   const payload: Record<string, unknown> = {
     orientation: page.orientation ?? 'portrait',
@@ -208,6 +217,7 @@ function syncPaperSizeToUmo(editor: UmoPageApi, page: ReportPage): void {
   }
 }
 
+/** 根据容器宽度自适应调整纸面缩放比例。 */
 function fitPaperZoom(): void {
   const host = containerRef.value
   const editor: unknown = editorRef.value
@@ -231,10 +241,10 @@ function fitPaperZoom(): void {
   }
 }
 
+/** 将完整页面版式与水印应用到编辑器。 @param page 页面配置 */
 function pushPageToUmo(page: ReportPage): void {
   const editor: unknown = editorRef.value
   if (!hasPageApi(editor)) return
-  // ⚠ Umo 内部用 Vue watch 异步派发 changed:page* 事件，需延迟到 nextTick 之后再放开回写。
   syncDepth += 1
   try {
     syncPaperSizeToUmo(editor, page)
@@ -252,7 +262,7 @@ function pushPageToUmo(page: ReportPage): void {
   }
 }
 
-// ⚠ 页面设置弹窗与助手改的是 props.page，Umo 只在挂载时读一次：同步推给纸面并重算占位拥挤度。
+// 监听外部页面配置变化并同步到纸面
 watch(
   () => props.page,
   (page) => {
@@ -266,10 +276,12 @@ watch(
   },
 )
 
+/** 从变更事件负载中提取指定键值。 @param payload 事件负载 @param key 字段键 */
 function changedValue(payload: unknown, key: string): unknown {
   return isRecord(payload) ? payload[key] : undefined
 }
 
+/** 处理纸张尺寸变更事件并回写配置。 @param payload 尺寸变更负载 */
 function onPageSize(payload: unknown): void {
   const size = changedValue(payload, 'pageSize')
   if (!isRecord(size)) return
@@ -295,6 +307,7 @@ function onPageSize(payload: unknown): void {
   patchPage({ size: preset, width_cm: width, height_cm: height })
 }
 
+/** 处理纸张方向变更事件并更新缩放。 @param payload 方向变更负载 */
 function onPageOrientation(payload: unknown): void {
   const orientation = changedValue(payload, 'pageOrientation')
   if (orientation === 'portrait' || orientation === 'landscape') {
@@ -303,6 +316,7 @@ function onPageOrientation(payload: unknown): void {
   }
 }
 
+/** 处理页边距变更事件并回写配置。 @param payload 边距变更负载 */
 function onPageMargin(payload: unknown): void {
   const margin = changedValue(payload, 'pageMargin')
   if (!isRecord(margin)) return
@@ -333,6 +347,7 @@ function onPageMargin(payload: unknown): void {
   patchPage({ margins_cm: nextMargins })
 }
 
+/** 处理水印变更事件并回写配置。 @param payload 水印变更负载 */
 function onPageWatermark(payload: unknown): void {
   const watermark = changedValue(payload, 'pageWatermark')
   if (!isRecord(watermark)) return
@@ -340,7 +355,6 @@ function onPageWatermark(payload: unknown): void {
     typeof watermark['text'] === 'string' ? watermark['text'].trim() : ''
   const current = (pendingPage ?? props.page).watermark
   if (!text) {
-    // ⚠ 超过 Umo 上限的长水印仅用于 Word，纸面清空回流绝不能抹掉原配置。
     if ((current?.text ?? '').length > UMO_WATERMARK_MAX_LENGTH) return
     patchPage({ watermark: null })
     return
@@ -361,7 +375,6 @@ function onPageWatermark(payload: unknown): void {
           ),
         )
       : undefined
-  // ⚠ Umo 不接旋转角；该字段只供服务端 Word 生成，回写时必须保留。
   patchPage({
     watermark: {
       ...(current ?? {}),
@@ -371,6 +384,7 @@ function onPageWatermark(payload: unknown): void {
   })
 }
 
+/** 构造编辑器可用的水印参数对象。 @param page 页面配置 */
 function umoWatermark(page: ReportPage): Record<string, unknown> {
   const watermark = page.watermark
   const rawText = watermark?.text ?? ''
@@ -388,7 +402,7 @@ function umoWatermark(page: ReportPage): Record<string, unknown> {
   }
 }
 
-/** 沿用报告保存回调处理编辑器内的 Ctrl/⌘+S。 */
+/** 沿用报告保存回调处理编辑器内的保存快捷键。 @param event 键盘事件 */
 function onSaveShortcut(event: KeyboardEvent): void {
   if (
     !(event.ctrlKey || event.metaKey) ||
@@ -404,6 +418,7 @@ function onSaveShortcut(event: KeyboardEvent): void {
   if (!props.disabled && !event.repeat) void props.saveDocument()
 }
 
+/** 构建编辑器初始可选纸张尺寸列表。 */
 function initialPageSizes() {
   const preferred =
     props.page.size && props.page.size !== 'custom' ? props.page.size : 'A4'
@@ -413,6 +428,7 @@ function initialPageSizes() {
   }))
 }
 
+/** 构建编辑器初始化配置选项。 */
 function initialOptions(): UmoEditorOptions {
   return {
     cdnUrl: `${import.meta.env.BASE_URL}${UMO_ASSETS_DIR}`.replace(/\/+$/, ''),
@@ -463,7 +479,6 @@ function initialOptions(): UmoEditorOptions {
       defaultOrientation: props.page.orientation ?? 'portrait',
       watermark: umoWatermark(props.page),
     },
-    // ⚠ 保存状态由报告页显示，Umo 随标签一并关闭了内置保存快捷键。
     toolbar: {
       showSaveLabel: false,
       menus: ['base', 'insert', 'table', 'tools', 'page', 'view'],
@@ -473,6 +488,7 @@ function initialOptions(): UmoEditorOptions {
 
 const options = initialOptions()
 
+/** 编辑器创建完成后绑定更新监听并初始化缩放。 @param payload 创建事件负载 */
 function onCreated(payload: UmoCreatedPayload | undefined): void {
   tiptap.value?.off('update', onDocumentUpdate)
   tiptap.value = payload?.editor ?? null
@@ -485,11 +501,11 @@ function onCreated(payload: UmoCreatedPayload | undefined): void {
   assetHydrator.scan()
 }
 
+/** 处理正文变更事件并同步文档草稿。 */
 function onDocumentUpdate({
   transaction,
   appendedTransactions,
 }: EditorEvents['update']): void {
-  // Tiptap 切换只读也会发 update，只有正文事务可以回写草稿。
   if (
     !transaction.docChanged &&
     !appendedTransactions.some((item) => item.docChanged)
@@ -555,6 +571,7 @@ let resizeObserver: ResizeObserver | null = null
 let isMounted = false
 let isDeactivated = false
 
+/** 绑定主题与容器尺寸监听。 */
 function attachObservers(): void {
   acquireUmoTheme(themeOwner)
   if (
@@ -567,12 +584,14 @@ function attachObservers(): void {
   }
 }
 
+/** 解除主题与容器尺寸监听。 */
 function detachObservers(): void {
   releaseUmoTheme(themeOwner)
   resizeObserver?.disconnect()
   resizeObserver = null
 }
 
+/** 根据挂载与页面激活状态同步监听。 */
 function syncObserverState(): void {
   const active =
     isMounted && !isDeactivated && workspacePage?.active.value !== false
@@ -606,6 +625,7 @@ onBeforeUnmount(() => {
 })
 
 let insertedNodeSeq = 0
+/** 生成插入业务节点的唯一标识。 */
 function nextNodeId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
     return crypto.randomUUID()
@@ -613,6 +633,7 @@ function nextNodeId(): string {
   return `node-${insertedNodeSeq}`
 }
 
+/** 向当前光标位置插入指定文档节点。 @param node 待插入节点 */
 function insert(node: ReportDocument): boolean {
   const current = tiptap.value
   if (current === null) return false
@@ -623,10 +644,12 @@ function insert(node: ReportDocument): boolean {
   return current.chain().focus().insertContent(editorDocument(withId)).run()
 }
 
+/** 在当前位置插入分页符。 */
 function insertPageBreak(): boolean {
   return insert({ type: 'pageBreak' })
 }
 
+/** 在当前位置插入目录块。 */
 function insertToc(): boolean {
   return insert({ type: 'toc' })
 }

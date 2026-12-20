@@ -94,6 +94,11 @@ const choices = computed(() =>
   })),
 )
 
+/**
+ * 切换指定目录标识的选中状态。
+ * @param identifier 待切换的标识
+ * @param checked 是否选中
+ */
 function toggle(identifier: string, checked: boolean): void {
   if (props.isReadonly) return
   if (checked && props.modelValue.includes(identifier)) return
@@ -111,6 +116,10 @@ function toggle(identifier: string, checked: boolean): void {
   )
 }
 
+/**
+ * 更新手动编辑后的标识列表。
+ * @param values 手动输入的标识列表
+ */
 function input(values: (string | number)[]): void {
   if (props.isReadonly) return
   emit(
@@ -119,6 +128,10 @@ function input(values: (string | number)[]): void {
   )
 }
 
+/**
+ * 将指标绑定选中的属性加入已选列表。
+ * @param item 待添加的目录项
+ */
 function addProperty(item: ModelingBdmCatalogItem): void {
   if (props.isReadonly || props.modelValue.includes(item.identifier)) return
   selection.remember(item)

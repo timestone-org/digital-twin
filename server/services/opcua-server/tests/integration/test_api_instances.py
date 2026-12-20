@@ -1,4 +1,4 @@
-"""实例面的语义：幂等键、待重启、端口池、以及「在跑」以什么为准。"""
+"""验证实例管理接口的幂等性、待重启语义、端口池与探活契约。"""
 
 import contextlib
 from collections.abc import AsyncIterator, Callable
@@ -18,18 +18,19 @@ from opcua_server.settings import API_PREFIX, Settings
 
 pytestmark = pytest.mark.requires_postgres
 
-INSTANCES = f"{API_PREFIX}/instances"
-OK = 200
-CREATED = 201
-NO_CONTENT = 204
-BAD_REQUEST = 400
-NOT_FOUND = 404
-CONFLICT = 409
+INSTANCES = f"{API_PREFIX}/instances"  # 实例管理接口路径
+OK = 200  # 成功状态码
+CREATED = 201  # 创建成功状态码
+NO_CONTENT = 204  # 无内容响应状态码
+BAD_REQUEST = 400  # 参数错误状态码
+NOT_FOUND = 404  # 资源不存在状态码
+CONFLICT = 409  # 资源冲突状态码
 
 Headers = Callable[..., dict[str, str]]
 
 
 def _payload(name: str, **overrides: object) -> dict[str, object]:
+    """构造创建实例的请求体。Args: name, overrides。"""
     body: dict[str, object] = {
         "name": name,
         "namespace_uri": f"urn:test:{name}",
@@ -42,6 +43,10 @@ def _payload(name: str, **overrides: object) -> dict[str, object]:
 async def _create(
     client: httpx.AsyncClient, headers: Headers, name: str, **overrides: object
 ) -> dict[str, object]:
+    """调用接口创建测试实例并返回响应数据。
+
+    Args: client, headers, name, overrides。
+    """
     response = await client.post(
         INSTANCES,
         json=_payload(name, **overrides),
@@ -55,11 +60,7 @@ async def _create(
 async def test_created_instance_is_not_running(
     client: httpx.AsyncClient, sign_headers: Headers, settings: Settings
 ) -> None:
-    """新建的实例不会自己跑起来，且端口来自池内。
-
-    ⚠ 断言对着配置里的池，不写死 4840-4859：测试用的池是运行时探到的
-    空闲窗口（见 conftest 的 `_free_window`），写死会让这条用例在
-    默认端口被占时红，而那与真缺陷长得一模一样。
+    """验证新建实例初始处于停止状态且端口来自配置池。
 
     Args: client, sign_headers, settings。
     """
@@ -73,10 +74,7 @@ async def test_created_instance_is_not_running(
 async def test_duplicate_name_is_rejected(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """同名实例冲突，返回 409 而不是 500。
-
-    Args: client, sign_headers。
-    """
+    """验证同名实例创建请求返回冲突错误。Args: client, sign_headers。"""
     await _create(client, sign_headers, "dup")
     response = await client.post(
         INSTANCES, json=_payload("dup"), headers=sign_headers(PERM_MANAGE)
@@ -88,6 +86,7 @@ async def test_duplicate_name_is_rejected(
 async def test_a_stopped_instance_can_be_renamed(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
+    """验证停止态实例重命名后立即生效且端点不变。Args: client, sign_headers。"""
     data = await _create(client, sign_headers, "station")
     path = f"{INSTANCES}/{data['id']}"
     response = await client.put(
@@ -104,6 +103,7 @@ async def test_a_stopped_instance_can_be_renamed(
 async def test_renaming_to_an_existing_instance_name_is_rejected(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
+    """验证重命名为已存在实例名称时返回冲突错误。Args: client, sign_headers。"""
     await _create(client, sign_headers, "occupied")
     data = await _create(client, sign_headers, "station")
     path = f"{INSTANCES}/{data['id']}"
@@ -129,6 +129,10 @@ async def test_renaming_to_an_existing_instance_name_is_rejected(
 async def test_renaming_validates_the_instance_name(
     client: httpx.AsyncClient, sign_headers: Headers, name: str, error_code: str
 ) -> None:
+    """验证重命名请求会校验实例名称合法性。
+
+    Args: client, sign_headers, name, error_code。
+    """
     data = await _create(client, sign_headers, "station")
     response = await client.put(
         f"{INSTANCES}/{data['id']}",
@@ -143,10 +147,7 @@ async def test_renaming_validates_the_instance_name(
 async def test_ports_do_not_repeat(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """两台实例拿到不同端口——端口是它们之间唯一的硬隔离。
-
-    Args: client, sign_headers。
-    """
+    """验证不同实例分配到互不重复的端口。Args: client, sign_headers。"""
     first = await _create(client, sign_headers, "alpha")
     second = await _create(client, sign_headers, "beta")
     assert first["port"] != second["port"]
@@ -156,12 +157,7 @@ async def test_ports_do_not_repeat(
 async def test_idempotency_key_replays_the_first_result(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """同一个幂等键重放，拿到的是首次结果而不是第二台实例。
-
-    ⚠ 没有这条保证时，一次网络抖动引发的重试会白白吃掉端口池里的一个端口。
-
-    Args: client, sign_headers。
-    """
+    """验证相同幂等键重放时返回首次创建结果。Args: client, sign_headers。"""
     headers = sign_headers(PERM_MANAGE)
     headers["Idempotency-Key"] = "same-key"
     first = await client.post(INSTANCES, json=_payload("idem"), headers=headers)
@@ -180,10 +176,7 @@ async def test_idempotency_key_replays_the_first_result(
 async def test_different_keys_create_different_instances(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """不同幂等键是两次独立请求。
-
-    Args: client, sign_headers。
-    """
+    """验证不同幂等键会分别创建独立实例。Args: client, sign_headers。"""
     for index, key in enumerate(("k1", "k2")):
         headers = sign_headers(PERM_MANAGE)
         headers["Idempotency-Key"] = key
@@ -199,10 +192,7 @@ async def test_different_keys_create_different_instances(
 async def test_description_change_does_not_need_restart(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """只改描述不该把实例标成待重启——它不参与运行。
-
-    Args: client, sign_headers。
-    """
+    """验证仅修改描述不会触发待重启标记。Args: client, sign_headers。"""
     data = await _create(client, sign_headers, "desc")
     response = await client.put(
         f"{INSTANCES}/{data['id']}",
@@ -217,9 +207,7 @@ async def test_description_change_does_not_need_restart(
 async def test_namespace_change_marks_pending_restart(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """改命名空间 URI 要重启才生效，接口必须说出来。
-
-    ⚠ 反面教材是返回成功、实际没生效、也不告诉用户。
+    """验证运行中修改命名空间会标记待重启并在恢复原值后清除。
 
     Args: client, sign_headers。
     """
@@ -249,10 +237,7 @@ async def test_namespace_change_marks_pending_restart(
 async def test_saving_the_same_value_is_not_a_change(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """传一个和现值一样的取值不算改动，不该被标成待重启。
-
-    Args: client, sign_headers。
-    """
+    """验证提交与现值相同的配置不会标记待重启。Args: client, sign_headers。"""
     data = await _create(client, sign_headers, "same")
     response = await client.put(
         f"{INSTANCES}/{data['id']}",
@@ -266,10 +251,7 @@ async def test_saving_the_same_value_is_not_a_change(
 async def test_port_pool_reports_usage(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """端口池的占用随实例数增长。
-
-    Args: client, sign_headers。
-    """
+    """验证端口池接口反映实例创建后的占用变化。Args: client, sign_headers。"""
     before = await client.get(
         f"{INSTANCES}/port-pool", headers=sign_headers(PERM_VIEW)
     )
@@ -285,7 +267,7 @@ async def test_port_pool_reports_usage(
 async def test_missing_instance_returns_404(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """不存在的实例返回 404，且信封里带真错误码。
+    """验证查询不存在的实例返回 404 及业务错误码。
 
     Args: client, sign_headers。
     """
@@ -301,10 +283,7 @@ async def test_missing_instance_returns_404(
 async def test_delete_returns_204_and_frees_the_port(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """删实例后端口回到池里。
-
-    Args: client, sign_headers。
-    """
+    """验证删除实例返回 204 并释放占用端口。Args: client, sign_headers。"""
     data = await _create(client, sign_headers, "gone")
     response = await client.delete(
         f"{INSTANCES}/{data['id']}", headers=sign_headers(PERM_MANAGE)
@@ -320,10 +299,7 @@ async def test_delete_returns_204_and_frees_the_port(
 async def test_start_reports_liveness_from_the_real_port(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """起完之后 `is_running` 是真的连过一次端口的结果。
-
-    ⚠ 这条守的是不变式 5：读标志位会让「说在跑但连不上」这种最难查的故障
-    一路蒙混到现场。
+    """验证启停操作返回的运行状态反映真实端口监听结果。
 
     Args: client, sign_headers。
     """
@@ -344,7 +320,7 @@ async def test_start_reports_liveness_from_the_real_port(
 async def test_a_named_port_is_honoured(
     client: httpx.AsyncClient, sign_headers: Headers, settings: Settings
 ) -> None:
-    """点名池内的空闲端口，就用那个，不另挑。
+    """验证指定池内空闲端口时按请求分配。
 
     Args: client, sign_headers, settings。
     """
@@ -357,12 +333,7 @@ async def test_a_named_port_is_honoured(
 async def test_a_port_outside_the_pool_is_rejected(
     client: httpx.AsyncClient, sign_headers: Headers, settings: Settings
 ) -> None:
-    """⚠ 池外端口一律拒绝，不静默换一个。
-
-    池外的端口没有容器映射，上位机连不上，而实例状态会显示「运行中」。
-
-    Args: client, sign_headers, settings。
-    """
+    """验证指定池外端口时被拒绝。Args: client, sign_headers, settings。"""
     outside = settings.ports()[-1] + 1
     response = await client.post(
         INSTANCES,
@@ -377,7 +348,7 @@ async def test_a_port_outside_the_pool_is_rejected(
 async def test_a_taken_port_is_rejected(
     client: httpx.AsyncClient, sign_headers: Headers, settings: Settings
 ) -> None:
-    """已被占用的端口点名不了。
+    """验证指定已被占用端口时返回冲突错误。
 
     Args: client, sign_headers, settings。
     """
@@ -395,7 +366,7 @@ async def test_a_taken_port_is_rejected(
 async def test_port_pool_lists_the_free_ports(
     client: httpx.AsyncClient, sign_headers: Headers, settings: Settings
 ) -> None:
-    """池子端点要给出可选的端口，页面才做得出选择器。
+    """验证端口池接口返回当前可用的空闲端口列表。
 
     Args: client, sign_headers, settings。
     """
@@ -415,10 +386,7 @@ async def test_port_pool_lists_the_free_ports(
 async def test_a_stopped_instance_is_never_pending_restart(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """没在跑的实例下次起来读的就是新配置，无所谓「待重启」。
-
-    Args: client, sign_headers。
-    """
+    """验证停止态实例修改配置后不标记待重启。Args: client, sign_headers。"""
     data = await _create(client, sign_headers, "idle")
     response = await client.put(
         f"{INSTANCES}/{data['id']}",
@@ -432,7 +400,7 @@ async def test_a_stopped_instance_is_never_pending_restart(
 async def test_starting_a_running_instance_keeps_it_pending(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """⚠ 对已在跑的实例再点一次启动并没有重建服务器，待重启标记不许被清掉。
+    """验证对运行中实例重复启动不清除待重启标记，重启后才清除。
 
     Args: client, sign_headers。
     """
@@ -462,7 +430,7 @@ async def test_starting_a_running_instance_keeps_it_pending(
 async def test_a_security_policy_change_is_listed_as_pending(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """改安全策略要重启才生效，保存时 pending_fields 必须逐项说出来。
+    """验证运行中修改安全策略会在待重启字段中列出。
 
     Args: client, sign_headers。
     """
@@ -482,9 +450,7 @@ async def test_a_security_policy_change_is_listed_as_pending(
 async def test_the_server_certificate_is_recorded_after_the_first_start(
     client: httpx.AsyncClient, sign_headers: Headers, settings: Settings
 ) -> None:
-    """首次启动自签的服务器证书，指纹、主体与有效期末要落进出参。
-
-    ⚠ 上位机要靠这个指纹在 SCADA 侧信任服务器，一直是 null 等于没法配。
+    """验证实例首次启动后在详情中返回服务器证书摘要信息。
 
     Args: client, sign_headers, settings。
     """
@@ -503,14 +469,16 @@ async def test_the_server_certificate_is_recorded_after_the_first_start(
 
 
 class _TrackingDatabase:
-    """数着此刻开着几个事务的数据库外壳。"""
+    """记录当前打开会话数量的数据库包装替身。"""
 
     def __init__(self, inner: Any) -> None:
+        """初始化数据库包装替身。Args: inner。"""
         self.inner = inner
         self.open = 0
 
     @contextlib.asynccontextmanager
     async def session(self) -> AsyncIterator[Any]:
+        """提供计数的异步数据库会话上下文。"""
         async with self.inner.session() as session:
             self.open += 1
             try:
@@ -526,7 +494,7 @@ async def test_listening_probes_run_outside_any_transaction(
     sign_headers: Headers,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """⚠ 探活是 IO：放进事务会让连接（改配置时还有行锁）陪着它等。
+    """验证端口探活调用不在数据库事务内执行。
 
     Args: app, client, sign_headers, monkeypatch。
     """
@@ -541,6 +509,7 @@ async def test_listening_probes_run_outside_any_transaction(
     original = RunningInstance.is_listening
 
     async def probe(self: RunningInstance, **kwargs: Any) -> bool:
+        """记录探活时打开的数据库会话数并执行原始探测。Args: kwargs。"""
         seen.append(tracking.open)
         return await original(self, **kwargs)
 

@@ -12,7 +12,10 @@ const emit = defineEmits<{ 'select-step': [id: string] }>()
 const expanded = ref<string | null>(null)
 const listId = useId()
 
-/** 一次展开一个算子，保留其余执行轨迹的位置。 */
+/**
+ * 切换指定算子的展开状态。
+ * @param id 算子步骤标识
+ */
 function toggle(id: string): void {
   expanded.value = expanded.value === id ? null : id
 }

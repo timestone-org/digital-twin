@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 运行历史：选一次运行回看。
- *
- * ⚠ 选中一条历史运行会把画布切成**只读**，因为那时画布上显示的是当时冻结的
- * 那份图，改它没有意义也存不回去（MODELING_DESIGN §9.2）。
+ * @fileoverview 运行历史列表组件，支持选择历史运行回看以及对比两次成功运行的评估指标。
  */
 import type { ModelingRunStatus, ModelingRunSummary } from '@dt/contracts'
 import { DtButton, DtEmpty, DtNotice, DtSelect, DtTag } from '@dt/ui'
@@ -28,6 +25,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ pick: [runId: string] }>()
 
+// 运行状态显示文案映射
 const STATUS_LABELS: Record<ModelingRunStatus, string> = {
   pending: '排队中',
   running: '运行中',
@@ -37,6 +35,7 @@ const STATUS_LABELS: Record<ModelingRunStatus, string> = {
   cancelled: '已取消',
 }
 
+// 运行状态标签语义色映射
 const STATUS_INTENTS: Record<
   ModelingRunStatus,
   'neutral' | 'info' | 'success' | 'danger' | 'warning'
@@ -49,7 +48,10 @@ const STATUS_INTENTS: Record<
   cancelled: 'neutral',
 }
 
-/** 耗时。还没跑完时给空，不显示成 0 秒。 */
+/**
+ * 格式化运行耗时文本。
+ * @param ms 运行耗时（毫秒），未结束时为空
+ */
 function duration(ms: number | null): string {
   if (ms === null) return ''
   if (ms < 1000) return `${ms} 毫秒`
@@ -95,6 +97,11 @@ const comparison = computed(() => {
   )
 })
 
+/**
+ * 获取指定运行的详情与评估证据。
+ * @param runId 运行标识
+ * @param signal 用于取消请求的信号
+ */
 async function fetchMeasured(
   runId: string,
   signal: AbortSignal,
@@ -106,6 +113,7 @@ async function fetchMeasured(
   return { run, evidence }
 }
 
+/** 重置运行对比的加载状态与已获取结果。 */
 function resetComparison(): void {
   compareFetch.cancel()
   isLoadingCompare.value = false
@@ -114,6 +122,7 @@ function resetComparison(): void {
   candidateRun.value = null
 }
 
+/** 加载当前所选基准运行与对比运行的评估证据。 */
 async function loadComparison(): Promise<void> {
   const base = baselineId.value
   const cand = candidateId.value
@@ -147,6 +156,7 @@ async function loadComparison(): Promise<void> {
   )
 }
 
+/** 切换两次运行对比面板的展开状态并初始化默认选项。 */
 function toggleCompare(): void {
   isComparing.value = !isComparing.value
   if (!isComparing.value) {

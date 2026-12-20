@@ -1,6 +1,5 @@
 /**
- * @fileoverview 三维特效插件运行时各独立模块单元测试：内置适配器、ESM 加载与熔断、
- * 插件文件加载校验、资源追踪器、GLSL 着色器运行时与 v2 Schema 严格解析。
+ * @fileoverview 验证三维特效插件运行时各独立模块契约，覆盖内置适配器、模块加载与熔断、资源校验追踪及模式解析。
  */
 import * as THREE from 'three'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -35,6 +34,10 @@ import {
 } from '../src/modelEffects/schema'
 import { loadShaderPlugin } from '../src/modelEffects/shaderPluginRuntime'
 
+/**
+ * 构造测试用特效帧状态对象。
+ * @param overrides 需要覆盖的帧状态字段
+ */
 function makeFrame(
   overrides: Partial<EffectFrameState> = {},
 ): EffectFrameState {
@@ -48,6 +51,10 @@ function makeFrame(
   }
 }
 
+/**
+ * 创建包含指定名称网格的测试模型组。
+ * @param names 网格节点名称列表
+ */
 function makeModelWithNamedMesh(names: readonly string[]): THREE.Group {
   const root = new THREE.Group()
   for (const name of names) {
@@ -59,6 +66,10 @@ function makeModelWithNamedMesh(names: readonly string[]): THREE.Group {
   return root
 }
 
+/**
+ * 构造测试用特效插件运行上下文与资源追踪器。
+ * @param options 上下文自定义选项
+ */
 function makePluginContext(
   options: {
     root?: THREE.Group
@@ -88,6 +99,10 @@ function makePluginContext(
   return { ctx, tracker }
 }
 
+/**
+ * 构造测试用特效插件实例规格。
+ * @param overrides 需要覆盖的规格字段
+ */
 function makePluginSpec(
   overrides: Partial<EffectPluginInstanceSpec> = {},
 ): EffectPluginInstanceSpec {
@@ -108,6 +123,10 @@ function makePluginSpec(
   }
 }
 
+/**
+ * 计算文本内容的 SHA-256 十六进制摘要。
+ * @param text 待计算摘要的文本
+ */
 async function sha256HexOf(text: string): Promise<string> {
   const encoded = new TextEncoder().encode(text)
   const digest = await crypto.subtle.digest('SHA-256', encoded)
@@ -116,6 +135,10 @@ async function sha256HexOf(text: string): Promise<string> {
     .join('')
 }
 
+/**
+ * 模拟动态模块导入所需的对象地址创建与回收桩。
+ * @param source 模块源码文本
+ */
 function stubEsmBlobImport(source: string): {
   createSpy: ReturnType<typeof vi.spyOn>
   revokeSpy: ReturnType<typeof vi.spyOn>
@@ -134,7 +157,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** 验证内置插件适配器与声明式模板加载契约。 */
 describe('builtinPluginRuntime 内置与声明式模板适配器', () => {
+  /** 验证内置目标标识按插件标识与入口名正确映射。 */
   it.each([
     ['builtin.airflow', 'builtin:airflow', 'airflow'],
     ['builtin.airflow', '', 'airflow'],
@@ -155,6 +180,7 @@ describe('builtinPluginRuntime 内置与声明式模板适配器', () => {
     },
   )
 
+  /** 验证四类内置图层支持挂载、步进、热更新与销毁。 */
   it('挂载、步进、热更新并销毁 airflow/thermal/mechanics/holoFloor 四类内置图层', () => {
     const modelRoot = makeModelWithNamedMesh(['FanRotor', 'Housing'])
     const cases: ReadonlyArray<{
@@ -209,7 +235,6 @@ describe('builtinPluginRuntime 内置与声明式模板适配器', () => {
         readVar: () => 40,
       })
       const inst = createBuiltinPluginInstance(item.target)
-      // 挂载前调用 update/dispose 不抛出
       inst.update?.(ctx, makeFrame())
       inst.dispose?.(ctx)
 
@@ -235,6 +260,7 @@ describe('builtinPluginRuntime 内置与声明式模板适配器', () => {
     }
   })
 
+  /** 验证机械信标配置校验及透视插件的显式节点、自动扫描与空模型兜底行为。 */
   it('mechanics 配置忽略非三元数组 beaconTower 且 xray 支持显式节点、自动扫描与空模型兜底', () => {
     const mechanicsInst = createBuiltinPluginInstance('mechanics')
     const mechCtx = makePluginContext({
@@ -244,7 +270,6 @@ describe('builtinPluginRuntime 内置与声明式模板适配器', () => {
     expect(mechCtx.root.children.length).toBeGreaterThan(0)
     mechanicsInst.dispose?.(mechCtx)
 
-    // 1. 显式 shellNodeNames（过滤非字符串项）
     const explicitModel = makeModelWithNamedMesh(['OuterShell'])
     const explicitCtx = makePluginContext({
       modelRoot: explicitModel,
@@ -264,7 +289,6 @@ describe('builtinPluginRuntime 内置与声明式模板适配器', () => {
     expect(xrayExplicit.update?.(explicitCtx, makeFrame())).toBeUndefined()
     xrayExplicit.dispose?.(explicitCtx)
 
-    // 2. 未指定 shellNodeNames 时自动扫描模型前 6 个命名网格（跳过匿名网格与普通 Group）
     const scannedModel = makeModelWithNamedMesh([
       'ShellA',
       'ShellB',
@@ -295,7 +319,6 @@ describe('builtinPluginRuntime 内置与声明式模板适配器', () => {
     }
     xrayScanned.dispose?.(scannedCtx)
 
-    // 3. 空模型无命名网格时兜底使用 PreviewStageShell
     const emptyModel = new THREE.Group()
     const emptyCtx = makePluginContext({
       modelRoot: emptyModel,
@@ -307,6 +330,7 @@ describe('builtinPluginRuntime 内置与声明式模板适配器', () => {
     expect(emptyModel.children).toHaveLength(0)
   })
 
+  /** 验证声明式模板解析合法配置并拒绝非法结构与未知目标。 */
   it('loadDeclarativeTemplatePlugin 解析合法模板与默认值，拒绝非对象与未知目标', async () => {
     const root = new THREE.Group()
     const { ctx } = makePluginContext({
@@ -325,7 +349,6 @@ describe('builtinPluginRuntime 内置与声明式模板适配器', () => {
     expect(root.children.length).toBeGreaterThan(0)
     inst.dispose?.(ctx)
 
-    // defaults 为数组或缺失时回退空对象
     const noDefaultsCtx = makePluginContext({
       loadAssetText: () =>
         Promise.resolve(
@@ -340,7 +363,6 @@ describe('builtinPluginRuntime 内置与声明式模板适配器', () => {
     expect(noDefaultsCtx.root.children.length).toBeGreaterThan(0)
     instNoDefaults.dispose?.(noDefaultsCtx)
 
-    // 非对象 JSON 抛错
     const arrayCtx = makePluginContext({
       loadAssetText: () => Promise.resolve('[1, 2, 3]'),
     }).ctx
@@ -348,7 +370,6 @@ describe('builtinPluginRuntime 内置与声明式模板适配器', () => {
       loadDeclarativeTemplatePlugin(arrayCtx, 'bad.json'),
     ).rejects.toThrow('declarative 模板必须是 JSON 对象')
 
-    // targetKind 非字符串或不受支持时抛错
     const missingTargetCtx = makePluginContext({
       loadAssetText: () => Promise.resolve(JSON.stringify({ targetKind: 99 })),
     }).ctx
@@ -358,7 +379,9 @@ describe('builtinPluginRuntime 内置与声明式模板适配器', () => {
   })
 })
 
+/** 验证动态模块插件加载与熔断保护契约。 */
 describe('esmPluginRuntime 熔断器与动态模块加载', () => {
+  /** 验证挂载阶段抛出异常时触发熔断、安全卸载并透传错误。 */
   it('mount 抛 Error 或非 Error 时熔断、安全卸载并向上抛出', async () => {
     const onTripError = vi.fn()
     const badDispose = vi.fn(() => {
@@ -389,6 +412,7 @@ describe('esmPluginRuntime 熔断器与动态模块加载', () => {
     expect(onTripStr).toHaveBeenCalledWith('plain-failure')
   })
 
+  /** 验证成功回调清零错误计数、配置更新失败熔断及熔断后跳过后续调用。 */
   it('applyConfig 与 update 成功重置错误计数，applyConfig 失败触发熔断且已熔断后空转', async () => {
     let shouldFailUpdate = false
     let shouldFailConfig = false
@@ -413,7 +437,6 @@ describe('esmPluginRuntime 熔断器与动态模块加载', () => {
     const frame = makeFrame()
     await wrapped.mount(ctx)
 
-    // 2 次失败后成功一次，计数清零
     shouldFailUpdate = true
     wrapped.update?.(ctx, frame)
     wrapped.update?.(ctx, frame)
@@ -421,7 +444,6 @@ describe('esmPluginRuntime 熔断器与动态模块加载', () => {
     wrapped.update?.(ctx, frame)
     expect(onTrip).not.toHaveBeenCalled()
 
-    // 再次失败 2 次，然后 applyConfig 成功也会清零计数
     shouldFailUpdate = true
     wrapped.update?.(ctx, frame)
     wrapped.update?.(ctx, frame)
@@ -430,7 +452,6 @@ describe('esmPluginRuntime 熔断器与动态模块加载', () => {
     wrapped.update?.(ctx, frame)
     expect(onTrip).not.toHaveBeenCalled()
 
-    // applyConfig 失败立即熔断，随后 update/applyConfig 均静默跳过
     shouldFailConfig = true
     await wrapped.applyConfig?.(ctx, { speed: 3 })
     expect(onTrip).toHaveBeenCalledWith('config err')
@@ -443,6 +464,7 @@ describe('esmPluginRuntime 熔断器与动态模块加载', () => {
     expect(applySpy).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证缺乏可选生命周期钩子及显式销毁后安全跳过。 */
   it('缺少可选回调与显式 dispose 后跳过执行', async () => {
     const onTrip = vi.fn()
     const disposeSpy = vi.fn()
@@ -459,6 +481,7 @@ describe('esmPluginRuntime 熔断器与动态模块加载', () => {
     expect(onTrip).not.toHaveBeenCalled()
   })
 
+  /** 验证完整动态模块工厂的导入执行、上下文绑定与临时地址回收。 */
   it('loadEsmPlugin 导入完整 ESM 工厂、保持 this 绑定并在 finally 释放 ObjectURL', async () => {
     const source = `
       export default function createPlugin() {
@@ -509,6 +532,7 @@ describe('esmPluginRuntime 熔断器与动态模块加载', () => {
     expect(onTrip).not.toHaveBeenCalled()
   })
 
+  /** 验证精简动态模块兼容以及非法模块导出与返回值的拒绝行为。 */
   it('loadEsmPlugin 支持仅含 mount 的精简实例，并拒绝缺少默认工厂或无 mount 的返回值', async () => {
     const minimalSrc = `export default () => ({ mount(ctx) { ctx.root.userData.ok = true; } });`
     const { revokeSpy: revokeMin } = stubEsmBlobImport(minimalSrc)
@@ -549,7 +573,9 @@ describe('esmPluginRuntime 熔断器与动态模块加载', () => {
   })
 })
 
+/** 验证插件文件路径解析、完整性校验与受控资源加载契约。 */
 describe('pluginFiles 路径解析、SHA-256 完整性与受控资源加载器', () => {
+  /** 验证文件地址拼接编码、宿主回退与非法路径拦截。 */
   it('resolvePluginBundleFileUrl 拼接 baseUrl（含/不含尾斜杠）、编码分段、回退宿主与拦截非法路径', () => {
     const withSlash = makePluginSpec({ baseUrl: '/api/files/' })
     expect(resolvePluginBundleFileUrl(withSlash, '/shaders/my frag.glsl')).toBe(
@@ -561,7 +587,6 @@ describe('pluginFiles 路径解析、SHA-256 完整性与受控资源加载器',
       '/api/files/entry.mjs',
     )
 
-    // baseUrl 为空白时回退宿主解析；未配置宿主时抛错
     const blankBase = makePluginSpec({ baseUrl: '   ' })
     expect(() => resolvePluginBundleFileUrl(blankBase, 'shader.json')).toThrow(
       '无法解析插件文件地址',
@@ -596,6 +621,7 @@ describe('pluginFiles 路径解析、SHA-256 完整性与受控资源加载器',
     }
   })
 
+  /** 验证资源加载器的请求头、取消信号、完整性校验、降级与对象地址回收。 */
   it('createPluginAssetLoader 支持 headers/signal、SHA-256 核验、crypto 缺失降级与 BlobUrl 追踪', async () => {
     const bodyText = 'uniform float uTime; // 中文注释'
     const validHash = await sha256HexOf(bodyText)
@@ -631,10 +657,8 @@ describe('pluginFiles 路径解析、SHA-256 完整性与受控资源加载器',
       }),
     )
 
-    // 空 sha256 跳过哈希校验
     expect(await loader.loadText('shaders/empty-hash.glsl')).toBe(bodyText)
 
-    // 哈希不匹配时抛出完整性错误
     const mismatchSpec = makePluginSpec({
       baseUrl: '/files/',
       files: [{ path: 'shaders/a.glsl', sha256: '0'.repeat(64) }],
@@ -644,14 +668,12 @@ describe('pluginFiles 路径解析、SHA-256 完整性与受控资源加载器',
       '插件文件完整性校验失败',
     )
 
-    // 非 2xx HTTP 状态抛错
     vi.stubGlobal(
       'fetch',
       vi.fn(() => Promise.resolve(new Response('denied', { status: 403 }))),
     )
     await expect(loader.loadText('shaders/a.glsl')).rejects.toThrow('HTTP 403')
 
-    // loadBlobUrl 在缺少 content-type 时退回 application/octet-stream 并追踪 ObjectURL
     const revokeSpy = vi
       .spyOn(URL, 'revokeObjectURL')
       .mockImplementation(() => undefined)
@@ -673,7 +695,6 @@ describe('pluginFiles 路径解析、SHA-256 完整性与受控资源加载器',
     tracker.dispose()
     expect(revokeSpy).toHaveBeenCalledWith('blob:tracked-1')
 
-    // crypto.subtle 不可用时跳过哈希比较而不报错
     vi.stubGlobal('crypto', {})
     vi.stubGlobal(
       'fetch',
@@ -683,7 +704,9 @@ describe('pluginFiles 路径解析、SHA-256 完整性与受控资源加载器',
   })
 })
 
+/** 验证插件资源追踪器、材质判定及模型结构扫描契约。 */
 describe('pluginTypes 资源追踪器、材质判定与模型结构扫描', () => {
+  /** 验证资源追踪器回收各类场景对象、吞掉释放异常并回收对象地址。 */
   it('ResourceTracker 回收 Mesh(单/多材质)/Points/Line/Sprite 子图、兜底资源异常并释放 BlobUrl', () => {
     const tracker = new ResourceTracker()
     const throwingRes = {
@@ -743,6 +766,7 @@ describe('pluginTypes 资源追踪器、材质判定与模型结构扫描', () =
     expect(spriteMatDispose).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证标准材质判定与模型结构扫描过滤特效节点。 */
   it('isStandardMaterial 与 inspectModelStructure 正确区分材质并过滤 model-effect-* 节点', () => {
     expect(isStandardMaterial(new THREE.MeshStandardMaterial())).toBe(true)
     expect(isStandardMaterial(new THREE.MeshBasicMaterial())).toBe(false)
@@ -780,11 +804,18 @@ describe('pluginTypes 资源追踪器、材质判定与模型结构扫描', () =
   })
 })
 
+/** 验证着色器插件的几何体构建、统一变量绑定与异常校验契约。 */
 describe('shaderPluginRuntime 几何体构建、uniforms 绑定与异常校验', () => {
   const VERT =
     'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}'
   const FRAG = 'void main(){gl_FragColor=vec4(1.0);}'
 
+  /**
+   * 按指定着色器规格装载并挂载测试插件实例。
+   * @param shaderSpec 着色器插件规格对象
+   * @param config 插件运行配置
+   * @param vars 变量键值映射
+   */
   async function mountShaderWithSpec(
     shaderSpec: unknown,
     config: Readonly<Record<string, unknown>> = {},
@@ -807,6 +838,7 @@ describe('shaderPluginRuntime 几何体构建、uniforms 绑定与异常校验',
     return { inst, ctx, root }
   }
 
+  /** 验证拒绝非法着色器描述结构及缺失着色器路径。 */
   it('校验非法 shader.json 结构与缺失着色器路径', async () => {
     const nonObjCtx = makePluginContext({
       loadAssetText: () => Promise.resolve('[]'),
@@ -826,6 +858,7 @@ describe('shaderPluginRuntime 几何体构建、uniforms 绑定与异常校验',
     ).rejects.toThrow('shader.json 缺少 vertexShader 或 fragmentShader 路径')
   })
 
+  /** 验证全部白名单几何体类型均可正常构建及安全释放。 */
   it.each([
     [
       'box',
@@ -897,11 +930,14 @@ describe('shaderPluginRuntime 几何体构建、uniforms 绑定与异常校验',
         expect(mesh.geometry).toBeInstanceOf(expectedCtor)
       }
       inst.dispose?.(makePluginContext().ctx)
-      // 二次 dispose 不报错
       inst.dispose?.(makePluginContext().ctx)
     },
   )
 
+  /**
+   * 断言并提取根节点首个子网格的着色器材质。
+   * @param root 插件宿主根节点
+   */
   function expectShaderMaterial(root: THREE.Group): THREE.ShaderMaterial {
     const mesh = root.children[0]
     expect(mesh).toBeInstanceOf(THREE.Mesh)
@@ -915,6 +951,11 @@ describe('shaderPluginRuntime 几何体构建、uniforms 绑定与异常校验',
     return mesh.material
   }
 
+  /**
+   * 断言值为颜色实例并校验十六进制色值。
+   * @param value 待校验的值
+   * @param expectedHex 期望的十六进制颜色字符串
+   */
   function expectColorHex(value: unknown, expectedHex: string): void {
     expect(value).toBeInstanceOf(THREE.Color)
     if (value instanceof THREE.Color) {
@@ -922,6 +963,11 @@ describe('shaderPluginRuntime 几何体构建、uniforms 绑定与异常校验',
     }
   }
 
+  /**
+   * 断言值为向量实例并校验分量数组。
+   * @param value 待校验的值
+   * @param expected 期望的向量分量数组
+   */
   function expectVecArray(value: unknown, expected: readonly number[]): void {
     if (value instanceof THREE.Vector2 || value instanceof THREE.Vector3) {
       expect(value.toArray()).toEqual(expected)
@@ -930,12 +976,18 @@ describe('shaderPluginRuntime 几何体构建、uniforms 绑定与异常校验',
     expect.unreachable('expected Vector2 or Vector3')
   }
 
+  /**
+   * 读取并断言着色器材质上的统一变量取值。
+   * @param mat 目标着色器材质
+   * @param name 变量名称
+   */
   function readUniform(mat: THREE.ShaderMaterial, name: string): unknown {
     const entry = mat.uniforms[name]
     expect(entry).toBeDefined()
     return entry?.value
   }
 
+  /** 验证材质混合渲染选项、全部统一变量类型及异常取值容错。 */
   it('覆盖 blending/side/depthWrite/transparent 与全部 uniform 类型及容错路径', async () => {
     const { inst, ctx, root } = await mountShaderWithSpec(
       {
@@ -1023,6 +1075,7 @@ describe('shaderPluginRuntime 几何体构建、uniforms 绑定与异常校验',
     inst.dispose?.(ctx)
   })
 
+  /** 验证背面剔除与缺省统一变量集合的材质配置。 */
   it('校验 side=back 与空 uniforms 材质分支', async () => {
     const backRes = await mountShaderWithSpec({
       material: {
@@ -1037,7 +1090,9 @@ describe('shaderPluginRuntime 几何体构建、uniforms 绑定与异常校验',
   })
 })
 
+/** 验证 v2 插件包解析、内置图层解析与边界收窄规则。 */
 describe('schema v2 插件解析、内置单图层解析与边界收窄', () => {
+  /** 验证 v2 插件列表、文件清单、运行模式与非法条目过滤逻辑。 */
   it('解析 v2 plugins（含 files、baseUrl、runtime/source 变体与非法条目过滤）', () => {
     expect(() => parseModelEffectPackage(null)).toThrow(
       '特效文件必须是 JSON 对象',
@@ -1236,6 +1291,7 @@ describe('schema v2 插件解析、内置单图层解析与边界收窄', () => 
     expect(pkg.plugins[1]?.baseUrl).toBeUndefined()
   })
 
+  /** 验证内置图层解析与透视配置解析覆盖全部目标类型与空值。 */
   it('parseBuiltinLayerSpec 与 parseEffectXraySpec 解析全部目标类型与空值', () => {
     expect(parseBuiltinLayerSpec('airflow', 'k1', {}).kind).toBe('airflow')
     expect(parseBuiltinLayerSpec('thermal', 'k2', {}).kind).toBe('thermal')

@@ -1,11 +1,12 @@
 <script setup lang="ts" generic="T extends { id: string }">
-/** @fileoverview 通过服务端关键字和页码查找目录项，保留当前选择。 */
+/** @fileoverview 远程目录选择器，支持关键字搜索、分页加载并保留当前选中项。 */
 import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 import type { DtSelectOption, DtSize, Page } from '@dt/contracts'
 import { DtButton, DtSelect } from '@dt/ui'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import { describeError } from '@/composables/useAsyncList'
 
+/** 目录选择器展示文案配置。 */
 interface DirectoryDisplay {
   placeholder: string
   searchPlaceholder: string
@@ -54,6 +55,7 @@ const emptyText = computed(() => {
   return hasMore.value ? '本页没有合适选项，可继续加载' : '没有匹配的选项'
 })
 
+/** 读取下一页目录数据并合并到候选列表。 */
 async function read(): Promise<void> {
   loading.value = true
   error.value = ''
@@ -83,11 +85,17 @@ async function read(): Promise<void> {
   })
 }
 
+/** 取消当前搜索与分页请求并重置加载状态。 */
 function close(): void {
   clearTimeout(timer)
   request.cancel()
   loading.value = false
 }
+
+/**
+ * 按关键字重置分页并发起目录检索。
+ * @param keyword 搜索关键字
+ */
 function search(keyword: string): void {
   close()
   items.value = []
@@ -103,6 +111,10 @@ function search(keyword: string): void {
       void read()
     }, 180)
 }
+/**
+ * 提交选中目录项并同步更新绑定值。
+ * @param value 选中项标识
+ */
 function pick(value: string): void {
   const option = options.value.find((row) => row.value === value)
   const row = items.value.find((item) => item.id === value)

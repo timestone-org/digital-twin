@@ -1,11 +1,4 @@
-"""摄取管线里「存图」那一段：字节进对象存储、行进库、块与图连起来。
-
-⚠ 单独一个模块而不是留在 `ingest_pipeline.py` 里：那份是**编排**（一段一段
-推状态），这份是一件具体的活。合在一起之后那个模块过了 600 行，而真正的问题
-不是行数——是编排里混进了「对象键长什么样」这种细节。
-
-图的写入失败交由摄取发布流程解释。
-"""
+"""提供文档摄取过程中解析图片的存储、元数据持久化与分块关联能力。"""
 
 import hashlib
 import uuid
@@ -29,51 +22,33 @@ from knowledge_server.apps.knowledge.services.parsing.ooxml_guard import (
 from knowledge_server.apps.knowledge.services.sources.keys import figure_key
 from lib.objectstore import ObjectStore, ObjectStoreError
 
-# media type → 对象键的后缀。⚠ 白名单：解析后端给的 media type 是外部数据，
-# 拿它拼后缀等于让外部决定对象键的形状
-_MEDIA_SUFFIXES = {
+_MEDIA_SUFFIXES = {  # 图片媒体类型后缀映射
     "image/jpeg": ".jpg",
     "image/png": ".png",
     "image/webp": ".webp",
 }
 
 
-# 开一个新事务的口子。⚠ 定义在这里而不是管线里：管线 import 这一份，
-# 反过来会成环。收工厂而不是收一个会话——每一段要自己一个事务
+# 异步数据库会话工厂类型
 Sessions = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 
 class FigureStoreFailed(RuntimeError):
-    """图存不进去。"""
+    """图片写入对象存储失败时抛出的异常。"""
 
 
 def hashed(content: bytes) -> str:
-    """一张图的内容哈希。
-
-    ⚠ 它同时是对象键的名字：同一张图重新解析算出同一个键，于是不必重传、
-    桶里也不会留下一串孤儿。序号会随切分变化而漂，哈希不会。
-
-    Args: content。
-    """
+    """计算图片字节内容摘要。Args: content。"""
     return hashlib.sha256(content).hexdigest()
 
 
 def _suffix_of(media_type: str) -> str:
-    """按 media type 给一个能进对象键的后缀。
-
-    ⚠ 认不出给 `.bin` 而不是空串：桶里那一堆无后缀对象在运维手里就是一团
-    看不出是什么的东西。
-
-    Args: media_type。
-    """
+    """根据媒体类型解析对象键后缀。Args: media_type。"""
     return _MEDIA_SUFFIXES.get(media_type, ".bin")
 
 
 def _bbox_of(one: Figure) -> dict[str, int]:
-    """版面框摊成 JSONB；拿不到就空对象。
-
-    Args: one。
-    """
+    """将图片版面框转换为坐标字典。Args: one。"""
     if one.bbox is None:
         return {}
     left, top, right, bottom = one.bbox
@@ -86,12 +61,9 @@ async def _put_one(
     document_id: uuid.UUID,
     numbered: tuple[int, Figure],
 ) -> FigureWrite:
-    """一张图放上去并摊成要落的那一行。
+    """上传单张图片并构建待入库元数据。
 
-    ⚠ 存不上就整份判失败，不「少存一张继续走」：少了的那张在引用面上是一个
-    取不到的图，而那与「这一段本来没有图」看起来一模一样。
-
-    Args: store, base_id, document_id, numbered（序号与那张图）。
+    Args: store, base_id, document_id, numbered。
     """
     at, one = numbered
     digest = hashed(one.content)
@@ -119,13 +91,7 @@ async def _put_one(
 
 
 def _deduped(rows: list[FigureWrite]) -> list[FigureWrite]:
-    """同一份文档里同一张图只留一行，序号重新排。
-
-    ⚠ 不去重会撞 `(document_id, content_hash)` 那条唯一键：每页都有的图框会被
-    解析出很多份，而那一撞会让整份文档摄取失败。
-
-    Args: rows。
-    """
+    """按内容摘要去重图片元数据并重排序号。Args: rows。"""
     seen: set[str] = set()
     made: list[FigureWrite] = []
     for one in rows:
@@ -138,6 +104,8 @@ def _deduped(rows: list[FigureWrite]) -> list[FigureWrite]:
 
 @dataclass(frozen=True)
 class PreparedFigures:
+    """已上传待落库的图片元数据及引用映射。"""
+
     rows: list[FigureWrite]
     by_ref: dict[str, str]
 
@@ -147,7 +115,7 @@ async def prepare_figures(
     where: tuple[uuid.UUID, uuid.UUID],
     parsed: ParsedDocument,
 ) -> PreparedFigures:
-    """提交对象字节，保留稍后落库的图元数据。Args: store, where, parsed。"""
+    """上传解析出的图片并返回待落库元数据。Args: store, where, parsed。"""
     base_id, document_id = where
     if not parsed.figures:
         return PreparedFigures([], {})
@@ -164,7 +132,7 @@ async def persist_figures(
     where: tuple[uuid.UUID, uuid.UUID],
     prepared: PreparedFigures,
 ) -> dict[str, uuid.UUID]:
-    """把图引用并入文档发布事务；空集合也清理旧图行。
+    """在事务内保存文档图片元数据并清理旧记录。
 
     Args: session, where, prepared。
     """
@@ -187,7 +155,7 @@ async def store_figures(
     where: tuple[uuid.UUID, uuid.UUID],
     parsed: ParsedDocument,
 ) -> dict[str, uuid.UUID]:
-    """独立保存解析图像与元数据；空集合也清理旧图行。
+    """上传图片并在独立事务中保存其元数据。
 
     Args: sessions, store, where, parsed。
     """
@@ -201,13 +169,7 @@ def links_of(
     chunk_ids: Sequence[uuid.UUID],
     figure_ids: dict[str, uuid.UUID],
 ) -> list[tuple[uuid.UUID, uuid.UUID, int]]:
-    """块与图的联结行。
-
-    ⚠ 认不出的 ref 直接跳过而不是抛：解析后端可能给了一个没有对应字节的引用，
-    而为它整份判失败会把一份好文档挡在外面。
-
-    ⚠ 同一块内不同 ref 若内容去重后指向同一 figure_id，只联结一次，否则撞
-    `(chunk_id, figure_id)` 复合主键。
+    """构建分块与图片之间的去重关联记录。
 
     Args: chunks, chunk_ids, figure_ids。
     """

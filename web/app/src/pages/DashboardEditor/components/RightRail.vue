@@ -1,8 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 右栏：按选中的个数在多选面板 / 属性面板 / 页面面板之间三选一。
- * ⚠ 三者互斥且**必须有一个在**：没选中节点时落到页面面板，而不是留一块空白栏。
- * ⚠ 模板属性里只放函数名，不写多行箭头——嵌套闸的正则会把模板里的 `=>` 算进层数。
+ * @fileoverview 编辑器右栏容器，展示当前选中路径并按选择数量切换页面配置、单选属性或多选面板。
  */
 import type {
   BindingPayload,
@@ -30,6 +28,7 @@ import ChromePanel from './ChromePanel.vue'
 import InspectorPane from './InspectorPane.vue'
 import MultiSelectPanel from './MultiSelectPanel.vue'
 
+/** 页面元信息可编辑字段名。 */
 type MetaField = 'name' | 'description' | 'designWidth' | 'designHeight'
 
 const props = defineProps<{
@@ -70,13 +69,13 @@ const emit = defineEmits<{
   'set-theme-json': [theme: Record<string, unknown>]
   'select-type': [ids: readonly string[]]
   'size-batch': [mode: SizeMatchMode]
-  /** 从路径导航切回画布（null）或选中上级容器节点。 */
+  /** 切换当前选中目标为画布或指定节点。 */
   select: [nodeId: string | null]
 }>()
 
 const count = computed(() => props.selectedIds.length)
 
-/** 选中集的节点（文档序）；多选面板的清单与批量表单都吃它。 */
+/** 当前选中的节点列表。 */
 const selectedNodes = computed(() => {
   const wanted = new Set(props.selectedIds)
   return props.nodes.filter((node) => wanted.has(node.id))
@@ -97,14 +96,28 @@ const canvasSizeText = computed(() =>
     : `${props.draft.designWidth} × ${props.draft.designHeight}`,
 )
 
+/**
+ * 选中画布或指定节点。
+ * @param nodeId 目标节点标识，为 null 时选中画布
+ */
 function selectTarget(nodeId: string | null): void {
   emit('select', nodeId)
 }
 
+/**
+ * 转发节点等距分布事件。
+ * @param axis 分布坐标轴
+ */
 function onDistribute(axis: 'x' | 'y'): void {
   emit('distribute', axis)
 }
 
+/**
+ * 转发节点配置变更事件。
+ * @param path 配置路径
+ * @param value 新值
+ * @param isContinuous 是否为连续调整
+ */
 function onConfig(
   path: ConfigPath,
   value: unknown,
@@ -113,31 +126,61 @@ function onConfig(
   emit('config', path, value, isContinuous)
 }
 
+/**
+ * 转发节点几何变更事件。
+ * @param geometry 新几何属性
+ * @param isContinuous 是否为连续调整
+ */
 function onGeometry(geometry: NodeGeometry, isContinuous: boolean): void {
   emit('geometry', geometry, isContinuous)
 }
 
+/**
+ * 转发删除绑定槽位行事件。
+ * @param slotKey 绑定槽位键
+ * @param rowIndex 行索引
+ */
 function onRemoveRow(slotKey: string, rowIndex: number): void {
   emit('removeRow', slotKey, rowIndex)
 }
 
+/**
+ * 转发页面元信息更新事件。
+ * @param key 元信息字段名
+ * @param value 新值
+ */
 function onSetField(key: MetaField, value: string | number | null): void {
   emit('set-field', key, value)
 }
 
+/**
+ * 转发按类型筛选选中节点事件。
+ * @param ids 目标节点标识列表
+ */
 function onSelectType(ids: readonly string[]): void {
   emit('select-type', ids)
 }
 
-// 批量显隐与单选的「初始可见」走同一个 visible 事件：页面侧本就写整个选中集
+/**
+ * 转发批量显隐更新事件。
+ * @param isVisible 是否可见
+ */
 function onVisibleBatch(isVisible: boolean): void {
   emit('visible', isVisible)
 }
 
+/**
+ * 转发批量统一尺寸事件。
+ * @param mode 尺寸匹配模式
+ */
 function onSizeBatch(mode: SizeMatchMode): void {
   emit('size-batch', mode)
 }
 
+/**
+ * 转发应用配置预设事件。
+ * @param preset 配置预设
+ */
 function onPreset(preset: ConfigPreset): void {
   emit('preset', preset)
 }

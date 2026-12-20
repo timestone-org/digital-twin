@@ -1,15 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview `vec` 这一档的字段：坐标口径、一段几何、一个填充、多遍描边与局部渐变，
- * 外加 viewBox 拉不拉伸；基类那十五项由 `PrimBaseFields` 摆在最前。
- *
- * ⚠ 取点只**转交**：几何那一格要「在画布上点几下」，本件不碰画布，请求原样往上抛，
- *   由装配层接。没人接时上层不给 `canPick`，那个键就不摆——摆一个按下去毫无反应的键
- *   比没有更糟。
- * ⚠ 描边一遍都不配时 SVG 按 1px 黑线画，与整张图的线宽对不上，所以空表时给一行说明。
- * ⚠ `stretch` 打开等于 `preserveAspectRatio="none"`：非等比盒上图形会被拉歪，
- *   电路符号一律不要开。
- * ⚠ 控件自己不碰文档，只 emit；合并撤销的时机由检查器定（见 `blur`）。
+ * @fileoverview 矢量图元属性编辑表单，涵盖几何、填充、描边、局部渐变、拉伸选项与基础图元属性。
  */
 import type {
   Twin2dPaint,
@@ -31,58 +22,70 @@ import PrimBaseFields from './PrimBaseFields.vue'
 
 const props = defineProps<{
   modelValue: Twin2dVecPrim
-  /** 画布取回来的点；null 或缺席 = 此刻没在取点。 */
   picked?: Twin2dPointSeq | null
-  /** 装配层接得住取点请求时才给这个键。 */
   canPick?: boolean
   slots?: readonly Twin2dSlot[]
 }>()
 
-const NO_SLOTS: readonly Twin2dSlot[] = Object.freeze([])
+const NO_SLOTS: readonly Twin2dSlot[] = Object.freeze([]) // 空数据槽列表默认常量
 const availableSlots = computed<readonly Twin2dSlot[]>(
   () => props.slots ?? NO_SLOTS,
 )
 
 const emit = defineEmits<{
   'update:modelValue': [Twin2dVecPrim]
-  /** 请求进入取点模式；画布怎么接由装配层定。 */
   pick: [target: 'poly' | 'path']
-  /** 请求退出取点模式。 */
   pickEnd: []
   blur: []
 }>()
 
-/** 描边空表时的说明。 */
-const NO_STROKE = '一遍都没有 = 按 SVG 缺省的 1px 画，与整张图的线宽对不上'
-
-/** 渐变空表时的说明。 */
-const NO_GRADIENT = '建了渐变，上面那一格才选得到「本图元的渐变」'
+const NO_STROKE = '一遍都没有 = 按 SVG 缺省的 1px 画，与整张图的线宽对不上' // 空描边提示文案
+const NO_GRADIENT = '建了渐变，上面那一格才选得到「本图元的渐变」' // 空渐变提示文案
 
 const gradientIds = computed(() =>
   props.modelValue.gradients.map((one) => one.id),
 )
 
-/** 填充正引着的那个渐变 id；不是渐变档就空着。 */
 const usedGradient = computed(() =>
   props.modelValue.fill.kind === 'gradient' ? props.modelValue.fill.id : '',
 )
 
+/**
+ * 更新矢量图元的部分属性。
+ * @param patch 需要更新的字段
+ */
 function write(patch: Partial<Twin2dVecPrim>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
+/**
+ * 更新矢量图元的基础属性。
+ * @param base 新的基础属性
+ */
 function writeBase(base: Twin2dPrimBase): void {
   emit('update:modelValue', { ...props.modelValue, ...base })
 }
 
+/**
+ * 更新矢量图元的几何形状。
+ * @param shape 新的几何形状
+ */
 function writeShape(shape: Twin2dShape): void {
   write({ shape })
 }
 
+/**
+ * 更新矢量图元的坐标口径。
+ * @param coord 新的坐标口径
+ */
 function writeCoord(coord: Twin2dVecCoord): void {
   write({ coord })
 }
 
+/**
+ * 更新矢量图元的填充配置。
+ * @param fill 新的填充配置
+ */
 function writeFill(fill: Twin2dPaint): void {
   write({ fill })
 }

@@ -1,4 +1,4 @@
-"""请求幂等与数据库提交次序。"""
+"""提供写请求的幂等执行门控与收据提交顺序保障。"""
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
@@ -18,11 +18,7 @@ from lib.idempotency import (
 
 @dataclass(frozen=True)
 class WriteGate:
-    """一次写请求都要的两件事：谁在写、这次写幂等吗。
-
-    ⚠ 打成一包不是为了好看：路由函数的形参上限是 5，而写端点天然还要带上
-    自己那一两件依赖。功能模块的写上下文继承它并补自己的字段。
-    """
+    """封装写请求所需的调用者身份、幂等键与数据库会话。"""
 
     idempotency: IdempotencyStore
     idempotency_key: str | None
@@ -36,7 +32,7 @@ class WriteGate:
         model: type[ResultT],
         action: Callable[[], Awaitable[ResultT]],
     ) -> ResultT:
-        """带幂等键就只执行一次。
+        """按幂等键保证写操作仅执行一次并支持重放结果。
 
         Args: endpoint, model, action。
         """
@@ -58,7 +54,10 @@ class WriteGate:
 async def _run_before_receipt[ResultT: BaseModel](
     session: AsyncSession, action: Callable[[], Awaitable[ResultT]]
 ) -> ResultT:
-    """确认落库后才释放可重放结果。Args: session, action。"""
+    """执行写操作并在释放可重放结果前确认事务提交。
+
+    Args: session, action。
+    """
     result = await action()
     if session.in_transaction():
         await commit_before_receipt(session)

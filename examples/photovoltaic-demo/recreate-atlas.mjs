@@ -1,6 +1,10 @@
-/** 将光伏运维导出包重排为可编辑的省域大屏，保留现场或演示台账绑定。 */
+/** @fileoverview 将光伏运维导出包重排为可编辑的省域大屏并保留数据绑定。 */
 import { readFile, writeFile } from 'node:fs/promises'
 
+/**
+ * 读取并解析指定路径的 JSON 文件。
+ * @param path JSON 文件路径
+ */
 const readJson = async (path) => JSON.parse(await readFile(path, 'utf8'))
 const [input, output] = process.argv.slice(2)
 if (!input || !output)
@@ -11,7 +15,6 @@ const header = await readFile(new URL('./atlas-header.svg', import.meta.url))
 const byKey = new Map(doc.nodes.map((node) => [node.client_key, node]))
 const detail = byKey.has('string-inverters') ? 'string-inverters' : 'm1-c8gb'
 const bare = { borderStyle: 'none', corners: false, bg: 'transparent' }
-// 两份导出包采用同一套外观；内容字段、阈值、槽位顺序与原绑定沿用输入。
 const exemplar = await readJson(new URL('./dashboard.json', import.meta.url))
 const catalog = await readJson(
   new URL(
@@ -45,16 +48,40 @@ for (const sample of exemplar.nodes) {
 }
 const ink = 'var(--text-title)'
 const colors = ['#47deed', '#6396ee', '#e0b969', '#49caa9']
+/**
+ * 按节点键获取导出文档中的现有节点，缺失时抛出错误。
+ * @param key 节点标识
+ */
 function source(key) {
   const node = byKey.get(key)
   if (!node) throw new Error('缺少光伏节点 ' + key)
   return node
 }
+/**
+ * 更新指定节点的几何位置、尺寸及扩展配置。
+ * @param key 节点标识
+ * @param x 左上角横坐标
+ * @param y 左上角纵坐标
+ * @param w 节点宽度
+ * @param h 节点高度
+ * @param config 需要合并的配置字段
+ */
 function box(key, x, y, w, h, config = {}) {
   const node = source(key)
   Object.assign(node, { x, y, w, h })
   Object.assign(node.config_json, config)
 }
+/**
+ * 向文档新增一个大屏节点。
+ * @param key 节点标识
+ * @param type 模块类型
+ * @param x 左上角横坐标
+ * @param y 左上角纵坐标
+ * @param w 节点宽度
+ * @param h 节点高度
+ * @param config 节点配置项
+ * @param parent 父节点标识
+ */
 function add(key, type, x, y, w, h, config, parent = null) {
   if (byKey.has(key)) throw new Error('节点重复 ' + key)
   const node = {
@@ -74,6 +101,18 @@ function add(key, type, x, y, w, h, config, parent = null) {
   byKey.set(key, node)
   return node
 }
+/**
+ * 向文档新增一个文本标签节点。
+ * @param key 节点标识
+ * @param text 显示文本
+ * @param x 左上角横坐标
+ * @param y 左上角纵坐标
+ * @param w 节点宽度
+ * @param h 节点高度
+ * @param size 字号大小
+ * @param extra 附加文本样式配置
+ * @param parent 父节点标识
+ */
 function label(key, text, x, y, w, h, size, extra = {}, parent = null) {
   return add(
     key,
@@ -95,6 +134,12 @@ function label(key, text, x, y, w, h, size, extra = {}, parent = null) {
     parent,
   )
 }
+/**
+ * 注册点击节点打开目标弹窗的交互规则。
+ * @param trigger 触发节点标识
+ * @param target 目标弹窗节点标识
+ * @param title 弹窗标题
+ */
 function modal(trigger, target, title) {
   doc.chrome_json.interactions.push({
     id: 'open-' + trigger,
@@ -102,6 +147,17 @@ function modal(trigger, target, title) {
     action: { type: 'openModal', target: { client_key: target }, title },
   })
 }
+/**
+ * 新增一个用于打开弹窗的导航按钮节点。
+ * @param key 节点标识
+ * @param title 按钮与弹窗标题
+ * @param target 目标弹窗节点标识
+ * @param x 左上角横坐标
+ * @param y 左上角纵坐标
+ * @param w 节点宽度
+ * @param h 节点高度
+ * @param parent 父节点标识
+ */
 function button(key, title, target, x, y, w, h, parent = null) {
   add(
     key,
@@ -410,7 +466,6 @@ for (const [i, [name, target]] of [
 ].entries()) {
   button('detail-' + i, name, target, 672 + i * 148, 10, 134, 34, 'ftr')
 }
-// 侧栏保留完整设备明细的弹窗入口，首屏用同源图表呈现分布。
 box('wind', 668, 239, 560, 340)
 source('wind').is_visible = false
 button('wind-link', '风况观测', 'wind', 447, 28, 110, 32, 'hdr')
@@ -456,7 +511,6 @@ daily.bindings = [0, 1].map((i) => ({
   ),
   field_key: 'barValues[' + i + '].value',
 }))
-// 两翼的竖边共线，越接近视平线，顶边的纵向斜切越小。
 const wings = [
   {
     x: 23,

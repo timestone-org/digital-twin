@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 单条开机的下钻曲线：起始前 10 分钟到达标后 10 分钟。
- * 一次只画运行组合里的一台——六条叠在一起反而看不出何时进的范围。
- */
+/** @fileoverview 单次开机事件温湿度过程曲线查看弹窗。 */
 import type { AcUnit, DtSegmentedOption } from '@dt/contracts'
 import { DtLineChart, DtModal, DtNotice, DtSegmented } from '@dt/ui'
 import type { DtChartSeries } from '@dt/ui'

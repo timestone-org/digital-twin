@@ -1,4 +1,4 @@
-"""认证的纯算法件。读用户表的依赖注入件留在属主服务，不放这里。"""
+"""导出通用鉴权、令牌与口令处理公共接口。"""
 
 from lib.auth.context import CallerContext
 from lib.auth.edge_headers import (

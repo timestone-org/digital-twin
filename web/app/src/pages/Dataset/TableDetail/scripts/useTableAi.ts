@@ -1,12 +1,5 @@
 /**
- * @fileoverview 把台账详情页接进助手，并管住那张待确认的公式提议。
- *
- * ⚠ 助手在这一页**只提议、不落库**。大屏编辑器改的是本地草稿（一次 Ctrl+Z
- * 撤得掉），这里每一次写入都是真实落库且没有撤销栈，所以最后那一下由人来按
- * （ADR-0023 的边界那一条）。
- *
- * ⚠ 采纳之后要把预填清掉。不清的话，用户下一次自己点「新增列」，弹窗里会
- * 凭空带着上一条提议的公式——而他多半不会注意到，直接保存。
+ * @fileoverview 管理台账详情页的助手接入与待确认公式提议。
  */
 import { ref, watch, type Ref } from 'vue'
 import type { DatasetColumn } from '@dt/contracts'
@@ -15,27 +8,32 @@ import { useAiPanel, type AiPanel } from '@/composables/useAiPanel'
 import { createTableSurface, type FormulaProposal } from './aiSurface'
 import type { ColumnFormSeed } from './columnForm'
 
+/** 台账详情页助手接入依赖。 */
 export interface TableAiDeps {
   tableId: () => string
   tableName: () => string
   columns: () => readonly DatasetColumn[]
-  /** 弹窗此刻开着没有；关上时要把预填清掉。 */
+  /** 表单弹窗是否处于打开状态。 */
   isFormOpen: Ref<boolean>
   openCreate: () => void
   openEdit: (column: DatasetColumn) => void
 }
 
+/** 台账详情页助手状态与操作接口。 */
 export interface TableAi {
   panel: AiPanel
   proposal: Ref<FormulaProposal | null>
-  /** 传给列弹窗的预填；没有提议在飞时是空的。 */
+  /** 传递给列表单弹窗的预填内容。 */
   seed: Ref<ColumnFormSeed>
-  /** 采纳：把表达式带进弹窗。⚠ 保存仍然要用户自己点。 */
+  /** 采纳当前公式提议并填入表单弹窗。 */
   adopt: () => void
   dismiss: () => void
 }
 
-/** 把台账详情页接进助手。 */
+/**
+ * 接入台账详情页助手并管理公式提议的采纳与丢弃。
+ * @param deps 台账信息与弹窗控制依赖
+ */
 export function useTableAi(deps: TableAiDeps): TableAi {
   const table = createTableSurface({
     tableId: deps.tableId,
@@ -52,6 +50,7 @@ export function useTableAi(deps: TableAiDeps): TableAi {
     if (!open) seed.value = {}
   })
 
+  /** 将当前公式提议带入列配置弹窗。 */
   function adopt(): void {
     const staged = table.proposal.value
     if (staged === null) return

@@ -1,4 +1,4 @@
-"""定时规则的加锁读取与有界到期认领。"""
+"""定时规则的数据访问与到期认领。"""
 
 import uuid
 from datetime import datetime
@@ -11,6 +11,7 @@ from platform_server.apps.modeling.models.schedule import ModelingSchedule
 
 
 async def clock(session: AsyncSession) -> datetime:
+    """获取数据库当前时间戳。Args: session。"""
     value: object = (
         await session.execute(select(func.clock_timestamp()))
     ).scalar_one()
@@ -22,6 +23,7 @@ async def clock(session: AsyncSession) -> datetime:
 async def get(
     session: AsyncSession, pipeline_id: uuid.UUID, *, should_lock: bool = False
 ) -> ModelingSchedule | None:
+    """查询指定流水线的定时规则。Args: session, pipeline_id, should_lock。"""
     statement = select(ModelingSchedule).where(
         ModelingSchedule.pipeline_id == pipeline_id
     )
@@ -31,7 +33,7 @@ async def get(
 
 
 async def due(session: AsyncSession, now: datetime) -> ModelingSchedule | None:
-    """按工作流、规则顺序认领到期训练。Args: session, now。"""
+    """认领一条已到期的定时训练规则。Args: session, now。"""
     statement = (
         select(ModelingPipeline.id)
         .join(

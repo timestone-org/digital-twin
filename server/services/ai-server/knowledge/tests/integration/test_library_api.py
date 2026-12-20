@@ -1,4 +1,4 @@
-"""库与来源的读写面，打真库。"""
+"""验证知识库与来源管理接口的读写、校验与删除契约。"""
 
 import uuid
 from collections.abc import Callable
@@ -14,10 +14,11 @@ from lib.web import PageParams
 
 pytestmark = pytest.mark.requires_postgres
 
-BASES = f"{API_PREFIX}/knowledge-bases"
+BASES = f"{API_PREFIX}/knowledge-bases"  # 知识库资源根路径
 
 
 async def _create(client: httpx.AsyncClient, name: str = "冷却水手册") -> dict:
+    """通过接口创建测试知识库并返回其数据。Args: client, name。"""
     response = await client.post(BASES, json={"name": name})
     assert response.status_code == httpx.codes.CREATED, response.text
     return response.json()["data"]
@@ -26,8 +27,7 @@ async def _create(client: httpx.AsyncClient, name: str = "冷却水手册") -> d
 async def test_a_new_base_gets_an_upload_source_for_free(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 不自动建的话，第一次上传要先让用户去「加一路来源」，
-    而那一步对上传来说毫无意义。"""
+    """验证新建知识库默认包含上传来源。Args: db_client。"""
     made = await _create(db_client)
     response = await db_client.get(f"{BASES}/{made['id']}/sources")
     kinds = [one["kind"] for one in response.json()["data"]]
@@ -37,8 +37,7 @@ async def test_a_new_base_gets_an_upload_source_for_free(
 async def test_the_embedding_slot_stays_null_when_nothing_is_wired(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 填一个「将来大概会用」的名字的话，库上写着一路根本没算过的模型名，
-    而检索会以为它已经建过索引。"""
+    """验证未绑定嵌入档时知识库嵌入字段保持为空。Args: db_client。"""
     made = await _create(db_client)
     assert made["embedding_model"] is None
     assert made["dimensions"] is None
@@ -47,12 +46,10 @@ async def test_the_embedding_slot_stays_null_when_nothing_is_wired(
 async def test_an_unknown_strategy_is_refused(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 悄悄退回默认的表现是「配的策略一直没生效」，而配置面看着一切正常。"""
+    """验证未知检索策略会被拒绝并返回参数错误。Args: db_client。"""
     response = await db_client.post(
         BASES, json={"name": "甲", "retrieval_strategy": "乱写的"}
     )
-    # ⚠ 本仓把入参校验统一映射成 400 + 40001（api-contract §4.1），
-    # 不用 FastAPI 默认的 422
     assert response.status_code == httpx.codes.BAD_REQUEST
     assert response.json()["code"] == 40001
 
@@ -60,14 +57,14 @@ async def test_an_unknown_strategy_is_refused(
 async def test_a_base_that_does_not_exist_is_404_not_403(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ id 是可枚举的：用 403 区分「不存在」与「无权看见」等于逐个 id
-    回答「这一条确实存在」。"""
+    """验证查询不存在的知识库返回未找到而非无权限。Args: db_client。"""
     response = await db_client.get(f"{BASES}/{uuid.uuid4()}")
     assert response.status_code == httpx.codes.NOT_FOUND
     assert response.json()["code"] == 42301
 
 
 async def test_listing_pages(db_client: httpx.AsyncClient) -> None:
+    """验证知识库列表支持分页并返回总数。Args: db_client。"""
     for index in range(3):
         await _create(db_client, f"库{index}")
     response = await db_client.get(BASES, params={"page": 1, "size": 2})
@@ -79,6 +76,7 @@ async def test_listing_pages(db_client: httpx.AsyncClient) -> None:
 async def test_deleting_a_base_takes_its_sources_with_it(
     db_client: httpx.AsyncClient,
 ) -> None:
+    """验证删除知识库后会同步移除关联数据。Args: db_client。"""
     made = await _create(db_client)
     dropped = await db_client.delete(f"{BASES}/{made['id']}")
     assert dropped.status_code == httpx.codes.NO_CONTENT
@@ -87,6 +85,7 @@ async def test_deleting_a_base_takes_its_sources_with_it(
 
 
 async def test_adding_a_second_source(db_client: httpx.AsyncClient) -> None:
+    """验证可为知识库新增额外来源并保留配置。Args: db_client。"""
     made = await _create(db_client)
     response = await db_client.post(
         f"{BASES}/{made['id']}/sources",
@@ -99,6 +98,7 @@ async def test_adding_a_second_source(db_client: httpx.AsyncClient) -> None:
 async def test_sources_of_a_missing_base_are_404(
     db_client: httpx.AsyncClient,
 ) -> None:
+    """验证查询不存在知识库的来源列表返回未找到。Args: db_client。"""
     response = await db_client.get(f"{BASES}/{uuid.uuid4()}/sources")
     assert response.status_code == httpx.codes.NOT_FOUND
 
@@ -106,8 +106,7 @@ async def test_sources_of_a_missing_base_are_404(
 async def test_deleting_a_base_sweeps_its_objects(
     db_stack: object, db_client: httpx.AsyncClient
 ) -> None:
-    """⚠ 清对象挂在提交之后：事务里禁做外部 IO。清失败只留下一堆没人引用的
-    字节，不影响正确性——但不清的话，删掉的库会一直占着存储。"""
+    """验证删除知识库后会清理其关联对象存储文件。Args: db_stack, db_client。"""
     made = await _create(db_client)
     store = (
         db_stack.app.state.container.objectstore
@@ -120,6 +119,7 @@ async def test_deleting_a_base_sweeps_its_objects(
 async def test_a_source_that_does_not_exist_is_404(
     db_client: httpx.AsyncClient,
 ) -> None:
+    """验证向不存在的知识库添加来源返回未找到。Args: db_client。"""
     response = await db_client.post(
         f"{BASES}/{uuid.uuid4()}/sources",
         json={"kind": "platform", "name": "台账", "config": {}},
@@ -130,8 +130,7 @@ async def test_a_source_that_does_not_exist_is_404(
 async def test_the_source_row_reports_its_sync_state(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ `last_error` 留着而不是清掉：清掉的话界面上是「从没同步过」，
-    而那与「同步了但一直失败」是两件事。"""
+    """验证来源详情接口返回其同步状态与错误信息字段。Args: db_client。"""
     made = await _create(db_client)
     response = await db_client.get(f"{BASES}/{made['id']}/sources")
     row = response.json()["data"][0]
@@ -143,7 +142,7 @@ async def test_the_source_row_reports_its_sync_state(
 async def _uploaded(
     client: httpx.AsyncClient, base_id: str, filename: str
 ) -> None:
-    """在这个库下登记一份文档。"""
+    """在指定知识库下上传并登记测试文档。Args: client, base_id, filename。"""
     ticket = await client.post(
         f"{API_PREFIX}/documents:upload-ticket",
         params={"base_id": base_id},
@@ -162,12 +161,9 @@ async def _uploaded(
 async def test_the_listed_base_says_how_many_documents_it_holds(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 这一格原来恒为 0：界面上每个库都写着「0 份文档」，而库里明明有东西。
-    契约里有这一格、界面也在画它，只有取值那一步没接上——typecheck 与用例
-    都拦不住一个「合法的 0」。"""
+    """验证知识库列表正确统计各库包含的文档数量。Args: db_client。"""
     full = await _create(db_client, f"有文档 {uuid.uuid4().hex[:6]}")
     empty = await _create(db_client, f"空库 {uuid.uuid4().hex[:6]}")
-    # ⚠ 一个库一份：假桶给每个键写同一段字节，同一个库里的第二份会撞内容哈希
     await _uploaded(db_client, full["id"], "甲.md")
 
     listed = await db_client.get(BASES, params={"page": 1, "size": 100})
@@ -177,15 +173,13 @@ async def test_the_listed_base_says_how_many_documents_it_holds(
         for one in listed.json()["data"]["items"]
     }
     assert counts[full["name"]] == 1
-    # ⚠ 一份都没有的库要回 0 而不是漏掉这一格：分组查询里它压根不出现
     assert counts[empty["name"]] == 0
 
 
 async def test_the_pager_counts_without_a_query_per_base(
     db_client: httpx.AsyncClient, db_sessions: Callable[[], Any]
 ) -> None:
-    """⚠ 一次查完这一页各库的文档数，不逐个库查：库清单一页十来个，逐个查就是
-    十来个往返，而这一格只是列表上的一行字。"""
+    """验证分页组装逻辑能正确统计各库文档数量。Args: db_client, db_sessions。"""
     made = await _create(db_client, f"组页 {uuid.uuid4().hex[:6]}")
     await _uploaded(db_client, made["id"], "甲.md")
 
@@ -204,7 +198,7 @@ async def test_the_pager_counts_without_a_query_per_base(
 async def test_reading_one_base_says_the_same_number(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 两条端点必须给同一个数：不一致的表现是「列表说 2、点进去说 0」。"""
+    """验证单库查询接口返回的文档数与列表一致。Args: db_client。"""
     made = await _create(db_client, f"单读 {uuid.uuid4().hex[:6]}")
     await _uploaded(db_client, made["id"], "甲.md")
 

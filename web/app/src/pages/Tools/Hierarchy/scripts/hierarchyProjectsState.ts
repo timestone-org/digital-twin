@@ -8,11 +8,16 @@ import type { GraphDocument } from './types'
 import { useHierarchyProjectList } from './useHierarchyProjectList'
 import type { useHierarchySaving } from './useHierarchySaving'
 
+/** 打开项目时的可选控制项。 */
 interface ProjectOpenOptions {
   saveCurrent?: boolean
   onError?: (error: unknown) => void
 }
 
+/**
+ * 创建项目列表、详情切换与历史版本的响应式状态。
+ * @param saving 自动保存控制句柄
+ */
 export function createState(saving: ReturnType<typeof useHierarchySaving>) {
   const versions = shallowRef<HierarchyVersion[]>([])
   const reading = ref(false),
@@ -22,6 +27,10 @@ export function createState(saving: ReturnType<typeof useHierarchySaving>) {
   const projectRequest = useRacedFetch()
   const historyRequest = useRacedFetch()
   const confirm = useConfirm()
+  /**
+   * 记录项目读取或操作失败的错误信息。
+   * @param caught 捕获到的异常对象
+   */
   const fail = (caught: unknown) => {
     error.value = caught instanceof Error ? caught.message : '读取失败'
   }
@@ -38,14 +47,18 @@ export function createState(saving: ReturnType<typeof useHierarchySaving>) {
     projectRequest,
     historyRequest,
     confirm,
-    /** 组件还挂着；卸载时由 Controller 改成 false。 */
     alive: true,
     fail,
     saving,
   }
 }
 
+/** 管理层级图项目打开、增删、重载与版本恢复的控制器。 */
 export class Controller {
+  /**
+   * 绑定项目状态并注册卸载时的请求取消清理。
+   * @param state 项目管理响应式状态
+   */
   constructor(readonly state: ReturnType<typeof createState>) {
     onBeforeUnmount(() => {
       this.state.alive = false
@@ -53,6 +66,11 @@ export class Controller {
       this.state.historyRequest.cancel()
     })
   }
+  /**
+   * 打开指定项目并按需先保存当前修改。
+   * @param id 目标项目标识
+   * @param options 打开项目时的控制选项
+   */
   open = async (id: string, options: ProjectOpenOptions = {}) => {
     if (!this.state.alive || this.state.writing.value) return
     this.state.reading.value = true
@@ -74,10 +92,12 @@ export class Controller {
       },
     )
   }
+  /** 取消正在进行的项目读取请求并复位加载状态。 */
   cancelRead = () => {
     this.state.projectRequest.cancel()
     this.state.reading.value = false
   }
+  /** 重新从服务端拉取当前项目内容。 */
   reloadCurrent = async () => {
     if (
       !this.state.alive ||
@@ -101,6 +121,10 @@ export class Controller {
       },
     )
   }
+  /**
+   * 创建新项目并在成功后载入该文档与刷新列表。
+   * @param document 新项目的初始图文档
+   */
   create = async (document: GraphDocument) => {
     if (!this.state.alive) return
     if (this.state.loading.value) return
@@ -118,6 +142,7 @@ export class Controller {
       if (this.state.alive) this.state.writing.value = false
     }
   }
+  /** 经用户确认后删除当前项目并刷新项目列表。 */
   remove = async () => {
     if (this.state.loading.value || !this.state.alive) return false
     const id = this.state.saving.projectId.value
@@ -141,6 +166,7 @@ export class Controller {
       if (this.state.alive) this.state.writing.value = false
     }
   }
+  /** 加载当前项目的历史保存版本列表。 */
   loadHistory = async () => {
     if (!this.state.alive) return
     this.state.versions.value = []
@@ -155,6 +181,10 @@ export class Controller {
       },
     )
   }
+  /**
+   * 经用户确认后将当前项目恢复至指定历史版本。
+   * @param target 目标版本号
+   */
   restore = async (target: number) => {
     if (!this.state.alive || this.state.loading.value) return
     const id = this.state.saving.projectId.value

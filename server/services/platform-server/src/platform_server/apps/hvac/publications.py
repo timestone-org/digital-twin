@@ -7,33 +7,23 @@ from typing import Literal
 
 from platform_server.apps.hvac.startups import sql_values
 
-# 一拍的去向。⚠ 三档必须分开：`degraded` 是「写进去了，但写的是哨兵值」，
-# 与 `failed`（一个字节都没写进去）在现场是两回事——前者上位机读到 -1 会
-# 走它自己的兜底逻辑，后者上位机读到的还是几小时前的旧值
-PUBLISH_STATUS_OK = "ok"
-PUBLISH_STATUS_DEGRADED = "degraded"
-PUBLISH_STATUS_FAILED = "failed"
+PUBLISH_STATUS_OK = "ok"  # 正常写入预测值
+PUBLISH_STATUS_DEGRADED = "degraded"  # 写入无预测哨兵值
+PUBLISH_STATUS_FAILED = "failed"  # 未能完成写入
 
-PUBLISH_STATUSES: frozenset[str] = frozenset(
+PUBLISH_STATUSES: frozenset[str] = frozenset(  # 全部发布状态集合
     {PUBLISH_STATUS_OK, PUBLISH_STATUS_DEGRADED, PUBLISH_STATUS_FAILED}
 )
 
-PUBLISH_STATUS_VALUES = sql_values(PUBLISH_STATUSES)
+PUBLISH_STATUS_VALUES = sql_values(PUBLISH_STATUSES)  # 发布状态字面量集合
 
-# 区域推荐点位收的是文本
-RECOMMENDATION_DATA_TYPE = "string"
-# 组合时间点位收的是浮点。⚠ 整数型放不下 12.4，也放不下 §4.3 的哨兵语义
-DURATION_DATA_TYPES = frozenset({"float", "double"})
+RECOMMENDATION_DATA_TYPE = "string"  # 区域推荐点位数据类型
+DURATION_DATA_TYPES = frozenset({"float", "double"})  # 组合时间点位数据类型
 
-# 「这一拍算不出数」的哨兵值。
-# ⚠ 不可配置，且绝不能用 0：0 是**合法预测值**（一开机就已达标，现网占
-# 48.7%），拿它当缺省会让上位机把「已经达标了」读成「没算出来」，或反过来
-NO_PREDICTION = -1.0
-# 字符串点位在降级时写的前缀，后面接人话原因
-NO_PREDICTION_PREFIX = "无预测："
+NO_PREDICTION = -1.0  # 无法产出预测时的哨兵值
+NO_PREDICTION_PREFIX = "无预测："  # 文本点位降级前缀
 
-# 全停对应空的运行组合。对外开机组合键至少一个字符。
-ALL_STOPPED_SET = ""
+ALL_STOPPED_SET = ""  # 全停状态对应的空组合键
 
 PublicationKind = Literal["recommendation", "startup_duration", "shutdown_loss"]
 

@@ -1,7 +1,4 @@
-"""路由规则写路径：缓存失效必须等事务落地。
-
-⚠ 提交前失效时，并发的 /verify 回源读到的仍是旧行，却打上新时间戳缓存一个 TTL。
-"""
+"""验证路由规则写路径在事务提交后才失效缓存及并发读防回滚契约。"""
 
 import asyncio
 import uuid
@@ -29,9 +26,9 @@ from auth_server.apps.auth.services.route_rule_service import (
 from lib.db import run_after_commit_hooks
 from lib.testing import FrozenClock
 
-NOW = datetime(2026, 8, 14, 9, 0, tzinfo=UTC)
-RULE_ID = uuid.UUID("00000000-0000-4000-8000-000000000002")
-OPERATION = Operation(
+NOW = datetime(2026, 8, 14, 9, 0, tzinfo=UTC)  # 固定测试基准时间
+RULE_ID = uuid.UUID("00000000-0000-4000-8000-000000000002")  # 测试规则标识
+OPERATION = Operation(  # 测试操作上下文
     operator=Identity(
         user=User(id=uuid.UUID(int=1), username="admin"),
         role_codes=frozenset(),
@@ -42,20 +39,27 @@ OPERATION = Operation(
 
 
 class FakeSession:
-    """只留写路径会碰的表面：登记表与挂载。"""
+    """提供会话登记表与新增刷盘接口的测试替身。"""
 
     def __init__(self) -> None:
+        """初始化会话信息字典。"""
         self.info: dict[str, object] = {}
 
     def add(self, row: object) -> None:
+        """为新增路由规则分配测试标识。
+
+        Args: row。
+        """
         if isinstance(row, RouteRule):
             row.id = RULE_ID
 
     async def flush(self) -> None:
-        return None
+        """模拟异步刷盘操作。"""
+        return None  # noqa: RET501
 
 
 def stored_rule() -> RouteRule:
+    """构造测试用路由规则记录。"""
     return RouteRule(
         id=RULE_ID,
         path_pattern="/api/v1/platform/things*",
@@ -68,30 +72,55 @@ def stored_rule() -> RouteRule:
 
 
 class Reads:
-    """数回源次数：缓存没失效时读路径不会碰库。"""
+    """统计路由规则回源读取次数的测试计数器。"""
 
     def __init__(self) -> None:
+        """初始化回源计数。"""
         self.count = 0
 
     async def list_enabled(self, _session: AsyncSession) -> list[RouteRule]:
+        """递增回源计数并返回空规则列表。
+
+        Args: _session。
+        """
         self.count += 1
         return []
 
 
 @pytest.fixture
 def reads(monkeypatch: pytest.MonkeyPatch) -> Reads:
+    """替换路由规则依赖并返回回源计数夹具。
+
+    Args: monkeypatch。
+    """
     tracker = Reads()
 
     async def get(_session: AsyncSession, _rule_id: uuid.UUID) -> RouteRule:
+        """返回预设路由规则。
+
+        Args: _session, _rule_id。
+        """
         return stored_rule()
 
     async def delete(_session: AsyncSession, _rule: RouteRule) -> None:
-        return None
+        """模拟删除路由规则。
+
+        Args: _session, _rule。
+        """
+        return None  # noqa: RET501
 
     async def resolve(_session: AsyncSession, _codes: frozenset[str]) -> None:
-        return None
+        """模拟解析权限码标识。
+
+        Args: _session, _codes。
+        """
+        return None  # noqa: RET501
 
     def present(rule: RouteRule) -> RouteRule:
+        """原样返回路由规则对象。
+
+        Args: rule。
+        """
         return rule
 
     monkeypatch.setattr(route_rule_crud, "list_enabled", tracker.list_enabled)
@@ -106,6 +135,10 @@ Write = Callable[[AsyncSession, RouteRuleCache], Awaitable[object]]
 
 
 async def write_create(session: AsyncSession, cache: RouteRuleCache) -> object:
+    """调用新增路由规则写操作。
+
+    Args: session, cache。
+    """
     payload = RouteRuleCreateIn(
         path_pattern="/api/v1/platform/things*",
         http_method="GET",
@@ -116,6 +149,10 @@ async def write_create(session: AsyncSession, cache: RouteRuleCache) -> object:
 
 
 async def write_update(session: AsyncSession, cache: RouteRuleCache) -> object:
+    """调用更新路由规则写操作。
+
+    Args: session, cache。
+    """
     return await update_rule(
         session,
         OPERATION,
@@ -126,16 +163,24 @@ async def write_update(session: AsyncSession, cache: RouteRuleCache) -> object:
 
 
 async def write_delete(session: AsyncSession, cache: RouteRuleCache) -> object:
+    """调用删除路由规则写操作。
+
+    Args: session, cache。
+    """
     return await delete_rule(session, OPERATION, rule_id=RULE_ID, cache=cache)
 
 
-WRITES = [write_create, write_update, write_delete]
+WRITES = [write_create, write_update, write_delete]  # 待测写操作集合
 
 
 @pytest.mark.parametrize("write", WRITES)
 async def test_a_read_before_commit_does_not_reload_and_recache(
     write: Write, reads: Reads
 ) -> None:
+    """验证事务提交前的读取不会触发回源重载缓存。
+
+    Args: write, reads。
+    """
     session = cast("AsyncSession", FakeSession())
     cache = RouteRuleCache(clock=FrozenClock(NOW))
     await cache.rules(session)
@@ -148,6 +193,10 @@ async def test_a_read_before_commit_does_not_reload_and_recache(
 async def test_the_next_read_after_commit_reloads(
     write: Write, reads: Reads
 ) -> None:
+    """验证事务提交后的下次读取会回源重载缓存。
+
+    Args: write, reads。
+    """
     session = cast("AsyncSession", FakeSession())
     cache = RouteRuleCache(clock=FrozenClock(NOW))
     await cache.rules(session)
@@ -161,6 +210,10 @@ async def test_the_next_read_after_commit_reloads(
 async def test_inflight_read_cannot_restore_an_invalidated_snapshot(
     monkeypatch: pytest.MonkeyPatch, should_warm_cache: bool
 ) -> None:
+    """验证进行中的回源读取无法覆盖已失效的新缓存快照。
+
+    Args: monkeypatch, should_warm_cache。
+    """
     first_read = asyncio.Event()
     release = asyncio.Event()
     reads = 0
@@ -169,6 +222,10 @@ async def test_inflight_read_cannot_restore_an_invalidated_snapshot(
     current.priority = 120
 
     async def list_enabled(_session: AsyncSession) -> list[RouteRule]:
+        """按调用序号返回旧规则或新规则快照。
+
+        Args: _session。
+        """
         nonlocal reads
         reads += 1
         if reads == 1:

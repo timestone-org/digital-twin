@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 同一份读数下，临时比较所选机组的所有开机组合。 */
+/** @fileoverview 在当前读数下临时选择并比较指定机组集合的开机组合。 */
 import { ref } from 'vue'
 import { DtButton, DtCheckbox } from '@dt/ui'
 
@@ -11,6 +11,11 @@ const props = defineProps<{
 const emit = defineEmits<{ compare: [units: string[]] }>()
 const picked = ref<string[]>([])
 
+/**
+ * 切换候选机组的选中状态。
+ * @param serial 机组编号
+ * @param on 是否选中
+ */
 function toggle(serial: string, on: boolean): void {
   picked.value = on
     ? [...picked.value, serial]

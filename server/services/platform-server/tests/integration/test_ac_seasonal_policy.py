@@ -17,6 +17,10 @@ from platform_server.apps.hvac.services.ac_startup_service import (
 async def test_changing_limits_invalidates_an_extracted_batch(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证修改达标范围后已抽取批次被标记为过期。
+
+    Args: app_client, db_session。
+    """
     room_id = await bound_room(db_session, "季节指纹")
     unit = await db_session.scalar(
         select(AcUnit).where(AcUnit.room_id == room_id)
@@ -53,6 +57,10 @@ async def test_changing_limits_invalidates_an_extracted_batch(
 async def test_seasonal_policy_roundtrips_both_complete_ranges(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证完整双季节达标配置能够正确保存并原样读回。
+
+    Args: app_client, db_session。
+    """
     room_id = await bound_room(db_session, "季节保存")
     unit = await db_session.scalar(
         select(AcUnit).where(AcUnit.room_id == room_id)
@@ -113,6 +121,10 @@ async def test_incomplete_seasonal_policy_is_rejected_without_partial_save(
     db_session: AsyncSession,
     patch: dict[str, object],
 ) -> None:
+    """验证不完整的季节配置被拒绝且不会部分覆盖原值。
+
+    Args: app_client, db_session, patch。
+    """
     room_id = await bound_room(db_session, "季节校验")
     unit = await db_session.scalar(
         select(AcUnit).where(AcUnit.room_id == room_id)
@@ -153,6 +165,10 @@ async def test_policy_get_reads_both_seasons_in_one_database_snapshot(
     app_client: httpx.AsyncClient,
     db_session: AsyncSession,
 ) -> None:
+    """验证读取季节配置时在单次查询快照内返回双季节数据。
+
+    Args: app_client, db_session。
+    """
     room_id = await bound_room(db_session, "配置原子读取")
     unit = await db_session.scalar(
         select(AcUnit).where(AcUnit.room_id == room_id)
@@ -164,6 +180,10 @@ async def test_policy_get_reads_both_seasons_in_one_database_snapshot(
     def record(
         _connection: object, _cursor: object, sql: str, *_context: object
     ) -> None:
+        """记录访问空调配置表的查询语句。
+
+        Args: _connection, _cursor, sql, _context。
+        """
         if "platform.hvac_ac_" in sql:
             statements.append(sql)
 

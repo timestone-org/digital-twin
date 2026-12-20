@@ -1,17 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一枚引脚符号的编辑面：伸出长度 + 上色 + 一段几何 + 多遍描边。
- *
- * ⚠ 只给形状是画不出一枚引脚的：线宽决定它与导线接不接得上，而线宽不对既不报错
- *   也不像 bug，只像「画得难看」。一遍描边都不给时落盘会补一遍 2px 的缺省
- *   （`strokesOr`），所以空表不标红，只把这句话摆在旁边。
- * ⚠ 几何恒按 `unit` 画：`buildPinViews` 拿 `marker.length` 当盒的边长喂给
- *   `svgShapeAttrs`，所以这里不摆坐标口径那一档——摆了就是一个改了没反应的下拉。
- * ⚠ 渐变那一档禁掉但不从表里删：引脚没有局部渐变表（`buildPinViews` 喂进去的是
- *   空表），引一个渐变画出来是整段不上色；而删掉这一档之后，一份从别处导进来的
- *   渐变引脚会让下拉显示成空白，用户连「它现在是哪一档」都看不出来。
- * ⚠ 控件自己不碰文档，只 emit；合并撤销的时机由检查器定（见 `blur`）。
- */
+/** @fileoverview 引脚符号编辑表单，用于配置伸出长度、填充方式、几何图形与描边层。 */
 import { TWIN_2D_PAINT_KINDS } from '@dt/twin2d'
 import type { Twin2dPaintKind, Twin2dPinMarker } from '@dt/twin2d'
 import { DtNumberInput, DtSelect } from '@dt/ui'
@@ -28,41 +16,41 @@ const emit = defineEmits<{
   blur: []
 }>()
 
-/** 与 `colorOr` 的兜底同一档。 */
-const INHERITED_COLOR = 'currentColor'
+const INHERITED_COLOR = 'currentColor' // 默认继承当前前景色
 
-/** 伸出长度不许落到 0：0 长的引脚盒什么都画不出来。 */
-const LENGTH_RANGE = { min: 1, step: 1 }
+const LENGTH_RANGE = { min: 1, step: 1 } // 伸出长度最小值与步长
 
+// 填充方式显示文案
 const PAINT_LABELS: Readonly<Record<Twin2dPaintKind, string>> = {
   none: '不填充',
   color: '纯色',
   gradient: '渐变（引脚用不了）',
 }
 
+// 填充方式下拉选项
 const PAINT_OPTIONS = TWIN_2D_PAINT_KINDS.map((value) => ({
   value,
   label: PAINT_LABELS[value],
   disabled: value === 'gradient',
 }))
 
-/** 纯色那一档的颜色；不是这一档时为 null。 */
+/** 当前纯色填充颜色值。 */
 const fillColor = computed<string | null>(() => {
   const fill = props.modelValue.fill
   return fill.kind === 'color' ? fill.color : null
 })
 
 /**
- * 改这一枚符号的若干字段。
- * @param patch 要覆盖的字段
+ * 更新引脚符号配置。
+ * @param patch 待更新的字段
  */
 function write(patch: Partial<Twin2dPinMarker>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
 /**
- * 换上色档；渐变那一档接不住，认不出的与没换的也不写回。
- * @param next 下拉给出的取值
+ * 切换引脚填充方式。
+ * @param next 目标填充方式
  */
 function writeFillKind(next: string): void {
   if (next === props.modelValue.fill.kind) return

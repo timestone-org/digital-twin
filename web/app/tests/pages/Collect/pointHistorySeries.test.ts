@@ -1,4 +1,4 @@
-/** @fileoverview 采集点位的交互与数据完整性契约。 */
+/** @fileoverview 点位历史聚合曲线转换的断档空值填充、零值保留与过滤契约测试。 */
 import { describe, expect, it } from 'vitest'
 import type { CollectPoint, CollectHistoryAggregate } from '@dt/contracts'
 import { pointHistorySeries } from '@/pages/Collect/scripts/pointHistorySeries'
@@ -26,7 +26,9 @@ const result: CollectHistoryAggregate = {
   timezone: 'UTC',
   is_truncated: false,
 }
+/** 历史采样断档与异常输入过滤行为。 */
 describe('历史断档', () => {
+  /** 验证缺失时间桶插入空值断开曲线且保留零值样本。 */
   it('缺失分钟桶不连成连续曲线，零值保留', () => {
     const series = pointHistorySeries(point, {
       ...result,
@@ -51,6 +53,7 @@ describe('历史断档', () => {
       ['2026-09-11T00:02:00Z', 2],
     ])
   })
+  /** 验证空点位、空结果或非目标点位数据不生成曲线。 */
   it('不把别的点位或空结果画进曲线', () => {
     expect(pointHistorySeries(null, result)).toEqual([])
     expect(pointHistorySeries(point, null)).toEqual([])

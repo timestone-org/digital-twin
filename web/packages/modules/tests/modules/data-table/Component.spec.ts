@@ -1,10 +1,5 @@
 /**
- * @fileoverview 守 data-table 整块的渲染：标题走共用面板、表头与数据行都摆得出来、
- * 逐格四档在格子里各画各的、命中规则的那一格拿规则的颜色、截断与重列各有一句说明、
- * 空态两句分得开、点某一行上抛它配置里的名称，以及行的 `key` 不是下标。
- *
- * ⚠ 逐格四档在注入袋里长得一模一样（键都不存在），全靠 `meta.slots` 分开。
- * ⚠ 列宽模板只在根节点上落一次，表头与数据行都读同一个变量——两处各拼一份就会错列。
+ * @fileoverview 验证数据表格组件的渲染结构、四档状态、值规则、空态提示与行交互契约。
  */
 import type { ModuleSlotMeta } from '@dt/contracts'
 import { mount } from '@vue/test-utils'
@@ -23,17 +18,25 @@ import {
 import manifest from '../../../src/modules/data-table/manifest'
 import { configDefaults } from '../../../src/shared/config'
 
-const DEFAULTS = configDefaults(manifest.configSchema)
+const DEFAULTS = configDefaults(manifest.configSchema) // 表格默认配置
 
+/** 槽位元信息映射表。 */
 type Slots = Record<string, ModuleSlotMeta>
 
+// 示例列配置
 const TWO_COLUMNS = [
   { key: 'c1', name: '功率', unit: 'kW', precision: 1 },
   { key: 'c3', name: '效率', unit: '%', precision: 0 },
 ]
 
-const TWO_ROWS = [{ name: '1# 机' }, { name: '2# 机' }]
+const TWO_ROWS = [{ name: '1# 机' }, { name: '2# 机' }] // 示例行配置
 
+/**
+ * 挂载数据表格组件。
+ * @param config 覆盖的模块配置
+ * @param values 注入的读数袋
+ * @param slots 槽位状态元信息
+ */
 function render(
   config: Record<string, unknown> = {},
   values: Record<string, unknown> = {},
@@ -53,12 +56,17 @@ function render(
   })
 }
 
-/** 注入袋：逐行一个记录。 */
+/**
+ * 构造按行排列的读数注入对象。
+ * @param rows 逐行读数记录
+ */
 function readings(...rows: Record<string, unknown>[]): Record<string, unknown> {
   return { [CELL_SLOT_KEY]: rows }
 }
 
+/** 校验表格标题栏、表头、行名列与列宽模板骨架。 */
 describe('骨架', () => {
+  /** 校验标题留空时不渲染标题栏。 */
   it('标题交给共用面板，留空则整条标题栏不出', () => {
     const titled = render({ title: '逆变器矩阵' })
     const bare = render()
@@ -67,6 +75,7 @@ describe('骨架', () => {
     expect(bare.find('.module-title-bar').exists()).toBe(false)
   })
 
+  /** 校验表头渲染行名列及各列列名。 */
   it('表头摆出行名列与逐列的列名', () => {
     const heads = render()
       .findAll('.dtb-headcell')
@@ -75,6 +84,7 @@ describe('骨架', () => {
     expect(heads).toEqual(['名称', '功率', '效率'])
   })
 
+  /** 校验列名留空时表头回退显示列键。 */
   it('列名留空时表头显示列键，好让人对得上绑点面板', () => {
     const heads = render({ [TABLE_COLUMNS_KEY]: [{ key: 'c4' }] })
       .findAll('.dtb-headcell')
@@ -83,13 +93,18 @@ describe('骨架', () => {
     expect(heads).toEqual(['名称', 'c4'])
   })
 
+  /** 校验关闭表头开关后不渲染表头行。 */
   it('关掉表头之后整行不出', () => {
     expect(render({ showHeader: false }).find('.dtb-head').exists()).toBe(false)
   })
 
-  // ⚠ 表头与数据行同在一个容器里：按 nth-child 数会把表头算进去，开关表头斑马纹整体错一行
+  /** 校验斑马纹样式按数据行自身序号分配。 */
   it('斑马纹按数据行自己的序号排，开关表头不错位', () => {
     const three = { [TABLE_ROWS_KEY]: [{}, {}, {}] }
+    /**
+     * 获取指定表头开关下各数据行的斑马纹标记。
+     * @param header 是否显示表头
+     */
     const alt = (header: boolean) =>
       render({ ...three, showHeader: header })
         .findAll('.dtb-row')
@@ -99,6 +114,7 @@ describe('骨架', () => {
     expect(alt(false)).toEqual([false, true, false])
   })
 
+  /** 校验未命名行按默认序号显示。 */
   it('行名列画的是配置里的行名，没起名的按「第 N 行」', () => {
     const names = render({ [TABLE_ROWS_KEY]: [{ name: '甲' }, {}] })
       .findAll('.dtb-name')
@@ -107,6 +123,7 @@ describe('骨架', () => {
     expect(names).toEqual(['甲', '第 2 行'])
   })
 
+  /** 校验根节点统一下发共享列宽模板变量。 */
   it('列宽模板只在根节点上落一次，表头与数据行都读它', () => {
     const wrapper = render()
 
@@ -116,9 +133,11 @@ describe('骨架', () => {
   })
 })
 
+/** 校验列内百分比细轨的显隐与边界行为。 */
 describe('列内百分比细轨', () => {
   const selector = '.dtb-percent-rail'
 
+  /** 校验仅显式开启的百分比列绘制截断后的细轨。 */
   it('仅显式开启的百分比列出现，轨长截断而读数保留原值', () => {
     const wrapper = render(
       {
@@ -150,6 +169,7 @@ describe('列内百分比细轨', () => {
     ).toBe(true)
   })
 
+  /** 校验非有限数值与非数值状态下不渲染细轨。 */
   it('四档中仅有效的有限数值出现，字符串、布尔与非有限值仍按原规则显示', () => {
     const samples = ['72', true, Infinity, 92, 70, 40]
     const slots: Slots = {
@@ -179,6 +199,7 @@ describe('列内百分比细轨', () => {
   })
 })
 
+/** 校验单元格四档状态显示与对齐样式。 */
 describe('逐格四档', () => {
   const SLOTS: Slots = {
     [cellFieldKey(0, 'c1')]: { state: 'ok' },
@@ -186,6 +207,7 @@ describe('逐格四档', () => {
     [cellFieldKey(1, 'c1')]: { state: 'error', message: '表被删了' },
   }
 
+  /** 校验四档状态各自渲染对应占位或读数文本。 */
   it('四档各画各的记号，一档都不留白', () => {
     const cells = render({}, readings({ c1: 12.34 }, {}), SLOTS)
       .findAll('.dtb-cell')
@@ -199,6 +221,7 @@ describe('逐格四档', () => {
     ])
   })
 
+  /** 校验四档状态分别应用对应修饰类。 */
   it('四档各挂各的修饰类，颜色因此分得开', () => {
     const classes = render({}, readings({ c1: 12.34 }, {}), SLOTS).findAll(
       '.dtb-cell',
@@ -210,6 +233,7 @@ describe('逐格四档', () => {
     expect(classes[3]?.classes()).toContain('dtb-cell--unbound')
   })
 
+  /** 校验错误单元格在提示文本中包含失败原因。 */
   it('取不到那一格把原因挂进悬停提示，正常的那一格没有提示', () => {
     const cells = render({}, readings({ c1: 12.34 }, {}), SLOTS).findAll(
       '.dtb-cell',
@@ -219,6 +243,7 @@ describe('逐格四档', () => {
     expect(cells[0]?.attributes('title')).toBeUndefined()
   })
 
+  /** 校验单元格按列配置挂载对齐样式类。 */
   it('对齐逐列挂类，数值列右对齐才逐行对得齐', () => {
     const cells = render({
       [TABLE_COLUMNS_KEY]: [
@@ -232,11 +257,13 @@ describe('逐格四档', () => {
   })
 })
 
+/** 校验值规则命中时的着色与闪烁行为。 */
 describe('值规则', () => {
   const RULES = [
     { column: 'c3', op: 'lt', value: 90, level: 'danger', label: '效率偏低' },
   ]
 
+  /** 校验仅命中规则的单元格应用颜色和提示。 */
   it('命中的那一格拿规则的颜色，没命中的不写行内色', () => {
     const cells = render(
       { [TABLE_RULES_KEY]: RULES },
@@ -252,6 +279,7 @@ describe('值规则', () => {
     expect(cells[1]?.attributes('title')).toBe('效率偏低')
   })
 
+  /** 校验开启闪烁的命中规则挂载闪烁样式类。 */
   it('规则要闪的那一格挂闪烁类', () => {
     const cells = render(
       { [TABLE_RULES_KEY]: [{ ...RULES[0], blink: true }] },
@@ -263,7 +291,9 @@ describe('值规则', () => {
   })
 })
 
+/** 校验空态文案及截断、重复列提示。 */
 describe('空态与说明', () => {
+  /** 校验无列与无行分别显示对应空态文案。 */
   it('一列都没启用与一行都没配各出各的一句', () => {
     const noColumn = render({ [TABLE_COLUMNS_KEY]: [] })
     const noRow = render({ [TABLE_ROWS_KEY]: [], emptyText: '未接设备' })
@@ -273,6 +303,7 @@ describe('空态与说明', () => {
     expect(noRow.find('.dtb-scroll').exists()).toBe(false)
   })
 
+  /** 校验单元格未绑定时仍渲染完整表格。 */
   it('格子都还没绑不算空：整张表照画', () => {
     const wrapper = render()
 
@@ -280,6 +311,7 @@ describe('空态与说明', () => {
     expect(wrapper.findAll('.dtb-row')).toHaveLength(2)
   })
 
+  /** 校验行数截断时显示总数提示。 */
   it('截断时表下面写明一共几行，不静默少画', () => {
     const wrapper = render({
       maxRows: 1,
@@ -290,6 +322,7 @@ describe('空态与说明', () => {
     expect(wrapper.find('.dtb-note').text()).toContain('共 3 行')
   })
 
+  /** 校验列键重复时显示说明信息。 */
   it('列键重复也写一句说明', () => {
     const wrapper = render({
       [TABLE_COLUMNS_KEY]: [{ key: 'c1' }, { key: 'c1' }],
@@ -298,12 +331,15 @@ describe('空态与说明', () => {
     expect(wrapper.find('.dtb-note').text()).toContain('列键重复')
   })
 
+  /** 校验正常情况下不显示说明栏。 */
   it('没截断也没重列时一句说明都不出', () => {
     expect(render().find('.dtb-note').exists()).toBe(false)
   })
 })
 
+/** 校验点击数据行时的联动事件契约。 */
 describe('联动', () => {
+  /** 校验点击已命名行会派发行名称联动事件。 */
   it('点一行上抛它配置里的名称', async () => {
     const wrapper = render()
 
@@ -314,6 +350,7 @@ describe('联动', () => {
     ])
   })
 
+  /** 校验未命名行不可点击且不派发联动事件。 */
   it('没起名的行点了不上抛，也不挂可点的样子', async () => {
     const wrapper = render({ [TABLE_ROWS_KEY]: [{}] })
     const row = wrapper.findAll('.dtb-row')[0]
@@ -325,7 +362,9 @@ describe('联动', () => {
   })
 })
 
+/** 校验数据行身份稳定性。 */
 describe('行的 key', () => {
+  /** 校验删除中间行后剩余行内容正确保留。 */
   it('删掉中间一行之后，留下的两行还是原来那两行', async () => {
     const wrapper = render({
       [TABLE_ROWS_KEY]: [{ name: '甲' }, { name: '乙' }, { name: '丙' }],
@@ -346,6 +385,7 @@ describe('行的 key', () => {
   })
 })
 
+/** 校验查看依据操作按原始行列定位且不触发行联动。 */
 it('运行页提供查看依据时按原始行和列键定位，不触发行联动', async () => {
   const calls: unknown[] = []
   const wrapper = mount(Component, {

@@ -1,4 +1,4 @@
-/** @fileoverview 按当前视点挑选三维牌面，字段的绑定顺序仍以原始场景文档为准。 */
+/** @fileoverview 信息牌视图筛选与控制状态组合式函数，按视点和预览目标约束展示。 */
 import {
   defaultCameraOf,
   type TwinConfig,
@@ -8,6 +8,7 @@ import { computed, ref, type Ref } from 'vue'
 import type { ScenePreviewTarget } from './useScenePreview'
 import type { TwinSceneSelection } from './pickTargets'
 
+/** 场景工具栏布局选项。 */
 export interface SceneToolsLayout {
   enabled: boolean
   bottom: boolean
@@ -15,12 +16,23 @@ export interface SceneToolsLayout {
   centered?: boolean
 }
 
+/**
+ * 解析当前生效的视点 ID。
+ * @param config 场景配置
+ * @param id 请求的视点 ID
+ */
 function currentCamera(config: TwinConfig, id: string): string {
   if (config.cameras.some((c) => c.id === id)) return id
   return defaultCameraOf(config.cameras)?.id ?? ''
 }
 
-/** 编辑指定牌时单独显示该牌；运行时使用选定视点与临时显隐。 */
+/**
+ * 按当前视点、预览目标与显隐开关筛选需要展示的信息牌。
+ * @param config 场景配置
+ * @param id 当前视点 ID
+ * @param target 当前预览目标
+ * @param shown 是否显示信息牌
+ */
 export function panelsForView(
   config: TwinConfig,
   id: string,
@@ -38,7 +50,11 @@ export function panelsForView(
   )
 }
 
-/** 临时显隐与已选择视点只约束展示，不改文档及测点绑定。 */
+/**
+ * 计算场景工具栏布局与当前可见信息牌列表。
+ * @param props 场景配置、工具栏选项与预览目标
+ * @param activeId 当前激活视点 ID
+ */
 export function useSceneControlState(
   props: {
     showSceneTools?: boolean | SceneToolsLayout | undefined

@@ -1,8 +1,4 @@
-"""给消费方下发的目录：密钥就地解开、解不开的那一路整路不下发、摘要不含密钥。
-
-守的是「换过加密密钥」那条路：一行解不开的旧数据不许让整份目录 500，也不许
-下发一个空密钥——那会让消费方每次调用撞 401，而那一档刻意不打开断路器。
-"""
+"""验证下发模型目录的密钥解密、异常项剔除、版本号摘要与脱敏提示契约。"""
 
 import uuid
 
@@ -22,13 +18,16 @@ from ai_server.apps.llm_providers.services.provider_service import (
 )
 from lib.crypto import SecretCipher
 
+# 主测试加密器
 CIPHER = SecretCipher("llm-provider-secret-0123456789abcdef", label="t")
+# 异钥测试加密器
 OTHER = SecretCipher("another-secret-value-0123456789abcdef", label="t")
 
 
 def _row(
     *, api_key: str = "sk-secret", cipher: SecretCipher = CIPHER
 ) -> LlmProvider:
+    """构造带加密密钥和模型列表的测试供应商记录。Args: api_key, cipher。"""
     return LlmProvider(
         id=uuid.UUID("3fa85f64-5717-4562-b3fc-2c963f66afa6"),
         name="百炼",
@@ -53,6 +52,7 @@ def _row(
 
 
 def test_the_catalog_carries_the_decrypted_key_and_the_models() -> None:
+    """验证目录项包含解密后的密钥、扩展参数与有效模型列表。"""
     out = _provider_out(_row(), CIPHER)
     assert out is not None
     assert out.api_key == "sk-secret"
@@ -62,11 +62,12 @@ def test_the_catalog_carries_the_decrypted_key_and_the_models() -> None:
 
 
 def test_an_undecryptable_key_drops_the_whole_provider() -> None:
-    """⚠ 下发空密钥比不下发更坏：消费方每次都撞 401，而那一档不开断路器。"""
+    """验证密钥无法解密时整条供应商被从目录中剔除。"""
     assert _provider_out(_row(cipher=OTHER), CIPHER) is None
 
 
 def test_the_version_ignores_the_secret_but_not_the_assignment() -> None:
+    """验证目录版本摘要忽略密钥变化但反映用途分配变化。"""
     one = _provider_out(_row(api_key="k1"), CIPHER)
     other = _provider_out(_row(api_key="k2"), CIPHER)
     assert one is not None
@@ -79,20 +80,19 @@ def test_the_version_ignores_the_secret_but_not_the_assignment() -> None:
 
 
 def test_malformed_model_rows_are_skipped_not_fatal() -> None:
+    """验证解析模型列表时跳过格式非法条目。"""
     names = [one.name for one in models_of(_row())]
     assert names == ["chat-1", "embed-1"]
 
 
 def test_the_key_hint_shows_only_a_tail() -> None:
+    """验证密钥提示仅保留尾部字符并对过短密钥脱敏。"""
     assert key_hint("sk-1234567890") == "…7890"
-    # 本来就短的密钥连尾巴都不露：露了等于露了整把
     assert key_hint("abc") == "…***"
 
 
 def test_a_login_based_provider_ships_without_a_key() -> None:
-    """⚠ 没有密钥的形态不是「解不开」：整路照常下发，能不能用由消费方那一侧
-    的登录态回答。判成解不开的话，配好的那一路在界面上是「已启用」而助手
-    永远看不见它。"""
+    """验证基于登录态的供应商无需密钥即可正常下发。"""
     row = LlmProvider(
         id=uuid.UUID("3fa85f64-5717-4562-b3fc-2c963f66afa7"),
         name="Codex",
@@ -114,7 +114,7 @@ def test_a_login_based_provider_ships_without_a_key() -> None:
 
 
 def test_the_version_changes_with_the_kind() -> None:
-    """⚠ 形态进摘要：不进的话，改了形态的那一份目录看着与旧的一模一样。"""
+    """验证供应商形态变更会导致目录版本摘要变化。"""
     plain = _provider_out(_row(), CIPHER)
     assert plain is not None
     switched = plain.model_copy(update={"kind": PROVIDER_KIND_CODEX_OAUTH})

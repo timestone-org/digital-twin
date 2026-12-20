@@ -1,4 +1,4 @@
-"""列管理面。事务边界在这一层：crud 不提交，api 不写业务。"""
+"""提供台账列的新增、查询、更新、删除与重排服务。"""
 
 import uuid
 from collections.abc import Sequence
@@ -44,13 +44,12 @@ from platform_server.apps.dataset.services.table_service import require_table
 
 _logger = get_logger("platform.dataset.column")
 
-# 同表列 key 的唯一约束名，命名规约生成
-COLUMN_KEY_CONSTRAINT = "uq_dataset_columns_table_id_key"
+COLUMN_KEY_CONSTRAINT = "uq_dataset_columns_table_id_key"  # 列标识唯一约束名
 
 
 @dataclass(frozen=True)
 class ColumnSpec:
-    """一列的最小对外形态：跨模块取数只需要这四样，纯数据。"""
+    """跨模块共享的台账列基础规格。"""
 
     key: str
     name: str
@@ -61,11 +60,8 @@ class ColumnSpec:
 async def list_column_specs(
     session: AsyncSession, *, table_id: uuid.UUID
 ) -> tuple[ColumnSpec, ...]:
-    """一张台账**当前**的列清单，按展示序。
+    """查询台账当前列规格列表。
 
-    ⚠ 取数必须按它投影：已删列的残值刻意留在 `values_json` 里（一次编辑不承担
-    清理历史数据的职责，§4.4a），直接把 values 展开成矩阵会长出幽灵列，且不同
-    年份的行列集合还不一样。
     Args: session, table_id。
     """
     return tuple(
@@ -82,7 +78,7 @@ async def list_column_specs(
 async def count_point_references(
     session: AsyncSession, node_keys: Sequence[str]
 ) -> dict[str, int]:
-    """只返回引用计数，采集权限不用连带授出台账查看权限。
+    """统计各点位被台账列引用的次数。
 
     Args: session, node_keys。
     """
@@ -92,7 +88,7 @@ async def count_point_references(
 async def list_columns(
     session: AsyncSession, *, table_id: uuid.UUID
 ) -> list[ColumnOut]:
-    """一张台账的全部列。集合有界（一张表的列数有限），故不分页。
+    """查询指定台账的全部列定义。
 
     Args: session, table_id。
     """
@@ -104,7 +100,7 @@ async def list_columns(
 async def create_column(
     session: AsyncSession, *, table_id: uuid.UUID, payload: ColumnCreateIn
 ) -> ColumnOut:
-    """新增一列。key 撞了就 409，点位汇总列必须绑一个形状合法的点位。
+    """在指定台账下创建新列。
 
     Args: session, table_id, payload。
     """
@@ -151,7 +147,7 @@ async def update_column(
     column_id: uuid.UUID,
     payload: ColumnUpdateIn,
 ) -> ColumnOut:
-    """改一列。缺省的字段不动。
+    """更新指定台账列的定义。
 
     Args: session, table_id, column_id, payload。
     """
@@ -188,7 +184,7 @@ async def _lock_binding_change(
     source: ColumnSource,
     node_key: str | None,
 ) -> None:
-    """只在列改绑或解绑时锁住新旧点位键。
+    """在点位绑定变更时锁定相关点位引用。
 
     Args: session, column, source, node_key。
     """
@@ -207,10 +203,8 @@ async def delete_column(
     column_id: uuid.UUID,
     is_forced: bool = False,
 ) -> None:
-    """删一列。还被别的列的公式引用着就 409 并列出那些列；`force` 跳过守卫。
+    """删除指定台账列，可按需强制忽略引用校验。
 
-    ⚠ `is_forced` 是显式跳过这道守卫：引用它的那几列会就此算不出数，界面要在
-    二次确认里把这句话说出来。
     Args: session, table_id, column_id, is_forced。
     """
     await formula_crud.lock_definitions(session, is_editing_library=False)
@@ -246,7 +240,7 @@ async def delete_column(
 async def reorder_columns(
     session: AsyncSession, *, table_id: uuid.UUID, payload: ColumnReorderIn
 ) -> list[ColumnOut]:
-    """按给定顺序整体重排。名单外的列静默保持原样。
+    """按给定列 ID 顺序调整台账列展示顺序。
 
     Args: session, table_id, payload。
     """
@@ -276,10 +270,8 @@ async def require_column(
     column_id: uuid.UUID,
     should_lock: bool = False,
 ) -> DatasetColumn:
-    """取这张台账下的一列，取不到即 404。
+    """获取指定台账下的列定义，不存在时报错。
 
-    ⚠ 列属于别的台账时同样报 404 而不是 403：拿 403 回答等于告诉调用方
-    「这个 id 存在，只是不在你说的那张表下」（api-contract §3.3）。
     Args: session, table_id, column_id, should_lock。
     """
     column = (
@@ -295,7 +287,7 @@ async def require_column(
 async def _order_of(
     session: AsyncSession, payload: ColumnCreateIn, table_id: uuid.UUID
 ) -> int:
-    """新列的排序号：给了就用给的，没给就排到最后。
+    """确定新列应使用的展示序号。
 
     Args: session, payload, table_id。
     """
@@ -310,7 +302,7 @@ def _new_column(
     order_index: int,
     deps: dict[str, Any] | None,
 ) -> DatasetColumn:
-    """按入参装出一行列定义。
+    """根据入参构造台账列对象。
 
     Args: table_id, payload, order_index, deps。
     """
@@ -335,10 +327,8 @@ def _new_column(
 def _merged_binding(
     column: DatasetColumn, changes: dict[str, Any]
 ) -> tuple[ColumnSource, str | None]:
-    """把本次变更叠到现值上，得到要校验的那一对。
+    """合并变更后的列来源与点位绑定配置。
 
-    ⚠ 只看入参会漏掉「改 source 不改 node_key」这一路：一列从人工录入改成
-    点位汇总却没给点位，入参层看不出任何问题。
     Args: column, changes。
     """
     source = changes.get("source")
@@ -352,10 +342,8 @@ def _merged_binding(
 def _merged_draft(
     column: DatasetColumn, changes: dict[str, Any], source: ColumnSource
 ) -> ColumnDraft:
-    """把本次变更叠到现值上，得到要试编译的那一列。
+    """合并变更后的列公式草稿信息。
 
-    ⚠ 只看入参会漏掉「改 source 不改 formula」这一路：一列从人工录入改成公式
-    列却没给公式，入参层看不出任何问题。
     Args: column, changes, source。
     """
     formula = changes.get("formula", column.formula)
@@ -369,7 +357,7 @@ def _merged_draft(
 
 
 def _dependent_detail(column: DatasetColumn) -> FieldError:
-    """把一列引用者摊成字段级说明。
+    """构造同表引用列的错误详情。
 
     Args: column。
     """
@@ -381,7 +369,7 @@ def _dependent_detail(column: DatasetColumn) -> FieldError:
 
 
 def _external_detail(column: DatasetColumn, owner: DatasetTable) -> FieldError:
-    """把别的台账里的引用者摊成字段级说明，路径带上台账编码。
+    """构造跨表引用列的错误详情。
 
     Args: column, owner。
     """

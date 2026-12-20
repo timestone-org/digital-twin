@@ -1,4 +1,4 @@
-/** @fileoverview 同步素材库筛选与地址栏，搜索输入按现有节奏防抖。 */
+/** @fileoverview 同步素材库筛选条件与路由查询参数，并延迟触发关键词检索。 */
 import { ASSET_KINDS, type AssetKind } from '@dt/contracts'
 import { onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import {
@@ -12,8 +12,9 @@ import {
 import type { AssetLibrary } from '@/features/assets/useAssetLibrary'
 import { EFFECT_PLUGIN_TAB, type AssetsTab } from './assetsView'
 
-const SEARCH_DEBOUNCE_MS = 300
+const SEARCH_DEBOUNCE_MS = 300 // 搜索输入延迟触发毫秒数
 
+/** 素材库页签与搜索筛选控制器接口。 */
 export interface AssetFilters {
   tab: Ref<AssetsTab>
   kind: Ref<AssetKind>
@@ -24,6 +25,7 @@ export interface AssetFilters {
   clearSearch: () => void
 }
 
+/** 规范化后的素材库筛选状态。 */
 interface FilterSelection {
   tab: AssetsTab
   kind: AssetKind
@@ -77,11 +79,22 @@ function writeSelection(
   void router.replace({ query })
 }
 
+/**
+ * 将页签标识字符串解析为合法的素材页签值。
+ * @param next 待解析的页签标识
+ */
 function parseNextTab(next: string): AssetsTab | null {
   if (next === EFFECT_PLUGIN_TAB || next === 'effect') return EFFECT_PLUGIN_TAB
   return ASSET_KINDS.find((item) => item === next) ?? null
 }
 
+/**
+ * 将新筛选状态同步到本地响应引用并按需刷新素材列表。
+ * @param refs 页面筛选响应式引用集合
+ * @param next 新的筛选状态
+ * @param library 素材库重载接口
+ * @param pageSizeForKind 按素材类型返回目标每页条数
+ */
 function applySelectionState(
   refs: {
     tab: Ref<AssetsTab>
@@ -116,10 +129,15 @@ export function useAssetFilters(
   const kind = ref(initial.kind)
   const draftKeyword = ref(initial.keyword)
   let debounce: ReturnType<typeof setTimeout> | null = null
+  /** 取消待执行的延迟搜索。 */
   const cancelSearch = (): void => {
     if (debounce !== null) clearTimeout(debounce)
     debounce = null
   }
+  /**
+   * 立即应用指定页签与当前搜索词并同步地址栏。
+   * @param nextTab 目标页签
+   */
   const apply = (nextTab: AssetsTab): void => {
     cancelSearch()
     if (route.name !== 'assets') return
@@ -136,16 +154,26 @@ export function useAssetFilters(
     )
     writeSelection(route, router, next)
   }
+  /**
+   * 切换当前选中的素材分类或插件页签。
+   * @param next 目标页签标识
+   */
   const selectKind = (next: string): void => {
     const parsed = parseNextTab(next)
     if (parsed !== null && parsed !== tab.value) apply(parsed)
   }
+  /** 立即按当前输入关键词触发检索。 */
   const searchNow = (): void => apply(tab.value)
+  /**
+   * 更新搜索输入并在延迟后发起检索。
+   * @param text 输入的搜索文本
+   */
   const typeKeyword = (text: string): void => {
     draftKeyword.value = text
     cancelSearch()
     debounce = setTimeout(searchNow, SEARCH_DEBOUNCE_MS)
   }
+  /** 清空搜索词并立即重新检索。 */
   const clearSearch = (): void => {
     draftKeyword.value = ''
     searchNow()

@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 权限目录里的一个分组卡：一张按分组切出来的小表，卡片视图走
- * 本页专属的 PermissionCard。
- * ⚠ `fill=false`：这一页是「若干个分组各一张小表」，滚动归外层那一个容器，
- * 每张小表都按内容高度渲染，否则它们会互相抢高度、谁也拿不到有界高度。
- */
+/** @fileoverview 权限目录分组卡片，按表格或卡片视图展示同组权限项。 */
 import type { DtDataColumn, PermissionItem } from '@dt/contracts'
 import { DtCard, DtDataView, DtTag } from '@dt/ui'
 import type { DtDataViewLayout } from '@dt/ui'
@@ -13,6 +8,7 @@ import PermissionCard from './PermissionCard.vue'
 import PermissionKindTag from './PermissionKindTag.vue'
 import PermissionOriginTag from './PermissionOriginTag.vue'
 
+// 权限分组表格列配置
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '名称', width: '11rem', card: 'title' },
   { key: 'code', label: '权限码', width: '11rem', card: 'meta' },
@@ -21,13 +17,13 @@ const COLUMNS: readonly DtDataColumn[] = [
   { key: 'description', label: '说明' },
 ]
 
+// 权限分组数据视图布局配置
 const LAYOUT: DtDataViewLayout = {
   toggle: false,
   fill: false,
   fixedLayout: true,
   minWidth: '50rem',
   cardColumns: 3,
-  // 参考卡信息量小，可以比别处更早铺满三列
   cardMinWidth: '15rem',
 }
 

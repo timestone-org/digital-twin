@@ -1,8 +1,4 @@
-"""节点数据类型：对外字面量 → OPC UA VariantType，以及取值校验。
-
-⚠ 类型名是**字符串字面量**，不是数字枚举：改一个枚举名不会动数字，但改顺序
-会静默改变全部已存数据的含义（api-contract.md §6）。
-"""
+"""提供节点数据类型映射、默认值与数值校验转换能力。"""
 
 from math import isfinite
 from typing import Literal, cast, get_args
@@ -21,9 +17,9 @@ DataTypeName = Literal[
     "byte_string",
 ]
 
-DATA_TYPE_NAMES: tuple[str, ...] = get_args(DataTypeName)
+DATA_TYPE_NAMES: tuple[str, ...] = get_args(DataTypeName)  # 支持的数据类型名
 
-VARIANT_TYPES: dict[str, ua.VariantType] = {
+VARIANT_TYPES: dict[str, ua.VariantType] = {  # 协议值类型映射
     "boolean": ua.VariantType.Boolean,
     "int32": ua.VariantType.Int32,
     "int64": ua.VariantType.Int64,
@@ -33,15 +29,14 @@ VARIANT_TYPES: dict[str, ua.VariantType] = {
     "byte_string": ua.VariantType.ByteString,
 }
 
-# 整数类型的闭区间。越界必须报错——静默截断会让上位机读到一个它没写过的值。
-INTEGER_RANGES: dict[str, tuple[int, int]] = {
+INTEGER_RANGES: dict[str, tuple[int, int]] = {  # 整数取值范围
     "int32": (-(2**31), 2**31 - 1),
     "int64": (-(2**63), 2**63 - 1),
 }
 
-FLOAT32_MAX = 3.4028234663852886e38
+FLOAT32_MAX = 3.4028234663852886e38  # 单精度浮点上限
 
-DEFAULT_VALUES: dict[str, object] = {
+DEFAULT_VALUES: dict[str, object] = {  # 各类型默认值
     "boolean": False,
     "int32": 0,
     "int64": 0,
@@ -53,10 +48,7 @@ DEFAULT_VALUES: dict[str, object] = {
 
 
 def variant_type(data_type: str) -> ua.VariantType:
-    """取该数据类型对应的 VariantType，未知类型即抛。
-
-    Args: data_type。
-    """
+    """返回数据类型对应的协议值类型，未知类型时报错。Args: data_type。"""
     found = VARIANT_TYPES.get(data_type)
     if found is None:
         raise NodeValueRejected(f"不支持的数据类型：{data_type}")
@@ -64,23 +56,14 @@ def variant_type(data_type: str) -> ua.VariantType:
 
 
 def default_value(data_type: str) -> object:
-    """该数据类型的初值。
-
-    Args: data_type。
-    """
+    """返回指定数据类型的默认值，未知类型时报错。Args: data_type。"""
     if data_type not in VARIANT_TYPES:
         raise NodeValueRejected(f"不支持的数据类型：{data_type}")
     return DEFAULT_VALUES[data_type]
 
 
 def coerce(value: object, data_type: str) -> object:
-    """把外部来的值收敛成该类型的 Python 值，不合法即抛。
-
-    ⚠ 不做「尽量转换」的宽容处理：`"abc"` 写进 int32 必须报错，
-    悄悄变成 0 会让上位机读到一个谁也没写过的值。
-
-    Args: value, data_type。
-    """
+    """按目标数据类型校验并转换输入值，不合法时报错。Args: value, data_type。"""
     if data_type not in VARIANT_TYPES:
         raise NodeValueRejected(f"不支持的数据类型：{data_type}")
     if value is None:
@@ -97,7 +80,7 @@ def coerce(value: object, data_type: str) -> object:
 
 
 def require_finite_json(value: object) -> None:
-    """初值的任意 JSON 层级都不能含非有限浮点。Args: value。"""
+    """校验输入数据各层级均不包含非有限浮点值。Args: value。"""
     pending = [value]
     while pending:
         current = pending.pop()
@@ -110,13 +93,7 @@ def require_finite_json(value: object) -> None:
 
 
 def json_safe_value(value: object) -> object:
-    """把运行时值转为可安全进 JSON 的表示，避免非 UTF-8 字节串触发 500。
-
-    ⚠ 与 `valuewatch._unwrap` 和 `_coerce_bytes` 的 UTF-8 约定对称：合法 UTF-8
-    保持原样，非法字节用替换符保底，避免管理面序列化崩溃（不变式 8）。
-
-    Args: value。
-    """
+    """将运行时值转换为可安全序列化为 JSON 的表示。Args: value。"""
     if isinstance(value, bytes | bytearray):
         return bytes(value).decode("utf-8", errors="replace")
     if isinstance(value, list):
@@ -134,10 +111,7 @@ def json_safe_value(value: object) -> object:
 
 
 def _coerce_integer(value: object, data_type: str) -> int:
-    """整数：拒绝 bool、拒绝浮点、越界即抛。
-
-    Args: value, data_type。
-    """
+    """校验整数取值类型与范围。Args: value, data_type。"""
     if isinstance(value, bool) or not isinstance(value, int):
         raise NodeValueRejected(f"{data_type} 只接受整数")
     low, high = INTEGER_RANGES[data_type]
@@ -149,10 +123,7 @@ def _coerce_integer(value: object, data_type: str) -> int:
 
 
 def _coerce_real(value: object, data_type: str) -> float:
-    """浮点：接受 int 与 float，拒绝 bool 与字符串。
-
-    Args: value, data_type。
-    """
+    """校验浮点取值类型、有限性与范围。Args: value, data_type。"""
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise NodeValueRejected(f"{data_type} 只接受数值")
     try:
@@ -167,32 +138,21 @@ def _coerce_real(value: object, data_type: str) -> float:
 
 
 def _coerce_boolean(value: object) -> bool:
-    """布尔：只接受真正的 true/false。
-
-    ⚠ 不接受 `"true"` / `1`：宽容解析会让 `"false"` 这个字符串变成 True。
-
-    Args: value。
-    """
+    """校验布尔取值。Args: value。"""
     if not isinstance(value, bool):
         raise NodeValueRejected("boolean 只接受 true 或 false")
     return value
 
 
 def _coerce_string(value: object) -> str:
-    """字符串：只接受 str，不把数字悄悄转成文本。
-
-    Args: value。
-    """
+    """校验字符串取值。Args: value。"""
     if not isinstance(value, str):
         raise NodeValueRejected("string 只接受字符串")
     return value
 
 
 def _coerce_bytes(value: object) -> bytes:
-    """字节串：接受 bytes，或按 UTF-8 编码的 str。
-
-    Args: value。
-    """
+    """校验并转换字节串取值。Args: value。"""
     if isinstance(value, bytes):
         return value
     if isinstance(value, str):

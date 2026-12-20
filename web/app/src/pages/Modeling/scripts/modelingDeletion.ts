@@ -14,28 +14,39 @@ import type {
   ModelingBatchRow,
 } from './modelingBatch'
 
+/** 按资源 ID 与确认令牌执行删除。 */
 export type ConfirmModelingRemoval = (
   id: string,
   confirmationToken: string,
 ) => Promise<void>
 
+// 建模删除资源类型的中文名称
 export const REMOVAL_TEXT = {
   pipeline: '工作流',
   run: '训练记录',
   version: '模型',
 }
 
+// 各资源类型删除后的补充提示
 const DETAILS = {
   pipeline: '独立模板保留。',
   run: '训练的配置快照和节点结果也会删除。',
   version: '原训练记录保留。',
 }
 
+/**
+ * 将名称列表压缩为摘要文本。
+ * @param names 待展示的名称列表
+ */
 function summarizeNames(names: string[]): string {
   const visible = names.slice(0, 6).join('、')
   return names.length > 6 ? `${visible}等 ${names.length} 项` : visible
 }
 
+/**
+ * 生成删除阻断原因文本；可删除时返回空值。
+ * @param impact 服务端返回的删除影响预览
+ */
 export function deletionBlock(impact: ModelingDeletionImpact): string | null {
   if (!impact.blocked_reason) return null
   return impact.formula_codes.length
@@ -43,10 +54,19 @@ export function deletionBlock(impact: ModelingDeletionImpact): string | null {
     : impact.blocked_reason
 }
 
+/**
+ * 汇总建模删除确认文案与受影响范围。
+ * @param kind 删除资源类型
+ * @param impacts 待删除项的影响预览列表
+ */
 export function deletionMessage(
   kind: ModelingDeletionKind,
   impacts: ModelingDeletionImpact[],
 ): string {
+  /**
+   * 汇总所有影响项中指定计数字段的总和。
+   * @param field 待累加的计数字段名
+   */
   const count = (field: 'run_count' | 'version_count' | 'switch_count') =>
     impacts.reduce((total, item) => total + item[field], 0)
   const switches = count('switch_count')
@@ -72,6 +92,12 @@ export function deletionMessage(
   ].join('')
 }
 
+/**
+ * 构造单项建模删除确认弹窗配置。
+ * @param kind 删除资源类型
+ * @param title 确认弹窗标题
+ * @param impact 服务端返回的删除影响预览
+ */
 export function deletionPrompt(
   kind: ModelingDeletionKind,
   title: string,
@@ -85,6 +111,12 @@ export function deletionPrompt(
   }
 }
 
+/**
+ * 构造批量删除确认提示文本。
+ * @param kind 删除资源类型
+ * @param total 选中总数
+ * @param impacts 可执行删除项的影响预览列表
+ */
 function batchMessage(
   kind: ModelingDeletionKind,
   total: number,
@@ -98,6 +130,12 @@ function batchMessage(
   )
 }
 
+/**
+ * 创建带预览确认的建模批量删除操作。
+ * @param kind 删除资源类型
+ * @param remove 单项删除执行函数
+ * @param skip 判断单行是否跳过的可选函数
+ */
 export function batchDeletion<TRow extends ModelingBatchRow>(
   kind: ModelingDeletionKind,
   remove: ConfirmModelingRemoval,
@@ -110,6 +148,11 @@ export function batchDeletion<TRow extends ModelingBatchRow>(
     message: '',
     danger: true,
     ...(skip ? { skip } : {}),
+    /**
+     * 读取待删除项的影响预览并生成批量确认信息。
+     * @param rows 待删除的行列表
+     * @param context 批量操作上下文
+     */
     async prepare(rows, context) {
       for (const row of rows) {
         if (!context.isActive()) break
@@ -130,6 +173,11 @@ export function batchDeletion<TRow extends ModelingBatchRow>(
         message: batchMessage(kind, rows.length, [...impacts.values()]),
       }
     },
+    /**
+     * 对单行执行建模删除并在影响范围变更时重新确认。
+     * @param row 待删除的目标行
+     * @param context 批量操作上下文
+     */
     async action(row, context) {
       const impact = impacts.get(row.id)
       if (!impact)
@@ -147,6 +195,14 @@ export function batchDeletion<TRow extends ModelingBatchRow>(
   }
 }
 
+/**
+ * 提交单条建模删除请求，并在影响范围变更时触发重新确认。
+ * @param kind 删除资源类型
+ * @param id 待删除资源 ID
+ * @param token 删除预览确认令牌
+ * @param context 批量操作上下文
+ * @param remove 单项删除执行函数
+ */
 async function submitDeletion(
   kind: ModelingDeletionKind,
   id: string,
@@ -166,6 +222,13 @@ async function submitDeletion(
   }
 }
 
+/**
+ * 在删除影响范围变化后重新预览并向用户确认。
+ * @param kind 删除资源类型
+ * @param id 待删除资源 ID
+ * @param context 批量操作上下文
+ * @param remove 单项删除执行函数
+ */
 async function confirmChangedImpact(
   kind: ModelingDeletionKind,
   id: string,

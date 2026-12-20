@@ -1,4 +1,4 @@
-"""模板事务边界、版本保护与审计。"""
+"""提供报告模板的查询、校验、保存、删除与审计服务。"""
 
 import uuid
 
@@ -25,10 +25,12 @@ from platform_server.apps.report.services.document import validate_template
 
 
 def to_summary(row: ReportTemplate) -> ReportTemplateSummaryOut:
+    """将模板记录转换为摘要输出结构。Args: row。"""
     return ReportTemplateSummaryOut.model_validate(row)
 
 
 def to_output(row: ReportTemplate) -> ReportTemplateOut:
+    """将模板记录转换为完整详情输出结构。Args: row。"""
     body = TemplateBody.model_validate(row.body_json)
     return ReportTemplateOut(
         **to_summary(row).model_dump(),
@@ -40,6 +42,7 @@ def to_output(row: ReportTemplate) -> ReportTemplateOut:
 
 
 def require_valid(body: TemplateBody) -> None:
+    """校验模板内容，存在阻塞问题时抛出参数错误。Args: body。"""
     result = validate_template(body)
     if not result.is_valid:
         raise ReportInvalid(
@@ -52,6 +55,10 @@ def require_valid(body: TemplateBody) -> None:
 async def require_template(
     session: AsyncSession, template_id: uuid.UUID
 ) -> ReportTemplate:
+    """按标识获取模板记录，不存在时抛出未找到错误。
+
+    Args: session, template_id。
+    """
     row = await templates.get(session, template_id)
     if row is None:
         raise ReportNotFound("报告模板不存在")
@@ -61,12 +68,14 @@ async def require_template(
 async def read_template(
     session: AsyncSession, template_id: uuid.UUID
 ) -> ReportTemplateOut:
+    """按标识读取模板详情输出。Args: session, template_id。"""
     return to_output(await require_template(session, template_id))
 
 
 async def list_templates(
     session: AsyncSession, page: PageParams, keyword: str = ""
 ) -> Page[ReportTemplateSummaryOut]:
+    """分页查询并按关键词筛选报告模板摘要。Args: session, page, keyword。"""
     rows, total = await templates.page(session, page.offset, page.size, keyword)
     return Page[ReportTemplateSummaryOut](
         items=[to_summary(row) for row in rows],
@@ -79,7 +88,7 @@ async def list_templates(
 async def create_template(
     session: AsyncSession, payload: ReportTemplateCreateIn, actor: str
 ) -> ReportTemplateOut:
-    """创建模板并在同事务写审计。Args: session, payload, actor。"""
+    """创建报告模板并记录审计。Args: session, payload, actor。"""
     body = TemplateBody.model_validate(payload.model_dump(exclude={"code"}))
     require_valid(body)
     row = ReportTemplate(code=payload.code, **_columns(body))
@@ -100,7 +109,10 @@ async def update_template(
     payload: TemplateUpdateIn,
     actor: str,
 ) -> ReportTemplateOut:
-    """版本保护保存。Args: session, template_id, payload, actor。"""
+    """按乐观锁版本更新报告模板并记录审计。
+
+    Args: session, template_id, payload, actor。
+    """
     row = await require_template(session, template_id)
     before = dict(row.body_json)
     body = TemplateBody.model_validate(
@@ -121,6 +133,10 @@ async def update_template(
 async def delete_template(
     session: AsyncSession, template_id: uuid.UUID, actor: str
 ) -> None:
+    """删除无关联子记录的报告模板并记录审计。
+
+    Args: session, template_id, actor。
+    """
     row = await templates.get(session, template_id)
     if row is None:
         return
@@ -133,6 +149,7 @@ async def delete_template(
 
 
 def _columns(body: TemplateBody) -> dict[str, object]:
+    """提取模板主体对应的持久化字段映射。Args: body。"""
     return {
         "name": body.name,
         "description": body.description,
@@ -149,7 +166,10 @@ def record_audit(
     target: uuid.UUID,
     changes: tuple[dict[str, object] | None, dict[str, object] | None],
 ) -> None:
-    """记录报告操作审计。Args: session, actor, action, target, changes。"""
+    """记录报告相关操作的审计记录。
+
+    Args: session, actor, action, target, changes。
+    """
     templates.audit(
         session,
         ReportAudit(

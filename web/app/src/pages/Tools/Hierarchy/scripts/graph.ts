@@ -1,24 +1,42 @@
 /** @fileoverview 层级图导入边界校验与逻辑层级。 */
 import { required } from './required'
 import type { GraphDocument, GraphEdge, GraphNode, Issue } from './types'
+/** 层级图领域校验与拓扑错误。 */
 export class DomainError extends Error {
   code: string
   issues: Issue[]
+  /**
+   * 构造携带错误码与明细问题列表的领域错误。
+   * @param message 错误摘要说明
+   * @param code 业务错误码
+   * @param issues 关联的节点或校验问题列表
+   */
   constructor(message: string, code = 'VALIDATION', issues: Issue[] = []) {
     super(message)
     this.code = code
     this.issues = issues
   }
 }
+/**
+ * 校验输入值为非数组普通对象并返回其键值记录形式。
+ * @param value 待校验的输入值
+ * @param label 错误提示中的字段名称
+ */
 export function object(
   value: unknown,
   label = '配置',
 ): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new DomainError(`${label}格式错误`)
-  // ⚠ 对象边界已排除 null 与数组，所有字段随后逐个校验。
   return value as Record<string, unknown>
 }
+/**
+ * 校验输入值为符合长度与非空要求的文本并返回去首尾空格结果。
+ * @param value 待校验的输入值
+ * @param label 错误提示中的字段名称
+ * @param maximum 允许的最大字符长度
+ * @param required 是否要求去除空白后非空
+ */
 export function text(
   value: unknown,
   label: string,
@@ -30,6 +48,13 @@ export function text(
   if (required && !value.trim()) throw new DomainError(`${label}不能为空`)
   return value.trim()
 }
+/**
+ * 校验输入值为落在指定范围内的有限数值。
+ * @param value 待校验的输入值
+ * @param label 错误提示中的字段名称
+ * @param min 允许的最小值
+ * @param max 允许的最大值
+ */
 function number(
   value: unknown,
   label: string,
@@ -45,6 +70,10 @@ function number(
     throw new DomainError(`${label}超出允许范围`)
   return value
 }
+/**
+ * 校验并规范化层级图配置文档及其节点、连接与拓扑关系。
+ * @param original 待校验的原始配置数据
+ */
 export function validate(original: unknown): GraphDocument {
   const d = object(original)
   if (d.schemaVersion !== 1)
@@ -80,6 +109,10 @@ export function validate(original: unknown): GraphDocument {
   ranks(result)
   return result
 }
+/**
+ * 计算各节点的逻辑层级并检测连线是否存在循环依赖。
+ * @param document 层级图文档
+ */
 export function ranks(document: GraphDocument): Map<string, number> {
   const byId = new Map(document.nodes.map((n) => [n.id, n]))
   const degrees = new Map(document.nodes.map((n) => [n.id, 0])),
@@ -112,6 +145,10 @@ export function ranks(document: GraphDocument): Map<string, number> {
   return result
 }
 
+/**
+ * 解析并校验节点列表中的字段合法性与标识唯一性。
+ * @param values 原始节点数组
+ */
 function parseNodes(values: unknown[]): GraphNode[] {
   const ids = new Set<string>(),
     codes = new Set<string>()
@@ -139,6 +176,11 @@ function parseNodes(values: unknown[]): GraphNode[] {
 
   return nodes
 }
+/**
+ * 解析并校验连接列表中的引用完整性、重复性与汇流点规则。
+ * @param values 原始连接数组
+ * @param nodes 已校验的节点列表
+ */
 function parseEdges(values: unknown[], nodes: GraphNode[]): GraphEdge[] {
   const byId = new Map(nodes.map((n) => [n.id, n])),
     pairs = new Set<string>(),

@@ -18,6 +18,7 @@ const output = fileURLToPath(
   ),
 )
 
+/** 收集并校验前端内置模板目录条目。 */
 async function catalog() {
   const result = await build({
     stdin: {
@@ -54,6 +55,10 @@ async function catalog() {
   return (await import(`data:text/javascript;base64,${encoded}`)).default
 }
 
+/**
+ * 将模板目录条目渲染为后端只读 Python 源码文本。
+ * @param rows 模板目录条目数组
+ */
 function render(rows) {
   const lines = [
     '"""内置模板目录元数据；由前端元数据确定性导出。"""',

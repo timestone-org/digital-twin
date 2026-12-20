@@ -1,9 +1,6 @@
-/**
- * @fileoverview 用户 / 角色 / 路由规则管理面的类型。
- * ⚠ 与 `server/services/auth-server/openapi.json` 手工对齐，一致性由
- * `app/tests/contract/openapi-shapes.test.ts` 逐字段锁死；改接口先改这里。
- */
+/** @fileoverview 用户、角色与路由规则管理面的对外类型定义。 */
 
+// 路由规则支持的 HTTP 方法列表
 export const HTTP_METHODS = [
   'GET',
   'POST',
@@ -14,11 +11,14 @@ export const HTTP_METHODS = [
   'OPTIONS',
   '*',
 ] as const
+/** 路由规则支持的 HTTP 方法。 */
 export type HttpMethod = (typeof HTTP_METHODS)[number]
 
-export const MATCH_MODES = ['all', 'any'] as const
+export const MATCH_MODES = ['all', 'any'] as const // 权限匹配模式列表
+/** 权限匹配模式。 */
 export type MatchMode = (typeof MATCH_MODES)[number]
 
+/** 角色管理列表中的角色摘要。 */
 export interface RoleSummary {
   id: string
   name: string
@@ -30,6 +30,7 @@ export interface RoleSummary {
   user_count: number
 }
 
+/** 路由权限匹配规则。 */
 export interface RouteRule {
   id: string
   path_pattern: string
@@ -44,6 +45,7 @@ export interface RouteRule {
   updated_at: string
 }
 
+/** 用户列表查询筛选条件。 */
 export type UserListFilters = {
   q?: string | undefined
   is_active?: boolean | undefined

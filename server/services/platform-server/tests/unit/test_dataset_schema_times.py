@@ -1,8 +1,4 @@
-"""台账入参里的时刻：不带时区的一律按 UTC 读。
-
-⚠ naive 时刻一路到 asyncpg 会被当成**进程本地时间**：东八区的机器上整段窗口
-平移 8 小时，而写入端点把同一个串当 UTC，两边对不上也不报错。
-"""
+"""验证台账入参时间字段的 UTC 规范化契约。"""
 
 from datetime import UTC, datetime
 
@@ -10,6 +6,7 @@ from platform_server.apps.dataset.schemas import OverrideBulkClearIn
 
 
 def test_a_naive_moment_is_read_as_utc_at_the_boundary() -> None:
+    """验证无时区入参时间按 UTC 解析。"""
     payload = OverrideBulkClearIn.model_validate(
         {"column_keys": ["a"], "since": "2026-01-01T00:00:00"}
     )
@@ -19,6 +16,7 @@ def test_a_naive_moment_is_read_as_utc_at_the_boundary() -> None:
 
 
 def test_an_offset_moment_is_converted_to_utc() -> None:
+    """验证带偏移量的入参时间转换为 UTC。"""
     payload = OverrideBulkClearIn.model_validate(
         {"column_keys": ["a"], "until": "2026-01-01T08:00:00+08:00"}
     )

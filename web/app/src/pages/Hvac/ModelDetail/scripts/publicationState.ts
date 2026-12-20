@@ -1,8 +1,5 @@
-/**
- * @fileoverview 点位绑定页签持有的那一份状态，以及只读的派生量。
- *
- * 动作在 `publicationActions.ts`，组装在 `usePublication.ts`。
- */
+/** @fileoverview 点位绑定页签的响应式状态定义与只读派生计算。 */
+
 import { computed, ref, shallowRef, type ComputedRef } from 'vue'
 import type {
   AcModel,
@@ -19,6 +16,7 @@ import {
   type PublicationDraft,
 } from '@/features/hvac/publication'
 
+/** 创建点位绑定页签的响应式状态集合。 */
 export function createPublicationState() {
   return {
     draft: ref<PublicationDraft>(emptyDraft()),
@@ -31,28 +29,27 @@ export function createPublicationState() {
     error: ref<string | null>(null),
     readError: ref<string | null>(null),
     publishResult: shallowRef<ModelPublishResult | null>(null),
-    /** 当前确认过发布配置的模型。 */
     loadedFor: ref<string | null>(null),
   }
 }
 
+/** 点位绑定页签状态对象类型。 */
 export type PublicationState = ReturnType<typeof createPublicationState>
 
-/** 只读的派生量：服务组合、脏没脏、绑齐没有。 */
+/** 点位绑定页签只读派生状态。 */
 export interface PublicationDerived {
   servingKeys: ComputedRef<readonly string[]>
   isDirty: ComputedRef<boolean>
   isFullyBound: ComputedRef<boolean>
   isPublicationConfirmed: ComputedRef<boolean>
-  /** 有没有训练成功过的产物；没有时下发写进去的是「无预测」占位值。 */
   hasArtifact: ComputedRef<boolean>
 }
 
 /**
- * 从状态与当前模型算出那三个派生量。
- * @param state 页签状态
- * @param model 当前模型；服务组合从它来
- * @param modelId 当前模型 id
+ * 计算点位绑定页签的只读派生状态。
+ * @param state 点位绑定页签状态
+ * @param model 当前模型访问器
+ * @param modelId 当前模型标识访问器
  */
 export function derive(
   state: PublicationState,

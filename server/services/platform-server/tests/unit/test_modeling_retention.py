@@ -32,23 +32,31 @@ from unit.wiring_fakes import build_container, build_settings
 
 @dataclass
 class _Dialect:
+    """模拟 SQLAlchemy 方言对象。"""
+
     name: str
 
 
 @dataclass
 class _Bind:
+    """模拟 SQLAlchemy 绑定对象。"""
+
     dialect: _Dialect
 
 
 @dataclass
 class _ScalarResult:
+    """模拟 SQL 查询结果对象。"""
+
     items: list[object] = field(default_factory=list[object])
     rowcount: int = 0
 
     def scalars(self) -> "_ScalarResult":
+        """返回自身以支持标量结果链式调用。"""
         return self
 
     def all(self) -> list[object]:
+        """返回预设结果列表副本。"""
         return list(self.items)
 
 
@@ -62,9 +70,14 @@ class RecordingSession:
     result: _ScalarResult = field(default_factory=_ScalarResult)
 
     def get_bind(self) -> _Bind:
+        """返回带预设方言的绑定对象。"""
         return _Bind(dialect=_Dialect(name=self.dialect_name))
 
     async def execute(self, statement: object, *_args: object) -> _ScalarResult:
+        """记录执行的 SQL 语句并返回预设结果。
+
+        Args: statement, _args。
+        """
         self.statements.append(str(statement))
         self.events.append(f"sql:{statement}")
         return self.result
@@ -82,6 +95,7 @@ class RecordingSessions:
 
     @contextlib.asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
+        """提供记录事务开闭状态的异步会话上下文。"""
         self.opened += 1
         self.is_in_transaction = True
         self.events.append(f"tx_open:{self.opened}")
@@ -108,6 +122,10 @@ class TrackingStore:
     timeout_on: set[str] = field(default_factory=set[str])
 
     async def delete_prefix(self, prefix: str) -> None:
+        """记录前缀删除调用并模拟超时或故障。
+
+        Args: prefix。
+        """
         if self.sessions.is_in_transaction:
             self.has_open_transaction = True
         self.sessions.events.append(f"s3:{prefix}")
@@ -124,6 +142,10 @@ def _options(
     batch_size: int = retention.SWEEP_BATCH_SIZE,
     sweep_budget_s: float = retention.DEFAULT_SWEEP_BUDGET_S,
 ) -> RetentionOptions:
+    """构造测试用保留期清理配置。
+
+    Args: interval_s, batch_size, sweep_budget_s。
+    """
     return RetentionOptions(
         keep_per_pipeline=20,
         retention_days=90,
@@ -137,6 +159,10 @@ def _options(
 def _stale_run(
     run_id: uuid.UUID, heartbeat_at: datetime, *, status: str = "running"
 ) -> ModelingRun:
+    """构造指定状态和心跳时间的测试运行记录。
+
+    Args: run_id, heartbeat_at, status。
+    """
     return ModelingRun(
         id=run_id,
         pipeline_id=uuid.uuid4(),
@@ -178,6 +204,7 @@ async def test_modeling_retention_releases_lease_only_when_held() -> None:
     assert "release" not in lease.ledger
 
     async def no_work(*_args: object, **_kwargs: object) -> int:
+        """空操作清理桩并返回零。Args: _args, _kwargs。"""
         return 0
 
     original_reap = retention.reap_stale
@@ -198,7 +225,10 @@ async def test_modeling_retention_releases_lease_only_when_held() -> None:
 async def test_modeling_retention_renew_or_die_stops_immediately(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """续约失败立刻交回 leader 身份并不再执行清理（renew-or-die）。"""
+    """验证租约续约失败时立刻释放 leader 身份并停止清理。
+
+    Args: monkeypatch。
+    """
     sessions = RecordingSessions()
     lease = FakeLease(is_grantable=True, is_renewable=True)
     loop = ModelingRetention(
@@ -209,10 +239,12 @@ async def test_modeling_retention_renew_or_die_stops_immediately(
     calls: list[str] = []
 
     async def fake_reap(*_args: object, **_kwargs: object) -> int:
+        """记录陈旧回收调用并返回零。Args: _args, _kwargs。"""
         calls.append("reap")
         return 0
 
     async def fake_sweep(*_args: object, **_kwargs: object) -> int:
+        """记录过期清理调用并返回零。Args: _args, _kwargs。"""
         calls.append("sweep")
         return 0
 
@@ -231,7 +263,10 @@ async def test_modeling_retention_renew_or_die_stops_immediately(
 async def test_modeling_retention_stop_wakes_sleeping_loop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """收到 stop 后立刻唤醒休眠循环，不能傻等一天把关停拖过宽限期。"""
+    """验证调用停止方法可立即唤醒休眠中的保留期循环。
+
+    Args: monkeypatch。
+    """
     sessions = RecordingSessions()
     lease = FakeLease(is_grantable=False)
     loop = ModelingRetention(
@@ -243,6 +278,7 @@ async def test_modeling_retention_stop_wakes_sleeping_loop(
     original_tick = loop.tick
 
     async def traced_tick() -> None:
+        """执行单轮清理并置位完成事件。"""
         await original_tick()
         ticked.set()
 
@@ -259,7 +295,10 @@ async def test_modeling_retention_stop_wakes_sleeping_loop(
 async def test_modeling_retention_stops_on_budget_and_handles_stop_guard(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """时长预算耗尽或收到 stop 信号时提前收手并记录告警。"""
+    """验证时长预算耗尽或收到停止信号时提前结束并记录告警。
+
+    Args: monkeypatch。
+    """
     sessions = RecordingSessions()
     lease = FakeLease(is_grantable=True, is_renewable=True)
     loop = ModelingRetention(
@@ -275,6 +314,7 @@ async def test_modeling_retention_stops_on_budget_and_handles_stop_guard(
     )
 
     async def fake_reap(*_args: object, **_kwargs: object) -> int:
+        """模拟返回零条已回收运行。Args: _args, _kwargs。"""
         return 0
 
     monkeypatch.setattr(retention, "reap_stale", fake_reap)
@@ -289,7 +329,10 @@ async def test_modeling_retention_stops_on_budget_and_handles_stop_guard(
 async def test_reap_stale_batches_transactions_and_sets_pg_statement_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """陈旧运行小批提交，PostgreSQL 事务内设 `SET LOCAL statement_timeout`。"""
+    """验证陈旧运行分批提交并在 PostgreSQL 事务内设置语句超时。
+
+    Args: monkeypatch。
+    """
     old = datetime.now(UTC) - timedelta(hours=3)
     ids = [uuid.uuid4() for _ in range(5)]
     runs = {run_id: _stale_run(run_id, old) for run_id in ids}
@@ -300,12 +343,14 @@ async def test_reap_stale_batches_transactions_and_sets_pg_statement_timeout(
     async def fake_stale_ids(
         _session: object, *, before: datetime, limit: int
     ) -> list[uuid.UUID]:
+        """返回预设的陈旧运行标识。Args: _session, before, limit。"""
         del before, limit
         return list(ids)
 
     async def fake_list_for_update(
         _session: object, batch: list[uuid.UUID]
     ) -> list[ModelingRun]:
+        """记录批大小并返回对应运行对象。Args: _session, batch。"""
         batch_sizes.append(len(batch))
         return [runs[item] for item in batch]
 
@@ -331,21 +376,27 @@ async def test_reap_stale_batches_transactions_and_sets_pg_statement_timeout(
 async def test_reap_stale_stops_when_guard_rejects_next_batch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """批间守卫拒绝（如丢租约或停机）时立即停止下一批回收。"""
+    """验证批间守卫返回否时停止后续陈旧运行回收批次。
+
+    Args: monkeypatch。
+    """
     old = datetime.now(UTC) - timedelta(hours=3)
     ids = [uuid.uuid4() for _ in range(4)]
     runs = {run_id: _stale_run(run_id, old) for run_id in ids}
     sessions = RecordingSessions(dialect_name="sqlite")
 
     async def fake_stale_ids(*_a: object, **_kw: object) -> list[uuid.UUID]:
+        """返回预设的陈旧运行标识。Args: _a, _kw。"""
         return list(ids)
 
     async def fake_list_for_update(
         _session: object, batch: list[uuid.UUID]
     ) -> list[ModelingRun]:
+        """返回指定批次的运行对象。Args: _session, batch。"""
         return [runs[item] for item in batch]
 
     async def stop_now() -> bool:
+        """返回否以触发批间停止。"""
         return False
 
     monkeypatch.setattr(retention.run_crud, "stale_ids", fake_stale_ids)
@@ -363,18 +414,23 @@ async def test_reap_stale_stops_when_guard_rejects_next_batch(
 async def test_reap_stale_skips_set_local_on_sqlite(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """SQLite L1 单测跳过 PostgreSQL 专属 `SET LOCAL statement_timeout`。"""
+    """验证 SQLite 方言下跳过 PostgreSQL 专属语句超时设置。
+
+    Args: monkeypatch。
+    """
     old = datetime.now(UTC) - timedelta(hours=3)
     run_id = uuid.uuid4()
     run = _stale_run(run_id, old)
     sessions = RecordingSessions(dialect_name="sqlite")
 
     async def fake_stale_ids(*_a: object, **_kw: object) -> list[uuid.UUID]:
+        """返回单个陈旧运行标识。Args: _a, _kw。"""
         return [run_id]
 
     async def fake_list_for_update(
         _session: object, _batch: list[uuid.UUID]
     ) -> list[ModelingRun]:
+        """返回预设的单个运行对象。Args: _session, _batch。"""
         return [run]
 
     monkeypatch.setattr(retention.run_crud, "stale_ids", fake_stale_ids)
@@ -389,7 +445,7 @@ async def test_reap_stale_skips_set_local_on_sqlite(
 async def test_sweep_expired_commits_small_batches_and_cleans_s3_outside_tx(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """过期清理分小批提交、批量删明细、设 PG 超时，且 S3 清理严格在事务外。"""
+    """验证过期清理分批提交、设超时并在事务外删除对象。Args: monkeypatch。"""
     expired_pool = [uuid.uuid4() for _ in range(5)]
     detail_pool = [uuid.uuid4() for _ in range(3)]
     sessions = RecordingSessions(dialect_name="postgresql")
@@ -403,17 +459,20 @@ async def test_sweep_expired_commits_small_batches_and_cleans_s3_outside_tx(
     async def fake_expired_ids(
         _session: object, *, before: datetime, limit: int
     ) -> list[uuid.UUID]:
+        """返回待删运行标识。Args: _session, before, limit。"""
         del before
         return expired_pool[:limit]
 
     async def fake_delete_by_ids(
         _session: object, run_ids: list[uuid.UUID]
     ) -> int:
+        """删除指定运行标识。Args: _session, run_ids。"""
         for item in run_ids:
             expired_pool.remove(item)
         return len(run_ids)
 
     async def fake_deployed(*_args: object) -> frozenset[uuid.UUID]:
+        """返回已部署运行集合。Args: _args。"""
         return frozenset()
 
     async def fake_detail_ids(
@@ -423,12 +482,14 @@ async def test_sweep_expired_commits_small_batches_and_cleans_s3_outside_tx(
         exclude: frozenset[uuid.UUID],
         limit: int,
     ) -> list[uuid.UUID]:
+        """返回待删明细运行标识。Args: _session, before, exclude, limit。"""
         del before, exclude
         return detail_pool[:limit]
 
     async def fake_delete_by_runs(
         _session: object, run_ids: list[uuid.UUID]
     ) -> int:
+        """记录批次并删除明细。Args: _session, run_ids。"""
         bulk_detail_batches.append(list(run_ids))
         for item in run_ids:
             detail_pool.remove(item)
@@ -445,7 +506,6 @@ async def test_sweep_expired_commits_small_batches_and_cleans_s3_outside_tx(
     monkeypatch.setattr(
         retention.node_run_crud, "delete_by_runs", fake_delete_by_runs
     )
-
     removed = await sweep_expired(
         cast(Sessions, sessions),
         options=_options(batch_size=2),
@@ -455,7 +515,6 @@ async def test_sweep_expired_commits_small_batches_and_cleans_s3_outside_tx(
     assert sessions.opened == 5
     assert [len(batch) for batch in bulk_detail_batches] == [2, 1]
     assert store.has_open_transaction is False
-    # 8 个前缀中 1 个模拟 S3 异常、1 个模拟超时，其余 6 个正常删除且流程不中断
     assert len(store.deleted) == 6
     timeout_sqls = [
         sql
@@ -468,22 +527,29 @@ async def test_sweep_expired_commits_small_batches_and_cleans_s3_outside_tx(
 async def test_sweep_expired_handles_empty_zero_deleted_and_past_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """无过期行、删除数为零或预算耗尽时安全收工，不空转。"""
+    """验证无过期行、零删除或预算耗尽时安全结束清理。
+
+    Args: monkeypatch。
+    """
     sessions = RecordingSessions(dialect_name="sqlite")
     store = TrackingStore(sessions=sessions)
     expired_id = uuid.uuid4()
     detail_id = uuid.uuid4()
 
     async def one_expired(*_a: object, **_kw: object) -> list[uuid.UUID]:
+        """返回单个过期运行标识。Args: _a, _kw。"""
         return [expired_id]
 
     async def zero_deleted(*_a: object, **_kw: object) -> int:
+        """模拟返回零条删除记录。Args: _a, _kw。"""
         return 0
 
     async def empty_deployed(*_a: object) -> frozenset[uuid.UUID]:
+        """返回空的已部署运行集合。Args: _a。"""
         return frozenset()
 
     async def one_detail(*_a: object, **_kw: object) -> list[uuid.UUID]:
+        """返回单个明细运行标识。Args: _a, _kw。"""
         return [detail_id]
 
     monkeypatch.setattr(retention.run_crud, "expired_ids", one_expired)
@@ -503,7 +569,6 @@ async def test_sweep_expired_handles_empty_zero_deleted_and_past_deadline(
     )
     assert store.deleted == []
 
-    # 预算已耗尽时，对象清理直接返回 False 不再发 S3 请求
     past = asyncio.get_running_loop().time() - 1.0
     assert (
         await retention._drop_artifacts(  # pyright: ignore[reportPrivateUsage]
@@ -522,7 +587,7 @@ async def test_sweep_expired_handles_empty_zero_deleted_and_past_deadline(
 async def test_sweep_expired_stops_mid_batches_when_guard_cancels(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """批间守卫在批次中途返回 False 时立刻中止后续批次。"""
+    """验证批间守卫返回否或截止时间已过时中止后续批次。Args: monkeypatch。"""
     expired_pool = [uuid.uuid4() for _ in range(4)]
     detail_pool = [uuid.uuid4() for _ in range(4)]
     sessions = RecordingSessions(dialect_name="sqlite")
@@ -531,15 +596,18 @@ async def test_sweep_expired_stops_mid_batches_when_guard_cancels(
     async def fake_expired(
         _s: object, *, before: datetime, limit: int
     ) -> list[uuid.UUID]:
+        """返回待删运行标识。Args: _s, before, limit。"""
         del before
         return expired_pool[:limit]
 
     async def fake_del_runs(_s: object, ids: list[uuid.UUID]) -> int:
+        """移除指定运行标识。Args: _s, ids。"""
         for item in ids:
             expired_pool.remove(item)
         return len(ids)
 
     async def fake_deployed(*_a: object) -> frozenset[uuid.UUID]:
+        """返回已部署运行集合。Args: _a。"""
         return frozenset()
 
     async def fake_details(
@@ -549,15 +617,18 @@ async def test_sweep_expired_stops_mid_batches_when_guard_cancels(
         exclude: frozenset[uuid.UUID],
         limit: int,
     ) -> list[uuid.UUID]:
+        """返回待删明细运行标识。Args: _s, before, exclude, limit。"""
         del before, exclude
         return detail_pool[:limit]
 
     async def fake_del_nodes(_s: object, ids: list[uuid.UUID]) -> int:
+        """移除指定明细运行标识。Args: _s, ids。"""
         for item in ids:
             detail_pool.remove(item)
         return len(ids)
 
     async def stop_after_first() -> bool:
+        """返回否以中止后续批次。"""
         return False
 
     monkeypatch.setattr(retention.run_crud, "expired_ids", fake_expired)
@@ -579,7 +650,6 @@ async def test_sweep_expired_stops_mid_batches_when_guard_cancels(
     assert removed == 2
     assert len(detail_pool) == 4
 
-    # 验证明细批间也能被 deadline 中断
     past = asyncio.get_running_loop().time() - 1.0
     await retention._sweep_expired_details(  # pyright: ignore[reportPrivateUsage]
         cast(Sessions, sessions),

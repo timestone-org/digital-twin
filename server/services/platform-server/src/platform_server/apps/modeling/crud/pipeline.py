@@ -13,22 +13,23 @@ from platform_server.apps.modeling.models.template import ModelingInstance
 from platform_server.apps.modeling.operators.hvac_source import HVAC_SOURCES
 from platform_server.apps.modeling.schemas.pipeline import PipelineListQuery
 
-# ⚠ 排序写死：两次列出同一批流水线不保证同序的话，界面翻页会重复与漏行
+# 流水线列表的稳定默认排序。
 DEFAULT_ORDER = (ModelingPipeline.code.asc(), ModelingPipeline.id.asc())
-# LIKE 的两个通配符与转义符自身。不转义的话搜「50%」会退化成「列全部」，
-# 而现象只是「搜索好像没生效」
+# 模糊搜索关键字中的通配符与转义符映射。
 _LIKE_SPECIALS = str.maketrans({"\\": r"\\", "%": r"\%", "_": r"\_"})
 
 
 class PipelineCrud(CrudBase[ModelingPipeline]):
-    """`modeling_pipelines` 的数据访问。"""
+    """流水线定义的数据访问。"""
 
     def __init__(self) -> None:
+        """初始化流水线数据访问器。"""
         super().__init__(ModelingPipeline)
 
     async def lock(
         self, session: AsyncSession, identity: uuid.UUID
     ) -> ModelingPipeline | None:
+        """读取并锁定指定流水线。Args: session, identity。"""
         return await session.get(
             ModelingPipeline,
             identity,
@@ -39,10 +40,7 @@ class PipelineCrud(CrudBase[ModelingPipeline]):
     async def get_by_code(
         self, session: AsyncSession, code: str
     ) -> ModelingPipeline | None:
-        """按编码取一条。
-
-        Args: session, code。
-        """
+        """按编码查询流水线。Args: session, code。"""
         rows = await session.execute(
             select(ModelingPipeline).where(ModelingPipeline.code == code)
         )
@@ -51,7 +49,7 @@ class PipelineCrud(CrudBase[ModelingPipeline]):
     async def locked_locations(
         self, session: AsyncSession, ids: set[uuid.UUID]
     ) -> dict[uuid.UUID, uuid.UUID | None]:
-        """锁定可整理的工作流并读取归类。Args: session, ids。"""
+        """锁定指定工作流并读取所属文件夹映射。Args: session, ids。"""
         query = (
             select(ModelingPipeline.id, ModelingPipeline.folder_id)
             .where(ModelingPipeline.id.in_(ids), ~workflow_is_instance())
@@ -68,7 +66,7 @@ class PipelineCrud(CrudBase[ModelingPipeline]):
         ids: list[uuid.UUID],
         folder_id: uuid.UUID | None,
     ) -> None:
-        """修改锁定工作流的文件夹。Args: session, ids, folder_id。"""
+        """批量更新工作流所属文件夹。Args: session, ids, folder_id。"""
         await session.execute(
             update(ModelingPipeline)
             .where(ModelingPipeline.id.in_(ids))
@@ -78,7 +76,7 @@ class PipelineCrud(CrudBase[ModelingPipeline]):
     async def page(
         self, session: AsyncSession, query: PipelineListQuery
     ) -> tuple[list[ModelingPipeline], int]:
-        """先筛选，再返回一页工作流与总数。Args: session, query。"""
+        """按条件筛选并分页查询工作流与总数。Args: session, query。"""
         return await self.list_page(
             session,
             statement=self._filtered(query).order_by(*DEFAULT_ORDER),
@@ -88,6 +86,7 @@ class PipelineCrud(CrudBase[ModelingPipeline]):
 
     @staticmethod
     def _filtered(query: PipelineListQuery) -> Select[tuple[ModelingPipeline]]:
+        """按查询条件构建流水线筛选查询。Args: query。"""
         statement = select(ModelingPipeline)
         if not query.should_include_instances:
             statement = statement.where(~workflow_is_instance())
@@ -131,7 +130,7 @@ class PipelineCrud(CrudBase[ModelingPipeline]):
 def _source_scope(
     operators: Set[str], room_id: uuid.UUID | None = None
 ) -> ColumnElement[bool]:
-    """匹配工作流图内同一个观测源及其房间。Args: operators, room_id。"""
+    """匹配工作流图内指定观测源及房间条件。Args: operators, room_id。"""
     config = {} if room_id is None else {"config": {"room_id": str(room_id)}}
     return or_(
         *(
@@ -144,7 +143,7 @@ def _source_scope(
 
 
 def workflow_is_instance() -> Exists:
-    """历史实例与普通工作流共用身份。"""
+    """判断工作流是否属于模型实例。"""
     return (
         select(ModelingInstance.id)
         .where(ModelingInstance.id == ModelingPipeline.id)

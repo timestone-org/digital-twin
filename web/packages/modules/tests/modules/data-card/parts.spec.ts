@@ -1,8 +1,5 @@
 /**
- * @fileoverview 契约：三件带画法分档的部件各档画出来的样子，以及**算不出来时不画**。
- *
- * ⚠ 与 `parts.contract.spec.ts` 分工不同：那边查的是清单登记得对不对（加部件时漏了
- * 会静默失效），这边查的是画出来对不对。分开是因为前者是结构断言、后者要挂载。
+ * @fileoverview 验证数据卡分隔线、进度条与读数部件的分档渲染、缺值占位及行排布契约。
  */
 import type { ModuleSlotMeta } from '@dt/contracts'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -27,7 +24,6 @@ async function mountOne(
       values: { cellValues: [slot] },
     },
   })
-  // ⚠ 部件是异步组件：只 `flushPromises` 等不到 `import()` 落地
   await vi.dynamicImportSettled()
   await flushPromises()
   return wrapper
@@ -36,13 +32,16 @@ async function mountOne(
 beforeEach(registerBuiltinCardParts)
 afterEach(__resetCardParts)
 
+/** 分隔线部件各外观分档渲染测试。 */
 describe('分隔线', () => {
+  /** 验证默认渲染实线分隔线。 */
   it('缺省画一道实线', async () => {
     const wrapper = await mountOne([{ kind: 'divider' }])
 
     expect(wrapper.find('hr.dc-rule--line').exists()).toBe(true)
   })
 
+  /** 验证虚线档应用对应线型样式类。 */
   it('虚线档换的是线型，不是另一个元素', async () => {
     const wrapper = await mountOne([
       { kind: 'divider', 'divider-look': 'dashed' },
@@ -51,8 +50,7 @@ describe('分隔线', () => {
     expect(wrapper.find('hr.dc-rule--dashed').exists()).toBe(true)
   })
 
-  // ⚠ 「只留空」仍然渲染一个元素：排布出问题时它是唯一还看得见的参照物，
-  //   `v-if` 掉的话「我加了间隔但没反应」查不出来自哪一件
+  /** 验证留空档不画线但保留占位元素。 */
   it('只留空那一档不画线，但仍占一个元素', async () => {
     const wrapper = await mountOne([
       { kind: 'divider', 'divider-look': 'blank' },
@@ -62,6 +60,7 @@ describe('分隔线', () => {
     expect(wrapper.find('span.dc-rule--blank').exists()).toBe(true)
   })
 
+  /** 验证上下间隔配置写入分隔线样式。 */
   it('上下间隔按配置走', async () => {
     const wrapper = await mountOne([{ kind: 'divider', 'divider-gap': 14 }])
     const style = wrapper.find('.dc-rule').attributes('style') ?? ''
@@ -70,7 +69,7 @@ describe('分隔线', () => {
     expect(style).toContain('margin-bottom: 14px')
   })
 
-  // ⚠ 「没配 = 不写值」：写了就再也回落不到卡片边框色
+  /** 验证未指定颜色时不覆盖默认边框色。 */
   it('没配颜色时不写 border-color，留给卡片边框色兜底', async () => {
     const bare = await mountOne([{ kind: 'divider' }])
     const painted = await mountOne([
@@ -86,7 +85,9 @@ describe('分隔线', () => {
   })
 })
 
+/** 进度条部件渲染与分档样式测试。 */
 describe('进度条', () => {
+  /** 验证存在占比槽时直接采用占比值。 */
   it('接了「占比」槽就直接用它，不再按量程算', async () => {
     const wrapper = await mountOne([{ kind: 'meter' }], {
       value: 10,
@@ -96,6 +97,7 @@ describe('进度条', () => {
     expect(wrapper.find('.dt-meter__fill').attributes('style')).toContain('80%')
   })
 
+  /** 验证关闭百分比开关后仅保留进度条。 */
   it('读数可以关掉：只留一条不带百分比的条', async () => {
     const wrapper = await mountOne([
       { kind: 'meter', 'meter-showPercent': false },
@@ -105,6 +107,7 @@ describe('进度条', () => {
     expect(wrapper.find('.dt-meter__pct').exists()).toBe(false)
   })
 
+  /** 验证说明文字配置正常渲染。 */
   it('说明文字配了就画在条上', async () => {
     const wrapper = await mountOne([
       { kind: 'meter', 'meter-caption': '负荷率' },
@@ -113,14 +116,16 @@ describe('进度条', () => {
     expect(wrapper.text()).toContain('负荷率')
   })
 
+  /** 粗轨道外观分档与目标线测试。 */
   describe('粗轨道档', () => {
+    /** 验证粗轨道档应用对应修饰样式。 */
     it('画的是带刻度的那一档', async () => {
       const wrapper = await mountOne([{ kind: 'meter', 'meter-look': 'track' }])
 
       expect(wrapper.find('.dt-meter--track').exists()).toBe(true)
     })
 
-    // ⚠ 目标线读的是「辅助」槽：没开开关时那一槽的值不该悄悄画成一条线
+    /** 验证仅开启目标线开关时渲染辅助槽目标线。 */
     it('开了目标线才把辅助槽画成目标', async () => {
       const off = await mountOne([{ kind: 'meter', 'meter-look': 'track' }], {
         value: 50,
@@ -143,6 +148,7 @@ describe('进度条', () => {
       expect(on.text()).toContain('目标 ')
     })
 
+    /** 验证细条档不渲染粗轨道刻度样式。 */
     it('细条档不画刻度', async () => {
       const wrapper = await mountOne([{ kind: 'meter', 'meter-look': 'bar' }])
 
@@ -151,6 +157,7 @@ describe('进度条', () => {
   })
 })
 
+/** 读数部件四档槽位状态展示测试。 */
 describe('读数的四档', () => {
   /**
    * 带逐槽结论摆一张卡片。
@@ -174,8 +181,7 @@ describe('读数的四档', () => {
     return wrapper.find('.dc-value__num')
   }
 
-  // ⚠ 模块自报 ownsStatusDisplay，整格浮层已经让开了：这三档在这里合成一档，
-  //   现场断了的那一格与从没配过的那一格在墙上就一模一样
+  /** 验证未绑定、等待与异常状态分别应用独立样式类。 */
   it('没配来源 / 等首帧 / 取不到，三档各画各的', async () => {
     const unbound = await withSlot()
     const pending = await withSlot({ state: 'pending' })
@@ -186,6 +192,7 @@ describe('读数的四档', () => {
     expect(error.classes()).toContain('dc-value__num--error')
   })
 
+  /** 验证等待与异常原因文案挂载在悬浮提示属性上。 */
   it('原因整句挂 title——一格的宽度摆不下短标签', async () => {
     const pending = await withSlot({ state: 'pending' })
     const error = await withSlot({ state: 'error', message: '通道断了' })
@@ -194,7 +201,7 @@ describe('读数的四档', () => {
     expect(error.attributes('title')).toContain('通道断了')
   })
 
-  // ⚠ 三档一律画占位符：取数侧说取不到，却把上一帧的值留在墙上就是在骗人
+  /** 验证异常状态展示占位符且隐藏单位。 */
   it('取不到时画占位符，也不留单位', async () => {
     const wrapper = mount(Component, {
       props: {
@@ -213,8 +220,7 @@ describe('读数的四档', () => {
     expect(wrapper.find('.dc-value__unit').exists()).toBe(false)
   })
 
-  // ⚠ 运行时不下发结论的两处（设计态画布、独立挂载）注的是演示值：
-  //   把它们一律判成没配来源的话，编辑器里整张卡片是一片「—」
+  /** 验证缺少状态元数据时按已有值正常展示读数。 */
   it('运行时没下发结论时按有没有值判，演示值照画', async () => {
     const wrapper = await mountOne([{ kind: 'value' }], { value: 42 })
 
@@ -225,13 +231,16 @@ describe('读数的四档', () => {
   })
 })
 
+/** 部件左右配对与整行排布测试。 */
 describe('排布', () => {
+  /** 验证默认整行流布局不生成配对行容器。 */
   it('缺省整行流，一件一行', async () => {
     const wrapper = await mountOne([{ kind: 'label' }, { kind: 'value' }])
 
     expect(wrapper.find('.dc-line').exists()).toBe(false)
   })
 
+  /** 验证左右相邻部件配对渲染在同一行内。 */
   it('左右两件配成一行，各归各簇', async () => {
     const wrapper = await mountOne([
       { kind: 'label', place: 'left' },
@@ -251,7 +260,7 @@ describe('排布', () => {
     )
   })
 
-  // ⚠ 不断开的话两组会挤成一行四件，而用户摆的是两行
+  /** 验证右侧部件后再遇左侧部件时开启新行。 */
   it('右件之后再来左件就换行', async () => {
     const wrapper = await mountOne([
       { kind: 'label', place: 'left' },
@@ -263,6 +272,7 @@ describe('排布', () => {
     expect(wrapper.findAll('.dc-line')).toHaveLength(2)
   })
 
+  /** 验证整行部件分隔前后两组左右配对行。 */
   it('整行件把前后两组配对切开', async () => {
     const wrapper = await mountOne([
       { kind: 'label', place: 'left' },
@@ -276,7 +286,7 @@ describe('排布', () => {
     expect(wrapper.find('.dc-rule').exists()).toBe(true)
   })
 
-  // ⚠ 认不出的占位档要当整行画，不能把那一件扔掉
+  /** 验证未识别占位值回退为整行展示而不丢弃部件。 */
   it('占位档写错时那一件仍在，按整行画', async () => {
     const wrapper = await mountOne([{ kind: 'value', place: 'middle' }])
 

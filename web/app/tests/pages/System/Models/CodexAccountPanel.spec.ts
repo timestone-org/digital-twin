@@ -30,6 +30,10 @@ vi.mock('@/pages/System/Models/scripts/useCodexLogin', () => ({
 
 import CodexAccountPanel from '@/pages/System/Models/components/CodexAccountPanel.vue'
 
+/**
+ * 构造订阅登录状态测试桩对象。
+ * @param overrides 需要覆盖的状态字段
+ */
 function makeLogin(
   overrides: {
     status?: LlmCredential | null
@@ -54,7 +58,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 测试订阅账号面板组件。 */
 describe('CodexAccountPanel', () => {
+  /** 验证面板展示错误、账号信息、续期警告与设备码卡片并支持发起与取消登录。 */
   it('展示错误、连接态账号信息、续期警告与设备码卡片并触发登录和取消', async () => {
     loginStub = makeLogin({
       error: '查询失败',
@@ -100,6 +106,7 @@ describe('CodexAccountPanel', () => {
     wrapper.unmount()
   })
 
+  /** 验证退出登录需经过确认，确认后执行登出并通知状态变更。 */
   it('退出登录需先确认：取消不登出，确认后登出并通知 changed', async () => {
     loginStub = makeLogin({
       status: {

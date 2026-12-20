@@ -13,19 +13,18 @@ from typing import cast
 type JsonValue = str | int | float | bool | list[JsonValue] | JsonObject | None
 type JsonObject = dict[str, JsonValue]
 
-ROOT: Path = Path(__file__).resolve().parents[2]
-COMPOSE: Path = ROOT / "docker" / "compose.without_ai.yml"
-BASE_COMPOSE: Path = ROOT / "docker" / "compose.yml"
-TEMPLATE: Path = ROOT / "docker" / "without_ai.env.example"
-STORAGE_COMPOSE: Path = ROOT / "docker" / "compose.storage.yml"
-STORAGE_TEMPLATE: Path = ROOT / "docker" / "storage.env.example"
+ROOT: Path = Path(__file__).resolve().parents[2]  # 仓库根目录
+COMPOSE: Path = ROOT / "docker" / "compose.without_ai.yml"  # 无 AI 编排文件
+BASE_COMPOSE: Path = ROOT / "docker" / "compose.yml"  # 基础编排文件
+TEMPLATE: Path = ROOT / "docker" / "without_ai.env.example"  # 无 AI 示例环境
+STORAGE_COMPOSE: Path = ROOT / "docker" / "compose.storage.yml"  # 存储栈编排
+STORAGE_TEMPLATE: Path = ROOT / "docker" / "storage.env.example"  # 存储示例环境
 
 
 def read_object(value: object) -> JsonObject:
     """收敛 Compose JSON 对象边界。Args: value。"""
     if not isinstance(value, dict):
         raise TypeError("Compose JSON 字段必须是对象")
-    # JSON 解码器保证对象键是字符串，递归值属于 JSON 类型集合。
     return cast(JsonObject, value)
 
 
@@ -96,8 +95,10 @@ def render_compose(
 
 
 def read_service(config: JsonObject, name: str) -> JsonObject:
+    """从展开后的配置读取指定服务定义。Args: config, name。"""
     return read_object(read_object(config.get("services")).get(name))
 
 
 def read_environment(config: JsonObject, name: str) -> JsonObject:
+    """从展开后的配置读取指定服务的环境变量映射。Args: config, name。"""
     return read_object(read_service(config, name).get("environment"))

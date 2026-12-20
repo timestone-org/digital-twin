@@ -1,12 +1,11 @@
-/**
- * @fileoverview 报告图表的印刷配色与 ECharts 选项，与 Word 原生图表同一口径。
- * 后端副本 `apps/report/services/chart_theme.py`，由契约用例逐字比对。
- */
+/** @fileoverview 提供报告图表的印刷配色与图表配置，与 Word 原生图表保持一致口径。 */
 import type { EChartsOption } from 'echarts'
 import type { ReportSchemas } from '@dt/contracts'
 
+/** 报告节点数值类型别名。 */
 type NodeValue = ReportSchemas['NodeValue']
 
+// 报告图表系列默认配色
 export const REPORT_SERIES_COLORS = [
   '#35618D',
   '#25847D',
@@ -17,36 +16,40 @@ export const REPORT_SERIES_COLORS = [
   '#7A8B3D',
   '#8C6D5A',
 ] as const
-/** Word 里图表固定高 2 800 000 EMU。 */
-export const REPORT_CHART_HEIGHT_CM = 7.78
-/** ECharts 图例标记形状（不是 DtIcon 图标名），对应 Word 图例的方块。 */
-const LEGEND_MARK = 'rect'
-export const REPORT_PRINT_COLORS = { text: '#595959', grid: '#D9D9D9' }
-/** Word 表格的边框、表头底与隔行底。 */
+export const REPORT_CHART_HEIGHT_CM = 7.78 // 报告图表默认高度（厘米）
+const LEGEND_MARK = 'rect' // 图例标记形状
+export const REPORT_PRINT_COLORS = { text: '#595959', grid: '#D9D9D9' } // 纸面印刷模式文字与网格色
+// 报告表格边框、表头与隔行底色
 export const REPORT_TABLE_COLORS = {
   border: '#D9D9D9',
   head: '#E8EEF4',
   zebra: '#F7F9FB',
 }
 
+/** 图表文字与网格颜色配置。 */
 export interface ChartColors {
   text: string
   grid: string
 }
 
+/** 对齐后的图表类目与序列数据。 */
 export interface ChartFrame {
   categories: string[]
   series: { name: string; values: (number | null)[] }[]
 }
 
 /**
- * 图例只在多序列或饼图时出现，与 Word 一致。
- * @param node 试算回执里的图表
+ * 判断图表是否需要显示图例。
+ * @param node 图表节点数据
  */
 export function hasLegend(node: NodeValue): boolean {
   return node.kind === 'pie' || (node.series?.length ?? 0) > 1
 }
 
+/**
+ * 将文本数值转换为有效数字，无效或空值返回 null。
+ * @param value 原始数值文本
+ */
 function numberOf(value: string | null | undefined): number | null {
   if (value === null || value === undefined || value.trim() === '') return null
   const number = Number(value)
@@ -54,8 +57,8 @@ function numberOf(value: string | null | undefined): number | null {
 }
 
 /**
- * 取出对齐好的类目与取值；缺类目的旧回执按时刻退化。
- * @param node 试算回执里的图表
+ * 提取对齐后的图表类目与序列数值。
+ * @param node 图表节点数据
  */
 export function chartFrame(node: NodeValue): ChartFrame {
   const series = node.series ?? []
@@ -86,8 +89,8 @@ export function chartFrame(node: NodeValue): ChartFrame {
 }
 
 /**
- * 图表里是否至少有一个可画的数。
- * @param node 试算回执里的图表
+ * 判断图表是否包含可绘制的数据点。
+ * @param node 图表节点数据
  */
 export function hasChartData(node: NodeValue): boolean {
   return chartFrame(node).series.some((item) =>
@@ -95,6 +98,12 @@ export function hasChartData(node: NodeValue): boolean {
   )
 }
 
+/**
+ * 构建饼图配置。
+ * @param frame 对齐后的图表数据
+ * @param colors 文字与网格颜色
+ * @param hasTitle 是否包含图内标题
+ */
 function pieOption(
   frame: ChartFrame,
   colors: ChartColors,
@@ -119,15 +128,29 @@ function pieOption(
   }
 }
 
-/** Word 横轴每隔若干类目标一个字（tickLblSkip），约 6 个标签。 */
+/**
+ * 计算横轴标签的展示间隔步长。
+ * @param count 类目数量
+ */
 export function labelStep(count: number): number {
   return Math.max(1, Math.ceil(count / 6))
 }
 
+/**
+ * 判断类目中是否存在较长标签。
+ * @param categories 类目文本列表
+ */
 function hasLongCategories(categories: readonly string[]): boolean {
   return categories.some((item) => item.length > 8)
 }
 
+/**
+ * 构建折线图或柱状图的坐标轴与系列配置。
+ * @param node 图表节点数据
+ * @param frame 对齐后的图表数据
+ * @param colors 文字与网格颜色
+ * @param topMargin 图表顶部留白
+ */
 function axisOption(
   node: NodeValue,
   frame: ChartFrame,
@@ -174,10 +197,10 @@ function axisOption(
 }
 
 /**
- * 正文与核对区共用的 ECharts 选项。
- * @param node 试算回执里的图表
- * @param colors 文字与网格颜色；正文纸面用印刷色
- * @param showTitle 是否在图内绘制 `<c:title>`（导入的原生 Word 图表预览时启用）
+ * 构建正文与核对区共用的报告图表配置。
+ * @param node 图表节点数据
+ * @param colors 文字与网格颜色
+ * @param showTitle 是否在图内显示标题
  */
 export function reportChartOption(
   node: NodeValue,

@@ -44,7 +44,7 @@ ImportDep = Annotated[WriteGate, Depends(get_durable_manage_context)]
 async def inspect_import(
     payload: PipelineTransferDocument, session: SessionDep, _write: ManageDep
 ) -> ApiResponse[PipelineImportInspection]:
-    """检查兼容性与目标环境引用，不写入；Args: payload, session, _write。"""
+    """预检流水线导出文档的兼容性与环境引用。Args: payload, session, _write。"""
     return ok(await pipeline_transfer.inspect_import(session, payload))
 
 
@@ -57,7 +57,7 @@ async def inspect_import(
 async def import_pipeline(
     payload: PipelineImportIn, session: SessionDep, write: ImportDep
 ) -> ApiResponse[PipelineOut]:
-    """创建独立流水线，支持 Idempotency-Key；Args: payload, session, write。"""
+    """将导出的文档导入为独立流水线。Args: payload, session, write。"""
     return canvas_ok(
         await write.run_once(
             endpoint="modeling.import_pipeline",
@@ -82,8 +82,5 @@ async def import_pipeline(
 async def export_pipeline(
     pipeline_id: uuid.UUID, session: SessionDep, _write: ManageDep
 ) -> ApiResponse[PipelineTransferDocument]:
-    """只导出定义与算子版本。
-
-    Args: pipeline_id, session, _write。
-    """
+    """导出已保存流水线的定义与算子版本。Args: pipeline_id, session, _write。"""
     return ok(await pipeline_transfer.export_pipeline(session, pipeline_id))

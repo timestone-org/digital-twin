@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 当前项目的标题条：项目名、规模、搜索框，以及项目设置 / 导入 / 新建大屏。
- */
+/** @fileoverview 当前项目工具条，提供项目摘要、大屏搜索及项目设置、导入与新建入口。 */
 import { computed } from 'vue'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtIcon, DtInput, DtIconButton } from '@dt/ui'
@@ -11,7 +9,7 @@ import PermGuard from '@/components/PermGuard.vue'
 
 const props = defineProps<{
   project: ProjectSummary | null
-  /** 当前项目下大屏的总数，可能大于网格里已列出的条数。 */
+  /** 当前项目下大屏总数。 */
   total: number
   listed: number
   search: string
@@ -29,12 +27,12 @@ const emit = defineEmits<{
   create: []
 }>()
 
-/** 编辑面（改项目、改屏）与管理面（建屏、导入、删项目）合起来才够开设置弹窗。 */
+// 项目设置入口所需权限码
 const SETTINGS_CODES = [
   PERMISSION_CODES.dashboardEdit,
   PERMISSION_CODES.dashboardManage,
 ]
-const MANAGE_CODES = [PERMISSION_CODES.dashboardManage]
+const MANAGE_CODES = [PERMISSION_CODES.dashboardManage] // 管理操作所需权限码
 
 const summary = computed(() => {
   if (props.failed) return '大屏数量暂不可用'
@@ -45,7 +43,6 @@ const summary = computed(() => {
     return `${props.total} 个大屏 · 第 ${props.page} 页`
   const hidden = props.total - props.listed
   const scale = `${props.total} 个大屏`
-  // ⚠ 截断要说出来：不说的话「搜不到」看起来就是这张屏不存在
   return hidden > 0 ? `${scale}（已列出前 ${props.listed} 个）` : scale
 })
 </script>
@@ -80,7 +77,6 @@ const summary = computed(() => {
         @update:model-value="emit('update:search', $event)"
       >
         <template #leading><DtIcon name="search" :size="14" /></template>
-        <!-- 一键清空。搜不到时空态只说「改个词」，得有个地方能一下退回全部 -->
         <template v-if="search !== ''" #trailing>
           <DtButton
             size="sm"

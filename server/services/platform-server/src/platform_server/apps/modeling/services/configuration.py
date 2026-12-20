@@ -142,6 +142,7 @@ def describe_configuration(graph: PipelineGraph) -> ModelingConfigurationOut:
 
 
 def _relocate_refs(value: JsonValue, prefix: str) -> JsonValue:
+    """重写配置 Schema 内的相对引用路径。Args: value, prefix。"""
     if isinstance(value, list):
         return [_relocate_refs(item, prefix) for item in value]
     if isinstance(value, dict):

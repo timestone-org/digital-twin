@@ -1,14 +1,4 @@
-"""绑定的校验：绑定槽、数组索引连续性、来源种类与来源载荷。
-
-⚠ **列表式**数组槽的索引必须连续且从 0 起：参考实现不校验，`rows[7]` 可以在
-没有 `rows[0..6]` 的情况下存在，于是渲染出一列全空的行
-（docs/DASHBOARD_DESIGN.md §4.2）。
-
-⚠ 行钉在实体上的数组槽（清单里标 `isEntityPinned`）**不受这条约束**：
-它的行数由配置里的实体数决定而不是由绑定条数决定，绑一部分实体是常态——孪生
-里几十个锚点只有三个接了点位。对它们套连续性，表现是「只绑第 2 个锚点就存不
-下去」，而错误文案说的是索引不连续，与用户做的事对不上号。
-"""
+"""校验大屏绑定槽位、数组索引连续性、来源种类与来源载荷。"""
 
 import uuid
 from collections import defaultdict
@@ -31,9 +21,8 @@ from platform_server.apps.dashboard.source_kinds import (
 )
 from timeseries import InvalidNodeKey, split_node_key
 
-# 每种来源必须带的那一件东西
-_RATIO_INPUT_COUNT = 2
-_REQUIRED_PAYLOAD = {
+_RATIO_INPUT_COUNT = 2  # 比值运算所需输入槽数量
+_REQUIRED_PAYLOAD = {  # 各来源种类必需的载荷字段与缺失提示
     "opcua": ("node_key", "实时绑定必须指向一个点位"),
     "static": ("static_value_json", "常量绑定必须给出值"),
     "computed": ("compute_json", "派生绑定必须给出运算规格"),
@@ -48,7 +37,7 @@ def check_field_keys(
     module_types: dict[uuid.UUID, str],
     catalog: ModuleCatalog,
 ) -> list[FieldError]:
-    """绑定槽必须是所属模块声明过的槽，列表式数组槽的索引必须连续且从 0 起。
+    """校验绑定槽归属、重复槽与列表式数组槽索引连续性。
 
     Args: bindings, module_types, catalog。
     """
@@ -64,7 +53,7 @@ def check_field_keys(
 def check_sources(
     bindings: Sequence[BindingDraft], *, known_node_keys: frozenset[str]
 ) -> list[FieldError]:
-    """来源种类必须已注册，载荷必须齐备，点位必须存在。
+    """校验绑定来源种类、必需载荷与引用点位存在性。
 
     Args: bindings, known_node_keys。
     """
@@ -75,7 +64,7 @@ def check_sources(
     return found
 
 
-COMPUTE_WARNING_CODES = frozenset(
+COMPUTE_WARNING_CODES = frozenset(  # 派生输入校验告警错误码
     {
         "compute_input_not_string",
         "compute_input_slot_unknown",
@@ -90,7 +79,10 @@ def check_compute_details(
     module_types: dict[uuid.UUID, str],
     catalog: ModuleCatalog,
 ) -> list[FieldError]:
-    """校验新增或实际改动的派生输入。"""
+    """校验新增或变更派生绑定的输入槽与参数数量。
+
+    Args: bindings, module_types, catalog。
+    """
     return [
         issue
         for binding in bindings
@@ -104,6 +96,10 @@ def check_compute_details(
 def _compute_details(
     binding: BindingDraft, slots: ModuleSlots
 ) -> list[FieldError]:
+    """校验单条派生绑定的输入槽列表与参数数量。
+
+    Args: binding, slots。
+    """
     spec = binding.compute_json or {}
     raw = spec.get("inputs")
     operator = spec.get("op")
@@ -130,6 +126,10 @@ def _compute_details(
 
 
 def _arity_issue(operator: str, count: int) -> str | None:
+    """检查派生运算符对应的输入槽数量是否合法。
+
+    Args: operator, count。
+    """
     if operator == "ratio":
         return (
             None
@@ -142,6 +142,10 @@ def _arity_issue(operator: str, count: int) -> str | None:
 def _compute_input(
     binding: BindingDraft, slots: ModuleSlots, index: int, item: object
 ) -> FieldError | None:
+    """校验单条派生绑定的单个输入槽引用。
+
+    Args: binding, slots, index, item。
+    """
     path = at_field(binding.field_path, f"compute_json.inputs[{index}]")
     if not isinstance(item, str):
         return FieldError(
@@ -159,7 +163,7 @@ def _compute_input(
 
 
 def referenced_node_keys(bindings: Sequence[BindingDraft]) -> frozenset[str]:
-    """这批绑定引用到的全部点位身份。
+    """收集绑定集合引用的全部点位身份。
 
     Args: bindings。
     """
@@ -169,12 +173,7 @@ def referenced_node_keys(bindings: Sequence[BindingDraft]) -> frozenset[str]:
 
 
 def _point_key(binding: BindingDraft) -> str | None:
-    """这条绑定指向的点位身份；不指向点位的来源给 None。
-
-    ⚠ `dataset` 不在其列：它的 `detail_json` 里躺的是台账列身份
-    `ds:{台账code}:{列key}`，不是点位身份 `{source_id}:{point_code}`。混进来
-    会被 `split_node_key` 判成畸形串，报出一条说点位有问题的错，而用户绑的
-    根本不是点位；表存不存在由台账那一侧管。
+    """提取绑定所指向的点位身份，不指向点位时返回 None。
 
     Args: binding。
     """
@@ -193,6 +192,10 @@ def _check_slots(
     module_types: dict[uuid.UUID, str],
     catalog: ModuleCatalog,
 ) -> list[FieldError]:
+    """校验各绑定槽是否属于对应模块声明的槽位。
+
+    Args: bindings, module_types, catalog。
+    """
     found: list[FieldError] = []
     for binding in bindings:
         module_type = module_types.get(binding.node_id)
@@ -213,6 +216,10 @@ def _check_slots(
 
 
 def _slot_exists(field_key: str, slots: ModuleSlots) -> bool:
+    """判断绑定槽键是否在模块声明的标量或数组槽中。
+
+    Args: field_key, slots。
+    """
     parsed = parse_field_key(field_key)
     if parsed is None:
         return False
@@ -223,6 +230,10 @@ def _slot_exists(field_key: str, slots: ModuleSlots) -> bool:
 
 
 def _check_duplicates(bindings: Sequence[BindingDraft]) -> list[FieldError]:
+    """检查同一节点内是否存在重复的绑定槽。
+
+    Args: bindings。
+    """
     seen: set[tuple[uuid.UUID, str]] = set()
     found: list[FieldError] = []
     for binding in bindings:
@@ -247,10 +258,7 @@ def _is_entity_pinned(
     module_types: dict[uuid.UUID, str],
     catalog: ModuleCatalog,
 ) -> bool:
-    """这个槽的行是不是钉在实体上。
-
-    ⚠ 认不出模块类型时按**列表式**处理（返回 False）：宁可多拦一条，也不要
-    因为清单读不出来就把连续性这道闸整个放掉。
+    """判断指定节点的数组槽是否按实体固定行。
 
     Args: node_id, slot, module_types, catalog。
     """
@@ -266,6 +274,10 @@ def _check_array_runs(
     module_types: dict[uuid.UUID, str],
     catalog: ModuleCatalog,
 ) -> list[FieldError]:
+    """校验列表式数组槽的索引是否从零开始且连续。
+
+    Args: bindings, module_types, catalog。
+    """
     used: defaultdict[tuple[uuid.UUID, str], set[int]] = defaultdict(set)
     anchors: dict[tuple[uuid.UUID, str], BindingDraft] = {}
     for binding in bindings:
@@ -294,6 +306,10 @@ def _check_array_runs(
 
 
 def _check_kind(binding: BindingDraft) -> list[FieldError]:
+    """校验绑定来源种类、必需载荷及派生规格结构。
+
+    Args: binding。
+    """
     if binding.source_kind not in SOURCE_KINDS:
         return [
             FieldError(
@@ -315,6 +331,10 @@ def _check_kind(binding: BindingDraft) -> list[FieldError]:
 
 
 def _payload_given(binding: BindingDraft, name: str) -> bool:
+    """判断绑定是否提供了指定的来源载荷字段。
+
+    Args: binding, name。
+    """
     given = {
         "node_key": binding.node_key is not None,
         "static_value_json": binding.has_static_value,
@@ -325,6 +345,10 @@ def _payload_given(binding: BindingDraft, name: str) -> bool:
 
 
 def _check_compute(binding: BindingDraft) -> list[FieldError]:
+    """校验派生绑定的运算规格结构是否完整。
+
+    Args: binding。
+    """
     if binding.source_kind != "computed":
         return []
     spec = binding.compute_json or {}
@@ -349,6 +373,10 @@ def _check_compute(binding: BindingDraft) -> list[FieldError]:
 def _check_point(
     binding: BindingDraft, *, known_node_keys: frozenset[str]
 ) -> list[FieldError]:
+    """校验绑定引用的点位身份格式及其存在性。
+
+    Args: binding, known_node_keys。
+    """
     key = _point_key(binding)
     if key is None:
         return []

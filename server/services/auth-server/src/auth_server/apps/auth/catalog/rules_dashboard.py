@@ -1,12 +1,4 @@
-"""闸 1 对组态大屏那一组的规则 —— 项目、大屏、画布节点、绑定、模块清单、
-整屏模板与卡片样式库。
-
-从 `rules_platform` 里分出来的一组：那一份把 platform 前缀下的九个面堆在一处，
-过了模块行数上限。分域切法与 `rules_auth` / `rules_opcua` 那几份一致。
-
-⚠ 阶梯必须在同一处看得见：`fnmatch` 的 `*` **跨斜杠**、首条命中即终局，
-窄规则的 priority 压不过兜底就等于没写。
-"""
+"""定义组态大屏相关接口的内置路由权限规则。"""
 
 from auth_server.apps.auth.catalog.permissions import (
     DASHBOARD_EDIT,
@@ -15,12 +7,9 @@ from auth_server.apps.auth.catalog.permissions import (
 )
 from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 
-_PLATFORM = "/api/v1/platform"
+_PLATFORM = "/api/v1/platform"  # 平台接口前缀
 
-# 组态大屏（`dashboard-projects` / `dashboards` / `dashboard-nodes` /
-# `dashboard-bindings` / `module-types`）。阶梯自下而上：
-# 910 写兜底 → 912 读 → 915 建删 → 920 动作端点（自检、发布、取消发布）。
-DASHBOARD_RULES: tuple[RouteRuleSpec, ...] = (
+DASHBOARD_RULES: tuple[RouteRuleSpec, ...] = (  # 组态大屏路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/dashboard*",
         "*",
@@ -203,7 +192,3 @@ DASHBOARD_RULES: tuple[RouteRuleSpec, ...] = (
         ),
     ),
 )
-
-# 运行参数。⚠ 它不匹配 `dashboard*` 也不匹配 `collect-*`，没有这两条就会掉进
-# 900 的按方法兜底，表现是「改推送节拍要 `ac:manage`」——一个管空调的角色能调
-# 全平台大屏的推送行为，而管大屏的角色反而调不了。

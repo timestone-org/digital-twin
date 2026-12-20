@@ -1,7 +1,4 @@
-/**
- * @fileoverview 工作台的两条取数路径：项目列表与当前项目的大屏列表。
- * 状态由 `useWorkbench` 持有，这里只负责把它填上。
- */
+/** @fileoverview 工作台项目列表与大屏列表的数据加载操作。 */
 import type { ComputedRef, Ref } from 'vue'
 
 import type { AuthUser } from '@dt/contracts'
@@ -11,8 +8,9 @@ import type { DashboardSummary, ProjectSummary } from '@/api/dashboardWire'
 import { describeError } from '@/composables/useAsyncList'
 import type { RacedFetch } from '@/composables/useRacedFetch'
 
-export const DASHBOARD_PAGE_SIZE = 60
+export const DASHBOARD_PAGE_SIZE = 60 // 工作台大屏列表单页数量
 
+/** 工作台共享的数据与加载状态。 */
 export interface WorkbenchState {
   canView: ComputedRef<boolean>
   projects: Ref<ProjectSummary[]>
@@ -24,11 +22,9 @@ export interface WorkbenchState {
 }
 
 /**
- * 拉项目列表，并把选中态校正到一个真实存在的项目上。
- * ⚠ 没有 `dashboard:view` 就一个请求都不发：工作台是路由守卫的兜底目的地，
- * 自身不挂 `meta.permissions`，两个 403 只会把落地页糊成一片错误态。
+ * 加载项目列表并校正当前选中项目。
  * @param state 工作台状态
- * @param user 当前会话的用户
+ * @param user 当前登录用户
  */
 export async function loadProjects(
   state: WorkbenchState,
@@ -53,12 +49,10 @@ export async function loadProjects(
 }
 
 /**
- * 拉当前项目下的大屏。
- * ⚠ 必须走竞态防护：切项目会连着发好几次，慢的那次后返回会盖掉快的那次，
- * 界面上显示的是上一个项目的屏，且没有任何报错。
+ * 加载当前选中项目下的大屏列表。
  * @param state 工作台状态
- * @param raced 序号法竞态闸
- * @param query 当前页码与跨页搜索词
+ * @param raced 查询调度控制对象
+ * @param query 分页与搜索参数
  */
 export async function loadDashboards(
   state: WorkbenchState,
@@ -103,7 +97,12 @@ export async function loadDashboards(
   return applied
 }
 
-/** 处理首屏返回前输入的搜索词，以及删除末页最后一条后的页码回退。 */
+/**
+ * 创建大屏列表的分页与检索加载函数。
+ * @param state 工作台状态
+ * @param raced 查询调度控制对象
+ * @param params 分页与检索状态
+ */
 export function createPageLoader(
   state: WorkbenchState,
   raced: RacedFetch,
@@ -113,6 +112,7 @@ export function createPageLoader(
     serverSearch: Ref<boolean>
   },
 ) {
+  /** 按当前分页与检索条件重新加载大屏列表。 */
   async function reloadDashboards(): Promise<void> {
     const { page, search, serverSearch } = params
     const q = serverSearch.value ? search.value.trim() : ''

@@ -1,10 +1,9 @@
 <script setup lang="ts">
-/** @fileoverview 给画布上的一步改显示名。 */
+/** @fileoverview 重命名工作流节点显示名的弹窗。 */
 import { DtButton, DtInput, DtModal } from '@dt/ui'
 import { ref, watch } from 'vue'
 
 const props = defineProps<{
-  /** 现在的显示名；null = 弹窗关着。 */
   alias: string | null
 }>()
 
@@ -19,6 +18,7 @@ watch(
   },
 )
 
+/** 提交去除首尾空白后的节点显示名。 */
 function apply(): void {
   emit('apply', draft.value.trim())
 }
@@ -32,7 +32,6 @@ function apply(): void {
     width="22rem"
     @update:model-value="emit('close')"
   >
-    <!-- ⚠ 用 DtInput 的 enter 而不是 keyup.enter：后者绕过输入法组合守卫 -->
     <DtInput
       v-model="draft"
       label="显示名"

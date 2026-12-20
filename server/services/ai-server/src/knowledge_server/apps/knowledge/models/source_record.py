@@ -1,4 +1,4 @@
-"""来源记录与当前、待摄取文档版本的关系。"""
+"""定义来源记录与当前及待发布文档版本关联的数据模型。"""
 
 import uuid
 
@@ -18,6 +18,8 @@ from lib.db import TimestampMixin, UuidPrimaryKeyMixin
 
 
 class KnowledgeSourceRecord(UuidPrimaryKeyMixin, TimestampMixin, Base):
+    """表示外部来源记录及其关联的当前与待发布文档版本。"""
+
     __tablename__ = "kb_source_records"
 
     source_id: Mapped[uuid.UUID] = mapped_column(

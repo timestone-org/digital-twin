@@ -1,6 +1,4 @@
-/**
- * @fileoverview 计划开机组合选择器：展开加载、空态、错误重试、多选排序提交与收起。
- */
+/** @fileoverview 计划开机组合选择器组件的加载、排序提交与异常处理单元测试。 */
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -12,7 +10,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证 PlanCombination 组件的交互与状态流转。 */
 describe('PlanCombination', () => {
+  /** 验证展开加载机组、多选排序后发出 add 事件并恢复收起态。 */
   it('展开读取房间机组、勾选排序后发出 add 事件并重置收起', async () => {
     vi.spyOn(locationCatalog, 'listRoomUnits').mockResolvedValue([
       {
@@ -53,10 +53,10 @@ describe('PlanCombination', () => {
       .find((btn) => btn.text().includes('加入组合'))
     await addBtn?.trigger('click')
     expect(wrapper.emitted('add')?.[0]).toEqual([['K01', 'K02']])
-    // 提交后恢复收起态
     expect(wrapper.find('fieldset').exists()).toBe(false)
   })
 
+  /** 验证空房间提示、加载失败重试与手动收起行为。 */
   it('覆盖空房间、加载失败重试与手动收起路径', async () => {
     const spy = vi
       .spyOn(locationCatalog, 'listRoomUnits')

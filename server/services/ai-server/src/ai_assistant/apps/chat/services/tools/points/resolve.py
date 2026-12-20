@@ -1,10 +1,4 @@
-"""把一批 `node_key` 换成人话：绑定里存的是身份串，串上看不出绑没绑对。
-
-⚠ 上游按数据源和编码逐个查点位。限制并发，给平台的普通请求保留连接。
-
-⚠ 认不出的进 `unknown` 而不是给一条空记录：空记录会被模型读成「这个点位存在、
-只是没名字」，于是它不再怀疑这一行绑错了。
-"""
+"""批量将点位标识解析为包含名称、编码、单位与所属数据源的可读信息。"""
 
 import asyncio
 import uuid
@@ -12,20 +6,16 @@ from typing import Any, cast
 
 from ai_assistant.upstream import PlatformClient
 
-# 一次最多认几个 node_key。⚠ 有上限：每个 key 都是一次上游往返，而模型很容易
-# 把整屏几百条绑定一股脑丢进来
-MAX_KEYS = 50
-# 同时压几个往返给 platform。⚠ 不是越大越好：点位检索在上游是顺序扫描，
-# 一次全压过去会把它的连接池占满，而助手不是那一侧唯一的调用方
-MAX_IN_FLIGHT = 8
+MAX_KEYS = 50  # 单次最大解析点位数
+MAX_IN_FLIGHT = 8  # 上游并发查询上限
 
 
 async def resolve_points(
     platform: PlatformClient, headers: dict[str, str], given: object
 ) -> dict[str, Any]:
-    """批量把 node_key 换成名字、编码、单位、数据类型与所属源。
+    """批量解析点位标识并返回已识别与未识别列表。
 
-    Args: platform, headers（要转发的身份头）, given（模型给的那串 key）。
+    Args: platform, headers, given。
     """
     asked = _keys_of(given)
     wanted = asked[:MAX_KEYS]
@@ -47,10 +37,7 @@ async def resolve_points(
 async def _find_all(
     platform: PlatformClient, headers: dict[str, str], keys: list[str]
 ) -> dict[str, object | None]:
-    """逐个找，每 `MAX_IN_FLIGHT` 个一批并发。保序，认不出的留 None。
-
-    Args: platform, headers, keys。
-    """
+    """按输入顺序批量查询多个点位详情。Args: platform, headers, keys。"""
     found: dict[str, object | None] = {}
     for start in range(0, len(keys), MAX_IN_FLIGHT):
         batch = keys[start : start + MAX_IN_FLIGHT]
@@ -64,13 +51,7 @@ async def _find_all(
 async def _find_one(
     platform: PlatformClient, headers: dict[str, str], node_key: str
 ) -> object | None:
-    """找一个点位；读不懂的串与库里没有的都给 None。
-
-    ⚠ 读不懂的串也走 None 而不是抛：一批里混进一个写歪的 key 是常事，
-    为它整批失败反而让模型看不见其余那些其实认出来了。
-
-    Args: platform, headers, node_key。
-    """
+    """查询单个点位标识对应的点位信息。Args: platform, headers, node_key。"""
     parts = split_node_key(node_key)
     if parts is None:
         return None
@@ -79,13 +60,7 @@ async def _find_one(
 
 
 def split_node_key(node_key: str) -> tuple[str, str] | None:
-    """拆 `{数据源id}:{点位编码}`；拆不动就给 None。
-
-    ⚠ 前半段必须是 UUID：直接拿去打上游的话，回来的是一个含糊的 422，
-    而真正的问题只是 node_key 写错了。
-
-    Args: node_key。
-    """
+    """将点位标识拆分为数据源标识与点位编码。Args: node_key。"""
     source_id, _, code = node_key.partition(":")
     if not code or not _is_uuid(source_id):
         return None
@@ -93,6 +68,7 @@ def split_node_key(node_key: str) -> tuple[str, str] | None:
 
 
 def _is_uuid(given: str) -> bool:
+    """判断字符串是否为合法 UUID。Args: given。"""
     try:
         uuid.UUID(given)
     except ValueError:
@@ -103,13 +79,7 @@ def _is_uuid(given: str) -> bool:
 async def _source_names(
     platform: PlatformClient, headers: dict[str, str]
 ) -> dict[str, str]:
-    """数据源 id → 名字。
-
-    ⚠ 点位那一行只带 `source_id`，人话名字得另问一次源清单：不问的话
-    `source_name` 就只是一个 uuid，而那与「认出来了」差得很远。
-
-    Args: platform, headers。
-    """
+    """查询数据源标识到名称的映射。Args: platform, headers。"""
     found: dict[str, str] = {}
     for row in await platform.list_sources(headers):
         body = _as_body(row)
@@ -123,10 +93,7 @@ async def _source_names(
 def _resolved_of(
     node_key: str, row: object, names: dict[str, str]
 ) -> dict[str, Any]:
-    """一条认出来的点位。
-
-    Args: node_key, row, names（源 id → 名字）。
-    """
+    """组装单个已解析点位的对外信息。Args: node_key, row, names。"""
     body = _as_body(row)
     return {
         "node_key": node_key,
@@ -139,13 +106,7 @@ def _resolved_of(
 
 
 def _keys_of(given: object) -> list[str]:
-    """收下那串 key，去空去重且保序。
-
-    ⚠ 去重是因为一屏绑定里同一个点位常出现在好几行；不去重的话 50 个名额
-    有一半花在同一个 key 上。
-
-    Args: given。
-    """
+    """提取去空去重且保序的点位标识列表。Args: given。"""
     if not isinstance(given, list):
         return []
     found: list[str] = []
@@ -157,10 +118,7 @@ def _keys_of(given: object) -> list[str]:
 
 
 def _note(shown: int, asked: int) -> str:
-    """末尾那句话：截断要挑明，unknown 要按「库里真的没有」念。
-
-    Args: shown, asked。
-    """
+    """生成解析结果的汇总说明。Args: shown, asked。"""
     if asked > shown:
         return (
             f"一次最多认 {MAX_KEYS} 个，你给了 {asked} 个，只认了前 {shown} 个"
@@ -172,12 +130,7 @@ def _note(shown: int, asked: int) -> str:
 
 
 def _as_body(row: object) -> dict[str, object]:
-    """把上游那一行收成一张确定形状的表。
-
-    Args: row。
-    """
+    """将上游记录收窄为字符串键字典。Args: row。"""
     if not isinstance(row, dict):
         return {}
-    # ⚠ 收窄一次而不是遍历重建：`isinstance` 从 `object` narrow 出来的是
-    # `dict[Unknown, Unknown]`，遍历它的键值同样是未知的
     return cast("dict[str, object]", row)

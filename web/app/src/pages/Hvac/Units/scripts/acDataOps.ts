@@ -1,7 +1,4 @@
-/**
- * @fileoverview 「数据与达标」弹窗的取数与回写动作。状态以一个显式的
- * `ConfigState` 传进来，组合式函数那层只负责把 ref 建好，见 ./useAcDataConfig.ts。
- */
+/** @fileoverview 「数据与达标」弹窗的数据加载、绑定维护与达标策略保存操作。 */
 import type { Ref } from 'vue'
 import type {
   AcDataBinding,
@@ -22,6 +19,7 @@ import {
   type WinterDraft,
 } from './seasonalLimitForm'
 
+/** 「数据与达标」弹窗的响应式状态集合。 */
 export interface ConfigState {
   acUnitId: () => string
   datasets: Ref<AcDataset[]>
@@ -35,12 +33,14 @@ export interface ConfigState {
   loading: Ref<boolean>
   busy: Ref<boolean>
   failure: Ref<string | null>
-  // 与可绑定对象那条路径各持一个序号，理由见 useSourceObjects 的文件头
   snapshot: RacedFetch
   objects: SourceObjects
 }
 
-/** 后端当前记着的对象名；空串表示这个数据集还没绑。 */
+/**
+ * 获取当前选中数据集已绑定的外部对象名，未绑定时返回空串。
+ * @param state 弹窗状态
+ */
 export function boundObjectOf(state: ConfigState): string {
   return (
     state.bindings.value.find((item) => item.dataset === state.datasetKey.value)
@@ -48,7 +48,10 @@ export function boundObjectOf(state: ConfigState): string {
   )
 }
 
-/** 拉目录、现有绑定与现有达标范围，把表单铺成它们的样子。 */
+/**
+ * 加载数据集目录、现有绑定及达标策略并初始化表单状态。
+ * @param state 弹窗状态
+ */
 export async function load(state: ConfigState): Promise<void> {
   state.loading.value = true
   state.failure.value = null
@@ -81,6 +84,11 @@ export async function load(state: ConfigState): Promise<void> {
   await state.objects.load(state.datasetKey.value)
 }
 
+/**
+ * 切换当前数据集并刷新对应的可绑定对象列表。
+ * @param state 弹窗状态
+ * @param key 目标数据集标识
+ */
 export async function selectDataset(
   state: ConfigState,
   key: string,
@@ -90,7 +98,11 @@ export async function selectDataset(
   await state.objects.load(key)
 }
 
-/** 跑一次写操作，把失败翻译成 in-form 的说明；成功给 true。 */
+/**
+ * 执行异步写操作并统一维护提交态与错误提示。
+ * @param state 弹窗状态
+ * @param task 待执行的异步写任务
+ */
 async function write(
   state: ConfigState,
   task: () => Promise<unknown>,
@@ -110,8 +122,7 @@ async function write(
 }
 
 /**
- * 保存当前数据集的绑定。⚠ 回执回来时弹窗可能已换成另一台空调，只在仍是同一台
- * 时写状态，否则会把 A 的绑定挂到 B 头上。
+ * 保存当前数据集的外部数据源对象绑定。
  * @param state 弹窗状态
  */
 export async function saveBinding(state: ConfigState): Promise<boolean> {
@@ -132,7 +143,7 @@ export async function saveBinding(state: ConfigState): Promise<boolean> {
 }
 
 /**
- * 解除当前数据集的绑定；跨空调的守卫同 `saveBinding`。
+ * 解除当前数据集的外部数据源对象绑定。
  * @param state 弹窗状态
  */
 export async function removeBinding(state: ConfigState): Promise<boolean> {
@@ -148,7 +159,10 @@ export async function removeBinding(state: ConfigState): Promise<boolean> {
   })
 }
 
-/** ⚠ 提交的是**全部**可配指标：PUT 覆盖式，漏掉一项等于把它删了。 */
+/**
+ * 校验并保存当前空调全部可配指标的达标策略。
+ * @param state 弹窗状态
+ */
 export async function saveLimits(state: ConfigState): Promise<boolean> {
   if (state.loadedUnitId.value !== state.acUnitId()) return false
   const invalid = validateSeasonalLimits(state.rows.value, state.winter.value)
@@ -164,6 +178,11 @@ export async function saveLimits(state: ConfigState): Promise<boolean> {
   })
 }
 
+/**
+ * 将服务端返回的达标策略回填到弹窗表单状态。
+ * @param state 弹窗状态
+ * @param saved 已保存的达标策略
+ */
 function applyPolicy(state: ConfigState, saved: AcCompliancePolicy): void {
   state.rows.value = buildLimitRows(state.datasets.value, saved.non_winter)
   state.winter.value = {

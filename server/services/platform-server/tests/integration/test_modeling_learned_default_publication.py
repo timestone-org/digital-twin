@@ -26,8 +26,8 @@ from platform_server.apps.dataset.models import DatasetRecord, DatasetTable
 from platform_server.apps.modeling.models import ModelingModelVersion
 
 pytestmark = pytest.mark.requires_postgres
-TABLE = "learned-default-data"
-PREDICT = "/api/v1/platform/open-models/learned-default:predict"
+TABLE = "learned-default-data"  # 测试台账表编码
+PREDICT = "/api/v1/platform/open-models/learned-default:predict"  # 预测接口路径
 
 
 async def _initial_deployment(
@@ -109,6 +109,10 @@ async def test_auto_publication_uses_retrained_mean_for_missing_input(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证自动发布后缺失输入使用重训得到的训练均值。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     _, pipeline, deployed = await _initial_deployment(
         app_client, db_session, worker_sessions, "mean"
     )
@@ -139,6 +143,10 @@ async def test_policy_changes_require_confirmation(
     worker_sessions: MakerSessions,
     change: str,
 ) -> None:
+    """验证缺失值策略变更会阻断自动发布并要求人工确认。
+
+    Args: app_client, db_session, worker_sessions, change。
+    """
     graph, pipeline, deployed = await _initial_deployment(
         app_client,
         db_session,
@@ -214,6 +222,10 @@ async def test_auto_publication_does_not_assume_an_unknown_default_was_learned(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证来源不明的缺失默认值不会被视为可自动更新的训练均值。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     _, pipeline, deployed = await _initial_deployment(
         app_client, db_session, worker_sessions, "mean"
     )

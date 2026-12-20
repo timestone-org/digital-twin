@@ -57,8 +57,8 @@ const statusOptions: { value: ModelingRunStatus | ''; label: string }[] = [
   { value: 'failed', label: '已失败' },
   { value: 'cancelled', label: '已取消' },
 ]
-const SIZE_OPTIONS = [20, 50, 100, 200]
-const ACTIVE_POLL_MS = 5000
+const SIZE_OPTIONS = [20, 50, 100, 200] // 每页条数选项
+const ACTIVE_POLL_MS = 5000 // 活跃训练轮询间隔毫秒数
 const pipelineRead = useRacedFetch()
 const view = useViewMode('modeling-runs')
 const runs = useCursorPages<ModelingRunSummary, string>(
@@ -114,19 +114,29 @@ const savedModels = computed(
         .map((row) => row.id),
     ),
 )
+/** 按当前关键词重新查询训练记录。 */
 async function search(): Promise<void> {
   appliedKeyword.value = keyword.value.trim()
   await runs.reload()
 }
+/**
+ * 更新训练状态筛选条件。
+ * @param value 训练状态筛选项值
+ */
 function setStatus(value: string): void {
   const option = statusOptions.find((item) => item.value === value)
   if (option) status.value = option.value
 }
+/**
+ * 应用选中的工作流筛选或清除筛选。
+ * @param row 选中的工作流摘要，传空表示清除筛选
+ */
 function selectWorkflow(row: ModelingPipelineSummary | null): void {
   selectedPipeline.value = row
   pipelineId.value = row?.id ?? ''
   isPickingWorkflow.value = false
 }
+/** 加载当前筛选的工作流详情。 */
 async function loadSelectedPipeline(): Promise<void> {
   const id = pipelineId.value
   pipelineRead.cancel()
@@ -141,14 +151,26 @@ async function loadSelectedPipeline(): Promise<void> {
     settled: () => {},
   })
 }
+/**
+ * 发布指定训练记录产出的模型。
+ * @param row 待发布的训练记录
+ */
 async function publishRun(row: ModelingRunSummary): Promise<void> {
   if (!canWriteRun.value) return
   await ops.publish(row.id)
 }
+/**
+ * 取消指定训练记录。
+ * @param row 待取消的训练记录
+ */
 async function cancelRun(row: ModelingRunSummary): Promise<void> {
   if (!canWriteRun.value) return
   await ops.cancel(row)
 }
+/**
+ * 删除指定训练记录。
+ * @param row 待删除的训练记录
+ */
 async function removeRun(row: ModelingRunSummary): Promise<void> {
   if (!canWriteRun.value) return
   await ops.remove(row)
@@ -159,6 +181,7 @@ const hasActiveRuns = computed(() =>
   ),
 )
 let pollTimer: ReturnType<typeof setInterval> | null = null
+/** 停止活跃训练状态的定时刷新。 */
 function stopActivePolling(): void {
   if (pollTimer === null) return
   clearInterval(pollTimer)

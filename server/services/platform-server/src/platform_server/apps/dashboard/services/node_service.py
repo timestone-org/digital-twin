@@ -1,4 +1,4 @@
-"""逐节点的写入面。与整树替换共用同一套校验与同一套 id 保持逻辑。"""
+"""提供大屏单个节点的查询、创建、更新与删除业务服务。"""
 
 import uuid
 from dataclasses import replace
@@ -54,7 +54,7 @@ async def list_nodes(
     module_type: str | None = None,
     client_key: str | None = None,
 ) -> list[NodeOut]:
-    """一张大屏的节点，顺序钉死在 `(parent_id, z_index, id)`，支持按类型过滤。
+    """查询大屏下的节点列表并支持按模块类型与自定义键过滤。
 
     Args: session, dashboard_id, module_type, client_key。
     """
@@ -69,7 +69,7 @@ async def list_nodes(
 
 
 async def get_node(session: AsyncSession, node_id: uuid.UUID) -> NodeOut:
-    """节点详情，连它的绑定一起给。
+    """查询单个大屏节点及其绑定的详情。
 
     Args: session, node_id。
     """
@@ -85,7 +85,7 @@ async def create_node(
     payload: NodeCreateIn,
     context: ValidationContext,
 ) -> NodeOut:
-    """新增一个节点。校验过不了就 400 且指到字段，绝不静默降级。
+    """在指定大屏下创建新节点并执行结构校验。
 
     Args: session, dashboard_id, payload, context。
     """
@@ -115,9 +115,8 @@ async def create_node(
 
 
 def _raise_if_full(state: DashboardState) -> None:
-    """满了就拒：逐个建不许越过整树替换与导出钉的同一个上限。
+    """校验大屏节点数量是否已达到允许上限。
 
-    ⚠ 越过之后整树保存必 422，复制、导出与另存模板则在组装出参时 500。
     Args: state。
     """
     if len(state.nodes) < MAX_NODES_PER_DASHBOARD:
@@ -141,7 +140,7 @@ async def update_node(
     payload: NodeUpdateIn,
     context: ValidationContext,
 ) -> NodeOut:
-    """改节点。id 不变——它是实时推送与 Agent 寻址的关联键。
+    """更新指定大屏节点的属性并执行完整性校验。
 
     Args: session, node_id, payload, context。
     """
@@ -162,7 +161,7 @@ async def update_node(
 
 
 async def delete_node(session: AsyncSession, *, node_id: uuid.UUID) -> None:
-    """删节点，连它的子树——子树由数据库的级联外键带走。
+    """删除指定大屏节点及其关联子树。
 
     Args: session, node_id。
     """
@@ -175,7 +174,7 @@ async def delete_node(session: AsyncSession, *, node_id: uuid.UUID) -> None:
 async def require_node(
     session: AsyncSession, node_id: uuid.UUID
 ) -> DashboardNode:
-    """取节点，取不到即 404。
+    """获取指定节点，不存在时抛出未找到错误。
 
     Args: session, node_id。
     """
@@ -188,10 +187,8 @@ async def require_node(
 async def locked_node(
     session: AsyncSession, node_id: uuid.UUID
 ) -> tuple[DashboardNode, Dashboard]:
-    """取节点并锁住它所在的大屏，取不到即 404。
+    """获取节点及其所属大屏并确保写入期间的状态一致。
 
-    ⚠ 节点实体必须在锁之后才载入：先载入的话身份映射里留的是别的事务提交之前
-    的旧值，校验看的就是旧树。
     Args: session, node_id。
     """
     dashboard_id = await node_crud.dashboard_id_of(session, node_id)
@@ -208,11 +205,9 @@ async def _check(
     context: ValidationContext,
     has_module_changed: bool = False,
 ) -> None:
-    """把改动后的整棵树过一遍校验。
+    """校验节点变更后的整棵节点树及其既有绑定。
 
-    ⚠ 该节点已有的绑定要一起带上：改 `module_type` 会让原来合法的槽键当场
-    悬空，不带上就成了「改类型静默留下一批永不产数据的绑定」。
-    Args: state, node, context。
+    Args: state, node, context, has_module_changed。
     """
     draft = NodeDraft(
         node_id=node.id,
@@ -236,6 +231,10 @@ async def _check(
 
 
 async def _flush(session: AsyncSession) -> None:
+    """提交会话待写变更并将唯一键冲突映射为领域错误。
+
+    Args: session。
+    """
     try:
         await session.flush()
     except IntegrityError as error:

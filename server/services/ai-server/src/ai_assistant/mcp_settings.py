@@ -1,4 +1,4 @@
-"""MCP 写操作的部署政策；只接受已审核的业务资源种类。"""
+"""定义并校验 MCP 写操作的部署授权政策。"""
 
 import re
 from typing import Literal
@@ -6,19 +6,20 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 ResourceKind = Literal["dashboard", "dataset", "report"]
-MAX_TOOL_NAME_LENGTH = 64
+MAX_TOOL_NAME_LENGTH = 64  # 工具名最大长度
+# 受支持的业务资源与读写权限对
 PERMISSION_PAIRS: tuple[tuple[ResourceKind, frozenset[str]], ...] = (
     ("dashboard", frozenset({"dashboard:view", "dashboard:edit"})),
     ("dataset", frozenset({"dataset:view", "dataset:manage"})),
     ("report", frozenset({"report:view", "report:manage"})),
 )
-TOOL_NAME = re.compile(
+TOOL_NAME = re.compile(  # 规范 MCP 工具名格式
     r"^mcp\.[A-Za-z0-9][A-Za-z0-9_-]*\.[A-Za-z0-9][A-Za-z0-9_-]*$"
 )
 
 
 class McpWritePolicyConfig(BaseModel):
-    """管理员显式声明工具的业务授权、目标字段与影响。"""
+    """表示单个 MCP 工具的写操作授权、目标字段与影响说明。"""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     required_codes: frozenset[str]
@@ -29,7 +30,7 @@ class McpWritePolicyConfig(BaseModel):
 
     @model_validator(mode="after")
     def require_known_business_permissions(self) -> "McpWritePolicyConfig":
-        """未知动作、模型管理和设备操作没有资源适配器，拒绝配置。"""
+        """校验权限对受支持且影响说明非空。"""
         if not any(
             self.required_codes == codes for _, codes in PERMISSION_PAIRS
         ):
@@ -40,7 +41,7 @@ class McpWritePolicyConfig(BaseModel):
 
     @property
     def resource_kind(self) -> ResourceKind:
-        """业务权限对对应的资源种类。"""
+        """返回权限对对应的业务资源种类。"""
         for kind, codes in PERMISSION_PAIRS:
             if self.required_codes == codes:
                 return kind
@@ -48,7 +49,7 @@ class McpWritePolicyConfig(BaseModel):
 
 
 def parse_write_policies(given: str) -> dict[str, McpWritePolicyConfig]:
-    """校验部署声明；没有配置时不给任何工具写授权。
+    """解析并校验 MCP 写操作授权政策配置。
 
     Args: given。
     """

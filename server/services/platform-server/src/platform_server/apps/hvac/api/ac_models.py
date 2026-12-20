@@ -82,6 +82,10 @@ class TrainingDeps:
         dispatcher: DispatchDep,
         gate: GateDep,
     ) -> None:
+        """初始化训练配置相关依赖。
+
+        Args: session, timezone, dispatcher, gate。
+        """
         self.session = session
         self.timezone = timezone
         self.dispatcher = dispatcher
@@ -99,9 +103,9 @@ async def list_ac_models(
     _viewer: ViewDep,
     room_id: Annotated[uuid.UUID | None, Query()] = None,
 ) -> ApiResponse[list[AcModelOut]]:
-    """全部模型（可按房间过滤），带过期提示位。
+    """查询模型列表（可按房间过滤），包含过期状态。
 
-    Args: session, _viewer, room_id。
+    Args: session, timezone, _viewer, room_id。
     """
     return ok(await _present_many(session, room_id=room_id, timezone=timezone))
 
@@ -124,7 +128,7 @@ async def create_ac_model(
     response: Response,
     deps: Annotated[TrainingDeps, Depends()],
 ) -> ApiResponse[AcModelOut]:
-    """创建房间配置或排队训练。Args: payload, response, deps, inference。"""
+    """创建房间预测配置或登记首次训练任务。Args: payload, response, deps。"""
     _require_version_permission(payload, deps.gate.caller)
     out = await deps.gate.run_once(
         endpoint="hvac_ac_model_create",
@@ -141,6 +145,10 @@ async def create_ac_model(
 def _require_version_permission(
     payload: AcModelCreateIn, caller: CallerContext
 ) -> None:
+    """校验采用固定工作流版本所需的发布权限。
+
+    Args: payload, caller。
+    """
     if (
         payload.startup_workflow_version_id
         or payload.shutdown_workflow_version_id
@@ -152,7 +160,7 @@ async def _create(
     payload: AcModelCreateIn,
     deps: TrainingDeps,
 ) -> AcModelOut:
-    """建模、排一次提交后的训练投递，给出对外形态。
+    """创建预测配置并在需要时安排训练任务投递。
 
     Args: payload, deps。
     """
@@ -188,9 +196,9 @@ async def get_ac_model(
     timezone: TimezoneDep,
     _viewer: ViewDep,
 ) -> ApiResponse[AcModelOut]:
-    """一个模型的完整形态：配置、评估、出处与过期提示。
+    """查询单个模型的配置、评估结果与过期状态。
 
-    Args: model_id, session, _viewer。
+    Args: model_id, session, timezone, _viewer。
     """
     return ok(await _present(session, model_id, timezone=timezone))
 
@@ -207,9 +215,9 @@ async def patch_ac_model(
     timezone: TimezoneDep,
     _manager: ManageDep,
 ) -> ApiResponse[AcModelOut]:
-    """改配置。⚠ 改服务组合就地重汇总评估，不触发重训。
+    """更新模型的名称、描述或服务组合配置。
 
-    Args: model_id, payload, session, _manager。
+    Args: model_id, payload, session, timezone, _manager。
     """
     await ac_model_service.patch_model(session, model_id, payload)
     return ok(
@@ -227,7 +235,7 @@ async def delete_ac_model(
     session: SessionDep,
     _manager: ManageDep,
 ) -> Response:
-    """删除模型与它的工件、折外预测。没有也返回 204——DELETE 必须幂等。
+    """幂等删除指定模型及其关联预测记录。
 
     Args: model_id, session, _manager。
     """
@@ -245,6 +253,10 @@ async def adopt_ac_version(
     payload: AcVersionAdoptIn,
     deps: Annotated[TrainingDeps, Depends()],
 ) -> ApiResponse[AcModelOut]:
+    """在现有房间配置中采用指定的已训练工作流版本。
+
+    Args: model_id, payload, deps。
+    """
     if MODELING_PUBLISH not in deps.gate.caller.permissions:
         raise PermissionDenied("采用工作流版本需要建模发布权限")
 
@@ -260,6 +272,10 @@ async def adopt_ac_version(
 async def _adopt_version(
     deps: TrainingDeps, model_id: uuid.UUID, payload: AcVersionAdoptIn
 ) -> AcModelOut:
+    """更新配置采用的固定工作流版本并返回最新视图。
+
+    Args: deps, model_id, payload。
+    """
     await ac_workflow_adoption.update_version(
         deps.session,
         model_id,
@@ -281,12 +297,11 @@ async def retrain_ac_model(
     deps: Annotated[TrainingDeps, Depends()],
     payload: AcModelRetrainIn | None = None,
 ) -> ApiResponse[AcModelOut]:
-    """按当前配置与当前批次重训，立刻返回。带幂等键的重试拿回首次结果。
+    """按当前配置发起幂等的模型重训排队。
 
     Args: model_id, deps, payload。
     """
     out = await deps.gate.run_once(
-        # ⚠ 端点名带上路径 id：同一个键换个对象重用时，不能回放别人的结果
         endpoint=f"hvac_ac_model_retrain.{model_id}",
         model=AcModelOut,
         action=lambda: _retrain(deps, model_id, payload or AcModelRetrainIn()),
@@ -297,6 +312,10 @@ async def retrain_ac_model(
 async def _retrain(
     deps: TrainingDeps, model_id: uuid.UUID, payload: AcModelRetrainIn
 ) -> AcModelOut:
+    """校验权限、发起重训排队并返回最新模型视图。
+
+    Args: deps, model_id, payload。
+    """
     require_workflow_training(frozenset(deps.gate.caller.permissions))
     _, message = await ac_model_service.request_retrain(
         deps.session,
@@ -320,10 +339,8 @@ async def list_ac_model_predictions(
     _viewer: ViewDep,
     running_set: Annotated[str | None, Query()] = None,
 ) -> ApiResponse[Page[ModelPredictionOut]]:
-    """历史每一条可用事件的折外预测与实际，最新的在前，可按组合过滤。
+    """分页查询模型历史事件的预测与实际对比记录。
 
-    页码分页：折外预测是训练时整体替换的有界快照（api-contract §5.1 的
-    「有限集合」），不是追加型时序流。
     Args: model_id, session, params, _viewer, running_set。
     """
     return ok(await _prediction_page(session, model_id, running_set, params))
@@ -342,7 +359,7 @@ async def predict_with_ac_model(
     timezone: TimezoneDep,
     inference: InferenceDep,
 ) -> ApiResponse[PredictOut]:
-    """纯计算的 what-if，不训练也不碰外库。读权限即可试算。
+    """根据给定开机条件试算三分位达标时长。
 
     Args: model_id, payload, sessions, timezone, inference。
     """
@@ -365,7 +382,7 @@ async def recommend_with_ac_model(
     timezone: TimezoneDep,
     inference: InferenceDep,
 ) -> ApiResponse[RecommendOut]:
-    """同一起始条件下每个服务组合各出一份预测，排好序。读权限即可。
+    """对比各服务组合在给定条件下的达标预测并排序推荐。
 
     Args: model_id, payload, sessions, timezone, inference。
     """
@@ -381,7 +398,7 @@ async def _prediction_page(
     running_set: str | None,
     params: PageParams,
 ) -> Page[ModelPredictionOut]:
-    """校验模型存在后取一页折外预测（组合过滤串在这里解析）。
+    """校验模型存在并按条件查询单页预测对比结果。
 
     Args: session, model_id, running_set, params。
     """
@@ -398,9 +415,9 @@ async def _prediction_page(
 async def _present(
     session: AsyncSession, model_id: uuid.UUID, *, timezone: str
 ) -> AcModelOut:
-    """取一个模型的对外形态（含过期提示位）。
+    """查询单个模型的对外展示数据。
 
-    Args: session, model_id。
+    Args: session, model_id, timezone。
     """
     model, room, workshop = await ac_model_service.get_with_refs(
         session, model_id
@@ -416,9 +433,9 @@ async def _present(
 async def _present_many(
     session: AsyncSession, *, room_id: uuid.UUID | None, timezone: str
 ) -> list[AcModelOut]:
-    """一批模型的对外形态（含过期提示位）。
+    """批量查询模型的对外展示数据。
 
-    Args: session, room_id。
+    Args: session, room_id, timezone。
     """
     rows = await ac_model_service.list_with_refs(session, room_id=room_id)
     stale = await ac_model_query.stale_flags(
@@ -433,7 +450,7 @@ async def _present_many(
 
 
 def _predict_out(found: ac_model_predictor.PredictResult) -> PredictOut:
-    """试算结果 → 对外模型，可靠性按区间宽度分档。
+    """将试算结果转换为对外响应模型。
 
     Args: found。
     """
@@ -463,7 +480,7 @@ def _predict_out(found: ac_model_predictor.PredictResult) -> PredictOut:
 def _recommend_out(
     found: ac_model_predictor.RecommendResult,
 ) -> RecommendOut:
-    """推荐结果 → 对外模型，可靠性逐组合按区间宽度分档。
+    """将推荐结果转换为对外响应模型。
 
     Args: found。
     """
@@ -480,7 +497,7 @@ def _recommend_out(
 def _recommend_entry_out(
     entry: ac_model_predictor.RecommendEntry,
 ) -> RecommendEntryOut:
-    """推荐结果里一个组合的成绩 → 对外模型。
+    """将单个服务组合的推荐结果转换为对外响应模型。
 
     Args: entry。
     """

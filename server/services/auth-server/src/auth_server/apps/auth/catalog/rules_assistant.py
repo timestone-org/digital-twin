@@ -1,8 +1,4 @@
-"""闸 1 对 `/api/v1/assistant` 的规则。
-
-⚠ 事件流那条走的是普通 HTTP POST，闸 1 照常认得出它——与 realtime 的 WebSocket
-不同，那一条因为凭据在子协议里而必须免认证放行。这里没有那个问题。
-"""
+"""定义 AI 助手接口的内置路由权限规则。"""
 
 from auth_server.apps.auth.catalog.permissions import (
     ASSISTANT_MANAGE,
@@ -12,9 +8,9 @@ from auth_server.apps.auth.catalog.permissions import (
 )
 from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 
-_A = "/api/v1/assistant"
+_A = "/api/v1/assistant"  # 助手接口前缀
 
-ASSISTANT_RULES: tuple[RouteRuleSpec, ...] = (
+ASSISTANT_RULES: tuple[RouteRuleSpec, ...] = (  # AI 助手路由规则
     RouteRuleSpec(
         f"{_A}/runtime-params*",
         "*",

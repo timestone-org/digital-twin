@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 部件检查器：名字、关联的模型节点、外观、状态染色、显隐，
- * 以及远近两档的点击动作与近距弹出的详情卡片。
- *
- * ⚠ `nodes` 是模型文件里的对象名，本包看不见模型：模型里改了名字，这个部件就
- * 静默地什么都不再命中。所以拿得到节点清单时必须把对不上的那几条标出来。
- * ⚠ 「从属」一节摆在名字与关联节点之间：它讲的是这个部件在装配里的位置，
- * 属于身份，不属于外观。
- * ⚠ 染色、状态效果和详情字段分别占绑定槽，行号各数各的。
- */
+/** @fileoverview 部件检查器，用于配置部件身份、从属关系、关联节点、外观、状态染色效果、显隐、点击与详情卡片。 */
 import type {
   TwinCamera,
   TwinClickDistanceRule,
@@ -35,20 +26,20 @@ import VisibilityFields from '../fields/VisibilityFields.vue'
 
 const props = defineProps<{
   modelValue: TwinPart
-  /** 全部部件；从属一节的候选与子件清单从它来。 */
+  /** 场景中的信息牌列表。 */
   panels?: readonly TwinPanel[] | undefined
   parts: readonly TwinPart[]
-  /** 模型里全部节点名，视口加载完给的。空数组 = 模型还没加载。 */
+  /** 模型中的全部节点名列表。 */
   nodeNames: readonly string[]
-  /** 预设视点，远距取景可以挑一个。 */
+  /** 可选预设视点列表。 */
   cameras: readonly TwinCamera[]
-  /** 本部件之前已有多少行摊平的详情字段。 */
+  /** 当前部件之前的详情字段行偏移量。 */
   fieldRowOffset: number
-  /** 视口正处在「点模型拾取节点」模式。 */
+  /** 是否处于视口节点拾取模式。 */
   picking: boolean
-  /** 这个部件在绑定页上已经挑好点位了吗；染色面板据它提醒。 */
+  /** 状态染色点位是否已绑定。 */
   tintBound: boolean
-  /** 状态效果独立绑定槽中的点位是否已配置。 */
+  /** 状态效果点位是否已绑定。 */
   effectBound: boolean
 }>()
 
@@ -59,42 +50,75 @@ const emit = defineEmits<{
   captureView: []
   editDetailView: []
   pickEffectPoint: []
-  /** 跳到另一个部件。 */
+  /** 切换选中指定部件。 */
   selectPart: [partId: string]
 }>()
 
+/**
+ * 更新部件配置字段。
+ * @param patch 待更新的部件字段
+ */
 function write(patch: Partial<TwinPart>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
+/**
+ * 更新部件显隐规则。
+ * @param visibility 新的显隐规则
+ */
 function writeVisibility(visibility: TwinVisibilityRule): void {
   write({ visibility })
 }
 
+/**
+ * 更新部件外观配置。
+ * @param look 新的外观配置
+ */
 function writeLook(look: TwinPartLook): void {
   write({ look })
 }
 
+/**
+ * 更新部件状态染色配置。
+ * @param tint 新的状态染色配置，null 表示清除
+ */
 function writeTint(tint: TwinPartTint | null): void {
   write({ tint })
 }
 
+/**
+ * 更新部件状态效果配置。
+ * @param effect 新的状态效果配置，null 表示清除
+ */
 function writeEffect(effect: TwinPartEffect | null): void {
   write({ effect })
 }
 
+/**
+ * 更新部件点击动作配置。
+ * @param click 新的点击动作配置
+ */
 function writeClick(click: TwinPartClick): void {
   write({ click })
 }
 
+/**
+ * 更新部件点击距离规则。
+ * @param clickDistance 新的点击距离规则
+ */
 function writeClickDistance(clickDistance: TwinClickDistanceRule): void {
   write({ clickDistance })
 }
 
+/**
+ * 更新部件详情卡片配置。
+ * @param detail 新的详情卡片配置
+ */
 function writeDetail(detail: TwinPartDetail): void {
   write({ detail })
 }
 
+/** 切换视口节点拾取状态。 */
 function togglePick(): void {
   if (props.picking) emit('cancelPick')
   else emit('requestPickNode')

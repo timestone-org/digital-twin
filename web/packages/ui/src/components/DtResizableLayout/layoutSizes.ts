@@ -1,6 +1,8 @@
 /** @fileoverview 可调整布局的尺寸分配、相邻区块约束与份额存档。 */
+/** 布局方向类型。 */
 export type LayoutDirection = 'horizontal' | 'vertical'
 
+/** 可调整区块的配置项。 */
 export interface ResizablePane {
   id: string
   label?: string
@@ -9,24 +11,43 @@ export interface ResizablePane {
   maxSize?: number
 }
 
-export const HANDLE_SIZE_PX = 12
+export const HANDLE_SIZE_PX = 12 // 分隔条默认厚度（像素）。
 
+/**
+ * 生成各区块的初始份额。
+ * @param panes 区块配置列表
+ */
 export function initialShares(panes: readonly ResizablePane[]): number[] {
   return panes.map((pane) => positiveNumber(pane.size, 1))
 }
 
+/**
+ * 返回正数或默认值。
+ * @param value 待校验值
+ * @param fallback 默认正数
+ */
 function positiveNumber(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
     ? value
     : fallback
 }
 
+/**
+ * 解析不小于下限的最大尺寸。
+ * @param limit 上限值
+ * @param minSize 下限值
+ */
 function resolveMaxSize(limit: unknown, minSize: number): number {
   const max = positiveNumber(limit, Number.POSITIVE_INFINITY)
   return Math.max(minSize, max)
 }
 
-/** 分配可用空间：遵守各区块下限与上限，空间不足时同比收缩下限，超限时把多余空间分给无上限区块。 */
+/**
+ * 按份额与上下限分配可用空间。
+ * @param shares 各区块份额
+ * @param panes 区块配置列表
+ * @param availablePx 可用总像素
+ */
 export function allocateSizes(
   shares: readonly number[],
   panes: readonly ResizablePane[],
@@ -88,6 +109,13 @@ export function allocateSizes(
   }
 }
 
+/**
+ * 计算相邻区块拖动时的允许范围。
+ * @param sizes 当前各区块尺寸
+ * @param minimums 各区块下限尺寸
+ * @param index 分隔条索引
+ * @param maximums 各区块上限尺寸
+ */
 export function pairLimits(
   sizes: readonly number[],
   minimums: readonly number[],
@@ -104,6 +132,14 @@ export function pairLimits(
   return { min, max }
 }
 
+/**
+ * 在约束范围内调整相邻区块的尺寸。
+ * @param sizes 当前各区块尺寸
+ * @param minimums 各区块下限尺寸
+ * @param index 分隔条索引
+ * @param wanted 左侧区块目标尺寸
+ * @param maximums 各区块上限尺寸
+ */
 export function resizePair(
   sizes: readonly number[],
   minimums: readonly number[],
@@ -124,10 +160,19 @@ export function resizePair(
   )
 }
 
+/**
+ * 判断值是否为非数组对象。
+ * @param value 待校验值
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * 从本地存储读取区块份额。
+ * @param panes 区块配置列表
+ * @param key 存储键名
+ */
 export function readShares(
   panes: readonly ResizablePane[],
   key: string | undefined,
@@ -145,6 +190,12 @@ export function readShares(
   }
 }
 
+/**
+ * 将区块份额保存到本地存储。
+ * @param panes 区块配置列表
+ * @param shares 待保存的份额列表
+ * @param key 存储键名
+ */
 export function writeShares(
   panes: readonly ResizablePane[],
   shares: readonly number[],
@@ -163,7 +214,6 @@ export function writeShares(
         ),
       ),
     )
-  } catch {
-    // ⚠ 偏好存储不可用时仍须允许当前页面调整尺寸。
-  }
+    // eslint-disable-next-line no-empty
+  } catch {}
 }

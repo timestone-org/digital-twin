@@ -1,15 +1,11 @@
-/**
- * @fileoverview 知识库页的交互编排：把状态与动作绑成页面手上的一件东西。
- *
- * 状态在 `knowledgeState.ts`，动作在 `knowledgeActions.ts`——拆开是因为
- * 动作那一堆逐个都要拿到整份状态，写在一个闭包里会顶破函数行数上限。
- */
+/** @fileoverview 知识库页面状态与业务操作的组合入口。 */
 import type { KnowledgeBaseMetadataPatch } from '@dt/contracts'
 import * as actions from './knowledgeActions'
 import { createState, refreshDocuments, refreshLibrary } from './knowledgeState'
 
 export type { UploadState } from './knowledgeState'
 
+/** 组合并返回知识库页面所需的全部状态与操作方法。 */
 export function useKnowledgePage() {
   const state = createState()
   return {
@@ -17,7 +13,6 @@ export function useKnowledgePage() {
     reload: (baseId?: string) => actions.reload(state, baseId),
     select: (baseId: string) => actions.select(state, baseId),
     refreshDocuments: () => refreshLibrary(state),
-    // ⚠ 摄取轮询只重读文档：走 refreshLibrary 会每 5 秒抹掉页面错误并重读库统计
     pollDocuments: () => refreshDocuments(state, true),
     create: (name: string, description: string) =>
       actions.create(state, name, description),

@@ -19,7 +19,7 @@ from ai_assistant.apps.workflow.schemas import (
 from ai_assistant.apps.workflow.services import _model_prompt
 from ai_assistant.upstream.platform import PlatformClient
 
-_EXPECTED_DIAGNOSTIC_KEYS = (
+_EXPECTED_DIAGNOSTIC_KEYS = (  # 必须保留的扩展诊断指标键
     "metrics.r2",
     "metrics.residual_mean",
     "metrics.residual_std",
@@ -44,6 +44,10 @@ def _spec(
     schema: dict[str, Any] | None = None,
     flags: dict[str, Any] | None = None,
 ) -> OperatorSpec:
+    """构造测试用算子规格。
+
+    Args: code, name, category, schema, flags。
+    """
     payload: dict[str, Any] = {
         "code": code,
         "name": name,
@@ -76,6 +80,7 @@ def _spec(
 
 
 def test_prompt_catalog_prioritizes_requested_over_canvas() -> None:
+    """验证目录裁剪时用户点名算子优先于画布既有算子展开详情。"""
     operators = [_spec(f"op_{i}", f"算子{i}") for i in range(20)]
     current = tuple(f"op_{i}" for i in range(12))
 
@@ -89,6 +94,7 @@ def test_prompt_catalog_prioritizes_requested_over_canvas() -> None:
 
 
 def test_prompt_catalog_surfaces_modern_ml_and_diagnostic_operators() -> None:
+    """验证目录裁剪按对话意图优先保留相关建模与诊断算子详情。"""
     filler = [_spec(f"filler_{i}", f"占位算子{i}") for i in range(12)]
     specials = [
         _spec("regression_model", "通用回归模型"),
@@ -117,6 +123,7 @@ def test_prompt_catalog_surfaces_modern_ml_and_diagnostic_operators() -> None:
 
 
 def test_prompt_catalog_keeps_schema_hints_and_serving_flags() -> None:
+    """验证目录输出保留参数提示字段与服务化标记并在紧预算下紧凑化。"""
     rich_schema: dict[str, Any] = {
         "properties": {
             "algorithm": {
@@ -168,6 +175,7 @@ def test_prompt_catalog_keeps_schema_hints_and_serving_flags() -> None:
 
 
 def test_model_prompt_matches_dialogue_and_fits_large_model_schema() -> None:
+    """验证模型提示按对话匹配并完整容纳大型模型算子 Schema。"""
     algorithms = ["xgboost", "lightgbm", "catboost", "random_forest"]
     big_props = {
         f"param_{i}": {
@@ -214,6 +222,10 @@ def test_model_prompt_matches_dialogue_and_fits_large_model_schema() -> None:
 def _diagnostic_step_payload(
     pipeline_id: uuid.UUID, run_id: uuid.UUID
 ) -> dict[str, Any]:
+    """构造含扩展诊断指标的逐算子步骤响应。
+
+    Args: pipeline_id, run_id。
+    """
     step_metrics: dict[str, float | int] = {
         "z_extra_1": 1,
         "z_extra_2": 2,
@@ -258,6 +270,7 @@ def _diagnostic_step_payload(
 
 
 async def test_read_feedback_retains_extended_diagnostic_metrics() -> None:
+    """验证读取反馈保留所有预期的扩展诊断指标。"""
     pipeline_id, run_id = uuid.uuid4(), uuid.uuid4()
     node = WorkflowNode(id="eval", operator="eval_op", alias="", config={})
     request = WorkflowProposalIn(
@@ -269,6 +282,7 @@ async def test_read_feedback_retains_extended_diagnostic_metrics() -> None:
     )
 
     async def done_run(_h: object, _r: object) -> dict[str, Any]:
+        """返回已完成的工作流运行摘要。Args: _h, _r。"""
         return {
             "pipeline_id": str(pipeline_id),
             "status": "succeeded",
@@ -277,6 +291,7 @@ async def test_read_feedback_retains_extended_diagnostic_metrics() -> None:
         }
 
     async def ok_steps(_h: object, _r: object) -> dict[str, Any]:
+        """返回含扩展诊断指标的逐算子结果。Args: _h, _r。"""
         return _diagnostic_step_payload(pipeline_id, run_id)
 
     platform = cast(

@@ -6,41 +6,32 @@ from typing import Literal
 
 from platform_server.settings import Settings
 
-# 取值类型。⚠ 字面量不是数字：数字枚举在两个仓之间对不上号时没有任何提示
+# 参数取值类型字面量集合
 ParamKind = Literal["int", "float", "switch"]
-INT_KIND: ParamKind = "int"
-FLOAT_KIND: ParamKind = "float"
-SWITCH_KIND: ParamKind = "switch"
+INT_KIND: ParamKind = "int"  # 整数参数类型标识
+FLOAT_KIND: ParamKind = "float"  # 浮点参数类型标识
+SWITCH_KIND: ParamKind = "switch"  # 开关参数类型标识
 
 Number = int | float
-# ⚠ bool 在前：它是 int 的子类，排在后面会被静默收成 0/1
+# 参数值联合类型，布尔值排在整数之前以保留精确类型
 ParamValue = bool | int | float
 
-# 生效档位。非即时档要在界面上如实说「还没生效」
+# 参数变更后的生效档位字面量集合
 ParamTier = Literal["instant", "reconnect", "restart"]
-TIER_INSTANT: ParamTier = "instant"
-TIER_RECONNECT: ParamTier = "reconnect"
-TIER_RESTART: ParamTier = "restart"
+TIER_INSTANT: ParamTier = "instant"  # 即时生效档位
+TIER_RECONNECT: ParamTier = "reconnect"  # 重连后生效档位
+TIER_RESTART: ParamTier = "restart"  # 重启后生效档位
 
-# 危险方向：危险性挂在**变更方向**上而不是字段上。`off` = 由开改关危险，
-# `on` = 由关改开危险，`decrease` = 调小危险；None = 任何方向都不需要二次确认。
-# ⚠ 同为开关，危险方向可以相反：采集开关关掉只是不再出新行，而清理开关**打开**
-# 就开始真实删数据。照抄另一个开关的取值等于把二次确认弹在安全的那一侧
+# 需二次确认的参数变更危险方向，None 表示无需确认
 ParamDanger = Literal["off", "on", "decrease"]
-DANGER_OFF: ParamDanger = "off"
-DANGER_ON: ParamDanger = "on"
-DANGER_DECREASE: ParamDanger = "decrease"
+DANGER_OFF: ParamDanger = "off"  # 由开改关需二次确认
+DANGER_ON: ParamDanger = "on"  # 由关改开需二次确认
+DANGER_DECREASE: ParamDanger = "decrease"  # 数值调小需二次确认
 
 
 @dataclass(frozen=True)
 class ParamSpec:
-    """一个可编辑项的登记信息。
-
-    `key` 即配置对象上的字段名，也是对外的键；`read` 是同一个字段的取值口，
-    多一个访问器换来的是零 `getattr`，两者对不上由用例钉死。
-    采集/归档分组的 `read` 回的是**部署默认值**（消费者在另一个进程），
-    对应的环境变量名由 `env_override` 指向 collector 侧。
-    """
+    """可配置运行参数的目录规格，定义键名、类型、范围、生效档位与读取方式。"""
 
     section: str
     key: str
@@ -54,5 +45,5 @@ class ParamSpec:
     read: Callable[[Settings], ParamValue]
     tier: ParamTier = TIER_INSTANT
     danger: ParamDanger | None = None
-    # 键对应的环境变量全名在**别的服务**上时由它给出（如 COLLECT_*）
+    # 跨服务环境变量全名，未指定时按默认规则推导
     env_override: str | None = None

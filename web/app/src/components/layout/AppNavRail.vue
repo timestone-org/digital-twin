@@ -1,9 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview AppNavRail —— 左侧导航。两种形态：**展开**（图标 + 文字、二级
- * 就地展开）与**折叠**（图标条、二级悬停飞出），形态记在 localStorage。
- * 顶部 Logo 回工作台，底部头像进个人中心与登出。新增页面只加 `navItems.ts`。
- */
+/** @fileoverview 左侧主导航栏，提供展开与折叠形态切换、导航跳转、个人中心入口与退出登录。 */
 import {
   computed,
   onActivated,
@@ -61,11 +57,13 @@ const tracksScroll = computed(
   () => !props.menu && !isCollapsed.value && page?.active.value !== false,
 )
 
+/** 记录当前主导航滚动位置。 */
 function rememberScroll(): void {
   if (tracksScroll.value && nav.value)
     sidebarScroll.scrollTop = nav.value.scrollTop
 }
 
+/** 确保当前激活的导航项位于可视区域内。 */
 function revealActiveItem(): void {
   if (!tracksScroll.value || !nav.value) return
   const viewport = nav.value
@@ -81,6 +79,7 @@ function revealActiveItem(): void {
   }
 }
 
+/** 恢复主导航滚动位置并定位到当前激活项。 */
 function restoreScroll(): void {
   if (tracksScroll.value && nav.value) {
     nav.value.scrollTop = sidebarScroll.scrollTop
@@ -112,6 +111,10 @@ const items = computed(() =>
   ),
 )
 
+/**
+ * 判断给定目标路径是否处于当前激活状态。
+ * @param to 导航项目标路径
+ */
 function isActive(to: string | undefined): boolean {
   return isPathActive(route.path, to)
 }
@@ -125,6 +128,7 @@ const toggleLabel = computed(() =>
   isCollapsed.value ? '展开侧栏' : '折叠侧栏',
 )
 
+/** 确认后退出当前登录并返回登录页。 */
 async function onLogout(): Promise<void> {
   if (workspace && !(await workspace.confirmLogout())) return
   await auth.logout()
@@ -161,10 +165,6 @@ async function onLogout(): Promise<void> {
       :class="isCollapsed ? 'w-9' : 'self-stretch'"
     />
 
-    <!-- ⚠ 折叠态不能开 overflow：只设 overflow-y 时 overflow-x 按规范也算成
-         auto，nav 于是成了裁剪盒，而飞出面板正是 left:100% 伸到 nav 之外的——
-         开着它二级导航在折叠态下直接够不到。展开态没有飞出面板，可以照常滚。
-         等一级项多到折叠态也需要滚时，得把面板改成 teleport + fixed 定位。 -->
     <div
       ref="scrollArea"
       :class="
@@ -211,7 +211,6 @@ async function onLogout(): Promise<void> {
               v-if="isActive(item.to)"
               class="absolute -left-2 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r bg-accent-primary"
             />
-            <!-- 展开态与分组按钮里的图标同档（16），差一档在一列里就看得出参差 -->
             <DtIcon :name="item.icon" :size="isCollapsed ? 19 : 16" />
             <span v-if="!isCollapsed" class="truncate">{{ item.label }}</span>
           </RouterLink>
@@ -223,11 +222,6 @@ async function onLogout(): Promise<void> {
       class="flex w-full shrink-0 items-center border-t border-border-subtle py-3"
       :class="isCollapsed ? 'flex-col gap-2' : 'gap-2.5 px-3'"
     >
-      <!--
-        头像即个人中心入口。用 RouterLink 而不是按钮：它是导航不是动作，
-        中键新标签打开、复制链接都该照常可用。刻意不进 NAV_ITEMS——
-        那份清单的每一项都要与 router 的 meta.permissions 对齐，而个人中心没有权限码。
-      -->
       <RouterLink
         to="/profile"
         class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border bg-surface-raised text-xs font-semibold text-accent-on-surface transition-colors"
@@ -260,7 +254,6 @@ async function onLogout(): Promise<void> {
       />
     </div>
 
-    <!-- 骑在侧栏与内容的分界线上，两态之间切换 -->
     <span v-if="!menu" class="nav-toggle">
       <DtButton
         variant="soft"
@@ -297,9 +290,6 @@ async function onLogout(): Promise<void> {
   }
 }
 
-// 骑在边界上的小圆钮。视觉 20px（xs 档），点击面用伪元素外扩到 24px——
-// 那是 WCAG 2.5.8 给的点击目标下限，钮身可以更小，点击面不要再往下调；
-// ⚠ right 必须等于 -(尺寸 / 2)，否则它不在分界线上而是偏到一侧
 $toggle-size: 20px;
 $toggle-hit-size: 24px;
 
@@ -311,17 +301,14 @@ $toggle-hit-size: 24px;
   display: inline-flex;
   transform: translateY(-50%);
   border-radius: var(--radius-pill);
-  // 挡住身下的分界线，否则边框会从半透明的钮身里透出来
   background: var(--surface-base);
 
-  // 它是贴边的辅助控件，按正常按钮的分量做会盖过导航本身
   :deep(.dt-btn) {
     position: relative;
     width: $toggle-size;
     height: $toggle-size;
     border-radius: var(--radius-pill);
 
-    // 透明的点击面：伪元素归按钮所有，点在上面命中的还是按钮
     &::before {
       content: '';
       position: absolute;
@@ -329,13 +316,11 @@ $toggle-hit-size: 24px;
     }
   }
 
-  // ⚠ 图标库只有上下向的 chevron；统一转 -90° 后 up 读作「收起」、down 读作「展开」
   :deep(.dt-icon) {
     transform: rotate(-90deg);
   }
 }
 
-// 展开 / 折叠是一次整块的横向位移，对前庭敏感的人要整条关掉
 @include t.reduced-motion {
   .nav-rail {
     transition: none;

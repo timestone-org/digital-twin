@@ -1,8 +1,7 @@
-/**
- * @fileoverview 缩略图出参的线形与它到载荷的映射。
- */
+/** @fileoverview 大屏缩略图接口数据的传输形状定义及领域对象映射函数。 */
 import type { DashboardThumbnail } from '@dt/contracts'
 
+/** 大屏缩略图传输对象结构。 */
 export interface DashboardThumbnailWire {
   dashboard_id: string
   data: string
@@ -10,8 +9,8 @@ export interface DashboardThumbnailWire {
 }
 
 /**
- * 一张缩略图的载荷。
- * @param wire 线上的缩略图
+ * 将缩略图传输对象映射为领域对象。
+ * @param wire 缩略图传输对象
  */
 export function toThumbnail(wire: DashboardThumbnailWire): DashboardThumbnail {
   return {

@@ -1,7 +1,4 @@
-/**
- * @fileoverview 视口：坐标换算、以指针为锚缩放、缩放上下限、适应视图，
- * 以及接点坐标随卡片实测尺寸走。
- */
+/** @fileoverview 视口坐标换算、以指针为锚缩放、缩放限制、适应视图与节点接点坐标测试。 */
 import type { ModelingGraph, ModelingOperator } from '@dt/contracts'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
@@ -13,7 +10,11 @@ import {
 } from '@/pages/Modeling/Canvas/scripts/useCanvasViewport'
 import { useNodeAnchors } from '@/pages/Modeling/Canvas/scripts/useNodeAnchors'
 
-/** 宿主元素在屏幕上的位置固定成原点，让断言只盯换算本身。 */
+/**
+ * 构造固定位置与尺寸的宿主元素。
+ * @param left 宿主元素左边界坐标
+ * @param top 宿主元素上边界坐标
+ */
 function hostAt(left: number, top: number): HTMLElement {
   const element = document.createElement('div')
   element.getBoundingClientRect = () =>
@@ -25,10 +26,15 @@ function hostAt(left: number, top: number): HTMLElement {
   return element
 }
 
+/**
+ * 挂载测试宿主并初始化视口实例。
+ * @param host 视口绑定的宿主元素
+ */
 function setupViewport(host: HTMLElement) {
   let view!: ReturnType<typeof useCanvasViewport>
   const wrapper = mount(
     defineComponent({
+      /** 初始化视口组合式状态。 */
       setup() {
         view = useCanvasViewport(ref(host))
         return () => h('div')
@@ -38,7 +44,9 @@ function setupViewport(host: HTMLElement) {
   return { view, wrapper }
 }
 
+/** 验证视口坐标换算、缩放行为与适应视图规则。 */
 describe('视口', () => {
+  /** 验证屏幕坐标按宿主原点、平移与缩放比例换算为画布坐标。 */
   it('屏幕坐标扣掉宿主原点与平移，再除以缩放', () => {
     const { view } = setupViewport(hostAt(100, 50))
     view.pan(20, 10)
@@ -47,6 +55,7 @@ describe('视口', () => {
     expect(view.toCanvas(140, 90)).toEqual({ left: 10, top: 15 })
   })
 
+  /** 验证缩放前后指针所指的画布坐标保持不变。 */
   it('以指针那一点为锚缩放——那一点在画布上的位置放大前后不变', () => {
     const host = hostAt(0, 0)
     const { view } = setupViewport(host)
@@ -60,6 +69,7 @@ describe('视口', () => {
     expect(after.top).toBeCloseTo(before.top, 6)
   })
 
+  /** 验证反复放大和缩小时缩放比例始终受上下限约束。 */
   it('缩放有上下限，滚多久都不会缩到 0 或放到没边', () => {
     const { view } = setupViewport(hostAt(0, 0))
 
@@ -71,6 +81,7 @@ describe('视口', () => {
     expect(view.viewport.zoom).toBeLessThan(10)
   })
 
+  /** 验证矩形列表为空时适应视图重置到原点。 */
   it('一个矩形都没有时「适应视图」回到原点，而不是算出 NaN', () => {
     const { view } = setupViewport(hostAt(0, 0))
     view.pan(123, 456)
@@ -80,6 +91,7 @@ describe('视口', () => {
     expect(view.viewport).toEqual({ left: 0, top: 0, zoom: 1 })
   })
 
+  /** 验证设置可读缩放下限时适应视图的对齐与回退行为。 */
   it('带可读下限的适应视图：超宽画布不低于下限且靠左对齐，小画布照常居中', () => {
     const { view } = setupViewport(hostAt(0, 0))
     view.observe()
@@ -94,13 +106,11 @@ describe('视口', () => {
 
     expect(view.viewport.zoom).toBe(READABLE_FIT_ZOOM)
     expect(view.viewport.left).toBeCloseTo(48 - 100 * READABLE_FIT_ZOOM, 6)
-    // 纵向未超出视口，仍保持垂直居中
     expect(view.viewport.top).toBeCloseTo(
       300 - (50 + 190 / 2) * READABLE_FIT_ZOOM,
       6,
     )
 
-    // 纵向同样超出时靠顶对齐
     view.fit(
       [
         { left: 20, top: 40, width: 200, height: 160 },
@@ -111,7 +121,6 @@ describe('视口', () => {
     expect(view.viewport.zoom).toBe(READABLE_FIT_ZOOM)
     expect(view.viewport.top).toBeCloseTo(48 - 40 * READABLE_FIT_ZOOM, 6)
 
-    // 不设 minZoom 时全图缩放到完整可见并居中
     view.fit([
       { left: 100, top: 50, width: 240, height: 160 },
       { left: 2600, top: 80, width: 240, height: 160 },
@@ -120,6 +129,10 @@ describe('视口', () => {
   })
 })
 
+/**
+ * 构造仅含指定输出端口的算子定义。
+ * @param outputs 输出端口名称列表
+ */
 function operator(outputs: string[]): ModelingOperator {
   return {
     code: 'src',
@@ -144,6 +157,7 @@ function operator(outputs: string[]): ModelingOperator {
   }
 }
 
+// 单节点测试图样本
 const GRAPH: ModelingGraph = {
   format_version: '1',
   nodes: [
@@ -158,10 +172,12 @@ const GRAPH: ModelingGraph = {
   edges: [],
 }
 
+/** 挂载测试宿主并初始化节点接点测量实例。 */
 function setupAnchors() {
   let anchors!: ReturnType<typeof useNodeAnchors>
   const wrapper = mount(
     defineComponent({
+      /** 初始化节点接点组合式状态。 */
       setup() {
         anchors = useNodeAnchors()
         return () => h('div')
@@ -171,7 +187,9 @@ function setupAnchors() {
   return { anchors, wrapper }
 }
 
+/** 验证节点接点坐标与外接矩形计算。 */
 describe('接点坐标', () => {
+  /** 验证未测量节点尺寸时使用兜底尺寸计算接点坐标。 */
   it('没量到尺寸时用兜底值，不给 null 也不给 NaN', () => {
     const { anchors } = setupAnchors()
     const operators = new Map([['src', operator(['out'])]])
@@ -185,6 +203,7 @@ describe('接点坐标', () => {
     expect(at).toEqual({ left: 50 + 256, top: 20 + 80 })
   })
 
+  /** 验证同侧多个接点在节点边上等距排列。 */
   it('同一侧多个接点在边上等距分布', () => {
     const { anchors } = setupAnchors()
     const operators = new Map([['src', operator(['a', 'b', 'c'])]])
@@ -198,6 +217,7 @@ describe('接点坐标', () => {
     expect(tops).toEqual([20 + 46, 20 + 92, 20 + 138])
   })
 
+  /** 验证节点不存在时接点坐标返回 null。 */
   it('图里没有这个节点时给 null，而不是画到原点去', () => {
     const { anchors } = setupAnchors()
 
@@ -210,6 +230,7 @@ describe('接点坐标', () => {
     expect(at).toBeNull()
   })
 
+  /** 验证节点外接矩形包含位置与兜底尺寸。 */
   it('外接矩形带上位置与尺寸，「适应视图」照它算', () => {
     const { anchors } = setupAnchors()
 
@@ -222,6 +243,7 @@ describe('接点坐标', () => {
   })
 })
 
+/** 验证观察卡接点测量、解绑清理及参与适应视图矩形集合。 */
 it('按缩放前的局部坐标实测标签圆心，计算卡与观察卡均可参与适应视图', () => {
   const { anchors, wrapper } = setupAnchors()
   const chart: ModelingGraph = {

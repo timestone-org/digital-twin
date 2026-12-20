@@ -46,6 +46,7 @@ async def _sync(
     row: tuple[str, str],
     sinks: tuple[_Store, _Stream],
 ) -> sync_service.SyncOutcome:
+    """执行单条记录的来源同步。Args: sessions, source, row, sinks。"""
     body, key = row
     return await sync_service.sync_source(
         sessions,
@@ -55,6 +56,7 @@ async def _sync(
 
 
 async def _documents(stack: DbStack, base: uuid.UUID) -> list[str]:
+    """查询知识库当前可见文档标识列表。Args: stack, base。"""
     response = await stack.client.get(
         f"{API_PREFIX}/documents", params={"base_id": str(base)}
     )
@@ -65,6 +67,7 @@ async def _documents(stack: DbStack, base: uuid.UUID) -> list[str]:
 async def _ingest(
     sessions: Sessions, doc: uuid.UUID, payload: str, model: LocalEmbedder
 ) -> uuid.UUID:
+    """摄取指定文档并返回首个分块标识。Args: sessions, doc, payload, model。"""
     args = parsing_deps(
         _Source(payload.encode()), model, _pair(model.dimensions)
     )
@@ -87,6 +90,10 @@ async def _ingest(
 async def _by_hash(
     sessions: Sessions, source: uuid.UUID, payload: str
 ) -> tuple[uuid.UUID, uuid.UUID]:
+    """按内容哈希定位文档所属知识库与文档标识。
+
+    Args: sessions, source, payload。
+    """
     async with sessions() as session:
         row = await session.scalar(
             select(KnowledgeDocument).where(
@@ -104,6 +111,10 @@ async def test_same_record_publishes_only_the_ready_version_and_keeps_citations(
     db_sessions: Sessions,
     db_dimensions: int,
 ) -> None:
+    """验证同记录仅发布就绪版本并保留历史分块引用。
+
+    Args: db_stack, db_sessions, db_dimensions。
+    """
     source = await _source_row(db_sessions)
     sinks = _Store(), _Stream()
     first = await _sync(
@@ -153,6 +164,10 @@ async def test_same_record_publishes_only_the_ready_version_and_keeps_citations(
 async def test_reactivating_an_archive_after_switch_reuses_its_original_chunks(
     db_stack: DbStack, db_sessions: Sessions, db_dimensions: int
 ) -> None:
+    """验证切换向量空间后重新激活归档版本会复用原有分块。
+
+    Args: db_stack, db_sessions, db_dimensions。
+    """
     source = await _source_row(db_sessions)
     sinks = _Store(), _Stream()
     initial = LocalEmbedder(db_dimensions)
@@ -198,6 +213,10 @@ async def test_reactivating_an_archive_after_switch_reuses_its_original_chunks(
 async def test_shared_content_stays_current_for_other_stable_records(
     db_stack: DbStack, db_sessions: Sessions, db_dimensions: int
 ) -> None:
+    """验证单条记录更新不会影响其他共享内容的当前版本。
+
+    Args: db_stack, db_sessions, db_dimensions。
+    """
     one = await _source_row(db_sessions)
     sinks = _Store(), _Stream()
     content = "Shared source material."
@@ -237,6 +256,10 @@ async def test_shared_content_stays_current_for_other_stable_records(
 async def test_repeated_sync_recovers_an_unclaimed_version(
     db_stack: DbStack, db_sessions: Sessions, db_dimensions: int
 ) -> None:
+    """验证重复同步会恢复未被消费的待摄取版本。
+
+    Args: db_stack, db_sessions, db_dimensions。
+    """
     source = await _source_row(db_sessions)
     sinks = _Store(), _Stream()
     model = LocalEmbedder(db_dimensions)

@@ -1,8 +1,4 @@
-"""抽取分片的消费循环。
-
-一条消息一个事务、一条链路一个 trace。⚠ 消费者必须自己幂等：队列是
-at-least-once，重复投递是常态（docs/agents/runtime-resilience.md §5）。
-"""
+"""开机抽取分片任务消费循环，语义见 docs/agents/runtime-resilience.md §5。"""
 
 import asyncio
 from dataclasses import dataclass
@@ -40,7 +36,7 @@ _logger = get_logger("platform.hvac.ac_startup_worker")
 
 @dataclass(frozen=True)
 class ConsumerOptions:
-    """消费循环的节奏参数。"""
+    """分片消费循环的运行参数配置。"""
 
     target: StreamGroup
     prefetch: int
@@ -50,11 +46,7 @@ class ConsumerOptions:
 
 
 class ShardConsumer:
-    """从流里取分片任务、跑完、确认。
-
-    ⚠ 关停顺序是「停止取新消息 → 跑完手上这条 → 退出」，绝不能跑到一半就退
-    且已经确认（docs/agents/runtime-resilience.md §8）。
-    """
+    """开机抽取分片任务消费者。"""
 
     def __init__(
         self,
@@ -64,6 +56,7 @@ class ShardConsumer:
         context: ExtractionContext,
         options: ConsumerOptions,
     ) -> None:
+        """初始化分片任务消费者。Args: database, stream, context, options。"""
         self._database = database
         self._stream = stream
         self._context = context
@@ -73,14 +66,11 @@ class ShardConsumer:
         self._idle.set()
 
     def stop(self) -> None:
-        """不再取新消息。手上这条仍然跑完。"""
+        """通知消费循环停止接收新消息。"""
         self._is_stopping = True
 
     async def drain(self, timeout_s: float) -> None:
-        """等手上那条跑完，超时就放弃等待（消息没确认，会被别人认领回去）。
-
-        Args: timeout_s。
-        """
+        """等待当前正在处理的分片任务结束或超时。Args: timeout_s。"""
         try:
             async with asyncio.timeout(timeout_s):
                 await self._idle.wait()
@@ -91,7 +81,7 @@ class ShardConsumer:
             )
 
     async def run(self) -> None:
-        """常驻循环。⚠ 偶发错误记录后继续，否则一次抖动会让循环永久停止。"""
+        """启动常驻消费循环直至收到停止信号。"""
         await self._stream.ensure_group(self._options.target)
         _logger.info(
             "ac_startup_worker_started",
@@ -103,13 +93,10 @@ class ShardConsumer:
             await self._tick()
 
     async def _tick(self) -> None:
-        """取一批消息并逐条处理；取不到就是一次空转。"""
+        """拉取并处理一批分片任务消息。"""
         try:
             entries = await self._fetch()
         except DependencyUnavailable as error:
-            # ⚠ 队列抖一下不是「需要人介入」，按 observability.md 只报 WARNING：
-            # 消费循环本来就会重试，而每个空转周期刷一条带堆栈的 ERROR，
-            # 只会让真正需要人看的那条淹在里面
             _logger.warning(
                 "ac_startup_worker_fetch_failed", "取消息失败", error=error
             )
@@ -117,16 +104,11 @@ class ShardConsumer:
             return
         for entry in entries:
             if self._is_stopping:
-                # 没确认的消息留在待确认表里，由别的消费者认领回去
                 return
             await self._handle(entry)
 
     async def _fetch(self) -> list[StreamEntry]:
-        """先认领滞留的，再取新的。
-
-        ⚠ 认领这一步不能省：消费者崩在确认之前的那条消息会永远躺在待确认表
-        里，at-least-once 就成了 at-most-once，而分片会静默地少跑一个。
-        """
+        """获取待处理的分片任务消息列表。"""
         options = self._options
         claimed = await self._stream.claim_stale(
             options.target,
@@ -140,10 +122,7 @@ class ShardConsumer:
         )
 
     async def _handle(self, entry: StreamEntry) -> None:
-        """处理一条消息：恢复链路 → 跑一片 → 确认。
-
-        Args: entry。
-        """
+        """处理单条分片任务消息并按结果确认。Args: entry。"""
         self._idle.clear()
         message = ac_startup_queue.decode(entry.fields)
         token = bind_log_context(
@@ -156,7 +135,6 @@ class ShardConsumer:
                     "读不懂的队列消息，直接确认丢弃",
                     entry_id=entry.entry_id,
                 )
-            # 抽取已提交而收尾未完成时，不确认消息，留给待确认认领重放收尾
             elif not await ac_dispatch.process_delivery(
                 self._database,
                 ac_dispatch.ConsumerDelivery(
@@ -170,28 +148,20 @@ class ShardConsumer:
                 partial(self._process, message),
             ) or not await self._finalize(message):
                 return
-            # ⚠ 确认只在处理走完之后：放进 finally 的话，宽限期到点被取消的
-            # 那一条会被当成跑完了确认掉——它既没落分片状态也没留下任何日志，
-            # 而 drain 的约定恰恰是「没确认，会被别人认领回去」
             await self._stream.ack(self._options.target, entry.entry_id)
         finally:
             reset_log_context(token)
             self._idle.set()
 
     async def _process(self, message: ac_startup_queue.ShardMessage) -> None:
-        """抽取分片并记录分片终态。
-
-        Args: message。
-        """
+        """执行单个分片任务并记录失败状态。Args: message。"""
         try:
             async with asyncio.timeout(self._options.shard_timeout_s):
                 await self._run_one(message)
         except TimeoutError as error:
-            # ⚠ 预算到点的 TimeoutError 文本是空串，原样落库会撞上 CHECK
             timeout_s = self._options.shard_timeout_s
             reason = str(error) or f"分片抽取超过 {timeout_s:.0f} 秒被掐断"
             await self._record_failure(message, reason=reason)
-        # 一片失败不该让循环停下，也不该让上一批次受影响
         except Exception as error:
             _logger.error(
                 "ac_startup_shard_error",
@@ -204,17 +174,13 @@ class ShardConsumer:
             await self._record_failure(message, reason=reason)
 
     async def _run_one(self, message: ac_startup_queue.ShardMessage) -> None:
+        """运行分片抽取并记录运行结果日志。Args: message。"""
         run = await run_shard(self._database, self._context, message)
         self._log_run(message, run)
 
     @staticmethod
     def _log_run(message: ac_startup_queue.ShardMessage, run: ShardRun) -> None:
-        """按这一片真实的去向记一条日志。
-
-        ⚠ 「跑完了」与「跳过了」必须是两个 event：混成一条，卡住的批次在日志里
-        看起来与跑通的一模一样，而那正是这个缺陷两轮都没被发现的原因。
-        Args: message, run。
-        """
+        """按分片执行结果记录对应级别日志。Args: message, run。"""
         common = {
             "batch_id": str(message.batch_id),
             "month": message.month,
@@ -244,10 +210,10 @@ class ShardConsumer:
     async def _record_failure(
         self, message: ac_startup_queue.ShardMessage, *, reason: str
     ) -> None:
+        """记录分片任务失败原因。Args: message, reason。"""
         try:
             async with self._database.session() as session:
                 await fail_shard(session, message, reason=reason)
-        # 连失败都记不下来时只剩日志，但循环必须活着
         except Exception as error:  # pragma: no cover - 依赖库同时不可用
             _logger.error(
                 "ac_startup_shard_failure_unrecorded",
@@ -256,6 +222,7 @@ class ShardConsumer:
             )
 
     async def _finalize(self, message: ac_startup_queue.ShardMessage) -> bool:
+        """尝试触发批次收尾并返回是否成功。Args: message。"""
         try:
             async with self._database.session() as session:
                 await finalize_if_complete(session, message.batch_id)
@@ -273,7 +240,7 @@ class ShardConsumer:
 async def _is_pending(
     message: ac_startup_queue.ShardMessage, session: AsyncSession
 ) -> bool:
-    """完成的分片不需要再次抽取。Args: message, session。"""
+    """判断分片记录是否仍处于待处理状态。Args: message, session。"""
     found = await session.scalar(
         select(AcStartupShard.id).where(
             AcStartupShard.batch_id == message.batch_id,

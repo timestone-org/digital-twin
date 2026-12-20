@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 建模流水线的编辑、运行与回看工作面，见 docs/MODELING_DESIGN.md §9。 */
+/** @fileoverview 建模流水线的编辑、运行与回看工作面。 */
 import { PERMISSION_CODES } from '@dt/contracts'
 import {
   DtModal,
@@ -80,6 +80,7 @@ const isKeysOpen = ref(false)
 const isSnapping = ref(true)
 
 const pipelineId = computed(() => String(route.params['pipelineId'] ?? ''))
+/** 打开当前路由对应的流水线与可选运行回看。 */
 const openPipeline = () =>
   openCanvasRoute(page, pipelineId, route.query['run_id'])
 const isKeepingFrames = ref(false)
@@ -160,7 +161,10 @@ const result = useResultPanel({
   runGraph: () => page.runner.run.value?.graph ?? null,
 })
 
-/** 点问题条里的卡片名：选中它、居中聚焦并把参数面板开在那一项上。 */
+/**
+ * 选中并聚焦指定问题节点，同时打开其参数配置面板。
+ * @param nodeId 目标节点标识
+ */
 function focusIssue(nodeId: string): void {
   page.selection.select({ kind: 'node', id: nodeId })
   canvasRef.value?.focusNode?.(nodeId)
@@ -169,17 +173,27 @@ function focusIssue(nodeId: string): void {
 
 const progress = computed(() => progressOf(page.runner.run.value, tick.value))
 
+/**
+ * 在画布中心添加指定算子。
+ * @param code 算子编码
+ */
 function addOperatorAtCenter(code: string): void {
   dropOperator(code, canvasRef.value?.center() ?? { left: 120, top: 120 })
 }
+/** 模板发布后刷新运行历史与当前运行状态。 */
 function onPublished(): void {
   void page.loadRuns(pipelineId.value)
   void page.runner.refresh()
 }
+/** 打开运行历史面板并加载记录。 */
 function openHistory(): void {
   isHistoryOpen.value = true
   void page.loadRuns(pipelineId.value)
 }
+/**
+ * 切换到指定历史运行进行回看。
+ * @param runId 运行记录标识
+ */
 async function pickRun(runId: string): Promise<void> {
   if (
     !(await confirmReplay(
@@ -193,6 +207,7 @@ async function pickRun(runId: string): Promise<void> {
   await router.replace({ query: { ...route.query, run_id: runId } })
   await page.replay(runId)
 }
+/** 退出运行回看并恢复编辑视图与最近运行状态。 */
 async function leaveReplay(): Promise<void> {
   const query = { ...route.query }
   delete query['run_id']
@@ -200,10 +215,12 @@ async function leaveReplay(): Promise<void> {
   page.backToEditing(page.doc.pipeline.value?.graph ?? null)
   await restoreLatestRun(page, pipelineId.value)
 }
+/** 启动运行时长刷新计时器。 */
 function startClock(): void {
   if (clock.value !== null) return
   clock.value = setInterval(() => (tick.value = nowStamp()), 1000)
 }
+/** 停止运行时长刷新计时器。 */
 function stopClock(): void {
   if (clock.value !== null) clearInterval(clock.value)
   clock.value = null

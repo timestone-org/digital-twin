@@ -30,13 +30,14 @@ from platform_server.apps.report.services.source import (
     read_window,
 )
 
-MAX_TOTAL_ROWS = 50_000
-MAX_OUTPUT_VALUES = 50_000
+MAX_TOTAL_ROWS = 50_000  # 单次报告取数总行数上限
+MAX_OUTPUT_VALUES = 50_000  # 单次报告输出值数量上限
 
 
 def _prefetched_source(
     context: "PreviewContext", table: str
 ) -> SourceData | None:
+    """按来源标识获取已预取的外部数据。Args: context, table。"""
     if table.startswith("api:"):
         return context.api_data.get(table)
     if table.startswith("collect:"):
@@ -46,7 +47,7 @@ def _prefetched_source(
 
 @dataclass
 class PreviewContext:
-    """一次试算内的缓存，不跨请求保存台账数据。"""
+    """单次试算内的上下文状态与预取数据。"""
 
     template: TemplateBody
     period: str
@@ -70,6 +71,7 @@ class PreviewContext:
     collect_errors: dict[str, str] = field(default_factory=dict[str, str])
 
     def _consumed_rows(self) -> int:
+        """统计已消耗的取数总行数。"""
         dataset_rows = sum(
             len(found.rows)
             for key, found in self.windows.items()
@@ -86,7 +88,7 @@ class PreviewContext:
     async def read(
         self, session: AsyncSession, window: SourceWindow
     ) -> SourceData:
-        """相同窗口只读一次；预取源不重复扣减行预算。Args: session, window。"""
+        """读取指定窗口数据并执行行预算约束。Args: session, window。"""
         if window in self.windows:
             return self.windows[window]
         if window.table in self.api_errors:
@@ -119,7 +121,7 @@ class PreviewContext:
 
 
 def _metric_offset(context: PreviewContext, metric: MetricDef) -> int:
-    """API 与采集来源的偏移只在来源上应用一次。Args: context, metric。"""
+    """确定指标对应的报告期偏移。Args: context, metric。"""
     table = metric.table or ""
     if table.startswith("api:"):
         source = next(
@@ -151,7 +153,7 @@ def _metric_offset(context: PreviewContext, metric: MetricDef) -> int:
 async def metric_window(
     session: AsyncSession, context: PreviewContext, metric: MetricDef
 ) -> SourceWindow:
-    """确定取数边界，latest 也不越过报告期。Args: session, context, metric。"""
+    """计算指标的查询时间边界与陈旧标记。Args: session, context, metric。"""
     zone = ZoneInfo(context.timezone)
     table = metric.table or ""
     offset = _metric_offset(context, metric)
@@ -185,7 +187,6 @@ async def metric_window(
         table=table,
         since=since,
         until=until,
-        # ⚠ 月初记账仍属于本期，不能用期末判断是否退回了上期。
         is_stale=until <= period_since,
     )
 
@@ -193,7 +194,7 @@ async def metric_window(
 async def resolve_metrics(
     session: AsyncSession, context: PreviewContext
 ) -> list[MetricValue]:
-    """求出所有指标并记录缺失、截断及错误。Args: session, context。"""
+    """按依赖顺序计算全部指标并记录缺失、截断与错误。Args: session, context。"""
     by_name = {metric.name: metric for metric in context.template.metrics}
     found: dict[str, MetricValue] = {}
     for name in metric_order(context.template.metrics):
@@ -215,6 +216,7 @@ async def resolve_metrics(
 def _evaluate_expression(
     metric: MetricDef, found: dict[str, MetricValue]
 ) -> MetricValue:
+    """基于已求值指标计算表达式指标。Args: metric, found。"""
     expression = metric.expr or ""
     references = report_formula.metric_references(expression)
     if any(found[name].error for name in references):
@@ -237,6 +239,7 @@ def _evaluate_expression(
 async def _resolve_source(
     session: AsyncSession, context: PreviewContext, metric: MetricDef
 ) -> MetricValue:
+    """读取来源窗口并按口径聚合生成指标值。Args: session, context, metric。"""
     window = await metric_window(session, context, metric)
     found = await context.read(session, window)
     column = next((col for col in found.columns if col.key == metric.key), None)

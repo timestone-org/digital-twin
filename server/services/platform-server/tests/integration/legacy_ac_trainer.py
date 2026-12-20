@@ -1,9 +1,4 @@
-"""训练的执行面：取数、进程池拟合、落库。跑在 worker 角色里。
-
-⚠ 拟合是 CPU 密集，必须经进程池——几秒的阻塞会卡住同一事件循环上的另一条
-消费循环与心跳（docs/AC_MODEL_DESIGN.md §4）。本模块喂给进程池的与收回来
-的都是纯数据。
-"""
+"""提供历史空调模型的训练调度、拟合与结果落库能力。"""
 
 import asyncio
 import uuid
@@ -88,17 +83,16 @@ __all__ = [
 _logger = get_logger("platform.hvac.ac_model_trainer")
 
 
-# 训练一次的去向，消费者据此记不同的日志 event
-TRAIN_RUN_TRAINED = "trained"
-TRAIN_RUN_FAILED = "failed"
-TRAIN_RUN_ORPHANED = "orphaned"
-TRAIN_RUN_RETAINED = "retained"
-TRAIN_RUN_NOT_REQUESTED = "not_requested"
+TRAIN_RUN_TRAINED = "trained"  # 训练完成
+TRAIN_RUN_FAILED = "failed"  # 训练失败
+TRAIN_RUN_ORPHANED = "orphaned"  # 模型已删除或已替换
+TRAIN_RUN_RETAINED = "retained"  # 保留现有模型
+TRAIN_RUN_NOT_REQUESTED = "not_requested"  # 未请求启动训练
 
 
 @dataclass(frozen=True)
 class TrainRun:
-    """一次训练消息的处理结果。"""
+    """表示单次训练任务的执行结果。"""
 
     outcome: str
     reason: str | None = None
@@ -106,6 +100,8 @@ class TrainRun:
 
 @dataclass(frozen=True)
 class _TrainingJob:
+    """封装单次训练任务所需的配置快照。"""
+
     model_id: uuid.UUID
     dispatch_id: uuid.UUID | None
     room_id: uuid.UUID
@@ -122,12 +118,9 @@ async def run_training(
     model_id: uuid.UUID,
     precomputed_batch_id: uuid.UUID | None = None,
 ) -> TrainRun:
-    """跑一次训练：标记 → 取数 → 进程池拟合 → 落库。
+    """执行指定空调模型的训练与结果持久化流程。
 
-    幂等：重复消息按行里的当前配置再训一次，结果覆盖写，收敛到同一状态。
-    ⚠ 标记 `training` 是单独一个事务：训练要跑几十秒，页面在这期间必须能
-    看到「训练中」，而不是一个纹丝不动的 queued。
-    Args: database, executor, timezone, model_id。
+    Args: database, executor, timezone, model_id, precomputed_batch_id。
     """
     try:
         async with database.session() as session:
@@ -162,6 +155,10 @@ async def run_training(
 async def _begin_training(
     session: AsyncSession, model_id: uuid.UUID
 ) -> _TrainingJob | TrainRun:
+    """校验模型状态并准备训练任务配置。
+
+    Args: session, model_id。
+    """
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
         return TrainRun(TRAIN_RUN_ORPHANED, reason="模型已被删除")
@@ -183,6 +180,10 @@ async def _begin_training(
 
 
 async def _read_incumbent(session: AsyncSession, model: AcModel) -> Incumbent:
+    """读取现用模型工件及其训练窗口信息。
+
+    Args: session, model。
+    """
     stored = await ac_model_artifact_crud.get(session, model.id)
     if stored is None or model.window_end is None:
         raise TrainingRejected("现用工件缺少可核对的训练窗口，请先手动重训")
@@ -198,6 +199,10 @@ async def _read_incumbent(session: AsyncSession, model: AcModel) -> Incumbent:
 async def _scheduled_rule(
     session: AsyncSession, model: AcModel
 ) -> AcTrainingSchedule | None:
+    """获取与当前调度批次匹配的定时训练规则。
+
+    Args: session, model。
+    """
     if model.training_dispatch_id is None:
         return None
     rule = await session.get(AcTrainingSchedule, model.id)
@@ -209,7 +214,7 @@ async def _scheduled_rule(
 def _log_curation(
     model_id: uuid.UUID, room_id: uuid.UUID, trained: TrainedModel
 ) -> None:
-    """记录长时长剔除和达标标签不一致的计数。
+    """记录样本筛选与标签一致性告警日志。
 
     Args: model_id, room_id, trained。
     """
@@ -240,7 +245,7 @@ async def _fit(
     inputs: TrainingInputs,
     job: _TrainingJob,
 ) -> FitResult:
-    """把拟合丢进进程池并等结果。
+    """异步执行候选模型拟合与评估。
 
     Args: executor, inputs, job。
     """
@@ -262,13 +267,12 @@ async def _persist(
     inputs: TrainingInputs,
     result: FitResult,
 ) -> TrainRun:
-    """工件、折外预测、指标与出处在同一事务里落库。
+    """持久化训练产物、评估结果及调度状态。
 
     Args: session, job, inputs, result。
     """
     model = await ac_model_crud.lock(session, job.model_id)
     if model is None or model.training_dispatch_id != job.dispatch_id:
-        # 训练期间被删了：产物无处可放，丢弃即可（级联已把从表清干净）
         return TrainRun(TRAIN_RUN_ORPHANED, reason="模型在训练期间被删除")
     rule = await _scheduled_rule(session, model)
     current = await load_configuration(
@@ -292,6 +296,10 @@ async def _persist(
 def _finish_scheduled(
     model: AcModel, rule: AcTrainingSchedule, result: FitResult
 ) -> TrainRun | None:
+    """根据评估结果更新定时训练规则状态。
+
+    Args: model, rule, result。
+    """
     report = result.comparison
     if report is not None:
         rule.sample_count = report.sample_count
@@ -314,6 +322,10 @@ async def _save_trained(
     inputs: TrainingInputs,
     result: FitResult,
 ) -> TrainRun:
+    """保存新生成的训练结果并更新模型元数据。
+
+    Args: session, model, inputs, result。
+    """
     trained = result.trained
     if trained is None:
         return _set_failure(model, None, "训练未生成可用工件")
@@ -325,7 +337,7 @@ async def _save_trained(
 async def store_training_result(
     session: AsyncSession, model: AcModel, trained: TrainedModel
 ) -> None:
-    """保存工件、折外行和组合评估。Args: session, model, trained。"""
+    """保存模型工件、折外预测记录与汇总指标。Args: session, model, trained。"""
     metrics = summarize(trained.oof, model.serving_sets)
     await ac_model_artifact_crud.put(
         session,
@@ -350,7 +362,7 @@ def _snapshot(
     inputs: TrainingInputs,
     trained: TrainedModel,
 ) -> None:
-    """把训练出处与评估写到模型行上。
+    """将本次训练的来源与评估元信息写入模型记录。
 
     Args: model, inputs, trained。
     """
@@ -368,7 +380,7 @@ def _snapshot(
 
 
 def metrics_to_json(metrics: ModelMetrics) -> dict[str, object]:
-    """评估 → JSONB 形状；PATCH 改服务组合后就地重汇总也走它。
+    """将模型评估指标转换为可序列化字典。
 
     Args: metrics。
     """
@@ -384,10 +396,8 @@ def metrics_to_json(metrics: ModelMetrics) -> dict[str, object]:
 async def _mark_failed(
     database: Sessions, model_id: uuid.UUID, *, reason: str
 ) -> TrainRun:
-    """标记失败并带上人话原因。
+    """将模型标记为失败状态并记录失败原因。
 
-    ⚠ 只改状态与原因，不动工件/预测/评估：重训失败保留上一份能用的产物
-    （docs/AC_MODEL_DESIGN.md §3.1）。
     Args: database, model_id, reason。
     """
     async with database.session() as session:
@@ -404,6 +414,10 @@ async def _mark_failed(
 def _set_failure(
     model: AcModel, rule: AcTrainingSchedule | None, reason: str
 ) -> TrainRun:
+    """设置模型及对应定时规则的失败状态。
+
+    Args: model, rule, reason。
+    """
     if rule is not None:
         rule.last_status = "failed"
         rule.last_reason = reason
@@ -418,7 +432,7 @@ def _set_failure(
 async def mark_failed(
     database: Sessions, model_id: uuid.UUID, *, reason: str
 ) -> None:
-    """给消费者的失败出口（超时或未知异常时调用）。
+    """对外暴露的模型训练失败标记入口。
 
     Args: database, model_id, reason。
     """
@@ -428,6 +442,10 @@ async def mark_failed(
 def _prediction_rows(
     model_id: uuid.UUID, trained: TrainedModel
 ) -> list[AcModelPrediction]:
+    """构建待写入的折外预测记录列表。
+
+    Args: model_id, trained。
+    """
     return [
         AcModelPrediction(
             model_id=model_id,

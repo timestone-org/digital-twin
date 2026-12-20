@@ -1,4 +1,4 @@
-"""配置期一键探测第三方 HTTP/HTTPS 接口并自动嗅探 JSON Pointer 字段映射。"""
+"""探测第三方 HTTP/HTTPS 接口并生成字段映射建议。"""
 
 import json
 import re
@@ -27,10 +27,10 @@ from platform_server.apps.report.services.api_source import (
     parse_api_json,
 )
 
-MAX_PREVIEW_CHARS = 4000
-MAX_SAMPLE_ROWS = 5
-MAX_SCAN_DEPTH = 4
-_ENVELOPE_KEYS = (
+MAX_PREVIEW_CHARS = 4000  # 响应 JSON 预览最大字符数
+MAX_SAMPLE_ROWS = 5  # 样例预览最大行数
+MAX_SCAN_DEPTH = 4  # 结构探测最大深度
+_ENVELOPE_KEYS = (  # 自动识别列表时的常见外层键名
     "items",
     "list",
     "rows",
@@ -39,14 +39,17 @@ _ENVELOPE_KEYS = (
     "result",
     "results",
 )
+# 自动识别时间列时的字段名关键词。
 _TIME_HINTS = ("time", "ts", "timestamp", "date", "created_at", "updated_at")
 
 
 def _escape_token(token: str) -> str:
+    """转义路径令牌中的特殊字符。Args: token。"""
     return token.replace("~", "~0").replace("/", "~1")
 
 
 def _locate(document: ApiJson, pointer: str) -> ApiJson:
+    """按路径在响应文档中定位目标值。Args: document, pointer。"""
     value = document
     for raw in pointer.split("/")[1:] if pointer else ():
         key = raw.replace("~1", "/").replace("~0", "~")
@@ -67,6 +70,7 @@ def _locate(document: ApiJson, pointer: str) -> ApiJson:
 def _auto_rows_pointer(
     document: ApiJson,
 ) -> tuple[str, Literal["auto", "single"], ApiJson]:
+    """自动识别响应中的记录路径与结构形态。Args: document。"""
     if isinstance(document, list):
         shape: Literal["auto", "single"] = (
             "single"
@@ -85,6 +89,7 @@ def _auto_rows_pointer(
 def _find_list_or_object(
     node: dict[str, ApiJson], prefix: str, depth: int
 ) -> tuple[str, Literal["auto", "single"], ApiJson] | None:
+    """在对象内查找可映射的列表或子对象。Args: node, prefix, depth。"""
     if depth >= MAX_SCAN_DEPTH:
         return None
     for key in _ENVELOPE_KEYS:
@@ -109,6 +114,7 @@ def _find_list_or_object(
 
 
 def _infer_type(value: ApiJson) -> Literal["number", "text", "boolean"]:
+    """推断单个样例值的字段类型。Args: value。"""
     if isinstance(value, bool):
         return "boolean"
     if isinstance(value, (int, Decimal)):
@@ -126,6 +132,7 @@ def _infer_type(value: ApiJson) -> Literal["number", "text", "boolean"]:
 
 
 def _sample_text(value: ApiJson) -> str:
+    """将样例值转为有界展示文本。Args: value。"""
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -136,6 +143,7 @@ def _sample_text(value: ApiJson) -> str:
 
 
 def _safe_key(raw: str, used: set[str], fallback_index: int) -> str:
+    """生成唯一且合法的列键名。Args: raw, used, fallback_index。"""
     cleaned = re.sub(r"[^A-Za-z0-9_]", "_", raw).strip("_")
     if not cleaned or cleaned[0].isdigit():
         cleaned = f"col_{cleaned}" if cleaned else f"col_{fallback_index}"
@@ -156,6 +164,7 @@ def _collect_object_fields(
     output: list[ReportApiProbeColumnOut],
     depth: int,
 ) -> None:
+    """提取对象中的标量字段建议。Args: row, prefix, used, output, depth。"""
     if depth > MAX_SCAN_DEPTH or len(output) >= MAX_COLUMNS:
         return
     for key, value in row.items():
@@ -183,6 +192,7 @@ def _suggest_columns(
 ) -> tuple[
     list[ReportApiProbeColumnOut], str | None, list[dict[str, str]], int
 ]:
+    """生成建议列、时间字段、样例行与记录数。Args: selected, row_shape。"""
     if row_shape == "single" and isinstance(selected, list):
         used: set[str] = set()
         cols = [
@@ -219,6 +229,7 @@ def _suggest_columns(
 
 
 def _safe_lookup(row: ApiJson, pointer: str) -> ApiJson:
+    """安全读取指定路径的值，缺失时返回空。Args: row, pointer。"""
     try:
         return _locate(row, pointer)
     except ReportInvalid:
@@ -228,6 +239,7 @@ def _safe_lookup(row: ApiJson, pointer: str) -> ApiJson:
 def _guess_time_pointer(
     columns: Sequence[ReportApiProbeColumnOut],
 ) -> str | None:
+    """推测列集合中的时间字段路径。Args: columns。"""
     for col in columns:
         lowered = col.name.casefold()
         if any(
@@ -239,7 +251,10 @@ def _guess_time_pointer(
 
 
 def _json_preview(document: ApiJson) -> str:
+    """生成有长度上限的 JSON 预览文本。Args: document。"""
+
     def _default(value: object) -> object:
+        """将无法直接序列化的值转为文本。Args: value。"""
         return format(value, "f") if isinstance(value, Decimal) else str(value)
 
     text = json.dumps(document, ensure_ascii=False, indent=2, default=_default)
@@ -255,7 +270,7 @@ async def probe_api_source(
     *,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> ReportApiProbeOut:
-    """对目标第三方接口发起一次受控测试并自动嗅探字段映射。
+    """探测目标接口并生成字段映射建议。
 
     Args: payload, connections, timezone, transport。
     """

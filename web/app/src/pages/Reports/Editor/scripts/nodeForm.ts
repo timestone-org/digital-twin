@@ -1,12 +1,15 @@
 /**
- * @fileoverview 数据内容弹窗的表单状态与节点属性互转，字段口径同后端 `DataNodeSpec`。
+ * @fileoverview 报告业务节点配置弹窗的表单状态与节点属性互转及校验逻辑。
  */
 import type { ReportDocument } from '@dt/contracts'
 
+/** 业务节点配置弹窗支持的节点种类联合类型。 */
 export type NodeKind =
   'condText' | 'metricRef' | 'line' | 'bar' | 'pie' | 'dsTable'
+/** 图表横轴模式类型。 */
 export type XAxis = 'time' | 'category' | 'field'
 
+/** 图表序列配置行状态。 */
 export interface SeriesRow {
   id: string
   table: string
@@ -15,6 +18,7 @@ export interface SeriesRow {
   offset: number
 }
 
+/** 业务节点配置弹窗的完整表单状态。 */
 export interface NodeForm {
   kind: NodeKind
   expression: string
@@ -37,6 +41,7 @@ export interface NodeForm {
   limit: string
 }
 
+// 可插入的业务节点种类选项
 export const NODE_KINDS: { value: NodeKind; label: string }[] = [
   { value: 'line', label: '折线图' },
   { value: 'bar', label: '柱状图' },
@@ -45,17 +50,20 @@ export const NODE_KINDS: { value: NodeKind; label: string }[] = [
   { value: 'metricRef', label: '指标数字' },
   { value: 'condText', label: '条件文本' },
 ]
+// 图表横轴模式选项
 export const X_AXES: { value: XAxis; label: string }[] = [
   { value: 'time', label: '按时间（趋势）' },
   { value: 'category', label: '按分类字段（如车间、设备）' },
   { value: 'field', label: '按数据字段（每个字段一项）' },
 ]
+// 时间归并粒度选项
 export const BUCKETS = [
   { value: 'none', label: '不归并（原始数据）' },
   { value: 'hour', label: '按小时' },
   { value: 'day', label: '按天' },
   { value: 'month', label: '按月' },
 ]
+// 数据聚合方式选项
 export const AGGREGATIONS = [
   { value: 'avg', label: '平均值' },
   { value: 'sum', label: '合计' },
@@ -66,10 +74,12 @@ export const AGGREGATIONS = [
   { value: 'count', label: '条数' },
   { value: 'delta', label: '期末减期初' },
 ]
+// 数据排序方向选项
 export const ORDERS = [
   { value: 'asc', label: '正序' },
   { value: 'desc', label: '倒序' },
 ]
+// 时间列展示格式选项
 export const TIME_FORMATS = [
   { value: 'auto', label: '自动' },
   { value: 'datetime', label: '年-月-日 时:分' },
@@ -77,6 +87,7 @@ export const TIME_FORMATS = [
   { value: 'month', label: '年-月' },
   { value: 'time', label: '时:分' },
 ]
+// 表格汇总行类型选项
 export const SUMMARIES = [
   { value: 'none', label: '不加汇总行' },
   { value: 'avg', label: '均值' },
@@ -85,45 +96,61 @@ export const SUMMARIES = [
   { value: 'min', label: '最小值' },
   { value: 'count', label: '计数' },
 ]
+// 报告期偏移快捷选项
 export const PERIOD_OFFSETS = [
   { value: '0', label: '本期' },
   { value: '-1', label: '上期' },
   { value: '-12', label: '去年同期（月报）' },
 ]
 
-export const WINDOW_PATTERN = /^\d+(?:m|h|d|w|mo|y)$/u
+export const WINDOW_PATTERN = /^\d+(?:m|h|d|w|mo|y)$/u // 取数窗口格式正则
 
-const INLINE_KINDS = new Set<NodeKind>(['condText', 'metricRef'])
-const CHART_KINDS = new Set<NodeKind>(['line', 'bar', 'pie'])
+const INLINE_KINDS = new Set<NodeKind>(['condText', 'metricRef']) // 行内节点种类集合
+const CHART_KINDS = new Set<NodeKind>(['line', 'bar', 'pie']) // 图表节点种类集合
 
-/** @param kind 节点种类 */
+/**
+ * 判断节点种类是否为行内节点。
+ * @param kind 节点种类
+ */
 export function isInlineKind(kind: NodeKind): boolean {
   return INLINE_KINDS.has(kind)
 }
 
-/** @param kind 节点种类 */
+/**
+ * 判断节点种类是否为图表节点。
+ * @param kind 节点种类
+ */
 export function isChartKind(kind: NodeKind): boolean {
   return CHART_KINDS.has(kind)
 }
 
-/** @param source 来源取值，`api:` 前缀为第三方接口 */
+/**
+ * 判断来源标识是否为 API 数据源。
+ * @param source 来源标识
+ */
 export function isApiSource(source: string): boolean {
   return source.startsWith('api:')
 }
 
-/** @param source 来源取值，`collect:` 前缀为采集实时/归档 */
+/**
+ * 判断来源标识是否为采集数据源。
+ * @param source 来源标识
+ */
 export function isCollectSource(source: string): boolean {
   return source.startsWith('collect:')
 }
 
-/** 采集与 API 来源的报告期偏移与窗口配置在数据来源本身，不在节点重复配置。 */
+/**
+ * 判断来源是否在来源自身维护报告期与窗口配置。
+ * @param source 来源标识
+ */
 export function hasOwnPeriodSource(source: string): boolean {
   return isApiSource(source) || isCollectSource(source)
 }
 
 /**
- * 节点是否包含自带报告期的外部来源（采集/API）；图表按实际序列判定，
- * 避免混源图表或陈旧 `attrs.table` 误判窗口/锚点约束（与后端 `_data_node_issues` 对齐）。
+ * 判断表单是否引用了自带报告期配置的外部来源。
+ * @param form 节点表单关键字段
  */
 export function usesOwnPeriodSource(
   form: Pick<NodeForm, 'kind' | 'source' | 'series'>,
@@ -134,7 +161,12 @@ export function usesOwnPeriodSource(
   return hasOwnPeriodSource(form.source)
 }
 
-/** 移动表格列顺序。 */
+/**
+ * 按指定方向移动表格列顺序。
+ * @param keys 当前列编码数组
+ * @param index 待移动列索引
+ * @param delta 移动步长
+ */
 export function moveKey(
   keys: readonly string[],
   index: number,
@@ -152,6 +184,12 @@ export function moveKey(
   return next
 }
 
+/**
+ * 从属性对象读取文本或数值字段并转为字符串。
+ * @param attrs 属性对象
+ * @param key 属性键名
+ * @param fallback 缺失时的默认值
+ */
 function text(
   attrs: Record<string, unknown>,
   key: string,
@@ -163,6 +201,12 @@ function text(
     : fallback
 }
 
+/**
+ * 读取精度字段文本，显式空值时返回空串。
+ * @param attrs 属性对象
+ * @param key 属性键名
+ * @param fallback 缺失时的默认值
+ */
 function precisionText(
   attrs: Record<string, unknown>,
   key: string,
@@ -172,20 +216,38 @@ function precisionText(
   return text(attrs, key, fallback)
 }
 
+/**
+ * 读取整数属性值，无效时返回默认值。
+ * @param value 原始属性值
+ * @param fallback 默认整数值
+ */
 function integer(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isInteger(value) ? value : fallback
 }
 
+/**
+ * 将未知取值过滤为字符串数组。
+ * @param value 原始属性值
+ */
 function stringList(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === 'string')
     : []
 }
 
+/**
+ * 判断取值是否为普通对象记录。
+ * @param value 待判断取值
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+/**
+ * 将原始序列配置数组转换为表单序列行列表。
+ * @param value 原始序列属性值
+ * @param makeId 序列行标识生成器
+ */
 function seriesRows(value: unknown, makeId: () => string): SeriesRow[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((record: unknown) => {
@@ -202,13 +264,18 @@ function seriesRows(value: unknown, makeId: () => string): SeriesRow[] {
   })
 }
 
-const CHART_VARIANTS: Record<string, NodeKind> = { bar: 'bar', pie: 'pie' }
+const CHART_VARIANTS: Record<string, NodeKind> = { bar: 'bar', pie: 'pie' } // 非默认图表类型映射
+// 与表单种类同名的节点类型映射
 const PLAIN_KINDS: Record<string, NodeKind> = {
   dsTable: 'dsTable',
   metricRef: 'metricRef',
   condText: 'condText',
 }
 
+/**
+ * 推导正文节点对应的表单节点种类。
+ * @param node 待编辑的正文节点
+ */
 function nodeKind(node: ReportDocument | null | undefined): NodeKind {
   if (node?.type === 'dsChart')
     return CHART_VARIANTS[text(node.attrs ?? {}, 'kind')] ?? 'line'
@@ -228,7 +295,6 @@ export function formFromNode(
   const kind = nodeKind(node)
   const nodeOffset = integer(attrs['offset'], 0)
   const isChart = node?.type === 'dsChart'
-  // 图表的期偏移在序列上；节点级偏移并进各序列，避免保存后叠加两次。
   const series = seriesRows(attrs['series'], makeId).map((row) => ({
     ...row,
     offset: isChart ? row.offset + nodeOffset : row.offset,
@@ -266,6 +332,12 @@ export function formFromNode(
   }
 }
 
+/**
+ * 校验文本是否为指定闭区间内的非负整数。
+ * @param value 原始输入文本
+ * @param min 允许最小值
+ * @param max 允许最大值
+ */
 function validInteger(value: string, min: number, max: number): boolean {
   const trimmed = value.trim()
   return (
@@ -273,11 +345,19 @@ function validInteger(value: string, min: number, max: number): boolean {
   )
 }
 
+/**
+ * 校验可选精度输入是否为空或位于合法小数位范围。
+ * @param value 原始输入文本
+ */
 function validOptionalPrecision(value: string): boolean {
   const trimmed = value.trim()
   return trimmed === '' || validInteger(trimmed, 0, 12)
 }
 
+/**
+ * 校验行内节点表单配置并返回首条错误文案。
+ * @param form 当前表单状态
+ */
 function inlineError(form: NodeForm): string {
   if (!form.expression.trim()) return '请填写表达式或点选下方指标'
   if (form.kind === 'condText') return ''
@@ -286,6 +366,10 @@ function inlineError(form: NodeForm): string {
     : '小数位数应为 0–12（留空则保留原精度）'
 }
 
+/**
+ * 校验表格节点表单配置并返回首条错误文案。
+ * @param form 当前表单状态
+ */
 function tableError(form: NodeForm): string {
   if (!form.source || !form.keys.length) return '请选择数据来源和要显示的列'
   if (!validInteger(form.precision, 0, 12)) return '小数位数应为 0–12'
@@ -295,6 +379,10 @@ function tableError(form: NodeForm): string {
   return ''
 }
 
+/**
+ * 校验图表节点表单配置并返回首条错误文案。
+ * @param form 当前表单状态
+ */
 function chartError(form: NodeForm): string {
   const sources = new Set(form.series.map((row) => row.table))
   const win = form.window.trim()
@@ -336,6 +424,11 @@ export function formError(form: NodeForm): string {
   return form.kind === 'dsTable' ? tableError(form) : chartError(form)
 }
 
+/**
+ * 构造图表与表格节点共用的展示属性集合。
+ * @param form 当前表单状态
+ * @param kept 原节点保留属性对象
+ */
 function displayAttrs(
   form: NodeForm,
   kept: Record<string, unknown>,

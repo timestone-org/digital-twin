@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 自绘画布：平移缩放、拖拽、框选、拉线、吸附、落件、右键，都在这里。
- *
- * 视口与手势这些**观感**归它自己；图数据与选中集由页面持有再传进来，因为运行
- * 历史回看要能把同一块画布切成只读（MODELING_DESIGN §9.2）。
- */
+/** @fileoverview 建模流程图编辑画布，提供平移缩放、拖拽、框选、连线、吸附、拖入放置与右键交互。 */
 import type {
   ModelingGraph,
   ModelingObservationKind,
@@ -89,8 +84,7 @@ const emit = defineEmits<{
   toggleSnap: []
 }>()
 
-/** 工具条按一下缩放多少。与滚轮一格同量级。 */
-const ZOOM_RATIO = 1.25
+const ZOOM_RATIO = 1.25 // 单次缩放按键倍率
 
 const host = ref<HTMLElement | null>(null)
 const view = useCanvasViewport(host)
@@ -154,12 +148,23 @@ const pending = computed<DrawnEdge | null>(() => {
   return at === null ? null : { id: 'pending', from: at, to: gesture.value.to }
 })
 
+/**
+ * 判断指定节点对应的观察状态是否已过期。
+ * @param nodeId 节点标识
+ */
 function isNodeStale(nodeId: string): boolean {
   const state = props.observerState
   if (!state) return false
   return state.staleNodeIds ? state.staleNodeIds.has(nodeId) : state.isStale
 }
 
+/**
+ * 校验并尝试用新连接替换已有入边。
+ * @param existingId 已有连线标识
+ * @param out 新连接的起点端口
+ * @param into 新连接的终点端口
+ * @param sameOrigin 是否与已有连线同源
+ */
 function tryReplaceEdge(
   existingId: string,
   out: WireEnd,
@@ -172,6 +177,11 @@ function tryReplaceEdge(
   emit('replaceEdge', existingId, out, into)
 }
 
+/**
+ * 处理连线释放后的目标判定与连接派发。
+ * @param from 连线起点端口
+ * @param target 释放时命中的页面元素
+ */
 function wire(from: WireEnd, target: HTMLElement | null): void {
   const attempt = observerWire(props.graph, sources.value, from, target)
   if (attempt) {
@@ -203,7 +213,11 @@ function wire(from: WireEnd, target: HTMLElement | null): void {
   emit('connect', ends.out, ends.into)
 }
 
-/** 先判接点再判卡片，避免按住接点变成拖动整张卡片。 */
+/**
+ * 处理节点或观察卡片的指针按下交互，区分连线与选中拖拽。
+ * @param event 指针事件
+ * @param id 节点或观察卡片标识
+ */
 function onNodeDown(event: PointerEvent, id: string): void {
   if (event.button !== 0) return
   const hit = portHitOf(
@@ -219,7 +233,10 @@ function onNodeDown(event: PointerEvent, id: string): void {
   pointer.startDrag(event, ids)
 }
 
-/** 空白处：中键或按住 Alt 拖是平移，直接拖是框选。 */
+/**
+ * 处理画布空白处的指针按下交互，区分平移与框选。
+ * @param event 指针事件
+ */
 function onSurfaceDown(event: PointerEvent): void {
   if (event.button !== 0 && event.button !== 1) return
   emit('pickNothing')
@@ -228,16 +245,29 @@ function onSurfaceDown(event: PointerEvent): void {
   pointer.startMarquee(event)
 }
 
+/**
+ * 阻止默认菜单并向外派发画布右键菜单事件。
+ * @param event 鼠标事件
+ * @param on 右键命中的目标信息
+ */
 function onMenu(event: MouseEvent, on: MenuTarget): void {
   event.preventDefault()
   emit('openMenu', { x: event.clientX, y: event.clientY }, on)
 }
 
+/**
+ * 获取指定节点的运行态信息，缺失时返回空状态。
+ * @param id 节点标识
+ */
 function runtimeOf(id: string): NodeRuntime {
   return props.runtime.get(id) ?? EMPTY_RUNTIME
 }
 
-/** `v-for` 上的函数式 ref 会把组件实例也递过来，这里只要 DOM 元素。 */
+/**
+ * 绑定或解绑节点对应的容器引用。
+ * @param id 节点标识
+ * @param target 模板引用传入的目标对象
+ */
 function bindNode(id: string, target: unknown): void {
   anchors.bind(id, target instanceof Element ? target : null)
 }
@@ -255,12 +285,20 @@ const ghostStyle = computed(() => {
   return at === null ? {} : ghostStyleOf(view.viewport, at, at.size)
 })
 
-/** 选中与拖拽中的卡片压在最上面，免得它的接点被邻居盖住。 */
+/**
+ * 计算指定节点在画布上的叠放层级。
+ * @param id 节点标识
+ */
 function layerOf(id: string): number {
   if (drift.value.has(id)) return 3
   return selectedNodes.value.has(id) ? 2 : 1
 }
 
+/**
+ * 调整视口以完整展示当前画布中的全部节点。
+ * @param sizes 可选的节点尺寸映射
+ * @param options 视图适配选项
+ */
 function fitAll(sizes?: LayoutSizes, options?: FitOptions): void {
   const rects = anchors.rectsOf(props.graph)
   view.fit(
@@ -269,7 +307,7 @@ function fitAll(sizes?: LayoutSizes, options?: FitOptions): void {
   )
 }
 
-/** 等待卡片渲染后读取一键整理所需的画布尺寸。 */
+/** 采集当前画布中所有节点的渲染尺寸。 */
 async function layoutSizes(): Promise<LayoutSizes> {
   await nextTick()
   const sizes = new Map(anchors.sizes)
@@ -284,24 +322,27 @@ async function layoutSizes(): Promise<LayoutSizes> {
   return sizes
 }
 
+/**
+ * 将视口聚焦到指定节点。
+ * @param id 节点标识
+ */
 function focusNode(id: string): void {
   const rect = anchors.rectsOf(props.graph).find((item) => item.id === id)
   if (rect !== undefined) view.focus(rect)
 }
 
-// 视口自己从 host 里取元素，这里只负责等它挂上
 watch(host, () => view.observe())
 
 defineExpose({
   fit: fitAll,
   focusNode,
-  /** 各卡片的实测矩形与尺寸；对齐、分布与一键整理都要它。 */
+  /** 各卡片的矩形与尺寸信息。 */
   rects: () => anchors.rectsOf(props.graph),
   sizes: () => anchors.sizes,
   layoutOperators: () => props.operators,
   layoutSizes,
   isInteracting: () => gesture.value.kind !== 'idle',
-  /** 粘贴时使用的视口中心坐标。 */
+  /** 当前视口中心对应的画布坐标。 */
   center: (): CanvasPoint => {
     const box = host.value?.getBoundingClientRect()
     return view.toCanvas(

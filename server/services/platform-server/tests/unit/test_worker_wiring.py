@@ -1,8 +1,4 @@
-"""worker 角色的装配与关停顺序。
-
-⚠ 关停顺序不是启动顺序的逆序：先停收新活、再 drain、最后才关连接池。反过来
-会让在途那一片拿着一个已经关掉的连接池（docs/agents/runtime-resilience.md §8）。
-"""
+"""worker 角色装配、启动校验与关停顺序契约测试。"""
 
 import asyncio
 import sys
@@ -37,7 +33,7 @@ from platform_server.worker import (
 from unit.wiring_fakes import build_container as build_wiring_container
 from unit.wiring_fakes import build_settings as build_wiring_settings
 
-PLACEHOLDER = "worker-test"
+PLACEHOLDER = "worker-test"  # 配置占位值
 
 
 @dataclass
@@ -48,12 +44,18 @@ class FakeConsumer:
     drained: list[float] = field(default_factory=list[float])
 
     async def run(self) -> None:
-        return None
+        """占位运行入口。"""
+        return None  # noqa: RET501
 
     def stop(self) -> None:
+        """记录停止步骤。"""
         self.ledger.append("stop")
 
     async def drain(self, timeout_s: float) -> None:
+        """记录排空步骤与超时参数。
+
+        Args: timeout_s。
+        """
         self.ledger.append("drain")
         self.drained.append(timeout_s)
 
@@ -65,6 +67,7 @@ class FakeLeaseholder:
     ledger: list[str]
 
     async def release(self) -> None:
+        """记录租约释放步骤。"""
         self.ledger.append("released")
 
 
@@ -104,7 +107,7 @@ def test_the_trainer_takes_its_identity_from_config() -> None:
 
 
 def test_the_shard_budget_exceeds_the_sum_of_its_source_queries() -> None:
-    """⚠ 一片的预算必须大于它内部全部外库查询之和，否则总是先被外层掐断。"""
+    """验证单分片超时预算大于内部外部查询超时总和。"""
     settings = build_settings()
     six_units = settings.sqlserver_query_timeout_s * 6
     assert settings.acstartup_shard_timeout_s > six_units
@@ -119,7 +122,7 @@ async def test_the_selfcheck_only_logs_and_never_blocks_startup() -> None:
 
 
 async def test_shutdown_stops_intake_then_drains_then_releases() -> None:
-    """⚠ 顺序是停 → drain → 让资源，且连接池最后关。"""
+    """验证关停顺序为停止、排空、释放租约并关闭资源。"""
     ledger: list[str] = []
     container = build_container(ledger)
     consumer = FakeConsumer(ledger)
@@ -140,8 +143,6 @@ async def test_shutdown_stops_intake_then_drains_then_releases() -> None:
         "command_bus",
         "pubsub",
         "snapshots",
-        # ⚠ 六把租约都要在关连接池之前关闭：让位要连得上 Redis，排在后面就
-        # 只能等它自然过期，接任的副本白等一整个 TTL
         "lease",
         "lease",
         "lease",
@@ -179,8 +180,6 @@ async def test_every_consumer_stops_before_any_resource_closes() -> None:
         "command_bus",
         "pubsub",
         "snapshots",
-        # ⚠ 六把租约都要在关连接池之前关闭：让位要连得上 Redis，排在后面就
-        # 只能等它自然过期，接任的副本白等一整个 TTL
         "lease",
         "lease",
         "lease",
@@ -215,8 +214,6 @@ async def test_resources_are_released_even_when_the_wait_blows_up() -> None:
         "command_bus",
         "pubsub",
         "snapshots",
-        # ⚠ 六把租约都要在关连接池之前关闭：让位要连得上 Redis，排在后面就
-        # 只能等它自然过期，接任的副本白等一整个 TTL
         "lease",
         "lease",
         "lease",
@@ -231,11 +228,7 @@ async def test_resources_are_released_even_when_the_wait_blows_up() -> None:
 
 
 async def test_the_lease_is_handed_back_before_any_resource_closes() -> None:
-    """⚠ 让位必须排在关资源之前：让位要连得上 Redis。
-
-    排在后面就只能等它自然过期，而接任的副本会白等一整个 TTL——那一整段时间
-    现场的点位停在旧值，且没有任何地方说过它不新鲜了。
-    """
+    """验证让出租约发生在排空之后且早于资源关闭。"""
     ledger: list[str] = []
     container = build_container(ledger)
     holder = FakeLeaseholder(ledger)
@@ -266,7 +259,10 @@ async def test_serving_wires_the_container_and_shuts_it_down(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """装配一次、自检一次、收到信号后按序收摊。"""
+    """装配容器并在收到信号后按序收摊。
+
+    Args: monkeypatch, tmp_path。
+    """
     ledger: list[str] = []
     container = build_container(ledger)
     monkeypatch.setattr(worker, "build_container", lambda _: container)
@@ -277,6 +273,10 @@ async def test_serving_wires_the_container_and_shuts_it_down(
     )
 
     def fake_trainer(_: Container) -> TrainingConsumer:
+        """返回记账训练消费者替身。
+
+        Args: _。
+        """
         return cast(TrainingConsumer, FakeConsumer(ledger))
 
     monkeypatch.setattr(worker, "build_trainer", fake_trainer)
@@ -290,6 +290,10 @@ async def test_serving_wires_the_container_and_shuts_it_down(
     )
 
     def unexpected_index(*_args: object) -> None:
+        """被误调用时直接失败的索引装配守卫。
+
+        Args: _args。
+        """
         pytest.fail("无 AI 进程不应装配点位索引消费者")
 
     assert container.ai is None
@@ -304,8 +308,6 @@ async def test_serving_wires_the_container_and_shuts_it_down(
         "command_bus",
         "pubsub",
         "snapshots",
-        # ⚠ 六把租约都要在关连接池之前关闭：让位要连得上 Redis，排在后面就
-        # 只能等它自然过期，接任的副本白等一整个 TTL
         "lease",
         "lease",
         "lease",
@@ -320,6 +322,10 @@ async def test_serving_wires_the_container_and_shuts_it_down(
 
 
 def test_compressor_uses_validated_absolute_paths(tmp_path: Path) -> None:
+    """验证压缩消费者沿用校验后的工具与脚本路径。
+
+    Args: tmp_path。
+    """
     runtime = CompressorRuntime(
         node="C:/Node/node.exe", script=tmp_path / "tool.mjs"
     )
@@ -340,6 +346,10 @@ def test_compressor_uses_validated_absolute_paths(tmp_path: Path) -> None:
 async def test_missing_compression_tool_fails_before_resources_start(
     monkeypatch: pytest.MonkeyPatch, node: str, script: str, variable: str
 ) -> None:
+    """验证缺失压缩工具时在资源启动前报错退出。
+
+    Args: monkeypatch, node, script, variable。
+    """
     started: list[bool] = []
     monkeypatch.setattr(
         worker, "build_container", lambda _: started.append(True)
@@ -357,7 +367,10 @@ async def test_missing_compression_tool_fails_before_resources_start(
 def test_the_worker_role_runs_the_consumer_not_uvicorn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """⚠ 角色分叉是部署轴：worker 起消费循环，绝不监听 HTTP。"""
+    """验证 worker 角色启动消费循环而不启动 HTTP 服务。
+
+    Args: monkeypatch。
+    """
     started: list[str] = []
     settings = build_settings()
     monkeypatch.setattr(
@@ -372,7 +385,10 @@ def test_the_worker_role_runs_the_consumer_not_uvicorn(
 
 
 def test_the_api_role_serves_http(monkeypatch: pytest.MonkeyPatch) -> None:
-    """api 角色起 uvicorn，不跑任何重任务。"""
+    """验证 api 角色仅启动 HTTP 服务。
+
+    Args: monkeypatch。
+    """
     started: list[str] = []
     settings = build_wiring_settings(role=ROLE_API)
     monkeypatch.setattr(
@@ -389,11 +405,18 @@ def test_the_api_role_serves_http(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_report_group_startup_failure_exits_worker_instead_of_hanging(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """报告消费组初始化失败必须让进程退出，避免容器存活却永久排队。"""
+    """验证报告消费组初始化失败时退出进程并释放资源。
+
+    Args: monkeypatch。
+    """
     ledger: list[str] = []
     container = build_container(ledger)
 
     async def unavailable_group(_target: object) -> None:
+        """模拟消费组初始化失败。
+
+        Args: _target。
+        """
         raise RuntimeError("queue unavailable at startup")
 
     monkeypatch.setattr(

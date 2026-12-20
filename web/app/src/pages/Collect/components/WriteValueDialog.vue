@@ -1,15 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 向现场下发一个写值。
- *
- * ⚠ 这是**真的往 PLC 写**，不是改配置。所以：
- * 1. 弹窗里必须把点位编码、寻址串与当前值一起摆出来——「写错了点位」这类事故
- *    的唯一防线就是下发前那一眼。
- * 2. 失败**绝不自动重试**：写超时不代表没写成功，重试可能向设备下发两次
- *    （runtime-resilience §2）。要重来只能由人再点一次。
- * 3. 幂等键在人点下「下发」的那一刻生成一次，重复点击复用同一个——手抖点两下
- *    只写一次，而换一个点位就是新的一次意图，键跟着换。
- */
+/** @fileoverview 向现场设备下发点位写值的确认弹窗，展示目标信息并防止重复提交。 */
 import { computed, ref, watch } from 'vue'
 import type { CollectPoint, PointSample } from '@dt/contracts'
 import {
@@ -37,6 +27,7 @@ const emit = defineEmits<{
   write: [payload: { value: unknown; key: string }]
 }>()
 
+// 布尔点位写入值选项
 const BOOL_OPTIONS = [
   { value: 'true', label: '真（ON）' },
   { value: 'false', label: '假（OFF）' },
@@ -58,17 +49,13 @@ watch(
   { immediate: true },
 )
 
-// ⚠ 服务端按键回放结果、不比对请求体：沿用旧键改值重发，回来的是上一次的成功，新值根本没写
 watch(draft, () => {
   key.value = newIdempotencyKey()
 })
 
 const current = computed(() => formatSample(props.sample, props.point?.unit))
 
-/**
- * 把输入框里的字符串解成要下发的值。
- * ⚠ 解不出来就报错，不做「猜一个」：把 `abc` 当 0 写下去，PLC 会照单全收。
- */
+/** 按点位数据类型校验并解析输入值为待下发内容。 */
 function parseValue(): { value: unknown } | { error: string } {
   const type = props.point?.data_type ?? 'string'
   const raw = draft.value.trim()
@@ -83,6 +70,7 @@ function parseValue(): { value: unknown } | { error: string } {
   return { value: parsed }
 }
 
+/** 校验输入值并触发写值下发事件。 */
 function submit(): void {
   if (props.busy) return
   const result = parseValue()

@@ -1,8 +1,4 @@
-"""推进一个回合：事件流从头到尾走一遍，并且真的落库。
-
-**这一条是整个对话面的验收点**：知识库工具就地跑、反问停下来等浏览器、
-每一步都推出去、回合结束前落库、回填之后接着跑——在同一次请求里全走一遍。
-"""
+"""验证对话推进接口的事件流、工具调用、持久化与引用回放契约。"""
 
 import json
 import uuid
@@ -42,7 +38,7 @@ from llmcore.tools.shapes import ToolSpec, object_schema
 
 pytestmark = pytest.mark.requires_postgres
 
-URL = f"{API_PREFIX}/chat-sessions"
+URL = f"{API_PREFIX}/chat-sessions"  # 对话会话接口路径
 
 
 def _install(
@@ -51,23 +47,26 @@ def _install(
     tools: Callable[[BaseScope, Ledger], ToolRegistry] | None = None,
     choices: list[ModelChoice] | None = None,
 ) -> None:
-    """把假模型与用例那条连接装进推进依赖。
+    """将测试模型与会话依赖装配到应用。
 
-    Args: stack, model, tools（换掉整份工具注册表；不给就是真的那一份）。
+    Args: stack, model, tools, choices。
     """
 
     async def source(choice: ModelChoice) -> BaseChatModel:
+        """记录模型选择并返回测试模型。Args: choice。"""
         if choices is not None:
             choices.append(choice)
         return model
 
     @asynccontextmanager
     async def sessions() -> AsyncIterator[AsyncSession]:
+        """提供在正常退出时提交的异步会话。"""
         async with stack.sessions() as session:
             yield session
             await session.commit()
 
     def real_tools(scope: BaseScope, ledger: Ledger) -> ToolRegistry:
+        """构建绑定指定范围与引用账本的工具注册表。Args: scope, ledger。"""
         return build_registry(
             ToolDeps(
                 sessions=sessions,
@@ -86,12 +85,14 @@ def _install(
 
 
 async def _new_session(client: httpx.AsyncClient) -> str:
+    """创建新对话会话并返回其标识。Args: client。"""
     response = await client.post(URL, json={"title": "问问"})
     assert response.status_code == 201
     return str(response.json()["data"]["id"])
 
 
 def _events(body: str) -> list[tuple[str, dict[str, Any]]]:
+    """解析 SSE 响应体中的事件名称与载荷列表。Args: body。"""
     found: list[tuple[str, dict[str, Any]]] = []
     for chunk in body.strip().split("\n\n"):
         lines = chunk.splitlines()
@@ -108,6 +109,7 @@ def _events(body: str) -> list[tuple[str, dict[str, Any]]]:
 async def _advance(
     client: httpx.AsyncClient, session_id: str, **body: Any
 ) -> list[tuple[str, dict[str, Any]]]:
+    """调用推进接口并返回解析后的事件列表。Args: client, session_id, body。"""
     response = await client.post(
         f"{URL}/{session_id}:advance", json={"client_tools": [ASK_TOOL], **body}
     )
@@ -119,6 +121,7 @@ async def _advance(
 async def test_a_plain_answer_streams_a_delta_a_step_then_done(
     db_stack: DbStack,
 ) -> None:
+    """验证普通问答依次输出增量、步骤与完成事件。Args: db_stack。"""
     _install(db_stack, ScriptedChat(reply=AIMessage(content="9.8 MPa [1]")))
     session_id = await _new_session(db_stack.client)
 
@@ -135,6 +138,7 @@ async def test_a_plain_answer_streams_a_delta_a_step_then_done(
 async def test_selected_effort_reaches_the_chat_model(
     db_stack: DbStack,
 ) -> None:
+    """验证推理强度参数会传递给对话模型选择逻辑。Args: db_stack。"""
     choices: list[ModelChoice] = []
     _install(
         db_stack, ScriptedChat(reply=AIMessage(content="好")), choices=choices
@@ -149,6 +153,7 @@ async def test_selected_effort_reaches_the_chat_model(
 async def test_the_turn_is_persisted_with_its_steps(
     db_stack: DbStack,
 ) -> None:
+    """验证完成回合后消息、步骤与列表可见性均已持久化。Args: db_stack。"""
     _install(db_stack, ScriptedChat(reply=AIMessage(content="好")))
     session_id = await _new_session(db_stack.client)
     before = await db_stack.client.get(URL)
@@ -169,7 +174,7 @@ async def test_the_turn_is_persisted_with_its_steps(
 async def test_asking_the_user_stops_the_stream_and_is_recorded(
     db_stack: DbStack,
 ) -> None:
-    """反问：模型调 user.ask → 流停在 client_tool.request → 库里留一步待续。"""
+    """验证反问工具会暂停事件流并持久化待续步骤。Args: db_stack。"""
     _install(
         db_stack,
         ScriptedChat(
@@ -201,7 +206,7 @@ async def test_asking_the_user_stops_the_stream_and_is_recorded(
 
 
 async def test_the_picked_option_resumes_the_turn(db_stack: DbStack) -> None:
-    """回填之后模型接着答，且它看得见用户选了什么。"""
+    """验证提交用户选择后可续跑回合且模型可见所选内容。Args: db_stack。"""
     model = ScriptedChat(
         script=[
             asks(ASK_TOOL, "q1", question="哪台", options=[]),
@@ -227,7 +232,7 @@ async def test_the_picked_option_resumes_the_turn(db_stack: DbStack) -> None:
 async def test_the_ask_tool_is_not_offered_when_the_page_did_not_report_it(
     db_stack: DbStack,
 ) -> None:
-    """⚠ 下发了模型会调，而那一页渲染不出选项——用户看到一个永远转圈的回合。"""
+    """验证前端未声明反问能力时不会向模型暴露该工具。Args: db_stack。"""
     model = ScriptedChat(reply=AIMessage(content="好"))
     _install(db_stack, model)
     session_id = await _new_session(db_stack.client)
@@ -238,7 +243,6 @@ async def test_the_ask_tool_is_not_offered_when_the_page_did_not_report_it(
     )
 
     assert response.status_code == 200
-    # ⚠ 绑上去的是 OpenAI 形状：名字在 `function.name` 下，不在顶层
     offered = {
         str(one["function"]["name"])
         for one in model.bound
@@ -251,6 +255,7 @@ async def test_the_ask_tool_is_not_offered_when_the_page_did_not_report_it(
 async def test_text_and_tool_results_together_are_refused_up_front(
     db_stack: DbStack,
 ) -> None:
+    """验证同时传入文本与工具回执会被拒绝。Args: db_stack。"""
     _install(db_stack, ScriptedChat())
     session_id = await _new_session(db_stack.client)
 
@@ -266,8 +271,7 @@ async def test_text_and_tool_results_together_are_refused_up_front(
 async def test_a_blank_question_is_refused_before_any_turn_runs(
     db_stack: DbStack, text: str
 ) -> None:
-    """⚠ 照收的话，一次空发送也要跑一整轮计费的模型，库里留一条空的提问，
-    会话还因为起不出标题而一直是「未命名」。"""
+    """验证空白提问在调用模型前即被拒绝。Args: db_stack, text。"""
     model = ScriptedChat(reply=AIMessage(content="好"))
     _install(db_stack, model)
     session_id = await _new_session(db_stack.client)
@@ -283,6 +287,7 @@ async def test_a_blank_question_is_refused_before_any_turn_runs(
 async def test_the_thinking_is_streamed_but_never_stored(
     db_stack: DbStack,
 ) -> None:
+    """验证推理内容仅通过事件流推送而不落库保存。Args: db_stack。"""
     _install(db_stack, StreamingChat(parts=[("查到了", "先列库再检索")]))
     session_id = await _new_session(db_stack.client)
 
@@ -302,6 +307,7 @@ async def test_the_thinking_is_streamed_but_never_stored(
 async def test_someone_elses_session_cannot_be_advanced(
     db_stack: DbStack,
 ) -> None:
+    """验证推进他人或不存在的会话会返回 404。Args: db_stack。"""
     _install(db_stack, ScriptedChat())
     response = await db_stack.client.post(
         f"{URL}/{uuid.uuid4()}:advance", json={"user_text": "x"}
@@ -311,7 +317,7 @@ async def test_someone_elses_session_cannot_be_advanced(
 
 
 async def test_no_chat_endpoint_means_an_honest_409(db_stack: DbStack) -> None:
-    """⚠ 没接对话档时整个面如实不可用，而不是让模型「假装回答」。"""
+    """验证未装配对话模型依赖时返回 409 及对应业务错误码。Args: db_stack。"""
     db_stack.app.dependency_overrides.pop(get_advance_deps, None)
     session_id = await _new_session(db_stack.client)
 
@@ -325,17 +331,14 @@ async def test_no_chat_endpoint_means_an_honest_409(db_stack: DbStack) -> None:
 
 @dataclass(frozen=True)
 class _MarkingSearch:
-    """只做「发一个角标」这一件事的假检索。
-
-    ⚠ 用假件而不是把真检索拖进来：这一条要验的是「发角标 → 落库 → 回放」
-    这条链，而真检索要一整套向量索引——拖进来之后这条链断在哪一段就看不出来了。
-    """
+    """提供仅执行角标登记的检索工具替身。"""
 
     hit: HitOut
     ledger: Ledger
     name = "marking"
 
     def specs(self) -> tuple[ToolSpec, ...]:
+        """返回替身工具的声明规格。"""
         return (
             ToolSpec(
                 name="kb.search",
@@ -346,15 +349,16 @@ class _MarkingSearch:
         )
 
     async def run(self, name: str, arguments: dict[str, Any]) -> Any:
+        """为预置命中记录登记并返回引用角标。Args: name, arguments。"""
         del name, arguments
         return {"mark": self.ledger.mark(self.hit, "现场资料", self.hit.text)}
 
 
-_FIGURE_HASH = "e" * 64
+_FIGURE_HASH = "e" * 64  # 测试插图内容哈希
 
 
 async def _seeded_chunk(session: AsyncSession) -> KnowledgeChunk:
-    """建一个库、一份文档与一块，回那一块。"""
+    """创建测试库、文档及文本块并返回该文本块。Args: session。"""
     base = await crud.knowledge_base.insert_base(
         session,
         crud.knowledge_base.BaseWrite(
@@ -392,7 +396,7 @@ async def _seeded_chunk(session: AsyncSession) -> KnowledgeChunk:
 async def _seeded_with_a_figure(
     stack: DbStack,
 ) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
-    """在那一块上再挂一张图；回文档 id、块 id 与图 id。"""
+    """创建关联插图的测试文档与文本块并返回标识。Args: stack。"""
     async with stack.sessions() as session:
         chunk = await _seeded_chunk(session)
         made = await crud.figure.replace_figures(
@@ -422,9 +426,7 @@ async def _seeded_with_a_figure(
 async def test_the_citations_survive_a_reload_with_their_figures(
     db_stack: DbStack,
 ) -> None:
-    """⚠ 引用只作为一帧流出去的话，重开这条对话整块依据凭空消失——而文档解析
-    出来的那几张插图**只挂在依据上**，现象是「问的时候看得见图，回来就没了」。
-    """
+    """验证引用及关联插图在重新查询会话详情后保持一致。Args: db_stack。"""
     document_id, chunk_id, figure_id = await _seeded_with_a_figure(db_stack)
     hit = HitOut(
         chunk_id=chunk_id,
@@ -465,14 +467,13 @@ async def test_the_citations_survive_a_reload_with_their_figures(
     assert [one["marker"] for one in cited] == ["①"]
     assert cited[0]["document_id"] == str(document_id)
     assert [fig["id"] for fig in cited[0]["figures"]] == [str(figure_id)]
-    # 回放那一份与直播那一帧逐字相同：各摊一遍的话，回放会少一格而两边单看都对
     assert cited == live[0]["items"]
 
 
 async def test_a_turn_without_markers_stores_no_citations(
     db_stack: DbStack,
 ) -> None:
-    """⚠ 空表落成 `NULL`：一条空依据在界面上会让用户以为出了什么问题。"""
+    """验证无角标回合读取引用时返回空列表。Args: db_stack。"""
     _install(db_stack, ScriptedChat(reply=AIMessage(content="资料里没写")))
     session_id = await _new_session(db_stack.client)
     await _advance(db_stack.client, session_id, user_text="上限多少")
@@ -484,6 +485,7 @@ async def test_a_turn_without_markers_stores_no_citations(
 async def test_skill_roundtrip_persists_conversation_and_receipts(
     db_stack: DbStack,
 ) -> None:
+    """验证技能加载工具往返及回执持久化契约。Args: db_stack。"""
     model = ScriptedChat(
         script=[
             asks("skills.load", "load", name="knowledge-retrieval"),
@@ -513,6 +515,7 @@ async def test_skill_roundtrip_persists_conversation_and_receipts(
 async def test_search_in_the_only_selected_empty_base_ends_without_looping(
     db_stack: DbStack,
 ) -> None:
+    """验证仅选中空库时检索会直接结束并提示无文档。Args: db_stack。"""
     client = db_stack.client
     created = await client.post(
         f"{API_PREFIX}/knowledge-bases", json={"name": "空库"}

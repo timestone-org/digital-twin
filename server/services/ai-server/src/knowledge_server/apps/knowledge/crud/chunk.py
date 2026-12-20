@@ -1,4 +1,4 @@
-"""块行的数据访问。只做查询与写入，**不提交**。"""
+"""提供知识块数据访问能力，不负责事务提交。"""
 
 import uuid
 from collections.abc import Sequence
@@ -22,13 +22,7 @@ async def replace_chunks(
     document_id: uuid.UUID,
     chunks: Sequence[Chunk],
 ) -> list[uuid.UUID]:
-    """整份文档的块**整体替换**，回新块的 id（按 ordinal）。
-
-    ⚠ 先删再插而不是增量更新：重新解析之后块的边界会变，一一对应的更新要先
-    算出「哪一块还是原来那一块」，而那件事本身就没有答案。整体替换的代价是
-    向量要重算，收益是不会留下一批指着旧文字的块。
-
-    ⚠ 块向量随外键级联删掉——所以调用方必须紧接着重新嵌入，不能只删不补。
+    """整体替换指定文档的知识块并返回新块 ID 列表。
 
     Args: session, base_id, document_id, chunks。
     """
@@ -56,10 +50,7 @@ async def replace_chunks(
 async def chunks_by_ids(
     session: AsyncSession, chunk_ids: Sequence[uuid.UUID]
 ) -> list[KnowledgeChunk]:
-    """按 id 批量取块。
-
-    ⚠ 回来的顺序**不保证**与入参一致：SQL 的 `IN` 不承诺顺序。调用方要按
-    自己的排名重排——照单全收的话，检索结果的先后会变成数据库的物理顺序。
+    """按 ID 批量查询知识块（不保证返回顺序与入参一致）。
 
     Args: session, chunk_ids。
     """
@@ -72,7 +63,7 @@ async def chunks_by_ids(
 
 
 async def count_chunks(session: AsyncSession, base_id: uuid.UUID) -> int:
-    """一个库里有多少块。
+    """统计指定知识库中的知识块总数。
 
     Args: session, base_id。
     """

@@ -1,4 +1,4 @@
-"""订阅终态补全正文、摘要与密文，已有增量不重复且冲突明确失败。"""
+"""验证订阅模型终态内容补全、增量去重、冲突校验与诊断脱敏契约。"""
 
 from typing import Literal
 
@@ -21,6 +21,10 @@ async def test_terminal_only_content_preserves_text_reasoning_and_usage(
     is_streaming: bool,
     output_version: Literal["v0", "responses/v1"] | None,
 ) -> None:
+    """验证仅包含终态事件时保留正文、推理内容与用量。
+
+    Args: is_streaming, output_version。
+    """
     _, outputs = _non_tool_events()
     terminal = _event(
         "response.completed", response=_response(outputs, "completed")
@@ -49,6 +53,10 @@ async def test_terminal_only_content_preserves_text_reasoning_and_usage(
 async def test_terminal_content_appends_only_the_unstreamed_suffix(
     is_streaming: bool,
 ) -> None:
+    """验证终态补全仅追加尚未通过增量发送的后缀内容。
+
+    Args: is_streaming。
+    """
     events, outputs = _non_tool_events()
     for event in events:
         if event["type"] == "response.output_text.delta":
@@ -69,6 +77,10 @@ async def test_terminal_content_appends_only_the_unstreamed_suffix(
 async def test_repeated_terminal_content_does_not_duplicate_deltas(
     is_streaming: bool,
 ) -> None:
+    """验证重复到达的终态内容不会造成正文或摘要重复。
+
+    Args: is_streaming。
+    """
     events, outputs = _non_tool_events()
     terminal = _event(
         "response.completed", response=_response(outputs, "completed")
@@ -87,6 +99,10 @@ async def test_repeated_terminal_content_does_not_duplicate_deltas(
 async def test_terminal_content_cannot_contradict_already_streamed_text(
     is_streaming: bool,
 ) -> None:
+    """验证终态内容与已流式输出的正文冲突时明确失败。
+
+    Args: is_streaming。
+    """
     events, outputs = _non_tool_events()
     for event in events:
         if event["type"] == "response.output_text.delta":
@@ -102,6 +118,10 @@ async def test_terminal_content_cannot_contradict_already_streamed_text(
 async def test_terminal_diagnostics_exclude_text_and_encrypted_content(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """验证终态诊断日志不包含正文原文与加密推理内容。
+
+    Args: caplog。
+    """
     _, outputs = _non_tool_events()
     terminal = _event(
         "response.completed", response=_response(outputs, "completed")
@@ -128,6 +148,10 @@ async def test_terminal_diagnostics_exclude_text_and_encrypted_content(
 async def test_reasoning_summary_in_added_item_is_not_repeated_at_completion(
     is_streaming: bool,
 ) -> None:
+    """验证新增项中已包含的推理摘要在终态完成时不重复输出。
+
+    Args: is_streaming。
+    """
     events, outputs = _non_tool_events()
     added = {
         **events[0],

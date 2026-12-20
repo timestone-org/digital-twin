@@ -1,8 +1,6 @@
 /**
- * @fileoverview 画布的层坐标系：把排版结果摊成「每个节点连它所在层的原点与边界」，
- * 据此回答落点在哪个容器、参考线的候选是谁、框选套住了谁。
- * ⚠ 容器的子层原点 = 容器矩形左上角 + 内容区内缩，只加这一次；
- * 子节点自己的坐标已经是相对这个原点的了（`editorLayout` 同一条注意）。
+ * @fileoverview 画布层坐标系工具，负责将节点排版结果转换为包含层原点、层边界与内容区的落位信息，
+ * 并据此提供容器命中、参考线候选、框选命中与拖动会话构建能力。
  */
 import type { DashboardNodePayload } from '@dt/contracts'
 import { resolveContentInset } from '@dt/modules'
@@ -32,8 +30,7 @@ import {
 } from '@/features/dashboard/moduleLibrary'
 import type { DragItem, DragKind, DragSession, DropTarget } from './canvasDrag'
 
-/** 清单没声明最小边长时的下限（设计像素）：拖成 0 之后就再也点不中了。 */
-const MIN_SIDE_PX = 24
+const MIN_SIDE_PX = 24 // 未声明最小边长时的下限（设计像素）
 
 /** 一个节点在画布上的落位：绝对矩形 + 它所在层与它自己的子层。 */
 export interface CanvasPlacement {
@@ -53,7 +50,7 @@ export interface CanvasPlacement {
 }
 
 /**
- * 摊平成落位表，父在子前。
+ * 构建父在子前的画布落位表。
  * @param input 全部节点、排版结果、顶层设计尺寸与清单解析器
  */
 export function buildPlacements(input: {
@@ -78,7 +75,13 @@ export function buildPlacements(input: {
   return placements
 }
 
-/** 一格的落位：容器另算内容区，层边界取父节点的子层（顶层就是设计尺寸）。 */
+/**
+ * 计算单个节点的落位信息。
+ * @param frame 节点排版矩形与层级信息
+ * @param node 节点载荷
+ * @param input 顶层设计尺寸与清单解析器
+ * @param childLayer 已计算容器的子层尺寸映射
+ */
 function placementOf(
   frame: EditorFrame,
   node: DashboardNodePayload,
@@ -92,7 +95,6 @@ function placementOf(
   return {
     node,
     frame,
-    // 本层原点由排版结果反推：`frame.left = 原点 + node.x`，比再算一遍内缩稳
     originX: frame.left - node.x,
     originY: frame.top - node.y,
     layer: parentLayer ?? input.design,
@@ -105,7 +107,13 @@ function placementOf(
   }
 }
 
-/** 容器的内容区矩形；空容器也要算得出来，所以走内缩而不是反推子节点。 */
+/**
+ * 计算容器节点的内容区绝对矩形。
+ * @param frame 容器排版矩形
+ * @param node 容器节点载荷
+ * @param size 容器内容区尺寸
+ * @param getManifest 模块清单解析器
+ */
 function containerContentRect(
   frame: EditorFrame,
   node: DashboardNodePayload,
@@ -125,7 +133,10 @@ function containerContentRect(
   }
 }
 
-/** 落位 → 拖动项。 */
+/**
+ * 将画布落位转换为拖动项。
+ * @param placement 目标节点落位信息
+ */
 export function dragItemOf(placement: CanvasPlacement): DragItem {
   const { node } = placement
   return {
@@ -141,6 +152,11 @@ export function dragItemOf(placement: CanvasPlacement): DragItem {
   }
 }
 
+/**
+ * 判断设计坐标点是否落在指定矩形内。
+ * @param at 目标坐标点
+ * @param rect 判定矩形
+ */
 function pointInRect(at: { x: number; y: number }, rect: ModuleRect): boolean {
   return (
     at.x >= rect.left &&
@@ -151,8 +167,10 @@ function pointInRect(at: { x: number; y: number }, rect: ModuleRect): boolean {
 }
 
 /**
- * 落点命中的**最深**容器；命中不到返回 null（= 顶层）。
- * @param excluded 拖动子树，落回自己里面会把节点挂成自己的后代
+ * 返回落点命中的最深可见容器；未命中时返回 null。
+ * @param placements 画布落位表
+ * @param at 目标设计坐标点
+ * @param excluded 需排除的节点 id 集合
  */
 export function containerAt(
   placements: readonly CanvasPlacement[],
@@ -172,7 +190,12 @@ export function containerAt(
   return deepest
 }
 
-/** 智能参考线的候选：锚点的同父兄弟（排除拖动子树）加上本层的边界矩形。 */
+/**
+ * 收集智能参考线的候选矩形，包含同父可见兄弟与当前层边界。
+ * @param placements 画布落位表
+ * @param anchor 当前拖动锚点项
+ * @param excluded 需排除的节点 id 集合
+ */
 export function guideCandidates(
   placements: readonly CanvasPlacement[],
   anchor: DragItem,
@@ -201,8 +224,8 @@ export function guideCandidates(
 }
 
 /**
- * 落点所在的层：命中容器就取它的内容区，命中不到就是顶层。
- * @param excluded 拖动子树；落回自己里面会把节点挂成自己的后代
+ * 解析落点所属的目标层；未命中容器时归入顶层。
+ * @param input 落位表、目标坐标、排除节点集合与顶层设计尺寸
  */
 export function dropTargetOf(input: {
   placements: readonly CanvasPlacement[]
@@ -223,7 +246,11 @@ export function dropTargetOf(input: {
   }
 }
 
-/** 某个容器的内容区矩形；不是容器或找不到就是 null。 */
+/**
+ * 查询指定容器节点的内容区绝对矩形；非容器或未找到时返回 null。
+ * @param placements 画布落位表
+ * @param nodeId 目标容器节点 id
+ */
 export function contentRectOf(
   placements: readonly CanvasPlacement[],
   nodeId: string | null,
@@ -242,11 +269,13 @@ export interface CanvasItem {
   zIndex: number
 }
 
-const EMPTY_LOCKED: ReadonlySet<string> = new Set()
+const EMPTY_LOCKED: ReadonlySet<string> = new Set() // 空锁定集合默认值
 
 /**
- * 按真实层级产出渲染项：选中节点不抬升本体 zIndex，防止大模块盖住并锁死上层模块；
- * 选中边框与手柄由独立顶层覆盖层承担。
+ * 按真实层级生成可见节点的画布渲染项。
+ * @param placements 画布落位表
+ * @param selectedIds 当前选中的节点 id 列表
+ * @param lockedIds 当前锁定的节点 id 集合
  */
 export function renderItems(
   placements: readonly CanvasPlacement[],
@@ -274,8 +303,8 @@ export interface CanvasDocument {
 }
 
 /**
- * 起一次拖动会话：按下的若是多选集里的一个就整体拖最上层那些，否则只拖它自己。
- * @param input 落位表、被按下的那个、这次手势与当前文档态
+ * 构建一次拖动会话；多选移动时包含最上层未锁定且未钉位成员。
+ * @param input 落位表、被按下节点、手势参数与当前文档态
  */
 export function buildSession(input: {
   placements: readonly CanvasPlacement[]
@@ -318,7 +347,13 @@ export function buildSession(input: {
   }
 }
 
-/** 整体拖动的成员：最上层的那些选中根，钉位与锁定节点不跟着走。 */
+/**
+ * 计算批量拖动的成员项，仅保留最上层未钉位且未锁定的选中节点。
+ * @param placements 画布落位表
+ * @param doc 当前文档态
+ * @param anchor 本次手势锚点拖动项
+ * @param lockedIds 锁定节点 id 集合
+ */
 function batchItems(
   placements: readonly CanvasPlacement[],
   doc: CanvasDocument,
@@ -338,7 +373,12 @@ function batchItems(
   return items.some((item) => item.nodeId === anchor.nodeId) ? items : [anchor]
 }
 
-/** 与框**相交**（不必被套住）的可见且未锁定节点 id。 */
+/**
+ * 返回与框选区域相交的可见且未锁定节点 id 列表。
+ * @param placements 画布落位表
+ * @param box 框选矩形
+ * @param lockedIds 锁定节点 id 集合
+ */
 export function marqueeHits(
   placements: readonly CanvasPlacement[],
   box: NodeBox,

@@ -1,4 +1,4 @@
-"""检索面：对着一个库问一句话。"""
+"""提供知识库检索与问答接口。"""
 
 import uuid
 from typing import Annotated
@@ -46,10 +46,7 @@ async def search(
     base_id: uuid.UUID,
     body: SearchIn,
 ) -> ApiResponse[SearchOut]:
-    """按库上配的（或这次点名的）策略召回几条，每条带够用来核对的出处。
-
-    ⚠ 检索不了时回 409 而不是空表：空表与「确实没有相关内容」长得一模一样，
-    而调用方会把它读成「查过了，没有」然后接着往下走。
+    """按检索策略召回相关内容及引用出处。
 
     Args: session, container, _viewer, base_id, body。
     """
@@ -71,10 +68,7 @@ async def ask(
     base_id: uuid.UUID,
     body: AskIn,
 ) -> ApiResponse[AskOut]:
-    """整套编排跑完：改写、召回、评分、补检、合成带角标的答案。
-
-    ⚠ 只召回不作答的策略在这里回 409 并指路去 `:search`——回一个空答案的话，
-    用户会以为库里没有，然后不再找了。
+    """基于知识库内容执行检索并生成带引用的答案。
 
     Args: session, container, _viewer, base_id, body。
     """
@@ -85,7 +79,7 @@ async def ask(
 
 
 def _lanes(container: Container) -> tuple[RetrievalStrategy, ...]:
-    """这一次能用的那几种检索策略。
+    """获取当前可用的检索策略列表。
 
     Args: container。
     """

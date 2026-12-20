@@ -40,6 +40,10 @@ onMounted(() => {
   observer.observe(frame.value)
 })
 onBeforeUnmount(() => observer?.disconnect())
+/**
+ * 设置预览图纸的缩放比例。
+ * @param value 目标缩放比例
+ */
 function zoom(value: number) {
   manualScale.value = Math.max(
     Math.min(0.05, fittedScale.value),

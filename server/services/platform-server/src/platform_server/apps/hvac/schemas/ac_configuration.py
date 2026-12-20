@@ -8,7 +8,7 @@ from platform_server.apps.hvac.schemas.common import InputModel
 
 
 class StoredWinterPolicy(InputModel):
-    """冬季日期与温湿度范围，非冬季范围仍由原表持有。"""
+    """表示冬季日期区间与对应的温湿度达标范围。"""
 
     period: WinterPeriodIn
     limits: list[MetricLimitIn] = Field(max_length=2)

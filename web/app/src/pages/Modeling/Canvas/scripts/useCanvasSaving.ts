@@ -1,4 +1,4 @@
-/** @fileoverview 保存与运行共用已发送快照，保留响应期间的新草稿。 */
+/** @fileoverview 管理画布工作流的快照保存、校验与运行启动流程。 */
 import { useToast } from '@dt/ui'
 import type { ModelingRun } from '@dt/contracts'
 import type { Ref } from 'vue'
@@ -7,6 +7,7 @@ import { onBeforeUnmount, ref } from 'vue'
 import type { useCanvasPage } from './useCanvasPage'
 import type { CheckOutcome } from './usePipelineDoc'
 
+/** 执行快照保存、校验与运行所需的依赖项。 */
 interface RunDeps {
   page: ReturnType<typeof useCanvasPage>
   id: string
@@ -16,7 +17,12 @@ interface RunDeps {
   toast: ReturnType<typeof useToast>
 }
 
-/** 校验结局能不能接着起运行；不能时按结局说一句（失败那一路已经弹过错）。 */
+/**
+ * 判断校验结果是否允许继续发起运行并按需提示用户。
+ * @param outcome 校验结果状态
+ * @param page 画布页面状态控制器
+ * @param toast 轻提示工具
+ */
 function isRunnable(
   outcome: CheckOutcome,
   page: ReturnType<typeof useCanvasPage>,
@@ -30,7 +36,10 @@ function isRunnable(
   return outcome === 'valid'
 }
 
-/** 保存、校验和运行都使用捕获的资源及图，不接受已离开的回执。 */
+/**
+ * 按当前图快照顺序执行保存、校验与运行启动。
+ * @param deps 保存、校验与运行依赖项
+ */
 async function runSnapshot(deps: RunDeps): Promise<ModelingRun | null> {
   const { page, id, isCurrent, isKeepingFrames, toast } = deps
   const snapshot = page.graph.graph.value
@@ -50,7 +59,11 @@ async function runSnapshot(deps: RunDeps): Promise<ModelingRun | null> {
   return isCurrent() ? started : null
 }
 
-/** 手动保存只接受发送的快照，不覆盖后来编辑的图。 */
+/**
+ * 保存当前图快照并在上下文仍有效时标记为已保存。
+ * @param page 画布页面状态控制器
+ * @param isCurrent 判断当前请求上下文是否仍然有效
+ */
 async function saveSnapshot(
   page: ReturnType<typeof useCanvasPage>,
   isCurrent: () => boolean,
@@ -61,7 +74,12 @@ async function saveSnapshot(
     page.graph.markSaved(snapshot)
 }
 
-/** 离开和卸载时作废保存后的继续动作。 */
+/**
+ * 管理保存与运行准备流程的有效性令牌及卸载取消。
+ * @param page 画布页面状态控制器
+ * @param pipelineId 读取当前流水线标识的函数
+ * @param isPreparingRun 运行准备中状态引用
+ */
 function useSavingLifecycle(
   page: ReturnType<typeof useCanvasPage>,
   pipelineId: () => string,
@@ -70,10 +88,16 @@ function useSavingLifecycle(
   let generation = 0
   let isDisposed = false
 
+  /** 作废当前进行中的保存后继动作并重置准备状态。 */
   function cancel(): void {
     generation += 1
     isPreparingRun.value = false
   }
+  /**
+   * 校验指定令牌与流水线标识是否仍对应当前有效页面。
+   * @param token 请求发起时的代次令牌
+   * @param id 请求对应的流水线标识
+   */
   function isCurrent(token: number, id: string): boolean {
     return (
       !isDisposed &&
@@ -90,7 +114,13 @@ function useSavingLifecycle(
   return { token: () => generation, cancel, isCurrent }
 }
 
-/** 同一页面的保存和运行准备串行；编辑仍可继续。 */
+/**
+ * 串行管理画布工作流的保存与运行启动操作。
+ * @param page 画布页面状态控制器
+ * @param pipelineId 读取当前流水线标识的函数
+ * @param isKeepingFrames 读取是否保留中间结果帧的函数
+ * @param blockReason 返回阻止保存或运行原因的函数
+ */
 export function useCanvasSaving(
   page: ReturnType<typeof useCanvasPage>,
   pipelineId: () => string,
@@ -101,7 +131,10 @@ export function useCanvasSaving(
   const isPreparingRun = ref(false)
   const lifecycle = useSavingLifecycle(page, pipelineId, isPreparingRun)
 
-  /** 存图后校验同一快照；失败不运行，也不清掉后续草稿。 */
+  /**
+   * 保存当前快照并完成校验后启动运行。
+   * @param autoPublish 运行成功后是否自动发布
+   */
   async function run(autoPublish = false): Promise<ModelingRun | null> {
     if (blockReason()) {
       toast.warning(blockReason())

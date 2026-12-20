@@ -1,12 +1,5 @@
 /**
- * @fileoverview 组态那一半的客户端工具：摆模块、删节点、改几何、对齐排布。
- *
- * ⚠ 与绑点那一半同一条铁律：每一件事都落到已有的 `EditorActions` /
- * `ArrangeActions` 上，于是改动立刻显示在画布上、一次 Ctrl+Z 撤掉一步
- * （ADR-0023）。这里一行都不许直接改 `editor.nodes`。
- *
- * ⚠ 几何一律**整数**。带小数的几何后端直接 422，而那时报出来的是一句字段
- * 校验错，看不出是助手算出来的坐标带了小数。
+ * @fileoverview 大屏编辑器助手工作面的组态工具，支持新增模块、删除节点、修改几何与排布对齐。
  */
 import type { AssistantToolCall } from '@dt/contracts'
 
@@ -16,7 +9,7 @@ import { acceptsChildren } from '@/features/dashboard/moduleLibrary'
 import type { SurfaceSnapshot } from '@/features/ai/surfaces'
 import type { ComposeDeps } from './aiSurfaceTypes'
 
-/** 这一半实现了哪些工具。⚠ 与技能清单里声明的名字逐字相同。 */
+// 组态工具名清单
 export const COMPOSE_TOOLS = [
   'dashboard.add_module',
   'dashboard.remove_node',
@@ -24,12 +17,15 @@ export const COMPOSE_TOOLS = [
   'dashboard.arrange',
 ] as const
 
-/** 分布与整理这三个不在 `ALIGN_KINDS` 里，单列。 */
-const DISTRIBUTE_X = 'distribute-x'
-const DISTRIBUTE_Y = 'distribute-y'
-const TIDY = 'tidy'
+const DISTRIBUTE_X = 'distribute-x' // 横向分布动作名
+const DISTRIBUTE_Y = 'distribute-y' // 纵向分布动作名
+const TIDY = 'tidy' // 自动整理动作名
 
-/** 跑一个组态工具；认不出名字给 null，由调用方接着往下问。 */
+/**
+ * 执行组态相关工具调用，未识别工具名时返回 null。
+ * @param deps 组态工具依赖
+ * @param call 工具调用请求
+ */
 export function runCompose(
   deps: ComposeDeps,
   call: AssistantToolCall,
@@ -41,19 +37,22 @@ export function runCompose(
   return null
 }
 
+/**
+ * 按模块类型和可选位置向画布添加新节点。
+ * @param deps 组态工具依赖
+ * @param call 工具调用请求
+ */
 function addModule(
   deps: ComposeDeps,
   call: AssistantToolCall,
 ): SurfaceSnapshot {
   const type = textArg(call, 'module_type')
   const manifest = deps.getManifest(type)
-  // 认不出就直说：模型下一轮会去查清单，而静默落一个别的模块无从发现
   if (manifest === undefined) {
     throw new Error(`没有 ${type} 这个模块类型，先查 modules.catalog`)
   }
   const parentId = hostArg(deps, call)
   const before = new Set(deps.editor.nodes.value.map((node) => node.id))
-  // 先选中落点：动作层按选中项决定新节点进哪个容器，而用户也要看见落在哪
   deps.editor.select(parentId)
   deps.editor.flush()
   const at = pointArg(call)
@@ -71,17 +70,26 @@ function addModule(
   return { ok: true, node_id: created.id, module_type: created.moduleType }
 }
 
+/**
+ * 删除指定画布节点并返回连带移除的节点总数。
+ * @param deps 组态工具依赖
+ * @param call 工具调用请求
+ */
 function removeNode(
   deps: ComposeDeps,
   call: AssistantToolCall,
 ): SurfaceSnapshot {
   const node = nodeOf(deps, call)
-  // ⚠ 先数清子孙再删：删完再数是零，而用户要知道刚才连带没了几个
   const removed = 1 + descendantCount(deps.editor, node.id)
   deps.actions.removeNode(node.id)
   return { ok: true, node_id: node.id, removed_count: removed }
 }
 
+/**
+ * 修改指定画布节点的整数几何属性并返回生效后的几何值。
+ * @param deps 组态工具依赖
+ * @param call 工具调用请求
+ */
 function setGeometry(
   deps: ComposeDeps,
   call: AssistantToolCall,
@@ -95,11 +103,7 @@ function setGeometry(
   }
   deps.editor.select(node.id)
   deps.editor.flush()
-  // 不连续：这一步就是完整的一笔，用户一次 Ctrl+Z 应当整个退回
   deps.actions.changeGeometry(node.id, geometry, false)
-  // ⚠ 回执报**落库后**的几何而不是入参：钉位模块（页头 / 页脚）的 x/y/宽会被
-  // 动作层按钉边重算，照抄入参的话模型手里那份坐标与画布上的不是一回事，
-  // 接着它会对着一个并不存在的位置继续算下一步
   const placed = nodeOf(deps, call)
   return {
     ok: true,
@@ -111,6 +115,11 @@ function setGeometry(
   }
 }
 
+/**
+ * 执行顶层整理、分布或对齐排布动作。
+ * @param deps 组态工具依赖
+ * @param call 工具调用请求
+ */
 function arrange(deps: ComposeDeps, call: AssistantToolCall): SurfaceSnapshot {
   const action = textArg(call, 'action')
   if (action === TIDY) {
@@ -121,8 +130,6 @@ function arrange(deps: ComposeDeps, call: AssistantToolCall): SurfaceSnapshot {
   deps.editor.setSelection(ids)
   deps.editor.flush()
   if (action === DISTRIBUTE_X || action === DISTRIBUTE_Y) {
-    // ⚠ 就地问一次而不是照做：不足三个时分布是个空动作，静默返回成功会让
-    // 模型以为排好了，然后对着一屏没动过的节点接着说
     if (!deps.arrange.distributeReady()) {
       throw new Error('分布要同一层里至少三个节点')
     }
@@ -137,13 +144,21 @@ function arrange(deps: ComposeDeps, call: AssistantToolCall): SurfaceSnapshot {
   return { ok: true, action, node_count: ids.length }
 }
 
+/**
+ * 校验并解析对齐动作名称。
+ * @param action 待解析的排布动作名
+ */
 function alignKindOf(action: string): AlignKind {
   const kind = ALIGN_KINDS.find((one) => one === action)
   if (kind === undefined) throw new Error(`不认识的排布动作 ${action}`)
   return kind
 }
 
-/** 一个节点底下有几个子孙。层数不深，逐层扫一遍就够。 */
+/**
+ * 统计指定节点的全部后代节点数量。
+ * @param editor 编辑器文档实例
+ * @param nodeId 目标父节点 ID
+ */
 function descendantCount(editor: DashboardEditor, nodeId: string): number {
   const all = editor.nodes.value
   let frontier = [nodeId]
@@ -159,6 +174,11 @@ function descendantCount(editor: DashboardEditor, nodeId: string): number {
   return total
 }
 
+/**
+ * 根据调用参数查找目标画布节点。
+ * @param deps 组态工具依赖
+ * @param call 工具调用请求
+ */
 function nodeOf(deps: ComposeDeps, call: AssistantToolCall) {
   const nodeId = textArg(call, 'node_id')
   const node = deps.editor.nodes.value.find((one) => one.id === nodeId)
@@ -166,7 +186,11 @@ function nodeOf(deps: ComposeDeps, call: AssistantToolCall) {
   return node
 }
 
-/** 落点父层：不给就顶层；给了就得真是个装得下子节点的容器。 */
+/**
+ * 解析并校验可选的容器父节点 ID。
+ * @param deps 组态工具依赖
+ * @param call 工具调用请求
+ */
 function hostArg(deps: ComposeDeps, call: AssistantToolCall): string | null {
   const given = call.arguments.parent_id
   if (typeof given !== 'string' || given === '') return null
@@ -178,7 +202,10 @@ function hostArg(deps: ComposeDeps, call: AssistantToolCall): string | null {
   return host.id
 }
 
-/** 落点坐标：两维都给才算数，只给一维当没给。 */
+/**
+ * 解析落点整数坐标；任一维缺失时返回 null。
+ * @param call 工具调用请求
+ */
 function pointArg(call: AssistantToolCall): { x: number; y: number } | null {
   const x = intArg(call, 'x')
   const y = intArg(call, 'y')
@@ -186,6 +213,11 @@ function pointArg(call: AssistantToolCall): { x: number; y: number } | null {
   return { x, y }
 }
 
+/**
+ * 读取并校验参与排布的节点 ID 数组。
+ * @param deps 组态工具依赖
+ * @param call 工具调用请求
+ */
 function idsArg(deps: ComposeDeps, call: AssistantToolCall): string[] {
   const given = call.arguments.node_ids
   if (!Array.isArray(given)) throw new Error('arrange 少了 node_ids')
@@ -199,6 +231,11 @@ function idsArg(deps: ComposeDeps, call: AssistantToolCall): string[] {
   return ids
 }
 
+/**
+ * 读取可选的整数参数，缺失或为 null 时返回 null。
+ * @param call 工具调用请求
+ * @param name 参数名称
+ */
 function intArg(call: AssistantToolCall, name: string): number | null {
   const given = call.arguments[name]
   if (given === undefined || given === null) return null
@@ -208,6 +245,11 @@ function intArg(call: AssistantToolCall, name: string): number | null {
   return given
 }
 
+/**
+ * 读取必填的非空字符串参数。
+ * @param call 工具调用请求
+ * @param name 参数名称
+ */
 function textArg(call: AssistantToolCall, name: string): string {
   const given = call.arguments[name]
   if (typeof given !== 'string' || given === '') {

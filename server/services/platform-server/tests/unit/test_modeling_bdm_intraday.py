@@ -26,6 +26,7 @@ from unit.test_modeling_bdm import NOW, config, connection, success
 
 @pytest.fixture
 def frame_pool() -> Iterator[NodePool]:
+    """提供测试用数据帧组装执行池并在结束时关闭。"""
     pool = NodePool(factory=lambda: ThreadPoolExecutor(max_workers=1))
     try:
         yield pool
@@ -34,17 +35,20 @@ def frame_pool() -> Iterator[NodePool]:
 
 
 def formula(**changes: object) -> BdmSourceConfig:
+    """构造带覆盖项的公式类 BDM 数据源配置。Args: changes。"""
     return config(kind="formula", identifiers=["F1"], **changes)
 
 
 @pytest.mark.parametrize("granularity", ["hour", "minute"])
 def test_intraday_granularities_are_available(granularity: str) -> None:
+    """验证支持日内小时与分钟粒度。Args: granularity。"""
     settings = formula(granularity=granularity)
     assert settings.granularity == granularity
 
 
 @pytest.mark.parametrize("minutes", [1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60])
 def test_documented_minute_intervals_are_accepted(minutes: int) -> None:
+    """验证受支持的分钟间隔可通过配置校验。Args: minutes。"""
     assert (
         formula(granularity="minute", interval_minutes=minutes).interval_minutes
         == minutes
@@ -53,6 +57,7 @@ def test_documented_minute_intervals_are_accepted(minutes: int) -> None:
 
 @pytest.mark.parametrize("minutes", [0, 7, 8, 9, 11, 45, 61])
 def test_unsupported_minute_intervals_are_rejected(minutes: int) -> None:
+    """验证不支持的分钟间隔会被配置校验拒绝。Args: minutes。"""
     with pytest.raises(ValidationError):
         formula(granularity="minute", interval_minutes=minutes)
 
@@ -60,6 +65,7 @@ def test_unsupported_minute_intervals_are_rejected(minutes: int) -> None:
 def test_long_ranges_are_allowed_but_history_requests_remain_segmented() -> (
     None
 ):
+    """验证长查询区间被接受且历史请求保持分段。"""
     settings = config(since="2020-01-01T00:00:00Z")
     window = resolve_window(settings, NOW, "Asia/Shanghai")
     period = next(history_windows(window))
@@ -71,6 +77,7 @@ def test_long_ranges_are_allowed_but_history_requests_remain_segmented() -> (
 
 
 def test_relative_minutes_resolve_to_complete_periods() -> None:
+    """验证相对分钟区间解析为完整的对齐周期。"""
     settings = formula(
         granularity="minute", interval_minutes=15, since="-1h", until=""
     )
@@ -91,6 +98,7 @@ def test_relative_minutes_resolve_to_complete_periods() -> None:
 def test_strict_intraday_alignment_rejects_seconds_and_unaligned_minutes() -> (
     None
 ):
+    """验证严格对齐模式拒绝未对齐的日内时间边界。"""
     settings = formula(
         granularity="minute",
         interval_minutes=15,
@@ -103,6 +111,7 @@ def test_strict_intraday_alignment_rejects_seconds_and_unaligned_minutes() -> (
 
 
 def test_too_short_window_does_not_silently_query_a_different_period() -> None:
+    """验证不足一个完整周期的时间窗口会显式报错。"""
     settings = formula(
         granularity="hour",
         since="2026-10-26T00:10:00Z",
@@ -113,6 +122,7 @@ def test_too_short_window_does_not_silently_query_a_different_period() -> None:
 
 
 def test_minute_formula_is_split_into_at_most_500_periods_per_request() -> None:
+    """验证分钟级公式查询每段最多包含 500 个周期。"""
     window = resolve_window(formula(granularity="minute"), NOW, "Asia/Shanghai")
     periods = list(formula_windows(window, "minute"))
     assert len(periods) == 3
@@ -131,6 +141,7 @@ def test_minute_formula_is_split_into_at_most_500_periods_per_request() -> None:
 def test_calendar_queries_keep_inclusive_dates_without_interval(
     granularity: str,
 ) -> None:
+    """验证日与月粒度查询保持含边界日期且无分钟间隔。Args: granularity。"""
     window = resolve_window(
         formula(granularity=granularity), NOW, "Asia/Shanghai"
     )
@@ -144,6 +155,7 @@ def test_calendar_queries_keep_inclusive_dates_without_interval(
 
 
 def test_extreme_relative_range_has_a_domain_error() -> None:
+    """验证极端相对时间范围返回领域错误。"""
     with pytest.raises(BdmReadFailed, match="时间"):
         resolve_window(config(since="-999999d"), NOW, "Asia/Shanghai")
 
@@ -151,7 +163,10 @@ def test_extreme_relative_range_has_a_domain_error() -> None:
 async def test_hourly_request_keeps_time_and_excludes_end_sample(
     frame_pool: NodePool,
 ) -> None:
+    """验证小时级请求保留时间戳并排除结束边界样本。Args: frame_pool。"""
+
     def respond(request: httpx.Request) -> httpx.Response:
+        """校验小时请求体并返回含边界样本的响应。Args: request。"""
         assert json.loads(request.content) == {
             "codes": ["F1"],
             "startDate": "2026-10-26 08:00:00",
@@ -201,7 +216,10 @@ async def test_hourly_request_keeps_time_and_excludes_end_sample(
 async def test_intraday_response_must_confirm_interval_and_exclusive_end(
     metadata: dict[str, object], frame_pool: NodePool
 ) -> None:
+    """验证日内响应必须确认间隔与左闭右开语义。Args: metadata, frame_pool。"""
+
     def respond(_request: httpx.Request) -> httpx.Response:
+        """返回附带指定元数据的公式响应。Args: _request。"""
         return success(
             {
                 "kind": "formula",
@@ -225,11 +243,13 @@ async def test_intraday_response_must_confirm_interval_and_exclusive_end(
 def test_interval_does_not_change_hour_or_calendar_semantics(
     granularity: str, minutes: int
 ) -> None:
+    """验证非分钟粒度拒绝设置分钟间隔参数。Args: granularity, minutes。"""
     with pytest.raises(ValidationError):
         formula(granularity=granularity, interval_minutes=minutes)
 
 
 def test_multiyear_monthly_range_has_adjacent_bounded_segments() -> None:
+    """验证跨年月度查询切分为相邻有界分段。"""
     settings = formula(granularity="month", since="2020-01-01T00:00:00Z")
     window = resolve_window(settings, NOW, "Asia/Shanghai")
     periods = list(formula_windows(window, "month"))
@@ -243,7 +263,10 @@ def test_multiyear_monthly_range_has_adjacent_bounded_segments() -> None:
 async def test_formula_sample_must_follow_requested_interval(
     frame_pool: NodePool,
 ) -> None:
+    """验证公式返回样本时间必须符合请求间隔。Args: frame_pool。"""
+
     def respond(_request: httpx.Request) -> httpx.Response:
+        """返回时间未对齐的公式样本。Args: _request。"""
         return success(
             {
                 "intervalMinutes": 15,
@@ -273,9 +296,11 @@ async def test_formula_sample_must_follow_requested_interval(
 async def test_exact_row_limit_avoids_an_extra_request(
     has_more: bool, frame_pool: NodePool
 ) -> None:
+    """验证样本恰好达到行数上限时不发起额外请求。Args: has_more, frame_pool。"""
     requests = 0
 
     def respond(_request: httpx.Request) -> httpx.Response:
+        """计数并返回单条样本及分页标记。Args: _request。"""
         nonlocal requests
         requests += 1
         return success(

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview DtToolbarOverflowPanel —— DtToolbar 的分组溢出菜单面板。
- * 承载动态收纳项与常驻溢出项的分组展示、快捷键标注与自定义行渲染。
+ * @fileoverview DtToolbarOverflowPanel 工具栏溢出菜单面板组件，按分组展示收纳项并处理选择。
  */
 import type { DtToolbarItem } from '@dt/contracts'
 import { useSlots } from 'vue'
@@ -18,10 +17,18 @@ const emit = defineEmits<{ select: [item: DtToolbarItem] }>()
 
 const slots = useSlots()
 
+/**
+ * 判断指定溢出项是否存在自定义插槽。
+ * @param id 工具项标识
+ */
 function hasCustomSlot(id: string): boolean {
   return Boolean(slots[`overflow-${id}`] || slots.overflow)
 }
 
+/**
+ * 触发溢出项选中事件并在非保持展开时关闭面板。
+ * @param item 被选中的工具项
+ */
 function pickItem(item: DtToolbarItem): void {
   if (item.disabled === true) return
   emit('select', item)

@@ -7,6 +7,7 @@ import {
   createBusinessExtensions,
 } from '@/pages/Reports/Editor/scripts/businessNodes'
 
+/** 验证同名数值节点仅修改当前触发的实例且只读状态下禁止编辑。 */
 it('同名数值只修改点击的实例，只读时不能编辑', () => {
   const host = document.createElement('div')
   const editor = new Editor({
@@ -71,6 +72,7 @@ it('同名数值只修改点击的实例，只读时不能编辑', () => {
   }
 })
 
+/** 验证表格与图表占位骨架渲染汇总行、窄纸面提示、多序列折叠及默认行数上限。 */
 it('表格与图表占位骨架渲染汇总行、窄纸面拥挤提示与超多序列折叠标签', () => {
   const host = document.createElement('div')
   const columns = [
@@ -147,7 +149,6 @@ it('表格与图表占位骨架渲染汇总行、窄纸面拥挤提示与超多�
     expect(host.textContent).toContain('自定义用电')
     expect(host.textContent).toContain('用水量')
     expect(host.textContent).toContain('+1')
-    // BUG-319: 省略 limit 的 dsTable/dsChart 默认行数为 100（与后端 DataNodeSpec.limit 一致）
     const blocks = documentFrom(editor.getJSON()).content ?? []
     expect(blocks[0]?.attrs?.['limit']).toBe(100)
     expect(blocks[1]?.attrs?.['limit']).toBe(100)

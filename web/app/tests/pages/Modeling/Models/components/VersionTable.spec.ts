@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import VersionTable from '@/pages/Modeling/Models/components/VersionTable.vue'
 
+// 测试用的带长名称与不可用原因的模型版本
 const VERSION: ModelingVersionSummary = {
   id: 'v1',
   pipeline_id: 'p1',
@@ -25,6 +26,10 @@ const VERSION: ModelingVersionSummary = {
   created_at: '2026-01-01T00:00:00.000Z',
 }
 
+/**
+ * 挂载模型版本表格测试组件。
+ * @param row 待渲染的模型版本摘要行
+ */
 function open(row: ModelingVersionSummary = VERSION) {
   return mount(VersionTable, {
     attachTo: document.body,
@@ -45,7 +50,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 校验模型版本表格的类型展示、长文本处理与操作菜单。 */
 describe('模型版本长文本', () => {
+  /** 校验列表正确显示各类模型任务对应的中文名称。 */
   it.each<{ task: ModelingTask; label: string }>([
     { task: 'regression', label: '回归' },
     { task: 'classification', label: '分类' },
@@ -62,6 +69,7 @@ describe('模型版本长文本', () => {
     wrapper.unmount()
   })
 
+  /** 校验长名称截断显示并保留完整悬停提示。 */
   it('长名称在列内截断且完整名称可读', () => {
     const wrapper = open()
     const name = wrapper.findAll('tbody td')[0]?.find('[title]')
@@ -74,6 +82,7 @@ describe('模型版本长文本', () => {
     wrapper.unmount()
   })
 
+  /** 校验长不可用原因保持完整文本并在状态列内折行。 */
   it('长标识的不可用原因保持全文并在状态列中折行', () => {
     const wrapper = open()
     const reason = wrapper.get('.dt-ml-versions__why [title]')
@@ -89,6 +98,7 @@ describe('模型版本长文本', () => {
     wrapper.unmount()
   })
 
+  /** 校验点击详情按钮传回原始版本对象。 */
   it('长名称不会改变详情动作传回的版本', async () => {
     const wrapper = open()
     await wrapper.get('button[aria-label="详情"]').trigger('click')
@@ -96,6 +106,7 @@ describe('模型版本长文本', () => {
     wrapper.unmount()
   })
 
+  /** 校验高频动作内联展示而低频动作收拢至更多操作菜单。 */
   it('高频业务动作内联展示，低频管理动作收敛进「更多操作」下拉菜单', async () => {
     const row = { ...VERSION, is_servable: true }
     const wrapper = open(row)

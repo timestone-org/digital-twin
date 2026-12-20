@@ -17,6 +17,7 @@ const entry: ModelRecommendEntry = {
   is_recommended: true,
 }
 
+/** 验证按 P50 与 P90 跨日倒推开机时间，且已过目标不给出开机时刻。 */
 it('按 P50 和 P90 分别倒推到前一日，已过的目标不再给开机时间', async () => {
   const wrapper = mount(StartupSchedule, {
     props: { entries: [entry], now: new Date(2026, 11, 4, 23, 50) },
@@ -31,6 +32,7 @@ it('按 P50 和 P90 分别倒推到前一日，已过的目标不再给开机时
   wrapper.unmount()
 })
 
+/** 验证瞬时达标场景可直接在目标时刻开机。 */
 it('瞬时达标可在目标时刻开机', async () => {
   const wrapper = mount(StartupSchedule, {
     props: {

@@ -1,10 +1,4 @@
-"""采集/归档两组运行参数。读用 `collect:view`，写用 `collect:manage`。
-
-参数目录与读写编排复用 `apps/runtime_params` 的 services 公开面；这条路由单列
-是因为写权限码不同——闸 2 的静态声明挂在路由上，一条路由声明不出两个码。
-写成功后要**通知计划变更**：这两组的消费者是 collector-server，覆盖值随采集
-计划下发，不通知它就要等满一个刷新周期。
-"""
+"""采集与归档运行参数 HTTP 路由，提供参数查询、修改与恢复默认接口。"""
 
 from typing import Annotated
 
@@ -33,14 +27,13 @@ router = APIRouter(
     prefix=f"{API_PREFIX}/collect-runtime-params", tags=["collect-source"]
 )
 
-# 计划变更的原因，稳定字面量（日志与广播共用）
-REASON_PARAMS_CHANGED = "runtime_params_changed"
+REASON_PARAMS_CHANGED = "runtime_params_changed"  # 运行参数变更通知原因
 
 
 def get_settings(
     container: Annotated[Container, Depends(get_container)],
 ) -> Settings:
-    """取本进程的配置对象（默认值每次现取，不是启动时抄一份）。
+    """获取当前进程的配置对象。
 
     Args: container。
     """
@@ -64,7 +57,7 @@ async def list_collect_runtime_params(
     _viewer: ViewDep,
     section: str | None = None,
 ) -> ApiResponse[list[RuntimeParamOut]]:
-    """列出采集与归档两组运行参数。给了 `section` 就只回那一组。
+    """列出采集与归档运行参数，可按分组筛选。
 
     Args: session, settings, _viewer, section。
     """
@@ -87,7 +80,7 @@ async def replace_collect_runtime_params(
     settings: SettingsDep,
     write: ManageDep,
 ) -> ApiResponse[list[RuntimeParamOut]]:
-    """改一个分组里的若干项，改完通知采集计划变更。
+    """更新指定分组的运行参数。
 
     Args: section, payload, session, settings, write。
     """
@@ -113,7 +106,7 @@ async def reset_collect_runtime_params(
     settings: SettingsDep,
     write: ManageDep,
 ) -> ApiResponse[list[RuntimeParamOut]]:
-    """删掉该分组的覆盖行，此后重新跟随采集器的环境变量。
+    """将指定分组的运行参数恢复为默认值。
 
     Args: section, session, settings, write。
     """

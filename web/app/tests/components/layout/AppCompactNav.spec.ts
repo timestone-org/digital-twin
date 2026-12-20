@@ -1,4 +1,4 @@
-/** @fileoverview 紧凑导航的开合、菜单内操作与路由切换行为。 */
+/** @fileoverview 紧凑导航的开合、菜单内操作与路由切换行为测试。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h, KeepAlive, nextTick, ref } from 'vue'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
@@ -9,6 +9,7 @@ const path = ref('/')
 vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   useRoute: () => ({
+    /** 返回当前模拟路由路径。 */
     get path() {
       return path.value
     },
@@ -24,10 +25,12 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 
+/** 挂载紧凑导航组件。 */
 function render() {
   return mount(AppCompactNav, { global: { stubs: { teleport: true } } })
 }
 
+/** 验证触发器仅显示图标并保留无障碍名称。 */
 it('紧凑导航触发器仅显示图标，不渲染可见文字，并保留无障碍名称', () => {
   const wrapper = render()
   const trigger = wrapper.get('[aria-label="打开主导航"]')
@@ -37,6 +40,7 @@ it('紧凑导航触发器仅显示图标，不渲染可见文字，并保留无�
   expect(trigger.find('.dt-btn__label').exists()).toBe(false)
 })
 
+/** 验证紧凑导航可展开为侧边抽屉并可关闭。 */
 it('紧凑导航展开为侧边抽屉', async () => {
   const wrapper = render()
   await wrapper.get('[aria-label="打开主导航"]').trigger('click')
@@ -49,6 +53,7 @@ it('紧凑导航展开为侧边抽屉', async () => {
   expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
 })
 
+/** 验证点击导航链接关闭菜单而点击空白区域不关闭。 */
 it('点击导航链接关闭菜单，点击菜单空白不关闭', async () => {
   const wrapper = render()
   await wrapper.get('[aria-label="打开主导航"]').trigger('click')
@@ -58,6 +63,7 @@ it('点击导航链接关闭菜单，点击菜单空白不关闭', async () => {
   expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
 })
 
+/** 验证路由变化时自动关闭菜单。 */
 it('路由变化关闭菜单', async () => {
   const wrapper = render()
   await wrapper.get('[aria-label="打开主导航"]').trigger('click')
@@ -66,6 +72,7 @@ it('路由变化关闭菜单', async () => {
   expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
 })
 
+/** 验证返回缓存页面时菜单保持收起状态。 */
 it('返回缓存的工作页时菜单保持收起', async () => {
   const active = ref(true)
   const host = defineComponent({

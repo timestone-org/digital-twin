@@ -1,10 +1,4 @@
-"""条目的三条口径：取不到就说取不到、时刻照实、按键合并。
-
-⚠ 取不到时**不带 value**：带一个 null 会被前端读成「现场报了空值」，而那两件
-事的处置完全不同。
-⚠ 值有多旧不构成一档状态：订阅只在值变化时回调，一个一天变一次的点位按年龄
-判就会每天被误标 23 小时，而它的值一直是对的。
-"""
+"""实时点位推送帧构造、状态判定、变更筛选与分片契约测试。"""
 
 import json
 import uuid
@@ -36,12 +30,11 @@ from platform_server.apps.collect.services.point_frames import (
     build_items as build_point_items,
 )
 
-SOURCE = "0198f0c0-0000-7000-8000-00000000abcd"
-OUTLET = f"{SOURCE}:outlet_temp"
-INLET = f"{SOURCE}:inlet_temp"
-NOW_MS = 1_760_000_000_000
-# 一天。用来验「很久没变的值照样是正常值」
-A_DAY_MS = 86_400_000
+SOURCE = "0198f0c0-0000-7000-8000-00000000abcd"  # 测试数据源 ID
+OUTLET = f"{SOURCE}:outlet_temp"  # 出水温度点位键
+INLET = f"{SOURCE}:inlet_temp"  # 进水温度点位键
+NOW_MS = 1_760_000_000_000  # 固定测试时间戳（毫秒）
+A_DAY_MS = 86_400_000  # 一天毫秒数
 build_items = partial(
     build_point_items, online_sources=frozenset({uuid.UUID(SOURCE)})
 )
@@ -60,6 +53,7 @@ def reading(
 
 
 def test_a_reading_is_pushed_as_ok_with_its_own_timestamp() -> None:
+    """验证正常读数以 ok 状态和原始时间戳构造推送条目。"""
     items = build_items([OUTLET], {OUTLET: reading(21.5, age_ms=1_000)})
     assert items == [
         {
@@ -73,19 +67,21 @@ def test_a_reading_is_pushed_as_ok_with_its_own_timestamp() -> None:
 
 
 def test_a_zero_reading_is_a_reading_and_not_an_absence() -> None:
+    """验证数值 0 被视为有效读数而非缺失。"""
     items = build_items([OUTLET], {OUTLET: reading(0)})
     assert items[0][KEY_VALUE] == 0
     assert items[0][KEY_STATE] == POINT_STATE_OK
 
 
 def test_a_value_that_has_not_changed_all_day_is_still_a_normal_value() -> None:
-    # 一天才变一次的点位不许因为「时刻旧」被降档：它的值一直是对的
+    """验证长时间未变化的读数仍保持 ok 状态与原时间戳。"""
     items = build_items([OUTLET], {OUTLET: reading(21.5, age_ms=A_DAY_MS)})
     assert items[0][KEY_STATE] == POINT_STATE_OK
     assert items[0][KEY_TIMESTAMP_MS] == NOW_MS - A_DAY_MS
 
 
 def test_a_point_without_a_snapshot_says_so_and_carries_no_value() -> None:
+    """验证缺少快照的点位输出错误状态且不包含 value 字段。"""
     items = build_items([OUTLET], {})
     assert items == [
         {
@@ -99,6 +95,7 @@ def test_a_point_without_a_snapshot_says_so_and_carries_no_value() -> None:
 def test_an_unconfirmed_source_keeps_the_last_value_and_quality_as_stale() -> (
     None
 ):
+    """验证数据源不在线时保留最后读数和质量并标记为 stale。"""
     items = build_point_items(
         [OUTLET], {OUTLET: reading(21.5, quality="uncertain")}, frozenset()
     )
@@ -125,7 +122,10 @@ def test_an_unconfirmed_source_keeps_the_last_value_and_quality_as_stale() -> (
     ],
 )
 def test_a_non_finite_value_is_pushed_as_unavailable(value: object) -> None:
-    # ⚠ 往 hub 走的是严格 JSON：放它进条目，这一屏整批都发不出去
+    """验证含非有限浮点数的读数转为错误条目且可严格 JSON 序列化。
+
+    Args: value。
+    """
     items = build_items([OUTLET], {OUTLET: reading(value)})
     assert items == [
         {
@@ -138,30 +138,36 @@ def test_a_non_finite_value_is_pushed_as_unavailable(value: object) -> None:
 
 
 def test_an_overflowing_number_literal_is_non_finite_too() -> None:
-    # `1e999` 不走 `parse_constant`，解出来却同样是 inf
+    """验证溢出数值字面量按非有限值输出错误条目。"""
     items = build_items([OUTLET], {OUTLET: reading(json.loads("1e999"))})
     assert items[0][KEY_STATE] == POINT_STATE_ERROR
 
 
 @pytest.mark.parametrize("value", [[1.0, 2.0], {"raw": 1.5}, None, True, "NaN"])
 def test_finite_values_of_any_shape_pass_through(value: object) -> None:
+    """验证各类合法有限值均保持 ok 状态并原样通过。
+
+    Args: value。
+    """
     items = build_items([OUTLET], {OUTLET: reading(value)})
     assert items[0][KEY_STATE] == POINT_STATE_OK
 
 
 def test_a_steady_non_finite_value_is_not_a_change() -> None:
-    # ⚠ `nan != nan`：条目里留着原值的话，它每拍都算一次变化
+    """验证持续处于非有限值的点位不会在相邻拍被判定为变化。"""
     previous = build_items([OUTLET], {OUTLET: reading(float("nan"))})
     current = build_items([OUTLET], {OUTLET: reading(float("nan"))})
     assert changed_items(current, index_by_node_key(previous)) == []
 
 
 def test_the_items_keep_the_order_of_the_plan() -> None:
+    """验证输出条目顺序与输入点位列表顺序一致。"""
     items = build_items([OUTLET, INLET], {})
     assert [item[KEY_NODE] for item in items] == [OUTLET, INLET]
 
 
 def test_a_read_failure_marks_the_whole_batch_as_unreadable() -> None:
+    """验证读取失败时将整批条目标记为 error 且不携带 value。"""
     items = error_items([OUTLET, INLET], reason="读不到")
     assert [item[KEY_STATE] for item in items] == [
         POINT_STATE_ERROR,
@@ -171,6 +177,7 @@ def test_a_read_failure_marks_the_whole_batch_as_unreadable() -> None:
 
 
 def test_only_the_entries_that_differ_from_the_last_push_go_out() -> None:
+    """验证变更筛选仅返回与上一拍不同的条目。"""
     previous = build_items(
         [OUTLET, INLET], {OUTLET: reading(21.5), INLET: reading(18.0)}
     )
@@ -182,7 +189,7 @@ def test_only_the_entries_that_differ_from_the_last_push_go_out() -> None:
 
 
 def test_a_quality_change_alone_is_a_change_worth_pushing() -> None:
-    # 值一字没改而质量位变了，正是客户端最需要知道的一次变化
+    """验证仅质量位变化也会被识别为需推送的变更。"""
     previous = build_items([OUTLET], {OUTLET: reading(21.5)})
     current = build_items(
         [OUTLET], {OUTLET: reading(21.5, quality="uncertain")}
@@ -192,6 +199,7 @@ def test_a_quality_change_alone_is_a_change_worth_pushing() -> None:
 
 
 def test_a_point_that_lost_its_snapshot_is_pushed_as_a_change() -> None:
+    """验证点位从正常变为无快照时会被识别为变更。"""
     previous = build_items([OUTLET], {OUTLET: reading(21.5)})
     current = build_items([OUTLET], {})
     changed = changed_items(current, index_by_node_key(previous))
@@ -199,11 +207,13 @@ def test_a_point_that_lost_its_snapshot_is_pushed_as_a_change() -> None:
 
 
 def test_nothing_changed_means_nothing_is_pushed() -> None:
+    """验证前后状态完全一致时变更列表为空。"""
     items = build_items([OUTLET], {OUTLET: reading(21.5)})
     assert changed_items(items, index_by_node_key(items)) == []
 
 
 def test_a_batch_over_the_ceiling_is_cut_by_the_sender() -> None:
+    """验证超过分片上限的条目列表按上限拆分为多片。"""
     items = error_items(
         [f"{SOURCE}:point{index}" for index in range(5)], reason="x"
     )
@@ -211,12 +221,13 @@ def test_a_batch_over_the_ceiling_is_cut_by_the_sender() -> None:
 
 
 def test_a_batch_within_the_ceiling_stays_in_one_piece() -> None:
+    """验证未超过分片上限的条目列表保持单片。"""
     items = error_items([OUTLET, INLET], reason="x")
     assert shards(items, 2) == [items]
 
 
 def test_the_states_are_a_closed_set_of_strings() -> None:
-    # ⚠ 数字枚举在两个仓之间对不上号时没有任何提示（api-contract §4.2）
+    """验证点位推送状态为闭合的字符串集合。"""
     assert set(POINT_STATES) == {
         POINT_STATE_ERROR,
         POINT_STATE_OK,

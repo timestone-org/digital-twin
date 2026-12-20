@@ -56,8 +56,7 @@ provideOverlayChrome(() => cardVars(previewChrome.value ?? {}))
 const PanelPreview = defineAsyncComponent(
   async () => (await import('@dt/three-core')).TwinPanelPreview,
 )
-/** 配置预览开合的存储键。 */
-const PREVIEW_OPEN_KEY = 'dt.twin-editor.preview'
+const PREVIEW_OPEN_KEY = 'dt.twin-editor.preview' // 配置预览开合状态存储键
 const partMode = ref('model')
 const segmentKey = ref('')
 const progress = ref({ segmentIndex: 0, percent: 0, playing: false })
@@ -95,7 +94,6 @@ const focusView = computed(() =>
     ? part.value.detail.view
     : preview.value.view,
 )
-// 编辑期间保留弹窗；普通预览清除取景时重新框住部件。
 const previewContext = computed(
   () =>
     `${partMode.value}:${request.value?.kind === 'detail-edit' ? 'view-editor' : partMode.value === 'detail' && focusView.value !== null}`,
@@ -106,50 +104,82 @@ const testLabel = computed(
       props.testMode
     ],
 )
+/**
+ * 发起指定类型的配置预览动作。
+ * @param kind 预览动作类型
+ */
 function issue(kind: TwinPreviewAction['kind']): void {
   open.value = true
   mode.value = 'configure'
   request.value = { sequence: ++sequence, partId: part.value?.id ?? '', kind }
 }
+/**
+ * 更新漫游预览进度并同步播放状态。
+ * @param value 最新漫游进度状态
+ */
 function onProgress(value: typeof progress.value): void {
   progress.value = value
   emit('roamPlaying', value.playing)
 }
+/** 清除临时预览动作并结束漫游播放状态。 */
 function stopTransient(): void {
   request.value = null
   result.value = ''
   emit('roamPlaying', false)
 }
+/** 清空模拟数据并退出模拟预览模式。 */
 function clearSamples(): void {
   samples.value = {}
   simulation.value = false
 }
+/**
+ * 更新指定预览字段的模拟采样值。
+ * @param value 字段键与模拟值
+ */
 function writeSample(value: { key: string; value: PreviewSample }): void {
   samples.value = { ...samples.value, [value.key]: value.value }
 }
+/**
+ * 切换当前预览的漫游分段。
+ * @param value 漫游分段标识
+ */
 function selectSegment(value: string): void {
   segmentKey.value = value
   progress.value = { segmentIndex: 0, percent: 0, playing: false }
   issue('roam-stop')
 }
+/**
+ * 切换部件配置预览的子视图模式。
+ * @param value 目标部件预览模式
+ */
 function selectPartMode(value: string): void {
   if (partMode.value === value) return
   stopTransient()
   partMode.value = value
 }
+/**
+ * 切换部件预览模式并打开配置预览面板。
+ * @param value 目标部件预览模式
+ */
 function showPartMode(value: 'detail' | 'click'): void {
   selectPartMode(value)
   showConfiguration()
 }
+/** 打开配置预览面板并切回跟随配置模式。 */
 function showConfiguration(): void {
   open.value = true
   mode.value = 'configure'
 }
+/**
+ * 进入指定部件详情视图的取景编辑状态。
+ * @param id 目标部件标识
+ */
 function editPartDetailView(id: string): void {
   if (part.value?.id !== id) return
   showPartMode('detail')
   issue('detail-edit')
 }
+/** 退出部件详情视图的取景编辑状态。 */
 function closePartDetailEdit(): void {
   if (request.value?.kind !== 'detail-edit') return
   stopTransient()
@@ -161,8 +191,6 @@ defineExpose({
   playRoam: () => issue('roam-play'),
   stopRoam: () => issue('roam-stop'),
 })
-// ⚠ 收起要记住、换选中不重开：它钉在视口右下角，一点大纲就弹回来会盖住刚选中的东西。
-//   只有显式的预览动作（部件点击/详情预览、漫游试播）才替用户打开
 const open = useRememberedOpen(PREVIEW_OPEN_KEY, false)
 const wide = ref(false)
 const mode = ref('configure')

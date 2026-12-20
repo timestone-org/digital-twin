@@ -1,8 +1,4 @@
-"""跨模块只读工具的分派与收窄（V2_PLAN §3 的读侧第一批）。
-
-守的是两件事：上游返回**逐字段窄化**（多一个字段不要紧，少一个会在下游崩成
-None）；清单截断与「真的没有」都要**说出来**，不许静默。
-"""
+"""验证跨模块只读工具的字段收窄、截断提示与参数校验契约。"""
 
 from collections.abc import Callable
 
@@ -17,14 +13,21 @@ from ai_assistant.upstream import PlatformClient
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
-HEADERS = {"X-Auth-User-Id": "u1", "X-Auth-Sig": "s1"}
+HEADERS = {"X-Auth-User-Id": "u1", "X-Auth-Sig": "s1"}  # 测试用鉴权请求头
 
 
 def _pages(batches: list[list[object]]) -> Handler:
-    """按调用次序逐页作答，问完就一直给空页。"""
+    """构造按顺序返回分页结果的模拟处理器。
+
+    Args: batches。
+    """
     served = iter(batches)
 
     def handler(_request: httpx.Request) -> httpx.Response:
+        """返回下一批模拟分页数据，耗尽后返回空页。
+
+        Args: _request。
+        """
         items = next(served, [])
         return httpx.Response(
             200,
@@ -45,18 +48,29 @@ def _pages(batches: list[list[object]]) -> Handler:
 
 
 def _tools(handler: Handler) -> ServerTools:
+    """构造绑定模拟传输层的服务端工具调用器。
+
+    Args: handler。
+    """
     client = PlatformClient(base_url="http://platform.test", timeout_s=5)
     client.use_transport(httpx.MockTransport(handler))
     return ServerTools(platform=client, headers=dict(HEADERS))
 
 
-SOURCE_ID = "0198c0de-0000-7000-8000-0000000000aa"
+SOURCE_ID = "0198c0de-0000-7000-8000-0000000000aa"  # 测试用数据源标识
 
 
 def _listing(rows: list[object]) -> Handler:
-    """data 直接是数组的响应（素材列表、列清单）。"""
+    """构造直接返回数组载荷的模拟处理器。
+
+    Args: rows。
+    """
 
     def handler(_request: httpx.Request) -> httpx.Response:
+        """返回携带列表数据的模拟成功响应。
+
+        Args: _request。
+        """
         return httpx.Response(
             200,
             json={"code": 0, "message": "ok", "trace_id": "t", "data": rows},
@@ -66,7 +80,13 @@ def _listing(rows: list[object]) -> Handler:
 
 
 async def test_listing_dashboards_narrows_and_passes_the_filters() -> None:
+    """验证大屏列表工具会透传过滤条件并收窄返回字段。"""
+
     def handler(request: httpx.Request) -> httpx.Response:
+        """断言大屏列表请求参数并返回模拟分页结果。
+
+        Args: request。
+        """
         assert request.url.path.endswith("/dashboards")
         assert request.url.params["q"] == "光伏"
         assert request.url.params["project_id"] == "p1"
@@ -101,7 +121,7 @@ async def test_listing_dashboards_narrows_and_passes_the_filters() -> None:
 
 
 async def test_a_long_dashboard_list_is_clipped_and_says_so() -> None:
-    # 截断不挑明，模型会把「前 20 张里没有」读成「全库没有」
+    """验证大屏列表超过上限时会被截断并在说明中显式提示。"""
     rows: list[object] = [
         {"id": f"d{i}", "name": f"屏{i}", "project_id": "p1"} for i in range(25)
     ]
@@ -113,7 +133,13 @@ async def test_a_long_dashboard_list_is_clipped_and_says_so() -> None:
 
 
 async def test_listing_tables_narrows_to_the_card_fields() -> None:
+    """验证台账表列表工具会透传关键词并仅保留摘要字段。"""
+
     def handler(request: httpx.Request) -> httpx.Response:
+        """断言台账表查询参数并返回模拟表列表。
+
+        Args: request。
+        """
         assert request.url.path.endswith("/dataset-tables")
         assert request.url.params["q"] == "光伏"
         row = {
@@ -141,7 +167,13 @@ async def test_listing_tables_narrows_to_the_card_fields() -> None:
 
 
 async def test_reading_saved_columns_keeps_the_formula() -> None:
+    """验证读取台账列定义时保留公式字段并剔除冗余元数据。"""
+
     def handler(request: httpx.Request) -> httpx.Response:
+        """断言列查询路径并返回模拟列清单。
+
+        Args: request。
+        """
         assert request.url.path.endswith(
             "/dataset-tables/0190a000-0000-7000-8000-000000000001/columns"
         )
@@ -180,7 +212,6 @@ async def test_reading_saved_columns_keeps_the_formula() -> None:
     assert isinstance(got, dict)
     columns = got["columns"]
     assert isinstance(columns, list)
-    # 逐字段窄化：行内部的 id 与聚合口径不进上下文
     assert "id" not in columns[0]
     assert columns[0]["node_key"] == f"{SOURCE_ID}:K1"
     assert columns[1]["source"] == "formula"
@@ -188,16 +219,22 @@ async def test_reading_saved_columns_keeps_the_formula() -> None:
 
 
 async def test_reading_saved_columns_without_a_table_id_is_refused() -> None:
+    """验证读取台账列定义缺少表标识时会被拒绝。"""
     with pytest.raises(UnknownServerTool):
         await _tools(_listing([]))("datasets.read_columns", {})
 
 
 async def test_searching_assets_narrows_and_passes_the_filters() -> None:
+    """验证素材搜索会透传过滤条件与截断探测上限并收窄返回字段。"""
+
     def handler(request: httpx.Request) -> httpx.Response:
+        """断言素材搜索参数并返回模拟素材列表。
+
+        Args: request。
+        """
         assert request.url.path.endswith("/assets")
         assert request.url.params["q"] == "泵"
         assert request.url.params["kind"] == "model"
-        # 多要一条是为了判断有没有截断——上游不报总数
         assert request.url.params["limit"] == "21"
         return _listing(
             [
@@ -235,6 +272,7 @@ async def test_searching_assets_narrows_and_passes_the_filters() -> None:
 
 
 async def test_a_full_asset_window_is_reported_as_clipped() -> None:
+    """验证素材结果达到探测上限时会在说明中提示尚有更多记录。"""
     rows: list[object] = [
         {"id": f"a{i}", "name": f"素材{i}", "kind": "image", "variants": []}
         for i in range(21)
@@ -246,6 +284,7 @@ async def test_a_full_asset_window_is_reported_as_clipped() -> None:
 
 
 async def test_an_empty_asset_search_says_there_is_none() -> None:
+    """验证素材搜索无结果时明确说明不存在匹配素材。"""
     got = await _tools(_listing([]))("assets.search", {"keyword": "毫不相干"})
     assert isinstance(got, dict)
     assert got["assets"] == []
@@ -253,6 +292,10 @@ async def test_an_empty_asset_search_says_there_is_none() -> None:
 
 
 def _point_row(code: str) -> dict[str, object]:
+    """构造单条点位详情样本。
+
+    Args: code。
+    """
     return {
         "id": "p1",
         "source_id": SOURCE_ID,
@@ -273,10 +316,15 @@ def _point_row(code: str) -> dict[str, object]:
 
 
 async def test_point_detail_matches_the_code_exactly() -> None:
+    """验证点位详情工具按编码精确匹配并排除模糊命中的其他点位。"""
+
     def handler(request: httpx.Request) -> httpx.Response:
+        """断言点位查询参数并返回含相似编码的分页结果。
+
+        Args: request。
+        """
         assert request.url.params["source_id"] == SOURCE_ID
         assert request.url.params["q"] == "K1_T"
-        # 上游的 `q` 是模糊匹配，`K1_T10` 也会跟着回来
         return _pages([[_point_row("K1_T10"), _point_row("K1_T")]])(request)
 
     got = await _tools(handler)(
@@ -300,6 +348,7 @@ async def test_point_detail_matches_the_code_exactly() -> None:
 
 
 async def test_a_missing_point_is_answered_not_invented() -> None:
+    """验证查询不存在的点位时返回空结果与明确提示。"""
     got = await _tools(_pages([[]]))(
         "points.detail", {"node_key": f"{SOURCE_ID}:NOPE"}
     )
@@ -309,14 +358,14 @@ async def test_a_missing_point_is_answered_not_invented() -> None:
 
 
 async def test_a_malformed_node_key_is_refused_before_the_call() -> None:
-    # 直接拿去打上游的话，回来的是一个含糊的 422
+    """验证格式非法的点位键在请求上游前即被拒绝。"""
     for node_key in ("no-colon", "not-a-uuid:K1", f"{SOURCE_ID}:"):
         with pytest.raises(UnknownServerTool):
             await _tools(_pages([[]]))("points.detail", {"node_key": node_key})
 
 
 async def test_without_an_upstream_the_cross_module_reads_say_so() -> None:
-    # 「本部署没接上业务面」与「查过了，没有」是两件事，不能混
+    """验证未接入业务服务时跨模块只读工具均显式报错。"""
     calls: list[tuple[str, dict[str, object]]] = [
         ("dashboards.list", {}),
         ("datasets.list_tables", {}),

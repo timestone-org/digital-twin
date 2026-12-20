@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 原始数据表格：一列时刻 + 每个指标一列，横向滚动。
- *
- * ⚠ 列与插槽由同一份目录生成（见 ../sampleTable.ts），所以不存在
- * 「插槽名与列名对不上、那一列静静渲染成占位符」这条本仓最典型的静默失效。
- * ⚠ 分页是游标不是页码，因此不给 DtDataView 传 `pagination`，改用「加载更多」
- * 追加——时序集合按页码翻会静默重复或漏行。
- */
+/** @fileoverview 原始采样数据表格，支持按列展示指标与追加加载更多。 */
 import { DtButton, DtDataView, DtSpinner } from '@dt/ui'
 
 import type { SampleColumn, SampleRow } from '../scripts/sampleTable'

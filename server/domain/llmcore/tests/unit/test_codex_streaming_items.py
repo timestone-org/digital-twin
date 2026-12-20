@@ -22,6 +22,10 @@ async def test_done_tool_items_survive_an_empty_completed_output(
     is_streaming: bool,
     count: int,
 ) -> None:
+    """验证空终态输出时已完成工具项仍被保留。
+
+    Args: is_streaming, count。
+    """
     items = _items(count)
     events: list[dict[str, object]] = []
     for index, item in enumerate(items):
@@ -40,6 +44,10 @@ async def test_done_tool_items_survive_an_empty_completed_output(
 async def test_conflicting_done_and_terminal_arguments_cannot_execute_tools(
     is_streaming: bool,
 ) -> None:
+    """验证完成项与终态参数冲突时拒绝执行工具。
+
+    Args: is_streaming。
+    """
     item = _items(1)[0]
     changed = {**item, "arguments": '{"key":"different"}'}
     events = [
@@ -57,6 +65,10 @@ async def test_conflicting_done_and_terminal_arguments_cannot_execute_tools(
 async def test_conflicting_repeated_done_items_cannot_execute_tools(
     is_streaming: bool,
 ) -> None:
+    """验证重复完成项参数冲突时拒绝执行工具。
+
+    Args: is_streaming。
+    """
     item = _items(1)[0]
     changed = {**item, "arguments": '{"key":"different"}'}
     events = [
@@ -73,6 +85,10 @@ async def test_conflicting_repeated_done_items_cannot_execute_tools(
 async def test_repeated_reasoning_done_items_do_not_duplicate_encrypted_content(
     is_streaming: bool,
 ) -> None:
+    """验证重复推理完成项不会重复写入密文内容。
+
+    Args: is_streaming。
+    """
     events, _ = _non_tool_events()
     done = next(
         event
@@ -99,6 +115,10 @@ async def test_repeated_reasoning_done_items_do_not_duplicate_encrypted_content(
 async def test_done_items_still_require_a_completed_response_to_execute(
     is_streaming: bool,
 ) -> None:
+    """验证未完成终态下拒绝执行已收到的工具项。
+
+    Args: is_streaming。
+    """
     item = _items(1)[0]
     events = [
         *_done(0, item),
@@ -113,6 +133,10 @@ async def test_done_items_still_require_a_completed_response_to_execute(
 async def test_partial_terminal_output_preserves_sparse_done_item_order(
     is_streaming: bool,
 ) -> None:
+    """验证部分终态输出时保持稀疏完成项的顺序。
+
+    Args: is_streaming。
+    """
     items = _items(2)
     events = [
         *_done(2, items[0]),
@@ -131,6 +155,10 @@ async def test_partial_terminal_output_preserves_sparse_done_item_order(
 async def test_distinct_done_items_cannot_share_a_function_call_id(
     is_streaming: bool,
 ) -> None:
+    """验证不同完成项共享同一调用标识时被拒绝。
+
+    Args: is_streaming。
+    """
     items = _items(2)
     items[1] = {**items[1], "call_id": "call-0"}
     events = [
@@ -147,6 +175,10 @@ async def test_distinct_done_items_cannot_share_a_function_call_id(
 async def test_added_item_positions_preserve_partial_terminal_output_order(
     is_streaming: bool,
 ) -> None:
+    """验证部分终态输出时按追加位置保留调用顺序。
+
+    Args: is_streaming。
+    """
     items = _items(4)
     events = [
         *[_added(index, items[index]) for index in (0, 2, 3)],
@@ -170,6 +202,10 @@ async def test_added_item_positions_preserve_partial_terminal_output_order(
 async def test_added_and_done_items_cannot_change_identity_at_one_position(
     is_streaming: bool,
 ) -> None:
+    """验证同一位置上追加项与完成项身份不一致时被拒绝。
+
+    Args: is_streaming。
+    """
     items = _items(2)
     events = [
         _added(0, items[0]),
@@ -185,6 +221,10 @@ async def test_added_and_done_items_cannot_change_identity_at_one_position(
 async def test_announced_function_calls_cannot_silently_disappear_at_completion(
     is_streaming: bool,
 ) -> None:
+    """验证已宣告的工具调用在终态缺失时报错。
+
+    Args: is_streaming。
+    """
     item = _items(1)[0]
     events = [
         _added(0, item),

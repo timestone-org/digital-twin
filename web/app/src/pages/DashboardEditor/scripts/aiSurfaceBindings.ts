@@ -1,11 +1,5 @@
 /**
- * @fileoverview 绑点那一半里「读得准、看得见、存得下」的四件事：读绑定行、
- * 照抄绑定、读实时读数、落库（docs/AI_ASSISTANT_DESIGN.md §4.2）。
- *
- * ⚠ 落库不另写一套：走页面现有的双轴保存，那份的顺序不变量（元数据轴先行、
- * 布局轴取推进后的版本）是唯一对的。
- * ⚠ 读数走画布同一份快照缓存，不另发请求：另发一次会出现「助手说有值、
- * 画面上是占位符」。
+ * @fileoverview 大屏编辑器助手工作面的绑点工具，支持读取绑定、复制绑定、读取实时数值与触发保存。
  */
 import type { AssistantToolCall, DashboardNodePayload } from '@dt/contracts'
 
@@ -38,7 +32,7 @@ import {
 } from '@/features/ai/bindingReportQuery'
 import type { EditorToolDeps } from './aiSurfaceTypes'
 
-/** 当前工作面的绑定工具声明，契约见 docs/AI_ASSISTANT_DESIGN.md §4.2。 */
+// 绑点工具名清单
 export const BINDING_TOOLS = [
   'dashboard.read_bindings',
   'dashboard.copy_bindings',
@@ -46,10 +40,13 @@ export const BINDING_TOOLS = [
   'dashboard.save',
 ] as const
 
-/** 整屏读数时，行名前面缀上节点名——否则同名的行分不出是哪一块上的。 */
-const NAME_SEPARATOR = ' · '
+const NAME_SEPARATOR = ' · ' // 整屏读数时节点名与行名的分隔符
 
-/** 跑一个绑点工具；认不出名字给 null，由调用方接着往下问。 */
+/**
+ * 执行绑点相关工具调用，未识别工具名时返回 null。
+ * @param deps 编辑器工具依赖
+ * @param call 工具调用请求
+ */
 export function runBindingTool(
   deps: EditorToolDeps,
   call: AssistantToolCall,
@@ -63,7 +60,11 @@ export function runBindingTool(
   return null
 }
 
-/** 一个画布节点的行表与它此刻的绑定。 */
+/**
+ * 构建指定画布节点当前的绑定行定义列表。
+ * @param deps 编辑器工具依赖
+ * @param node 目标画布节点
+ */
 function rowsOf(
   deps: EditorToolDeps,
   node: DashboardNodePayload,
@@ -75,6 +76,11 @@ function rowsOf(
   })
 }
 
+/**
+ * 读取指定节点的绑定状态报告。
+ * @param deps 编辑器工具依赖
+ * @param call 工具调用请求
+ */
 function readBindings(
   deps: EditorToolDeps,
   call: AssistantToolCall,
@@ -92,9 +98,9 @@ function readBindings(
 }
 
 /**
- * 读此刻画面上的实时读数。
- * 不给 `node_id` 就整屏——那时行名前面缀节点名，否则十块卡片上都有一行叫
- * 「温度」，模型分不出说的是哪一块。
+ * 读取指定节点或整屏的实时数值报告。
+ * @param deps 编辑器工具依赖
+ * @param call 工具调用请求
  */
 function readValues(
   deps: EditorToolDeps,
@@ -110,8 +116,6 @@ function readValues(
     const prefix = isWhole
       ? `${nodeLabelOf(node, deps.getManifest)}${NAME_SEPARATOR}`
       : ''
-    // ⚠ 一块一块配对：整屏时十块卡片上的 `itemValues[0].value` 是同一个
-    //   fieldKey，先并成一张表再配对会让后一块的绑定盖掉前一块的
     const paired = pairRows(
       rowsOf(deps, node),
       node.bindings,
@@ -139,7 +143,11 @@ function readValues(
   })
 }
 
-/** 把一处接好的整套取数来源照抄到另一处。 */
+/**
+ * 将源节点的数据绑定规划并复制到目标节点。
+ * @param deps 编辑器工具依赖
+ * @param call 工具调用请求
+ */
 function copyBindings(deps: EditorToolDeps, call: AssistantToolCall): CopyPlan {
   const from = nodeOf(deps, call, 'from_node_id')
   const to = nodeOf(deps, call, 'to_node_id')
@@ -162,9 +170,12 @@ function copyBindings(deps: EditorToolDeps, call: AssistantToolCall): CopyPlan {
 }
 
 /**
- * 把算好的那批照抄真写进目标节点。
- * ⚠ 整批只压**一笔**撤销：拆成 N 笔的话，用户要按 N 次 Ctrl+Z 才退得回去，
- * 而「助手的一步 = 用户的一次撤销」是这套东西的基本承诺（ADR-0023）。
+ * 将规划好的绑定复制结果一次性应用到目标节点。
+ * @param deps 编辑器工具依赖
+ * @param from 源画布节点
+ * @param to 目标画布节点
+ * @param copied 待复制的绑定映射列表
+ * @param keyMap 源与目标字段键映射表
  */
 function applyCopy(
   deps: EditorToolDeps,
@@ -174,7 +185,6 @@ function applyCopy(
   keyMap: ReadonlyMap<string, string>,
 ): void {
   const source = new Map(from.bindings.map((one) => [one.fieldKey, one]))
-  // 先选中目标：用户要看见助手在动哪一个
   deps.editor.select(to.id)
   deps.editor.flush()
   deps.editor.apply((nodes) => {
@@ -192,6 +202,12 @@ function applyCopy(
   })
 }
 
+/**
+ * 根据参数名指定的节点 ID 查找画布节点。
+ * @param deps 编辑器工具依赖
+ * @param call 工具调用请求
+ * @param name 承载节点 ID 的参数名
+ */
 function nodeOf(
   deps: EditorToolDeps,
   call: AssistantToolCall,
@@ -199,11 +215,15 @@ function nodeOf(
 ): DashboardNodePayload {
   const nodeId = textArg(call, name)
   const node = deps.editor.nodes.value.find((one) => one.id === nodeId)
-  // 认不出就抛：把「这个画布节点不在这一屏上」如实告诉模型，它下一轮会重读画布
   if (node === undefined) throw new Error(`画布上没有 ${nodeId} 这个节点`)
   return node
 }
 
+/**
+ * 读取必填的非空字符串参数。
+ * @param call 工具调用请求
+ * @param name 参数名称
+ */
 function textArg(call: AssistantToolCall, name: string): string {
   const given = call.arguments[name]
   if (typeof given !== 'string' || given === '') {

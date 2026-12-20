@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** @fileoverview 报告同源资源必须来自锁定安全版本，不能复用外部包的预打包依赖。 */
+/** @fileoverview 校验报告同源资源均来自锁定依赖且不复用预打包产物。 */
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,11 +9,13 @@ import { build } from 'vite'
 import { expect, it } from 'vitest'
 import { umoAssets } from '../../vite-plugins/umoAssets'
 
+// 应用根目录路径
 const APP_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const require = createRequire(path.join(APP_ROOT, 'package.json'))
-// ⚠ 完整 Mermaid 打包与压缩需要独立构建预算，普通用例仍使用全局超时。
+// 资源构建与压缩的用例超时时间（毫秒）
 const ASSET_BUILD_TIMEOUT_MS = 120_000
 
+/** 验证生成的公式、图表与 Mermaid 资源来自锁定依赖且版本一致。 */
 it(
   '生成的公式、图表与 Mermaid 使用同一锁文件的安全资源',
   async () => {

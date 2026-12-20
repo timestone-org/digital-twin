@@ -44,6 +44,10 @@ const pipeline = {
   updated_at: timestamp,
 }
 
+/**
+ * 将条目集合包装为单页分页对象。
+ * @param items 当前页记录列表
+ */
 function onePage(items: readonly unknown[]) {
   return { items, total: items.length, page: 1, size: 20 }
 }
@@ -54,6 +58,10 @@ const responses = new Map<string, unknown>([
   ['/api/v1/platform/modeling-pipeline-folders', onePage([])],
 ])
 
+/**
+ * 校验登录页表单控件与密码显隐切换。
+ * @param page 浏览器页面对象
+ */
 async function verifyLoginControls(page: Page): Promise<void> {
   const main = page.getByRole('main')
   await expect(main).toHaveCount(1)
@@ -67,6 +75,10 @@ async function verifyLoginControls(page: Page): Promise<void> {
   await expect(password).toHaveAttribute('type', 'password')
 }
 
+/**
+ * 校验工作流列表选择列的键盘聚焦与勾选切换。
+ * @param page 浏览器页面对象
+ */
 async function verifyWorkflowSelection(page: Page): Promise<void> {
   await expect(
     page.getByRole('columnheader', { name: '选择', exact: true }),
@@ -82,6 +94,7 @@ async function verifyWorkflowSelection(page: Page): Promise<void> {
   await expect(row).not.toBeChecked()
 }
 
+/** 无障碍扫描的目标页面定义。 */
 interface ScanTarget {
   name: string
   path: string
@@ -117,6 +130,11 @@ export const targets: readonly ScanTarget[] = [
   },
 ]
 
+/**
+ * 处理测试页面发起的请求并返回本地合成响应。
+ * @param route 拦截到的路由请求
+ * @param unexpected 未预期请求记录列表
+ */
 async function respond(route: Route, unexpected: string[]): Promise<void> {
   const request = route.request()
   const url = new URL(request.url())
@@ -137,6 +155,14 @@ async function respond(route: Route, unexpected: string[]): Promise<void> {
   await route.abort('blockedbyclient')
 }
 
+/**
+ * 为页面注入合成路由夹具、主题与登录态。
+ * @param page 浏览器页面对象
+ * @param theme 初始主题标识
+ * @param signedIn 是否注入已登录身份
+ * @param extraPermissions 额外授予的权限列表
+ * @param basePermissions 基础权限列表
+ */
 export async function useRouteFixtures(
   page: Page,
   theme: string,

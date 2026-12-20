@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview `type: 'image'` 的控件：从素材库挑一张，或手填图片 URL / CSS background 值。
- *
- * ⚠ 挑素材落库的是 `asset:<uuid>` 引用不是 URL：URL 换一次部署 / 换一个桶就 404，
- * 而存量配置里那条链接没有任何一处会报错，表现只是那张屏上的图不见了（ADR-0015 四）。
- * ⚠ 预览按来源分三条路画（素材引用先摊成地址，判别在 `@dt/modules`），塞错了看着就像素材坏了。
- */
+/** @fileoverview 图片配置控件，支持从素材库选择或输入图片地址与 CSS 背景值。 */
 import { parseAssetRef } from '@dt/contracts'
 import {
   imageSourceKind,
@@ -27,7 +21,6 @@ const emit = defineEmits<ConfigControlEmits>()
 
 const current = computed(() => readText(props.value))
 const isRef = computed(() => isAssetRef(current.value))
-/** 预览与画布看同一个摊平结果：两处各摊各的必然有一处对不上。 */
 const resolved = computed(() => resolveImageValue(current.value))
 const kind = computed(() => imageSourceKind(resolved.value))
 const placeholder = computed(
@@ -35,18 +28,12 @@ const placeholder = computed(
 )
 
 const pickerOpen = ref(false)
-/** 素材显示名，纯展示；落库的只有引用。取不到名字就退回引用串本身。 */
 const assetName = ref('')
-/** 后端明说这个素材没了（404）；网络抖动不算，那只是暂时问不到名字。 */
 const assetMissing = ref(false)
 const assetLabel = computed(() =>
   assetName.value === '' ? current.value : assetName.value,
 )
 
-/**
- * 引用换了就去问一次名字。
- * ⚠ 失败多半只是没有名字，界面退回显示引用串本身；只有 404 才说「已被删除」。
- */
 watch(
   current,
   (value) => {
@@ -57,7 +44,6 @@ watch(
     const wanted = value
     void getAsset(id)
       .then((asset) => {
-        // 迟到的响应不许盖新值：连点两次素材时，先发的那条可能后到
         if (current.value === wanted) assetName.value = asset.name
       })
       .catch((caught: unknown) => {
@@ -68,11 +54,17 @@ watch(
   { immediate: true },
 )
 
+/**
+ * 应用素材库选中的图片素材。
+ * @param assetRef 素材引用标识
+ * @param asset 选中素材的元数据
+ */
 function onPick(assetRef: string, asset: { name: string }): void {
   assetName.value = asset.name
   emit('update', assetRef, true)
 }
 
+/** 清除当前已选图片素材。 */
 function clearAsset(): void {
   emit('update', '', true)
 }
@@ -97,7 +89,6 @@ function clearAsset(): void {
       <DtIcon v-else name="palette" :size="14" />
     </div>
 
-    <!-- 挑过素材就不再摆输入框：那一格里是 `asset:<uuid>`，摆出来只会诱人手改成 URL -->
     <div
       v-if="isRef"
       class="flex min-w-0 flex-1 items-center gap-1 rounded-sm border border-border-subtle px-2 py-1"

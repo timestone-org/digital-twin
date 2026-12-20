@@ -1,10 +1,4 @@
-"""每日增量打真实 Postgres：追进当前批次、整窗替换、指纹不符即跳过。
-
-⚠ 最要紧的两条：
-1. **重跑同一天结果不变**——整窗替换是这条链路上唯一自洽的幂等方式。
-2. **昨夜的尾巴会被重判**——归属区间往回退一个达标上限，22:20 之后开的机
-   在今晚拿到完整数据后改判，而不是永久定格成「没达标」。
-"""
+"""验证每日增量抽取的幂等追加、窗口替换、跨日重判与跳过契约。"""
 
 import uuid
 from collections.abc import Sequence
@@ -60,24 +54,28 @@ from platform_server.apps.hvac.startups import (
 
 pytestmark = pytest.mark.requires_postgres
 
-RULES = ExtractionRules()
-SHANGHAI = "Asia/Shanghai"
-SOURCE_OBJECT = "KTStartData_K11"
-DAY = date(2026, 8, 12)
-# 当天 09:00 本地时 = 01:00 UTC，稳稳落在归属区间中段
-STARTED_AT = datetime(2026, 8, 12, 1, 0, tzinfo=UTC)
-COMPLIED_AT = STARTED_AT + timedelta(minutes=20)
+RULES = ExtractionRules()  # 默认抽取规则
+SHANGHAI = "Asia/Shanghai"  # 测试业务时区
+SOURCE_OBJECT = "KTStartData_K11"  # 测试源表名
+DAY = date(2026, 8, 12)  # 测试目标日期
+STARTED_AT = datetime(2026, 8, 12, 1, 0, tzinfo=UTC)  # 示例开机时刻
+COMPLIED_AT = STARTED_AT + timedelta(minutes=20)  # 示例达标时刻
 
 
 class StubReader(AcSourceReader):
     """替掉取数的读取面，其余装配照旧。"""
 
     def __init__(self, rows: Sequence[SourceRow]) -> None:
+        """初始化内存源数据读取替身。
+
+        Args: rows。
+        """
         self.rows = list(rows)
         self.windows: list[tuple[datetime, datetime]] = []
 
     @property
     def timezone(self) -> str:
+        """返回数据源所属时区名称。"""
         return "Asia/Shanghai"
 
     async def fetch_samples(
@@ -88,6 +86,10 @@ class StubReader(AcSourceReader):
         window: TimeWindow,
         row_limit: int,
     ) -> list[SourceRow]:
+        """按时间窗筛选并返回预设源数据行。
+
+        Args: source_object, columns, window, row_limit。
+        """
         del source_object, columns, row_limit
         self.windows.append((window.start, window.end))
         return [row for row in self.rows if window.start <= row.ts < window.end]
@@ -210,7 +212,10 @@ async def seed_batch(
 async def test_a_day_lands_in_the_current_batch(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """当天的开机事件补进当前批次，并顺延批次窗口与事件计数。"""
+    """验证当日增量抽取将事件写入当前批次并推进窗口与计数。
+
+    Args: db_session, worker_sessions。
+    """
     room_id = await make_room(db_session, "日增")
     batch = await seed_batch(db_session, room_id)
     run = await append_day(
@@ -234,7 +239,10 @@ async def test_a_day_lands_in_the_current_batch(
 async def test_rerunning_the_same_day_changes_nothing(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """重跑同一天不许留下第二条——队列是 at-least-once。"""
+    """验证重复执行同一天的增量抽取结果保持幂等。
+
+    Args: db_session, worker_sessions。
+    """
     room_id = await make_room(db_session, "重跑")
     batch = await seed_batch(db_session, room_id)
     context = context_for(one_startup(STARTED_AT, COMPLIED_AT))
@@ -255,10 +263,9 @@ async def test_rerunning_the_same_day_changes_nothing(
 async def test_a_shifted_start_replaces_the_old_row_instead_of_doubling(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """重判后起始时刻平移了，旧那一行必须消失。
+    """验证重判后起始时刻平移时会替换旧事件而非产生重复行。
 
-    ⚠ 只 upsert 不删的话，同一次开机会在库里留下两条——两条的键不同，
-    没有任何约束会拦住它，而训练集里那次开机就被数了两遍。
+    Args: db_session, worker_sessions。
     """
     room_id = await make_room(db_session, "平移")
     batch = await seed_batch(db_session, room_id)
@@ -284,14 +291,12 @@ async def test_a_shifted_start_replaces_the_old_row_instead_of_doubling(
 async def test_last_nights_tail_is_rejudged_by_tonights_run(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """22:20 之后开的机在第二晚被重判，而不是永久定格。
+    """验证前一日深夜未完成开机在次日增量抽取时会被重新判定。
 
-    ⚠ 这正是归属区间往回退一个达标上限的理由：昨晚 00:00 跑那一次时，
-    这次开机的达标帧还没产生。
+    Args: db_session, worker_sessions。
     """
     room_id = await make_room(db_session, "尾巴")
     batch = await seed_batch(db_session, room_id)
-    # 当天 23:30 本地时 = 15:30 UTC，达标落在次日 00:10 本地时
     tail_start = day_bounds(DAY, SHANGHAI).end - timedelta(minutes=30)
     rows = one_startup(tail_start, tail_start + timedelta(minutes=40))
     run = await append_day(
@@ -310,7 +315,10 @@ async def test_last_nights_tail_is_rejudged_by_tonights_run(
 async def test_a_room_without_a_current_batch_is_skipped_with_a_reason(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """没有当前批次就没有可追加的地方——跳过并说清为什么。"""
+    """验证无当前批次的房间执行增量抽取时跳过并返回原因。
+
+    Args: db_session, worker_sessions。
+    """
     room_id = await make_room(db_session, "无批次")
     run = await append_day(
         worker_sessions,
@@ -326,10 +334,9 @@ async def test_a_room_without_a_current_batch_is_skipped_with_a_reason(
 async def test_a_fingerprint_mismatch_skips_instead_of_mixing_two_rulesets(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """批次是按别的参数算的，就不许往里追。
+    """验证参数指纹不一致时跳过增量抽取而不混写结果。
 
-    ⚠ 混两套规则算出的事件比缺一天更糟：页面上这批数据会声称自己按某一个
-    指纹算过，而其中一部分不是。
+    Args: db_session, worker_sessions。
     """
     room_id = await make_room(db_session, "指纹")
     batch = await seed_batch(db_session, room_id, fingerprint="f" * 64)
@@ -352,6 +359,10 @@ async def test_a_fingerprint_mismatch_skips_instead_of_mixing_two_rulesets(
 async def test_an_incompatible_logic_version_skips(
     db_session: AsyncSession, worker_sessions: MakerSessions, logic_version: int
 ) -> None:
+    """验证不兼容的抽取逻辑版本会跳过增量抽取。
+
+    Args: db_session, worker_sessions, logic_version。
+    """
     room_id = await make_room(db_session, "版本")
     await seed_batch(db_session, room_id, logic_version=logic_version)
     run = await append_day(
@@ -370,6 +381,10 @@ async def test_default_daily_extraction_can_continue_a_compatible_v3_batch(
     worker_sessions: MakerSessions,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证默认增量抽取可继续向兼容的历史版本批次追加数据。
+
+    Args: db_session, worker_sessions, monkeypatch。
+    """
     monkeypatch.setattr(ac_startup_rules, "LOGIC_VERSION", 4)
     monkeypatch.setattr(ac_startup_daily, "LOGIC_VERSION", 4)
     room_id = await make_room(db_session, "兼容版本")
@@ -387,9 +402,9 @@ async def test_default_daily_extraction_can_continue_a_compatible_v3_batch(
 async def test_a_manual_exclusion_survives_the_window_replace(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """人工排除挂在自然键上，整窗替换删不掉它。
+    """验证窗口替换后既有人工排除记录仍完整保留。
 
-    ⚠ 这正是当初把排除挂在 `(room_id, started_at)` 而不是事件行上的理由。
+    Args: db_session, worker_sessions。
     """
     room_id = await make_room(db_session, "排除")
     await seed_batch(db_session, room_id)
@@ -411,12 +426,10 @@ async def test_a_manual_exclusion_survives_the_window_replace(
     )
     found = await ac_startup_batch_crud.find_current(db_session, room_id)
     assert found is not None
-    # 事件行被整窗换过一遍
     assert (
         len(await ac_startup_episode_crud.list_by_batch(db_session, found.id))
         == 1
     )
-    # 而挂在自然键上的人工排除还在
     kept = await ac_startup_exclusion_crud.find(
         db_session, room_id=room_id, started_at=STARTED_AT
     )
@@ -427,7 +440,10 @@ async def test_a_manual_exclusion_survives_the_window_replace(
 async def test_the_window_end_only_moves_forward(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
-    """补跑历史某一天不许把批次窗口缩回去。"""
+    """验证回补历史日期不会回退当前批次的窗口结束时刻。
+
+    Args: db_session, worker_sessions。
+    """
     room_id = await make_room(db_session, "回补")
     batch = await seed_batch(db_session, room_id)
     context = context_for(one_startup(STARTED_AT, COMPLIED_AT))

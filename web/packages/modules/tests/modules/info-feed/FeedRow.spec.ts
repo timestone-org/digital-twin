@@ -1,7 +1,5 @@
 /**
- * @fileoverview 守信息流一条的渲染：四件都按「有没有内容」决定画不画、档位类与逐行变量真的
- * 落到行上、点一条上抛的是原始正文，以及「有正文才吞冒泡」这条与整块可点的分工。
- * ⚠ 件画错位置或类名拼错，typecheck 与 lint 双双放行——只能靠挂载断言兜。
+ * @fileoverview 验证信息流单行组件的字段渲染、显隐开关、截断提示、样式类与点击冒泡契约。
  */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
@@ -13,6 +11,10 @@ import {
   type FeedLook,
 } from '../../../src/modules/info-feed/look'
 
+/**
+ * 构造用于测试的信息流行视图对象。
+ * @param over 需要覆盖的行属性
+ */
 function row(over: Partial<FeedRowView> = {}): FeedRowView {
   return {
     key: '0|danger|暴雨红色预警',
@@ -29,15 +31,26 @@ function row(over: Partial<FeedRowView> = {}): FeedRowView {
   }
 }
 
+/**
+ * 读取指定配置对应的信息流外观模型。
+ * @param config 覆盖配置项
+ */
 function look(config: Record<string, unknown> = {}): FeedLook {
   return readFeedLook(config)
 }
 
+/**
+ * 挂载信息流单行组件。
+ * @param source 行视图数据
+ * @param shape 外观模型配置
+ */
 function render(source: FeedRowView, shape: FeedLook) {
   return mount(FeedRow, { props: { row: source, look: shape } })
 }
 
+/** 验证行内圆点、级别、正文与时间的条件渲染。 */
 describe('四件按有没有内容画', () => {
+  /** 验证字段齐全时渲染全部四个行内元素。 */
   it('齐活的一条画出圆点、级别、正文与时刻四件', () => {
     const wrapper = render(row(), look())
 
@@ -47,6 +60,7 @@ describe('四件按有没有内容画', () => {
     expect(wrapper.get('.if-time').text()).toBe('10:24')
   })
 
+  /** 验证级别胶囊与危险呼吸动效可独立切换。 */
   it('级别胶囊和危险呼吸可独立切换，未知级别不会闪动', async () => {
     const wrapper = render(row({ level: 'red' }), look({ levelPill: true }))
     expect(wrapper.classes()).toContain('if--level-pill')
@@ -59,12 +73,14 @@ describe('四件按有没有内容画', () => {
     expect(wrapper.find('.if-dot--danger').exists()).toBe(false)
   })
 
+  /** 验证装饰性圆点标记 aria-hidden 属性。 */
   it('圆点是纯装饰，读屏不该把它读成一个字', () => {
     expect(render(row(), look()).get('.if-dot').attributes('aria-hidden')).toBe(
       'true',
     )
   })
 
+  /** 验证级别文字为空时不渲染级别标签。 */
   it('认不出的级别没有文字标记，那一位整件不画', () => {
     const wrapper = render(row({ label: '' }), look())
 
@@ -72,6 +88,7 @@ describe('四件按有没有内容画', () => {
     expect(wrapper.get('.if-text').text()).toBe('暴雨红色预警')
   })
 
+  /** 验证时间为空时不渲染时间元素。 */
   it('没推时刻的一条不占时刻位', () => {
     expect(
       render(row({ time: '' }), look())
@@ -80,6 +97,7 @@ describe('四件按有没有内容画', () => {
     ).toBe(false)
   })
 
+  /** 验证圆点、级别与时间开关分别生效且正文始终保留。 */
   it('三个开关各自关掉自己那一件，正文永远在', () => {
     const wrapper = render(
       row(),
@@ -93,7 +111,9 @@ describe('四件按有没有内容画', () => {
   })
 })
 
+/** 验证正文节点的原生提示文本契约。 */
 describe('正文的完整文本', () => {
+  /** 验证有正文时设置 title 属性提供全文提示。 */
   it('长句被截断时靠 title 给全文', () => {
     const wrapper = render(row({ text: '一二三四五六七八九十' }), look())
 
@@ -102,6 +122,7 @@ describe('正文的完整文本', () => {
     )
   })
 
+  /** 验证无有效正文时不设置 title 属性。 */
   it('没有正文的那一条不挂 title——浮出来一个占位符是纯噪音', () => {
     const wrapper = render(row({ text: '—', pickValue: '' }), look())
 
@@ -109,7 +130,9 @@ describe('正文的完整文本', () => {
   })
 })
 
+/** 验证档位修饰类与逐行颜色变量应用。 */
 describe('档位类与逐行变量', () => {
+  /** 验证边框样式与时间位置修饰类挂在行节点上。 */
   it('两组档位类都挂在行上，样式表据此换档', () => {
     const wrapper = render(
       row(),
@@ -121,6 +144,7 @@ describe('档位类与逐行变量', () => {
     expect(classes).toContain('if--time-left')
   })
 
+  /** 验证存在颜色变量时写入 style 而空映射时不写 style。 */
   it('级别色摊成行内变量，认不出的级别一个键都不写', () => {
     expect(render(row(), look()).get('.if-row').attributes('style')).toContain(
       '--if-level-color: var(--state-danger)',
@@ -133,7 +157,9 @@ describe('档位类与逐行变量', () => {
   })
 })
 
+/** 验证单行点击事件载荷与冒泡控制。 */
 describe('点一条', () => {
+  /** 验证点击时上抛原始正文而非占位文本。 */
   it('上抛的是原始正文，不是屏上的占位符', async () => {
     const wrapper = render(row({ text: '—', pickValue: '阵风 8 级' }), look())
     await wrapper.get('.if-row').trigger('click')
@@ -141,6 +167,7 @@ describe('点一条', () => {
     expect(wrapper.emitted('pick')).toEqual([['阵风 8 级']])
   })
 
+  /** 验证有正文行阻止冒泡而无正文行放行冒泡。 */
   it('有正文的一条吞冒泡，没正文的放它上去让整块兜底', async () => {
     const spy = vi.fn()
     document.body.addEventListener('click', spy)

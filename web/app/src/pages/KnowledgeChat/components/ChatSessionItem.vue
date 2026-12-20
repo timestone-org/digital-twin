@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左栏里的单个对话条目：选中态、显示名与时刻、行内的改名 / 归档 / 删除。
- *
- * ⚠ 动作组用 opacity 藏而不是 hidden：hidden 的按钮 Tab 不进去，键盘用户
- * 永远够不着归档与删除。
- */
+/** @fileoverview 对话清单中的单个会话条目，支持选中与行内改名、归档、删除操作。 */
 import { computed, nextTick, ref } from 'vue'
 import type { KnowledgeChatSession } from '@dt/contracts'
 import { DtButton, DtIcon, DtInput } from '@dt/ui'
@@ -27,20 +22,21 @@ const emit = defineEmits<{
 const label = computed(() => sessionLabel(props.session))
 const stamp = computed(() => formatMinuteStamp(props.session.updated_at))
 
-/** 正在行内改名，以及它的草稿。 */
+/** 是否处于行内改名态及对应草稿。 */
 const editing = ref(false)
 const draft = ref('')
 
-/** DtInput 暴露出来的那一格；结构类型而不是 InstanceType，同 AiComposer。 */
+/** 标题输入框引用。 */
 const box = ref<{ inputEl: HTMLInputElement | null } | null>(null)
 
+/** 进入行内改名态并聚焦输入框。 */
 function startRename(): void {
   draft.value = props.session.title
   editing.value = true
   void nextTick(() => box.value?.inputEl?.focus())
 }
 
-/** Enter 与失焦都提交；Esc 取消之后紧跟的那次失焦不再提交。没改或改成空白不提交。 */
+/** 提交非空且已变更的会话标题并退出改名态。 */
 function commitRename(): void {
   if (!editing.value) return
   editing.value = false
@@ -49,6 +45,7 @@ function commitRename(): void {
   emit('rename', next)
 }
 
+/** 取消行内改名并退出编辑态。 */
 function cancelRename(): void {
   editing.value = false
 }

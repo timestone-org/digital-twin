@@ -14,9 +14,10 @@ import { useAuthStore } from '@/stores/auth'
 enableAutoUnmount(afterEach)
 afterEach(() => vi.restoreAllMocks())
 
-const READ_PERMISSIONS = ['ac:view', 'modeling:view']
-const WRITE_PERMISSIONS = [...READ_PERMISSIONS, 'ac:manage', 'modeling:publish']
+const READ_PERMISSIONS = ['ac:view', 'modeling:view'] // 只读查看权限集合
+const WRITE_PERMISSIONS = [...READ_PERMISSIONS, 'ac:manage', 'modeling:publish'] // 读写与发布权限集合
 
+// 默认单机开机候选工作流版本夹具
 const VERSION: AcWorkflowCandidate = {
   kind: 'hvac_startup',
   serial: 'K09',
@@ -28,6 +29,12 @@ const VERSION: AcWorkflowCandidate = {
   version: 2,
 }
 
+/**
+ * 按指定权限与候选绑定数据挂载工作流绑定面板。
+ * @param permissions 当前账号拥有的权限码集合
+ * @param available 可绑定的候选版本列表
+ * @param current 当前已保存的绑定列表
+ */
 function setup(
   permissions: readonly string[],
   available: AcWorkflowCandidate[] = [VERSION],
@@ -56,12 +63,19 @@ function setup(
   return { panel, update, binding }
 }
 
+/**
+ * 在候选选择器中选中指定版本标识。
+ * @param panel 已挂载的绑定面板包装器
+ * @param value 目标版本标识
+ */
 async function chooseVersion(panel: VueWrapper, value: string): Promise<void> {
   panel.getComponent(DtSelect).vm.$emit('update:modelValue', value)
   await flushPromises()
 }
 
+/** 空调工作流绑定交互与权限契约测试。 */
 describe('空调工作流绑定', () => {
+  /** 验证区分失配专用版本与可用房间版本并保留工作流入口。 */
   it('区分已绑定但失配的专用版本与仍适用的房间版本，并保留重训入口', async () => {
     const { panel } = setup(
       WRITE_PERMISSIONS,
@@ -98,6 +112,7 @@ describe('空调工作流绑定', () => {
     ).toContain('打开工作流')
   })
 
+  /** 验证候选版本列表保留版本与适用范围展示信息。 */
   it('可绑定版本沿用共享选择器，保留版本和适用范围', async () => {
     const { panel } = setup(WRITE_PERMISSIONS)
     await flushPromises()
@@ -108,6 +123,7 @@ describe('空调工作流绑定', () => {
     ])
   })
 
+  /** 验证可将已发布的单机工作流版本保存绑定到模型。 */
   it('把已发布的单机工作流固定到空调预测', async () => {
     const { panel, update, binding } = setup(WRITE_PERMISSIONS)
     await flushPromises()
@@ -121,6 +137,7 @@ describe('空调工作流绑定', () => {
     expect(panel.text()).toContain('K09')
   })
 
+  /** 验证选中版本后可跳转训练工作流并展示冻结回归误差。 */
   it('从所选版本打开训练工作流并查看发布时冻结的误差', async () => {
     const { panel } = setup(WRITE_PERMISSIONS)
     await flushPromises()
@@ -133,6 +150,7 @@ describe('空调工作流绑定', () => {
     expect(panel.text()).toContain('同一批留出事件')
   })
 
+  /** 验证缺少冻结误差指标的版本仍保留工作流入口。 */
   it('没有冻结指标的版本保留工作流入口', async () => {
     const { panel } = setup(WRITE_PERMISSIONS, [
       { ...VERSION, evaluation_mae: null, evaluation_rmse: null },
@@ -145,6 +163,7 @@ describe('空调工作流绑定', () => {
     expect(panel.text()).toContain('此版本没有记录回归误差')
   })
 
+  /** 验证建模查看权限可进入空调预测工作流目录。 */
   it('建模查看账号可以从绑定页进入空调预测工作流目录', async () => {
     const { panel } = setup(READ_PERMISSIONS)
     await flushPromises()
@@ -152,6 +171,7 @@ describe('空调工作流绑定', () => {
     expect(link.text()).toBe('打开空调预测工作流')
   })
 
+  /** 验证仅空调查看权限时隐藏工作流入口且不请求候选版本。 */
   it('只有空调查看权限时隐藏工作流入口并跳过候选版本读取', async () => {
     const { panel } = setup(['ac:view'])
     await flushPromises()
@@ -162,6 +182,7 @@ describe('空调工作流绑定', () => {
     expect(hvac.listAcWorkflowCandidates).not.toHaveBeenCalled()
   })
 
+  /** 验证只读账号可查看面板但不可编辑绑定。 */
   it('只读账号可以打开面板', async () => {
     const { panel, update } = setup(READ_PERMISSIONS)
     await flushPromises()
@@ -169,6 +190,7 @@ describe('空调工作流绑定', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
+  /** 验证为运行组合选用版本时保留已有房间缺省绑定。 */
   it('为组合选用版本时保留房间缺省版本', async () => {
     const fallback = {
       kind: VERSION.kind,
@@ -203,6 +225,7 @@ describe('空调工作流绑定', () => {
   })
 })
 
+/** 验证仅关机模型仅可选用关机版本并保留完整运行组合。 */
 it('仅关机可选择同房间的关机版本且保留完整组合', async () => {
   const loss: AcWorkflowCandidate = {
     ...VERSION,

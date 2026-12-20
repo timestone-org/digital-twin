@@ -31,6 +31,8 @@ from collectwire.s7 import S7ConfigInvalid, S7ProtocolArea
 
 
 class _FakeS7Client:
+    """模拟西门子 S7 客户端的测试替身。"""
+
     def __init__(
         self,
         *,
@@ -39,6 +41,10 @@ class _FakeS7Client:
         fail_connect: Exception | None = None,
         fail_areas: dict[tuple[S7ProtocolArea, int], Exception] | None = None,
     ) -> None:
+        """初始化模拟 S7 客户端配置。
+
+        Args: memory, pdu, fail_connect, fail_areas。
+        """
         self.memory = memory or {}
         self._pdu = pdu
         self._fail_connect = fail_connect
@@ -48,23 +54,28 @@ class _FakeS7Client:
         self.disconnect_calls = 0
 
     async def connect(self) -> None:
+        """模拟建立 S7 连接或在预设错误时抛错。"""
         if self._fail_connect is not None:
             raise self._fail_connect
         self.connected = True
 
     async def disconnect(self) -> None:
+        """模拟断开 S7 连接并记录调用次数。"""
         self.disconnect_calls += 1
         self.connected = False
 
     def is_connected(self) -> bool:
+        """返回模拟客户端当前连接状态。"""
         return self.connected
 
     def pdu_length(self) -> int:
+        """返回模拟客户端协商的 PDU 长度。"""
         return self._pdu
 
     async def read_area(
         self, area: S7ProtocolArea, db_number: int, start: int, size: int
     ) -> bytes:
+        """读取指定内存区域切片。Args: area, db_number, start, size。"""
         self.reads.append((area, db_number, start, size))
         if (area, db_number) in self._fail_areas:
             raise self._fail_areas[(area, db_number)]
@@ -84,6 +95,10 @@ def _conn(
     password: str | None = None,
     limiter: asyncio.Semaphore | None = None,
 ) -> DriverConnection:
+    """构造测试用 S7 驱动连接配置。
+
+    Args: endpoint, options, is_enabled, allowed, username, password, limiter。
+    """
     return DriverConnection(
         endpoint=endpoint,
         options=options or {},
@@ -98,6 +113,7 @@ def _conn(
 
 
 def test_parse_point_and_tsap_decomposition() -> None:
+    """验证 S7 点位解析及 TSAP 机架槽位分解。"""
     point = parse_point(PointSpec("temp", "DB10:0:float32", 1000, "float"))
     assert point.db_number == 10
     assert point.byte_size == 4
@@ -109,6 +125,7 @@ def test_parse_point_and_tsap_decomposition() -> None:
 
 
 def test_decode_all_supported_s7_types() -> None:
+    """验证全部受支持的 S7 数据类型解码结果。"""
     buf = bytearray(128)
     buf[0] = 0b0010_0100
     struct.pack_into(">bB", buf, 1, -5, 250)
@@ -143,6 +160,7 @@ def test_decode_all_supported_s7_types() -> None:
 
 
 def test_decode_rejects_malformed_values() -> None:
+    """验证异常数值、长度不足与非法编码会被解码器拒绝。"""
     nan_buf = struct.pack(">f", math.nan)
     with pytest.raises(ValueError, match="有限数"):
         decode_value(
@@ -179,6 +197,7 @@ def test_decode_rejects_malformed_values() -> None:
 
 
 def test_batching_merges_contiguous_bits_and_respects_gap_and_pdu() -> None:
+    """验证合包合并连续位并遵守间隙与 PDU 上限。"""
     points = [
         parse_point(PointSpec("b0", "DB10:0.0:bool", 1000, "bool")),
         parse_point(PointSpec("b7", "DB10:0.7:bool", 1000, "bool")),
@@ -188,7 +207,6 @@ def test_batching_merges_contiguous_bits_and_respects_gap_and_pdu() -> None:
     ]
     tight = build_batches(points, max_bytes=222, max_gap_bytes=0)
     assert len(tight) == 3
-    # DB1(V区)、DB10[0..2]、DB10[4..6]
     assert [(b.area, b.db_number, b.offset, b.size) for b in tight] == [
         ("db", 1, 0, 2),
         ("db", 10, 0, 2),
@@ -207,6 +225,7 @@ def test_batching_merges_contiguous_bits_and_respects_gap_and_pdu() -> None:
 
 
 async def test_driver_access_controls_and_read_only_guards() -> None:
+    """验证 S7 驱动访问控制、错误分类与只读约束。"""
     disabled = S7Driver(connection=_conn(is_enabled=False))
     with pytest.raises(S7ConfigInvalid):
         await disabled.connect()
@@ -235,6 +254,7 @@ async def test_driver_access_controls_and_read_only_guards() -> None:
 
 
 async def test_driver_isolates_missing_db_and_rotates_batches() -> None:
+    """验证 S7 驱动隔离缺失 DB、按预算轮转批次并响应吊销。"""
     db10 = bytearray(16)
     struct.pack_into(">f", db10, 0, 42.25)
     struct.pack_into(">f", db10, 4, math.nan)
@@ -263,7 +283,6 @@ async def test_driver_isolates_missing_db_and_rotates_batches() -> None:
     await driver.connect()
     await driver.healthcheck()
 
-    # 3 个批次 > 单轮预算 2：第 1 轮读 DB10 与 DB20，DB99 顺延返回 None
     first = await driver.read_many(
         ["ok_f", "nan_f", "db20_v", "missing_db", "bad_addr"]
     )
@@ -279,13 +298,11 @@ async def test_driver_isolates_missing_db_and_rotates_batches() -> None:
     assert first[4] is not None
     assert first[4][2] == "bad"
 
-    # 第 2 轮轮转到 DB99（被 PLC 拒绝）→ 仅标 bad，但不触发整机断连
     second = await driver.read_many(["ok_f", "db20_v", "missing_db"])
     assert second[2] is not None
     assert second[2][2] == "bad"
     await driver.healthcheck()
 
-    # 传输失败会记录给 healthcheck 触发重连
     fake._fail_areas[("db", 20)] = S7TransportFailure("连接重置")
     third = await driver.read_many(["db20_v"])
     assert third[0] is not None
@@ -293,7 +310,6 @@ async def test_driver_isolates_missing_db_and_rotates_batches() -> None:
     with pytest.raises(S7TransportFailure):
         await driver.healthcheck()
 
-    # 丢主 revoke 后禁止再次 connect 与 read
     driver.revoke()
     with pytest.raises(DriverNotConnected):
         await driver.connect()
@@ -302,6 +318,7 @@ async def test_driver_isolates_missing_db_and_rotates_batches() -> None:
 
 
 async def test_driver_connect_failure_and_unconnected_edges() -> None:
+    """验证 S7 驱动空点位、建连失败与未连接读取边界。"""
     empty = S7Driver(connection=_conn(), client=_FakeS7Client())
     assert empty.load_points([]) == 0
     assert await empty.read_many([]) == []
@@ -322,7 +339,6 @@ async def test_driver_connect_failure_and_unconnected_edges() -> None:
         )
         == 1
     )
-    # 未连接直接读时记录传输/未连接错误并返回 bad 或抛出
     broken._points = {
         "p": parse_point(PointSpec("p", "DB10:0:int16", 1000, "int"))
     }

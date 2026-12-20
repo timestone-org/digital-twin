@@ -1,8 +1,4 @@
-"""删空调与删房间撞上依赖行时的去向，打真实 Postgres。
-
-⚠ 绑定、达标范围、模型与开机事件都用不带 ON DELETE 的外键挂在空调或房间上：
-不先处理，删除会在提交时撞外键，调用方拿到的是 500 而不是能看懂的结果。
-"""
+"""验证删除空调与房间时对关联依赖与历史记录的处理契约。"""
 
 import uuid
 from datetime import UTC, datetime
@@ -17,15 +13,15 @@ from platform_server.apps.hvac.services.ac_startup_service import (
     request_rebuild,
 )
 
-PREFIX = "/api/v1/platform"
-ROOM_NOT_EMPTY = 41608
-WINDOW = TimeWindow(
+PREFIX = "/api/v1/platform"  # 平台接口前缀
+ROOM_NOT_EMPTY = 41608  # 房间非空拒绝删除业务码
+WINDOW = TimeWindow(  # 默认重建时间窗
     start=datetime(2026, 1, 1, tzinfo=UTC), end=datetime(2026, 2, 1, tzinfo=UTC)
 )
 
 
 async def make_unit(client: httpx.AsyncClient, label: str) -> str:
-    """建车间、房间与一台空调，返回空调 id。
+    """创建车间、房间及测试空调并返回空调标识。
 
     Args: client, label。
     """
@@ -53,7 +49,10 @@ async def make_unit(client: httpx.AsyncClient, label: str) -> str:
 async def test_a_configured_unit_can_be_deleted(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """绑定与达标范围是空调自己的配置，跟着空调一起走。"""
+    """验证已配置绑定与达标范围的空调可以被删除。
+
+    Args: app_client。
+    """
     unit = await make_unit(app_client, "已配置")
     bound = await app_client.put(
         f"{PREFIX}/ac-units/{unit}/data-bindings/raw_minute",
@@ -82,7 +81,10 @@ async def test_a_configured_unit_can_be_deleted(
 async def test_a_room_with_startup_history_is_rejected_with_409(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """房间有过抽取批次时拒删，而不是在提交时撞外键成 500。"""
+    """验证存在历史抽取批次的房间拒绝删除并返回冲突错误码。
+
+    Args: app_client, db_session。
+    """
     workshop = Workshop(name=f"有历史车间{uuid.uuid4().hex[:8]}")
     db_session.add(workshop)
     await db_session.flush()

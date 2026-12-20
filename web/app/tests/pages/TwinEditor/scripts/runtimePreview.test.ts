@@ -1,17 +1,16 @@
-/**
- * @fileoverview 契约：运行态预览喂给模块的是「节点存量配置 + 注回草稿」。
- *
- * ⚠ 注回的键只能来自清单的 `subEditor.configKey`：在子编辑器里写死某个模块的
- * 键，换个模块进来预览的就是存量配置，而画面上看不出它是旧的。
- */
+/** @fileoverview 验证运行态预览输入将草稿配置注入模块声明的配置键并保留其余节点配置。 */
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { describe, expect, it } from 'vitest'
 
 import { twinRuntimePreviewOf } from '@/pages/TwinEditor/scripts/runtimePreview'
 
-const DRAFT = normalizeTwinConfig({ model: { asset: 'asset:new' } })
+const DRAFT = normalizeTwinConfig({ model: { asset: 'asset:new' } }) // 测试草稿配置
 
+/**
+ * 构造测试用的大屏节点载荷。
+ * @param overrides 需要覆盖的节点字段
+ */
 function node(
   overrides: Partial<DashboardNodePayload> = {},
 ): DashboardNodePayload {
@@ -35,6 +34,10 @@ function node(
   }
 }
 
+/**
+ * 构造测试用的模块清单。
+ * @param subEditorKey 子编辑器对应的配置键，传入 null 表示无子编辑器
+ */
 function manifest(subEditorKey: string | null): ModuleManifest {
   const base = {
     type: 'twin-view',
@@ -57,9 +60,15 @@ function manifest(subEditorKey: string | null): ModuleManifest {
       }
 }
 
+/**
+ * 创建返回指定子编辑器配置键清单的查找函数。
+ * @param key 子编辑器配置键，传入 null 表示无子编辑器
+ */
 const lookup = (key: string | null) => () => manifest(key)
 
+/** 验证运行态预览输入生成器的配置注入与边界返回行为。 */
 describe('twinRuntimePreviewOf', () => {
+  /** 验证草稿被注入到清单声明的配置键并保留其余配置。 */
   it('草稿注回清单声明的那个键，其余配置原样带上', () => {
     const input = twinRuntimePreviewOf(node(), DRAFT, lookup('twin'))
 
@@ -70,21 +79,24 @@ describe('twinRuntimePreviewOf', () => {
     })
   })
 
-  // ⚠ 预览到的必须是内存里这一份：拿存量那份预览，改了半天画面纹丝不动
+  /** 验证注入结果为当前草稿引用而非节点原有配置。 */
   it('注回的是草稿，不是节点上存量的那一段', () => {
     const input = twinRuntimePreviewOf(node(), DRAFT, lookup('twin'))
 
     expect(input?.config.twin).toBe(DRAFT)
   })
 
+  /** 验证清单未声明子编辑器时返回 null。 */
   it('清单没声明子编辑器就预览不了', () => {
     expect(twinRuntimePreviewOf(node(), DRAFT, lookup(null))).toBeNull()
   })
 
+  /** 验证模块未注册时返回 null。 */
   it('模块没注册就预览不了', () => {
     expect(twinRuntimePreviewOf(node(), DRAFT, () => undefined)).toBeNull()
   })
 
+  /** 验证节点或草稿缺失时返回 null。 */
   it.each([
     ['节点还没读出来', null, DRAFT],
     ['配置还没读出来', node(), null],

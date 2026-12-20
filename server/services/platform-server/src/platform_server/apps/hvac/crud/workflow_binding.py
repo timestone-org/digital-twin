@@ -1,4 +1,4 @@
-"""房间、单机和精确组合分别持久化工作流绑定。"""
+"""提供空调模型固定工作流绑定的查询与替换能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -17,7 +17,7 @@ type WorkflowBindingRow = AcWorkflowBinding | AcWorkflowCombinationBinding
 async def list_for_model(
     session: AsyncSession, model_id: uuid.UUID
 ) -> list[WorkflowBindingRow]:
-    """读取空调模型的全部固定版本。Args: session, model_id。"""
+    """读取空调模型的全部固定工作流绑定。Args: session, model_id。"""
     units = await session.scalars(
         select(AcWorkflowBinding).where(AcWorkflowBinding.model_id == model_id)
     )
@@ -34,7 +34,10 @@ async def replace(
     model_id: uuid.UUID,
     bindings: Sequence[WorkflowBindingRow],
 ) -> None:
-    """用校验后的版本覆盖全部范围。Args: session, model_id, bindings。"""
+    """使用新绑定集合覆盖模型的全部工作流绑定。
+
+    Args: session, model_id, bindings。
+    """
     await session.execute(
         delete(AcWorkflowBinding).where(AcWorkflowBinding.model_id == model_id)
     )

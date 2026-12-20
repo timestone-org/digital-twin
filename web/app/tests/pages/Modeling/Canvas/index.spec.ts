@@ -1,4 +1,4 @@
-/** @fileoverview 建模脏稿通过真实路由离开、取消、返回及刷新保护。 */
+/** @fileoverview 建模画布页面测试，覆盖路由离开保护、加载重试、助手联动及异步竞态隔离。 */
 import { PERMISSION_CODES } from '@dt/contracts'
 import type {
   ModelingOperator,
@@ -19,7 +19,8 @@ import CanvasPage from '@/pages/Modeling/Canvas/index.vue'
 import { useAuthStore } from '@/stores/auth'
 import { dragOperator } from '@/testing/dragOperator'
 
-const STAMP = '2026-01-01T00:00:00.000Z'
+const STAMP = '2026-01-01T00:00:00.000Z' // 测试用固定时间戳
+// 测试用空建模流水线
 const PIPELINE: ModelingPipeline = {
   id: 'p1',
   code: 'test',
@@ -32,6 +33,7 @@ const PIPELINE: ModelingPipeline = {
   updated_at: STAMP,
   graph: { format_version: '1', nodes: [], edges: [] },
 }
+// 测试用基础算子定义
 const OPERATOR: ModelingOperator = {
   code: 'test',
   name: '测试算子',
@@ -48,6 +50,7 @@ const OPERATOR: ModelingOperator = {
   serving_channel: 'json',
 }
 const mounted: { unmount: () => void }[] = []
+// 测试用运行记录样例
 const RUN: ModelingRun = {
   id: 'r1',
   pipeline_id: 'p1',
@@ -111,6 +114,11 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/**
+ * 按指定路径挂载建模画布路由并可选拖入测试算子。
+ * @param path 初始导航路由路径
+ * @param isAddingNode 是否在打开后拖入一个测试算子
+ */
 async function open(path = '/modeling/pipelines/p1', isAddingNode = true) {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -149,6 +157,7 @@ async function open(path = '/modeling/pipelines/p1', isAddingNode = true) {
   return { router, wrapper }
 }
 
+/** 验证打开工作流失败后可通过重试按钮恢复进入画布。 */
 it('打开工作流失败后可以重试并进入画布', async () => {
   vi.mocked(modeling.getModelingPipeline).mockRejectedValueOnce(
     new Error('暂时无法读取工作流'),
@@ -165,7 +174,12 @@ it('打开工作流失败后可以重试并进入画布', async () => {
   expect(wrapper.text()).toContain('测试算子')
 })
 
+/** 创建可手动控制的待定 Promise 及其完成回调。 */
 function pending<T>() {
+  /**
+   * 结束待定 Promise 并传入结果值。
+   * @param value 要解析的结果值
+   */
   let finish: (value: T) => void = () => undefined
   const result = new Promise<T>((resolve) => {
     finish = resolve
@@ -173,7 +187,9 @@ function pending<T>() {
   return { finish, result }
 }
 
+/** 画布内独立工作流助手交互与分析联动测试。 */
 describe('画布内的独立工作流助手', () => {
+  /** 验证运行并分析会先保存配置、触发运行并将实际结果交给助手。 */
   it('保存当前配置并运行，结束后将实际运行交给助手分析', async () => {
     vi.spyOn(modeling, 'updateModelingPipeline').mockImplementation(
       (_id, patch) =>
@@ -235,6 +251,7 @@ describe('画布内的独立工作流助手', () => {
     expect(modal.text()).toContain('已经检查这次运行的算子。')
   })
 
+  /** 验证运行证据就绪时等待在途对话完成再自动触发一次分析。 */
   it('训练结果就绪时等待正在进行的对话，随后自动分析一次', async () => {
     vi.spyOn(modeling, 'updateModelingPipeline').mockResolvedValue(PIPELINE)
     vi.spyOn(modeling, 'startModelingRun').mockResolvedValue({
@@ -292,6 +309,7 @@ describe('画布内的独立工作流助手', () => {
     expect(modal.text()).toContain('已分析本轮训练。')
   })
 
+  /** 验证从画布打开助手、附带运行反馈、应用建议并支持撤销。 */
   it('从画布打开、发送所选反馈、确认建议并撤销', async () => {
     const generate = vi
       .spyOn(copilotApi, 'requestWorkflowProposal')
@@ -361,6 +379,7 @@ describe('画布内的独立工作流助手', () => {
     expect(wrapper.find('.dt-ml-node').exists()).toBe(false)
   })
 
+  /** 验证仅拥有查看权限时隐藏工作流助手入口按钮。 */
   it('仅建模查看权限时隐藏工作流助手入口', async () => {
     const auth = useAuthStore()
     if (auth.user === null) throw new Error('测试账号未装配')
@@ -374,7 +393,9 @@ describe('画布内的独立工作流助手', () => {
   })
 })
 
+/** 未保存画布离开保护与异步切换竞态测试。 */
 describe('普通未保存画布离开', () => {
+  /** 验证其他路由守卫拦截离开时保留建模页尚未应用的参数草稿。 */
   it('确认建模页后另一守卫拒绝离开，保留尚未应用的参数草稿', async () => {
     vi.mocked(modeling.listModelingOperators).mockResolvedValue([
       {
@@ -408,6 +429,7 @@ describe('普通未保存画布离开', () => {
     ).toBe('0')
   })
 
+  /** 验证算子库与画布间提供可聚焦分隔线且保留已拖入节点。 */
   it('算子和画布之间提供分隔线并保留画布节点', async () => {
     const { wrapper } = await open()
     const splitter = wrapper.get('[role="separator"]')
@@ -416,10 +438,15 @@ describe('普通未保存画布离开', () => {
     expect(wrapper.text()).toContain('测试算子')
   })
 
+  /** 验证目标流水线历史未就绪时不开放编辑且就绪后的新编辑不被重置。 */
   it('p2文档先回来但历史未完成时不开放旧算子，完成后新编辑不会被重置', async () => {
     vi.mocked(modeling.getModelingPipeline).mockImplementation((id) =>
       Promise.resolve({ ...PIPELINE, id, name: id }),
     )
+    /**
+     * 结束目标流水线历史列表的模拟请求。
+     * @param value 运行历史分页结果
+     */
     let finish: (value: {
       items: []
       page: number
@@ -449,7 +476,12 @@ describe('普通未保存画布离开', () => {
     expect(wrapper.findAll('.dt-ml-node')).toHaveLength(1)
   })
 
+  /** 验证带运行参数初始加载未完成时卸载页面不再发起历史恢复。 */
   it('带run_id的初始加载未完成就卸载，不再发起历史恢复', async () => {
+    /**
+     * 结束模拟运行历史列表请求。
+     * @param value 运行历史分页结果
+     */
     let finish: (value: {
       items: []
       page: number
@@ -469,10 +501,15 @@ describe('普通未保存画布离开', () => {
     expect(getRun).not.toHaveBeenCalled()
   })
 
+  /** 验证切换流水线后旧流水线在途历史恢复响应不污染新画布。 */
   it('p1历史恢复已在飞时切p2，迟到结果不恢复旧运行', async () => {
     vi.mocked(modeling.getModelingPipeline).mockImplementation((id) =>
       Promise.resolve({ ...PIPELINE, id, name: id }),
     )
+    /**
+     * 结束旧流水线在途运行详情请求。
+     * @param value 运行详情结果
+     */
     let finish: (value: ModelingRun) => void = () => undefined
     vi.spyOn(modeling, 'getModelingRun').mockReturnValueOnce(
       new Promise((resolve) => {
@@ -491,6 +528,7 @@ describe('普通未保存画布离开', () => {
     expect(wrapper.text()).toContain('p2')
   })
 
+  /** 验证归属其他流水线的运行 ID 不会被恢复到当前画布。 */
   it('其它流水线的run_id不会恢复到当前画布', async () => {
     vi.spyOn(modeling, 'getModelingRun').mockResolvedValue({
       ...RUN,
@@ -501,6 +539,7 @@ describe('普通未保存画布离开', () => {
     expect(wrapper.text()).not.toContain('取消训练')
   })
 
+  /** 验证旧流水线启动请求的迟到回执不在新流水线触发恢复或轮询。 */
   it('已发起p1运行的迟到回执不在p2恢复旧运行或轮询', async () => {
     vi.mocked(modeling.getModelingPipeline).mockImplementation((id) =>
       Promise.resolve({ ...PIPELINE, id, name: id }),
@@ -513,6 +552,10 @@ describe('普通未保存画布离开', () => {
           graph: patch.graph ?? PIPELINE.graph,
         }),
     )
+    /**
+     * 结束旧流水线启动运行请求。
+     * @param value 启动返回的运行记录
+     */
     let finish: (value: ModelingRun) => void = () => undefined
     vi.spyOn(modeling, 'startModelingRun').mockImplementationOnce(
       () =>
@@ -536,10 +579,15 @@ describe('普通未保存画布离开', () => {
     expect(getRun).not.toHaveBeenCalled()
   })
 
+  /** 验证旧流水线运行前保存迟到时不污染新流水线且允许新流水线正常保存。 */
   it('p1运行保存迟到不污染p2，也不启动p2；p2仍可保存自己的新图', async () => {
     vi.mocked(modeling.getModelingPipeline).mockImplementation((id) =>
       Promise.resolve({ ...PIPELINE, id, name: id }),
     )
+    /**
+     * 结束旧流水线运行前保存请求。
+     * @param value 保存返回的流水线文档
+     */
     let finish: (value: ModelingPipeline) => void = () => undefined
     const update = vi
       .spyOn(modeling, 'updateModelingPipeline')
@@ -588,7 +636,12 @@ describe('普通未保存画布离开', () => {
     expect(update.mock.calls[1]?.[1].graph?.nodes).toHaveLength(1)
   })
 
+  /** 验证运行保存尚未返回时确认离开，迟到响应不再校验、启动或拉取历史。 */
   it('运行保存未返回时确认离开，迟到保存不校验、不起运行、不拉历史', async () => {
+    /**
+     * 结束离开前未完成的保存请求。
+     * @param value 保存返回的流水线文档
+     */
     let finish: (value: ModelingPipeline) => void = () => undefined
     const update = vi
       .spyOn(modeling, 'updateModelingPipeline')
@@ -621,6 +674,7 @@ describe('普通未保存画布离开', () => {
     expect(modeling.listModelingRuns).not.toHaveBeenCalled()
   })
 
+  /** 验证同组件切换流水线先弹窗确认，取消保留原草稿且确认后仅加载新图。 */
   it('同组件切流水线先确认，取消保留p1草稿，确认后只加载p2', async () => {
     const get = vi
       .mocked(modeling.getModelingPipeline)
@@ -646,6 +700,7 @@ describe('普通未保存画布离开', () => {
     expect(wrapper.findAll('.dt-ml-node')).toHaveLength(0)
   })
 
+  /** 验证浏览器返回取消保留草稿、刷新仅脏态拦截且卸载后清除监听。 */
   it('浏览器返回取消保留草稿，刷新仅脏时拦截，卸载清除监听', async () => {
     const { router, wrapper } = await open()
     const dirtyUnload = new Event('beforeunload', { cancelable: true })
@@ -672,6 +727,7 @@ describe('普通未保存画布离开', () => {
     expect(afterLeave.defaultPrevented).toBe(false)
   })
 
+  /** 验证无并发保存时离开脏画布仍会确认，取消保留图且确认后才跳转。 */
   it('无需保存竞态也会询问；取消保持图和保存按钮，确认才离开', async () => {
     const { router, wrapper } = await open()
     const leaving = router.push('/workbench')

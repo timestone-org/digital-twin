@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# 合并所有后端分片并运行覆盖率闸门。
+# 汇总后端覆盖率报告并执行覆盖率与增量覆盖率闸门。
 set -euo pipefail
 
-root=$(git rev-parse --show-toplevel)
-reports="$root/ci-download"
+root=$(git rev-parse --show-toplevel) # 仓库根目录。
+reports="$root/ci-download" # 后端测试报告下载目录。
 cd "$root"
 PYTHONPATH=scripts:scripts/gates uv run --project server python -m ci.verify_reports \
   backend "$reports" "$GITHUB_RUN_ATTEMPT" "$CI_PROFILE" .ci-test-timings
 
+# 合并指定分片套件的覆盖率数据并生成报告。
 merge_suite() {
   local suite=$1
   local inputs=("$reports/backend-$GITHUB_RUN_ATTEMPT-$suite-"*/coverage.data)
@@ -19,6 +20,7 @@ merge_suite() {
   )
 }
 
+# 复制并校验唯一匹配的轻量后端覆盖率报告。
 copy_rest_report() {
   local report=$1
   local matches=()
@@ -33,8 +35,8 @@ copy_rest_report() {
   cp "${matches[0]}" .
 }
 
-read -r -a suites <<< "${CI_SUITES:?}"
-reports_to_check=()
+read -r -a suites <<< "${CI_SUITES:?}" # 待校验的后端测试套件列表。
+reports_to_check=() # 待纳入增量覆盖率校验的报告列表。
 for suite in "${suites[@]}"; do
   report="$suite-coverage.xml"
   case "$suite" in

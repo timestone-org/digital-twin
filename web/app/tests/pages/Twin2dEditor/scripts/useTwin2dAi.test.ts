@@ -1,5 +1,5 @@
 /**
- * @fileoverview 2D 孪生编辑器的助手面板接线：配置提交、保存冲突与节点信息代理。
+ * @fileoverview 2D 孪生编辑器助手面板接线的单元测试，覆盖配置提交、绑定写入与保存状态处理。
  */
 import { computed, ref, shallowRef } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +18,7 @@ import type { Twin2dEditorPage } from '@/pages/Twin2dEditor/scripts/useTwin2dEdi
 let capturedOptions: AiPanelOptions | null = null
 
 vi.mock('@/composables/useAiPanel', () => ({
+  /** 捕获传入的助手面板配置并返回轻量占位对象。 */
   useAiPanel: (options: AiPanelOptions) => {
     capturedOptions = options
     return {
@@ -40,6 +41,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 构造示例大屏节点数据。 */
 function sampleNode(): DashboardNodePayload {
   return {
     id: 'node-2d',
@@ -60,7 +62,9 @@ function sampleNode(): DashboardNodePayload {
   }
 }
 
+/** 验证 2D 孪生编辑器助手面板的回调装配与工具调用行为。 */
 describe('useTwin2dAi', () => {
+  /** 验证助手面板可正确执行配置修改、绑定写入、保存状态控制及空状态回退。 */
   it('装配 surface 回调并处理配置提交、未就绪抛错与保存忙/冲突/成功状态', async () => {
     const commit = vi.fn()
     const endMerge = vi.fn()
@@ -79,7 +83,6 @@ describe('useTwin2dAi', () => {
     const saveError = ref<string | null>(null)
     const save = vi.fn().mockResolvedValue(true)
 
-    // 假件只提供 useTwin2dAi 实际读取的页状态字段
     const page = {
       doc: docRef,
       node: nodeRef,
@@ -90,7 +93,6 @@ describe('useTwin2dAi', () => {
       save,
     } as unknown as Twin2dEditorPage
 
-    // 假件只提供 useTwin2dAi 透传的绑定读写字段
     const binding = {
       bindings: computed(() => []),
       write: vi.fn(),
@@ -99,7 +101,6 @@ describe('useTwin2dAi', () => {
       live: { read: vi.fn(() => undefined) },
     } as unknown as Twin2dBindings
 
-    // 假件只提供画布快照读取的选中态
     const selection = {
       pick: ref<unknown>(null),
     } as unknown as Twin2dEditorSelection
@@ -116,7 +117,6 @@ describe('useTwin2dAi', () => {
       node_label: '冷站二维图',
     })
 
-    // 通过 twin2d.patch_config 触发 patchConfig → doc.commit
     await surface.run({
       call_id: 'c-patch',
       name: 'twin2d.patch_config',
@@ -124,7 +124,6 @@ describe('useTwin2dAi', () => {
     })
     expect(commit).toHaveBeenCalledTimes(1)
 
-    // write_binding 前后各调用一次 endMerge，隔离手动编辑撤销帧（BUG-326）
     configRef.value = normalizeTwin2dConfig({
       nodes: [{ id: 'chiller-1', styleId: 'box', label: '冷机' }],
     })
@@ -142,7 +141,6 @@ describe('useTwin2dAi', () => {
     })
     expect(events).toEqual(['endMerge', 'write', 'endMerge'])
 
-    // 正在保存时返回忙提示且不重入 page.save()
     saving.value = true
     await expect(
       surface.run({
@@ -153,7 +151,6 @@ describe('useTwin2dAi', () => {
     ).rejects.toThrow(TWIN_2D_SAVE_BUSY_MESSAGE)
     expect(save).not.toHaveBeenCalled()
 
-    // 空闲保存成功
     saving.value = false
     const saved = await surface.run({
       call_id: 'c-ok',
@@ -163,7 +160,6 @@ describe('useTwin2dAi', () => {
     expect(saved).toMatchObject({ ok: true, saved_version: 5 })
     expect(save).toHaveBeenCalledTimes(1)
 
-    // 保存失败带冲突文案
     save.mockResolvedValueOnce(false)
     conflict.value = '版本冲突'
     await expect(
@@ -174,7 +170,6 @@ describe('useTwin2dAi', () => {
       }),
     ).rejects.toThrow('版本冲突')
 
-    // 节点与文档缺失时安全回退
     nodeRef.value = null
     docRef.value = null
     expect(capturedOptions.refId()).toBe('')

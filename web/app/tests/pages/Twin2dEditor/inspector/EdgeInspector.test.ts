@@ -1,11 +1,4 @@
-/**
- * @fileoverview 契约：连线检查器只算配置不碰文档——一步一步的改动走 `change`，
- * 文本与滑块走 `merge`（同一格同键，并成一帧撤销），失焦断段走 `endMerge`；
- * 走线四档一档不少，反转是「端点互换 + 拐点反序 + 标签跟着走」。
- *
- * ⚠ 每敲一个字母塞一帧进撤销栈，撤销键就等于废了——所以文本框必须交出 `merge`
- * 而不是 `change`，这一条由下面的合并键用例逐格钉住。
- */
+/** @fileoverview EdgeInspector 连线检查器组件单元测试，验证外观、端点端口、反转方向、拐点、标签与撤销分段契约。 */
 import {
   TWIN_2D_EDGE_ROUTES,
   normalizeTwin2dConfig,
@@ -18,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 
 import EdgeInspector from '@/pages/Twin2dEditor/components/inspector/EdgeInspector.vue'
 
-/** 三个节点两条线；`water` 在文档里改过名，用来验证同 id 以文档为准。 */
+// 示例连线检查器配置夹具
 const CONFIG: Twin2dConfig = normalizeTwin2dConfig({
   version: 1,
   canvas: { width: 800, height: 600, grid: 20 },
@@ -63,22 +56,34 @@ function edgeOf(id: string, config: Twin2dConfig = CONFIG): Twin2dEdge {
   return edge
 }
 
-const E1 = edgeOf('e1')
+const E1 = edgeOf('e1') // 默认测试连线 e1
 
+/**
+ * 挂载 EdgeInspector 测试实例。
+ * @param edge 目标连线对象
+ * @param config 所属完整配置
+ */
 function mountInspector(edge: Twin2dEdge, config: Twin2dConfig = CONFIG) {
   return mount(EdgeInspector, { props: { edge, config } })
 }
 
+/** EdgeInspector 挂载封装类型。 */
 type Wrapper = ReturnType<typeof mountInspector>
 
-/** 一步一帧那一路交出来的整份配置。 */
+/**
+ * 读取最近一次 change 事件输出的完整配置。
+ * @param wrapper 组件挂载封装
+ */
 function lastChange(wrapper: Wrapper): Twin2dConfig {
   const events = wrapper.emitted('change')
   if (!events?.length) throw new Error('没有一步一帧的写入')
   return events[events.length - 1]?.[0] as Twin2dConfig
 }
 
-/** 并成一帧那一路交出来的配置与合并键。 */
+/**
+ * 读取最近一次 merge 事件输出的完整配置与合并键。
+ * @param wrapper 组件挂载封装
+ */
 function lastMerge(wrapper: Wrapper): [Twin2dConfig, string] {
   const events = wrapper.emitted('merge')
   if (!events?.length) throw new Error('没有并成一帧的写入')
@@ -86,16 +91,19 @@ function lastMerge(wrapper: Wrapper): [Twin2dConfig, string] {
   return [last?.[0] as Twin2dConfig, last?.[1] as string]
 }
 
-/** 改完之后的那条线。 */
+/**
+ * 从最近一次 change 输出中读取指定连线。
+ * @param wrapper 组件挂载封装
+ * @param id 连线标识
+ */
 function changedEdge(wrapper: Wrapper, id = 'e1'): Twin2dEdge {
   return edgeOf(id, lastChange(wrapper))
 }
 
 /**
- * 按 `data-test` 取那一个下拉——同一面板上「节点」「端口」各有两个，按序号取会
- * 跟着版式一起漂。
- * @param wrapper 挂好的检查器
- * @param test 那一格的 data-test
+ * 按 data-test 查找下拉组件。
+ * @param wrapper 组件挂载封装
+ * @param test 目标下拉 data-test 标识
  */
 function selectBy(wrapper: Wrapper, test: string) {
   const found = wrapper
@@ -106,9 +114,9 @@ function selectBy(wrapper: Wrapper, test: string) {
 }
 
 /**
- * 一个下拉摆出来的取值。
- * @param wrapper 挂好的检查器
- * @param test 那一格的 data-test
+ * 提取指定下拉组件的所有选项值。
+ * @param wrapper 组件挂载封装
+ * @param test 目标下拉 data-test 标识
  */
 function valuesOf(wrapper: Wrapper, test: string): readonly string[] {
   const options: readonly { value: string }[] = selectBy(wrapper, test).props(
@@ -117,7 +125,9 @@ function valuesOf(wrapper: Wrapper, test: string): readonly string[] {
   return options.map((option) => option.value)
 }
 
+/** 验证连线样式、走线模式与主色编辑契约。 */
 describe('外观', () => {
+  /** 验证样式下拉合并文档与预置样式且优先采用文档定义。 */
   it('样式下拉是文档里的并上预置库，同 id 以文档那一份为准', () => {
     const wrapper = mountInspector(E1)
     const options: readonly { value: string; label: string }[] = selectBy(
@@ -129,13 +139,14 @@ describe('外观', () => {
     expect(options[0]).toEqual({ value: 'water', label: '改过名的水流' })
   })
 
-  // ⚠ 抹掉它等于「点开下拉就把配置改了」，而用户没打算改任何东西
+  /** 验证引用不存在的样式 ID 仍保留在下拉选项中。 */
   it('样式指到不存在的 id 时原样列出来，不被抹掉', () => {
     const wrapper = mountInspector({ ...E1, styleId: 'gone' })
 
     expect(valuesOf(wrapper, 'edge-style')).toContain('gone')
   })
 
+  /** 验证切换连线样式触发单步改动事件。 */
   it('换样式落成一步一帧', () => {
     const wrapper = mountInspector(E1)
 
@@ -144,19 +155,21 @@ describe('外观', () => {
     expect(changedEdge(wrapper).styleId).toBe('steam')
   })
 
-  // ⚠ 阶梯与正交是同一条路由：两档并排摆着，选哪个画出来都一样，像是「阶梯坏了」
+  /** 验证走线下拉排除冗余阶梯档并保留其余档位。 */
   it('走线除了与正交同路的阶梯一档，其余一档不少', () => {
     expect(valuesOf(mountInspector(E1), 'edge-route')).toEqual(
       TWIN_2D_EDGE_ROUTES.filter((route) => route !== 'step'),
     )
   })
 
+  /** 验证已有阶梯走线连线在下拉中仍正确回显。 */
   it('存量的阶梯档照样显示出来，不被下拉抹成空白', () => {
     expect(
       valuesOf(mountInspector({ ...E1, route: 'step' }), 'edge-route'),
     ).toContain('step')
   })
 
+  /** 验证切换走线模式触发单步改动事件。 */
   it('换走线档落成一步一帧', () => {
     const wrapper = mountInspector(E1)
 
@@ -165,7 +178,7 @@ describe('外观', () => {
     expect(changedEdge(wrapper).route).toBe('straight')
   })
 
-  // ⚠ 断言按下去的是编译期，写进文档的仍是那个认不出的档
+  /** 验证未知走线模式不触发改动事件。 */
   it('认不出的走线档不写回', () => {
     const wrapper = mountInspector(E1)
 
@@ -174,6 +187,7 @@ describe('外观', () => {
     expect(wrapper.emitted('change')).toBeUndefined()
   })
 
+  /** 验证存在拐点时走线下拉提示走线档不生效。 */
   it('有拐点时写明走线档不生效', () => {
     const withPoints = selectBy(mountInspector(E1), 'edge-route')
     const clean = selectBy(mountInspector(edgeOf('e0')), 'edge-route')
@@ -182,6 +196,7 @@ describe('外观', () => {
     expect(clean.props('hint')).not.toContain('不生效')
   })
 
+  /** 验证修改主色触发带独立合并键的合并改动事件。 */
   it('主色逐键写入并成一帧，键钉在这条线的这一格上', async () => {
     const wrapper = mountInspector(E1)
 
@@ -193,7 +208,9 @@ describe('外观', () => {
   })
 })
 
+/** 验证连线起止节点、端口与周长参数编辑契约。 */
 describe('两端', () => {
+  /** 验证端口下拉包含自动选项与目标节点全部引脚。 */
   it('端口下拉带一档自动，其余是这个节点上的引脚', () => {
     const wrapper = mountInspector(E1)
 
@@ -201,6 +218,7 @@ describe('两端', () => {
     expect(valuesOf(wrapper, 'edge-port-to')).toEqual(['', '1'])
   })
 
+  /** 验证节点缺失时端口下拉仅保留自动项。 */
   it('节点寻不到时端口只剩自动那一档', () => {
     const edge: Twin2dEdge = {
       ...E1,
@@ -210,6 +228,7 @@ describe('两端', () => {
     expect(valuesOf(mountInspector(edge), 'edge-port-from')).toEqual([''])
   })
 
+  /** 验证样式悬空的节点不列出引脚选项。 */
   it('样式悬空的节点上一个引脚都摆不出来', () => {
     const edge: Twin2dEdge = {
       ...E1,
@@ -219,7 +238,7 @@ describe('两端', () => {
     expect(valuesOf(mountInspector(edge), 'edge-port-from')).toEqual([''])
   })
 
-  // ⚠ 端口是旧节点内部的地址，跟着换过去只会指到一个不存在的引脚
+  /** 验证切换端点节点时清空原端口与周长参数。 */
   it('换节点时把端口与周长参数一起清掉', () => {
     const wrapper = mountInspector({
       ...E1,
@@ -235,6 +254,7 @@ describe('两端', () => {
     })
   })
 
+  /** 验证切换单端端口不影响另一端配置。 */
   it('换端口只动这一端，另一端原样不动', () => {
     const wrapper = mountInspector(E1)
 
@@ -245,6 +265,7 @@ describe('两端', () => {
     expect(edge.to).toEqual(E1.to)
   })
 
+  /** 验证引用不存在的端口 ID 仍原样保留在选项中。 */
   it('端口指到不存在的引脚时原样列出来', () => {
     const edge: Twin2dEdge = {
       ...E1,
@@ -254,6 +275,7 @@ describe('两端', () => {
     expect(valuesOf(mountInspector(edge), 'edge-port-from')).toContain('gone')
   })
 
+  /** 验证切换周长钉住按钮设置默认位置或清除。 */
   it('钉上周长参数给一个看得见的落点，取消就回到不钉', async () => {
     const wrapper = mountInspector(E1)
 
@@ -268,12 +290,14 @@ describe('两端', () => {
     expect(changedEdge(pinned).from.t).toBeNull()
   })
 
+  /** 验证未钉住周长参数时隐藏对应滑块。 */
   it('没钉周长参数时不摆那个滑块', () => {
     const wrapper = mountInspector(E1)
 
     expect(wrapper.find('[data-test="edge-t-from"]').exists()).toBe(false)
   })
 
+  /** 验证拖动两端周长滑块分别使用独立合并键。 */
   it('拖周长参数并成一帧，两端各是一个键', async () => {
     const wrapper = mountInspector({
       ...E1,
@@ -291,7 +315,9 @@ describe('两端', () => {
   })
 })
 
+/** 验证连线方向反转操作。 */
 describe('反转方向', () => {
+  /** 验证反转操作互换端点、反序拐点并同步翻转标签位置。 */
   it('两端互换、拐点整体反序、标签跟着换到另一头', async () => {
     const wrapper = mountInspector(E1)
 
@@ -300,7 +326,6 @@ describe('反转方向', () => {
     const edge = changedEdge(wrapper)
     expect(edge.from).toEqual(E1.to)
     expect(edge.to).toEqual(E1.from)
-    // ⚠ 只换端点不反序拐点，带拐点的路径会自己交叉
     expect(edge.waypoints).toEqual([
       { x: 140, y: 80 },
       { x: 100, y: 40 },
@@ -309,7 +334,9 @@ describe('反转方向', () => {
   })
 })
 
+/** 验证连线拐点的空态、新增、删除与坐标编辑。 */
 describe('拐点', () => {
+  /** 验证无拐点时显示空态说明并隐藏坐标框。 */
   it('一个拐点都没有时说明这条线按走线档走', () => {
     const wrapper = mountInspector(edgeOf('e0'))
 
@@ -319,7 +346,7 @@ describe('拐点', () => {
     expect(wrapper.find('[data-test="edge-wp-x-0"]').exists()).toBe(false)
   })
 
-  // ⚠ 落在 0,0 会把线甩到画布左上角，看着像这个键坏了
+  /** 验证新增首个拐点位于画布中心。 */
   it('第一个拐点落在画布中心', async () => {
     const wrapper = mountInspector(edgeOf('e0'))
 
@@ -328,6 +355,7 @@ describe('拐点', () => {
     expect(changedEdge(wrapper, 'e0').waypoints).toEqual([{ x: 400, y: 300 }])
   })
 
+  /** 验证后续拐点按网格偏移追加至末点外侧。 */
   it('再加一个落在末一个外一格，并且吸在网格上', async () => {
     const wrapper = mountInspector(E1)
 
@@ -340,6 +368,7 @@ describe('拐点', () => {
     ])
   })
 
+  /** 验证删除指定拐点后保留其余拐点顺序。 */
   it('删中间一个，其余保持原序', async () => {
     const wrapper = mountInspector(E1)
 
@@ -348,6 +377,7 @@ describe('拐点', () => {
     expect(changedEdge(wrapper).waypoints).toEqual([{ x: 140, y: 80 }])
   })
 
+  /** 验证修改拐点坐标触发带独立键的合并改动事件。 */
   it('改一格坐标并成一帧，每一格各是一个键', async () => {
     const wrapper = mountInspector(E1)
 
@@ -363,6 +393,7 @@ describe('拐点', () => {
     ])
   })
 
+  /** 验证清空拐点坐标输入框时回写零值。 */
   it('坐标清空当 0，不留一个解析不出的空位', async () => {
     const wrapper = mountInspector(E1)
 
@@ -375,7 +406,9 @@ describe('拐点', () => {
   })
 })
 
+/** 验证连线标签、位置滑块与数据绑定提示。 */
 describe('标签', () => {
+  /** 验证输入标签文本触发合并改动事件。 */
   it('字面量逐键写入并成一帧', async () => {
     const wrapper = mountInspector(E1)
 
@@ -386,6 +419,7 @@ describe('标签', () => {
     expect(key).toBe('edge:e1:label')
   })
 
+  /** 验证调整标签沿线位置触发合并改动事件。 */
   it('沿线位置拖动并成一帧', async () => {
     const wrapper = mountInspector(E1)
 
@@ -396,7 +430,7 @@ describe('标签', () => {
     expect(key).toBe('edge:e1:labelAt')
   })
 
-  // ⚠ 行号是文档序，不是别的什么序：指错了行，接上的点位就喂给了另一条线
+  /** 验证数据行提示按文档顺序展示三个子槽键名。 */
   it('数据行提示按文档序给出三个子槽的 fieldKey', () => {
     const text = mountInspector(E1)
       .get('[data-test="edge-binding-hint"]')
@@ -407,6 +441,7 @@ describe('标签', () => {
     expect(text).toContain(edgeRowFieldKey(1, 'value'))
   })
 
+  /** 验证连线不在配置中时隐藏数据行提示。 */
   it('这条线不在配置里时不摆数据行提示', () => {
     const wrapper = mountInspector({ ...E1, id: 'ghost' })
 
@@ -414,8 +449,9 @@ describe('标签', () => {
   })
 })
 
+/** 验证失焦时触发撤销合并断段事件。 */
 describe('撤销分段', () => {
-  // ⚠ 不断段的话，下一格的第一次输入会被并进上一格那一帧里
+  /** 验证任意输入失焦触发 endMerge 事件。 */
   it('任何一格失焦都断掉这一段连续输入', async () => {
     const wrapper = mountInspector(E1)
 
@@ -425,6 +461,7 @@ describe('撤销分段', () => {
   })
 })
 
+/** 验证起止两端均独立提供端口定位帮助说明。 */
 it('两端独立提供端口定位说明，交代周长优先与自动回退', async () => {
   const wrapper = mountInspector(E1)
   const ends = wrapper
@@ -443,6 +480,7 @@ it('两端独立提供端口定位说明，交代周长优先与自动回退', a
   wrapper.unmount()
 })
 
+/** 验证点击可视化编辑样式按钮抛出当前连线样式标识。 */
 it('点击「可视化编辑此连线样式」按当前连线 styleId 抛出 editEdgeStyle', async () => {
   const wrapper = mountInspector(E1)
 

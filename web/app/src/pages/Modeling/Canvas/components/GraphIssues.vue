@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 图校验问题条：逐条列出，每条点得进对应那张卡片。
- *
- * ⚠ 不把问题拼成一串：拼串之后既读不出哪条对应哪张卡片，条目一多还会把整条
- * 提示挤成一大段。
- */
+/** @fileoverview 图校验问题列表，逐条展示并支持点击定位到对应节点。 */
 import { DtNotice } from '@dt/ui'
 
 import type { IssueView } from '../scripts/graphIssues'

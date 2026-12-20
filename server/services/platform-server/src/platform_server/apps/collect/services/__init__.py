@@ -1,7 +1,4 @@
-"""采集配置面的业务层，也是本模块对外的公开面。
-
-事务边界在这一层：crud 不提交，api 不写业务。
-"""
+"""导出采集配置与运行态业务的公开服务接口。"""
 
 from platform_server.apps.collect.services import (
     binding_guard,

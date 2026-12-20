@@ -1,4 +1,5 @@
 /** @fileoverview 点位绑定页签的读取、保存、解绑与单次下发。 */
+
 import type { AcModelPublication, OpcuaInstance } from '@dt/contracts'
 
 import { BizError } from '@/api/client'
@@ -13,16 +14,21 @@ import {
 } from '@/features/hvac/publication'
 import type { PublicationDerived, PublicationState } from './publicationState'
 
-/** 一次拉多少个实例 / 节点。⚠ 超了要说出来，不许静默截断。 */
-const INSTANCE_LIMIT = 100
+const INSTANCE_LIMIT = 100 // 单次拉取实例数量上限
+const PUBLICATION_NOT_FOUND = 41625 // 发布配置不存在业务错误码
 
-const PUBLICATION_NOT_FOUND = 41625
-
+/** 点位绑定异步操作的作用域守卫。 */
 interface ActionScope {
   modelId: () => string
   currentGeneration: () => number
 }
 
+/**
+ * 创建点位绑定页签的读写与下发操作集合。
+ * @param state 点位绑定页签状态
+ * @param derived 点位绑定派生状态
+ * @param modelId 当前模型标识访问器
+ */
 export function createPublicationActions(
   state: PublicationState,
   derived: PublicationDerived,
@@ -35,6 +41,7 @@ export function createPublicationActions(
     currentGeneration: () => generation,
   }
 
+  /** 重置点位绑定页签状态并取消进行中的读取。 */
   function reset(): void {
     generation += 1
     publication.cancel()
@@ -63,6 +70,13 @@ export function createPublicationActions(
   }
 }
 
+/**
+ * 判断异步操作结果是否仍归属当前模型与当前操作周期。
+ * @param state 点位绑定页签状态
+ * @param scope 操作作用域守卫
+ * @param targetId 目标模型标识
+ * @param gen 发起操作时的代次标识
+ */
 function isActionCurrent(
   state: PublicationState,
   scope: ActionScope,
@@ -76,10 +90,21 @@ function isActionCurrent(
   )
 }
 
+/**
+ * 判断当前是否处于保存或下发过程中。
+ * @param state 点位绑定页签状态
+ */
 function isBusy(state: PublicationState): boolean {
   return state.isSaving.value || state.isPublishing.value
 }
 
+/**
+ * 加载可用服务实例及当前模型的已保存点位绑定配置。
+ * @param state 点位绑定页签状态
+ * @param derived 点位绑定派生状态
+ * @param scope 操作作用域守卫
+ * @param publication 读取请求控制器
+ */
 async function load(
   state: PublicationState,
   derived: PublicationDerived,
@@ -87,7 +112,6 @@ async function load(
   publication: RacedFetch,
 ): Promise<void> {
   const targetId = scope.modelId()
-  // 同一模型已经核实且有草稿时，保留尚未保存的改动
   if (state.loadedFor.value === targetId && derived.isDirty.value) return
   const gen = scope.currentGeneration()
   state.loadedFor.value = null
@@ -126,6 +150,12 @@ async function load(
   )
 }
 
+/**
+ * 保存当前编辑的点位绑定配置。
+ * @param state 点位绑定页签状态
+ * @param derived 点位绑定派生状态
+ * @param scope 操作作用域守卫
+ */
 async function save(
   state: PublicationState,
   derived: PublicationDerived,
@@ -159,6 +189,11 @@ async function save(
   }
 }
 
+/**
+ * 解除当前模型的全部点位绑定配置。
+ * @param state 点位绑定页签状态
+ * @param scope 操作作用域守卫
+ */
 async function unbind(
   state: PublicationState,
   scope: ActionScope,
@@ -185,6 +220,11 @@ async function unbind(
   }
 }
 
+/**
+ * 立即执行一次模型结果下发并刷新绑定状态。
+ * @param state 点位绑定页签状态
+ * @param scope 操作作用域守卫
+ */
 async function publishNow(
   state: PublicationState,
   scope: ActionScope,
@@ -211,13 +251,11 @@ async function publishNow(
 }
 
 /**
- * 下发完重读配置：心跳落在配置行上。
- * ⚠ 重读失败保留手上那份——下发本身已经成功，清成 null 会让一个配好的模型
- * 看起来像没配过，下一次保存就整份盖掉线上的绑定。
- * @param state 页签状态
- * @param scope 当前模型与代次守卫
- * @param targetId 发起下发的模型 id
- * @param gen 发起下发时的代次
+ * 刷新当前模型的已保存发布配置，失败时保留现有配置。
+ * @param state 点位绑定页签状态
+ * @param scope 操作作用域守卫
+ * @param targetId 目标模型标识
+ * @param gen 发起操作时的代次标识
  */
 async function refreshSaved(
   state: PublicationState,
@@ -230,22 +268,20 @@ async function refreshSaved(
     if (isActionCurrent(state, scope, targetId, gen)) {
       state.saved.value = latest
     }
-  } catch {
-    // 心跳暂时是旧的，配置本身没变
-  }
+    // eslint-disable-next-line no-empty
+  } catch {}
 }
 
+/** 查询可选的 OPC UA 服务实例列表。 */
 async function listInstances(): Promise<readonly OpcuaInstance[]> {
   const page = await opcua.listInstances({ page: 1, size: INSTANCE_LIMIT })
   return page.items
 }
 
 /**
- * 读已保存的配置。⚠ 没配过是 404，**那是正常状态不是错误**——按错误处理会让
- * 一个还没配过的模型顶着一条红色横幅。其余失败照样抛：当成「没配过」的话，
- * 下一次保存会整份盖掉线上那份绑定。
- * @param modelId 模型 id
- * @param signal 中止信号
+ * 读取指定模型的点位绑定配置，未配置时返回空值。
+ * @param modelId 模型标识
+ * @param signal 请求取消信号
  */
 async function readPublication(
   modelId: string,

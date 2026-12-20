@@ -1,6 +1,4 @@
-/**
- * @fileoverview DtField 的标签、按需帮助与常驻校验提示契约。
- */
+/** @fileoverview DtField 的标签、按需帮助与常驻提示契约测试。 */
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -10,7 +8,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证字段的帮助说明与常驻提示展示行为。 */
 describe('字段说明', () => {
+  /** 验证帮助说明点击入口后才展开展示。 */
   it('help 只显示问号入口，点开后才显示说明', async () => {
     const wrapper = mount(DtField, {
       props: { label: '量程上限', help: '必须大于量程下限。' },
@@ -29,6 +29,7 @@ describe('字段说明', () => {
     wrapper.unmount()
   })
 
+  /** 验证提示文案直接常驻展示且不生成帮助按钮。 */
   it('hint 仍作为需要常驻的输入提示直接显示', () => {
     const wrapper = mount(DtField, {
       props: { label: '名称', hint: '必填' },

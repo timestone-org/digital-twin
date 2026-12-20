@@ -1,13 +1,12 @@
-"""按样本时间序分块；训练调用方仅使用验证块之前的块。"""
+"""按样本时间顺序划分连续验证折。"""
 
-_MIN_FOLDS = 2
-_MIN_SAMPLES = 2
+_MIN_FOLDS = 2  # 最小折数
+_MIN_SAMPLES = 2  # 切折所需最小样本数
 
 
 def time_fold_ids(count: int, folds: int) -> list[int]:
-    """按时间序切成连续块，返回每条样本的折号（样本已按时刻升序）。
+    """按时间顺序将样本划分为连续折并返回每条样本的折号。
 
-    块尽量等长，余数摊给靠前的块；样本数少于折数时折数收缩到样本数。
     Args: count, folds。
     """
     if folds < _MIN_FOLDS:

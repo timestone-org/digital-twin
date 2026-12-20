@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 引用反查：哪些台账列在用这一条库公式。
- *
- * 这是这一页的安全网。改一条库公式**即刻**改掉全部引用方的口径，而历史行要
- * 等那张台账重算之后才跟上——改之前先看这一面，改之后去重算
- * （docs/DATASET_DESIGN.md §5.11）。
- * ⚠ 这里**不摆批量重算**：后端只有按表的 `:recompute`，没有按公式的批量作业。
- * 摆一个按不动的按钮不如老实指路。
- */
+/** @fileoverview 公式引用反查弹窗，展示引用当前公式的台账列并支持跳转查看。 */
 import FormulaDisplay from '@/features/dataset-formula/FormulaDisplay.vue'
 import { RouterLink } from 'vue-router'
 import type { DtDataColumn } from '@dt/contracts'
@@ -16,9 +8,11 @@ import type { DtDataViewLayout } from '@dt/ui'
 
 import type { FormulaUsageRow } from '../scripts/formulaView'
 
+// 引用反查弹窗顶部说明文案
 const USAGES_HINT =
   '公式修改后，以下台账列将按新规则计算。标为「间接」的列通过其他公式引用当前公式，如需解除引用，请修改相应公式。历史记录需在各台账详情页重算后更新。'
 
+// 引用列表列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'table_name', label: '台账', width: '12rem', card: 'title' },
   { key: 'column_name', label: '列', width: '10rem', card: 'meta' },
@@ -32,6 +26,7 @@ const COLUMNS: readonly DtDataColumn[] = [
   },
 ]
 
+// 引用列表视图布局配置
 const LAYOUT: DtDataViewLayout = {
   toggle: false,
   fill: false,
@@ -39,6 +34,7 @@ const LAYOUT: DtDataViewLayout = {
   minWidth: '38rem',
 }
 
+// 无引用时的空状态文案
 const EMPTY = {
   title: '暂无台账列引用此公式',
   hint: '当前公式未关联台账列。',
@@ -67,7 +63,6 @@ const emit = defineEmits<{
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="flex flex-col gap-3">
-      <!-- 中文句子不在模板里折行：折行处的空白会渲染成一个可见空格 -->
       <p class="text-xs leading-relaxed text-text-secondary">
         {{ USAGES_HINT }}
       </p>
@@ -102,7 +97,6 @@ const emit = defineEmits<{
         </template>
 
         <template #cell-actions="{ row }">
-          <!-- 链接本身画成按钮样，不在 <a> 里再套 <button>：交互元素嵌套、Tab 要停两次 -->
           <RouterLink
             :to="`/datasets/${row.table_id}`"
             class="inline-flex h-7 items-center rounded-md px-2 text-xs font-medium text-accent-on-surface transition-colors hover:bg-accent-primary/10 hover:underline"

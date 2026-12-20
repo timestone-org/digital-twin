@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""首屏包体闸：testing-standard-typescript.md §8。
-
-⚠ 没有闸门，包体只会单调增长——它是那种每次只多几 KB、半年后翻倍的指标。
-读的是 `pnpm build` 的真实产物，因此必须排在 build 之后跑。
-"""
+"""首屏包体闸：校验构建产物体积预算与重依赖异步加载。"""
 
 from __future__ import annotations
 
@@ -15,12 +11,12 @@ from urllib.parse import unquote, urlsplit
 
 from _report import ROOT, GateError, Violation, at, main, read
 
-DIST = ROOT / "web" / "app" / "dist"
-INDEX = DIST / "index.html"
-APP_BASE = "/ai/"
+DIST = ROOT / "web" / "app" / "dist"  # 前端构建产物目录
+INDEX = DIST / "index.html"  # 首屏入口 HTML 文件
+APP_BASE = "/ai/"  # 应用部署 URL 前缀
 
-MAX_JS_GZIP_KB = 300
-MAX_CSS_GZIP_KB = 100
+MAX_JS_GZIP_KB = 300  # 首屏 JS gzip 体积上限（KB）
+MAX_CSS_GZIP_KB = 100  # 首屏 CSS gzip 体积上限（KB）
 # 重依赖必须异步加载，不许出现在首屏 chunk 里
 HEAVY = ("three", "echarts", "monaco", "@babel", "moment")
 
@@ -32,7 +28,6 @@ def _asset(href: str | None) -> Path | None:
     url = urlsplit(href)
     if url.scheme or url.netloc:
         return None
-    # Vite 输出的目录不包含 web/CONTEXT.md 定义的部署前缀。
     path = DIST / unquote(url.path).removeprefix(APP_BASE).lstrip("/")
     if not path.resolve().is_relative_to(DIST.resolve()):
         raise GateError(f"静态资源路径超出构建产物目录：{href}")
@@ -43,6 +38,7 @@ class _AssetTags(HTMLParser):
     """收集 HTML 中的本地入口、预载和样式引用。"""
 
     def __init__(self) -> None:
+        """初始化首屏资源引用集合。"""
         super().__init__()
         self.entries: list[Path] = []
         self.preloads: list[Path] = []
@@ -89,6 +85,7 @@ def _first_screen() -> tuple[list[Path], list[Path]]:
 
 
 def _gzip_kb(paths: list[Path]) -> float:
+    """计算文件列表经 gzip 压缩后的总大小（KB）。Args: paths。"""
     total = sum(len(gzip.compress(path.read_bytes())) for path in paths)
     return round(total / 1024, 1)
 
@@ -142,6 +139,7 @@ def check_heavy_deps_are_lazy() -> list[Violation]:
 
 
 def _mentions(path: Path, name: str) -> bool:
+    """判断脚本产物文本是否静态引用指定依赖名。Args: path, name。"""
     text = path.read_text(encoding="utf-8", errors="ignore")
     return f'"{name}' in text or f"from'{name}" in text
 
@@ -157,7 +155,7 @@ def report_budget() -> list[Violation]:
     return []
 
 
-CHECKS = (
+CHECKS = (  # 首屏包体检查项集合
     check_dist_exists,
     check_first_screen_budget,
     check_heavy_deps_are_lazy,

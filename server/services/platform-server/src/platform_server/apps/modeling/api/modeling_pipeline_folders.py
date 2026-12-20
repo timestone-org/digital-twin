@@ -43,6 +43,7 @@ ManageDep = Annotated[DurableModelingGate, Depends(get_durable_manage_context)]
 async def list_folders(
     session: SessionDep, page: PageDep, _viewer: ViewDep
 ) -> ApiResponse[Page[PipelineFolderOut]]:
+    """分页列出工作流文件夹。Args: session, page, _viewer。"""
     return ok(await pipeline_folder.list_folders(session, page))
 
 
@@ -57,6 +58,7 @@ async def create_folder(
     response: Response,
     write: ManageDep,
 ) -> ApiResponse[PipelineFolderOut]:
+    """创建工作流文件夹。Args: payload, response, write。"""
     result = await write.run_once(
         endpoint="modeling.create_pipeline_folder",
         model=PipelineFolderOut,
@@ -74,6 +76,7 @@ async def create_folder(
 async def rename_folder(
     folder_id: uuid.UUID, payload: PipelineFolderRenameIn, write: ManageDep
 ) -> ApiResponse[PipelineFolderOut]:
+    """重命名指定工作流文件夹。Args: folder_id, payload, write。"""
     return ok(
         await write.run_once(
             endpoint=f"modeling.rename_pipeline_folder.{folder_id}",
@@ -91,6 +94,7 @@ async def rename_folder(
     summary="删除空工作流文件夹",
 )
 async def delete_folder(folder_id: uuid.UUID, write: ManageDep) -> None:
+    """删除空的工作流文件夹。Args: folder_id, write。"""
     await write.run_once(
         endpoint=f"modeling.delete_pipeline_folder.{folder_id}",
         model=CommandResourceOut,

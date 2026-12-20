@@ -49,28 +49,46 @@ const emit = defineEmits<{
 const editingKey = ref('')
 const editingLabel = ref('')
 
+/**
+ * 进入指定槽位的名称编辑态。
+ * @param slot 目标槽位
+ */
 function startRename(slot: DraftPluginSlot): void {
   editingKey.value = slot.key
   editingLabel.value = slot.label
 }
 
+/** 退出槽位名称编辑态并清空输入。 */
 function cancelRename(): void {
   editingKey.value = ''
   editingLabel.value = ''
 }
 
+/**
+ * 提交槽位新名称并退出编辑态。
+ * @param key 目标槽位标识
+ */
 function commitRename(key: string): void {
   const trimmed = editingLabel.value.trim()
   if (trimmed !== '') emit('rename', key, trimmed)
   cancelRename()
 }
 
+/**
+ * 更新整体坐标偏移的指定轴数值。
+ * @param axis 坐标轴索引
+ * @param val 新偏移值
+ */
 function setPos(axis: 0 | 1 | 2, val: number | undefined): void {
   const pos: [number, number, number] = [...props.coordTransform.position]
   pos[axis] = val ?? 0
   emit('update:coordTransform', { ...props.coordTransform, position: pos })
 }
 
+/**
+ * 更新整体坐标缩放倍率。
+ * @param val 新缩放值
+ */
 function setScale(val: number | undefined): void {
   emit('update:coordTransform', { ...props.coordTransform, scale: val ?? 1 })
 }

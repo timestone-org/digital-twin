@@ -1,4 +1,4 @@
-"""点位智能搜索嵌入模型状态与手动触发向量重建编排。"""
+"""管理点位智能搜索嵌入模型状态与向量重建编排。"""
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -26,13 +26,13 @@ from platform_server.apps.collect.services.point_embedding import (
 )
 
 _logger = get_logger("platform.collect.embedding_state")
-WAKE_CHANNEL = "platform:collect:point-index:wake"
+WAKE_CHANNEL = "platform:collect:point-index:wake"  # 索引工作进程唤醒频道
 WakeCallback = Callable[[], Awaitable[None]]
 
 
 @dataclass(frozen=True)
 class RuntimeEmbeddingState:
-    """运行期解析后的活动空间、落盘签名与是否待重建判定。"""
+    """运行期解析后的嵌入空间状态与待重建判定。"""
 
     active_signature: str | None
     storage_signature: str | None
@@ -45,6 +45,7 @@ class RuntimeEmbeddingState:
 def _model_from_profile(
     profile: PointEmbeddingProfile | None,
 ) -> PointEmbeddingModelOut | None:
+    """将嵌入空间配置转换为对外模型信息。Args: profile。"""
     if profile is None:
         return None
     return PointEmbeddingModelOut(
@@ -60,6 +61,7 @@ def _model_from_state(
     state: CollectPointEmbeddingState,
     fallback: PointEmbeddingProfile | None,
 ) -> PointEmbeddingModelOut | None:
+    """根据状态记录与回退配置提取对外模型信息。Args: state, fallback。"""
     if (
         state.active_provider_name is not None
         or state.active_model_name is not None
@@ -80,6 +82,7 @@ def _model_from_state(
 def _sync_state_metadata(
     state: CollectPointEmbeddingState, profile: PointEmbeddingProfile
 ) -> None:
+    """补全状态记录中缺失的模型元数据字段。Args: state, profile。"""
     if state.active_provider_name is None:
         state.active_provider_name = profile.provider_name
     if state.active_model_name is None:
@@ -96,7 +99,7 @@ async def resolve_runtime_state(
     *,
     should_bootstrap: bool = False,
 ) -> RuntimeEmbeddingState:
-    """比对当前目录分配与库内活动空间，决定是否暂停自动重建。
+    """比对当前配置与持久化状态以确定运行状态。
 
     Args: session, configured, should_bootstrap。
     """
@@ -130,6 +133,10 @@ async def _bootstrap_runtime_state(
     *,
     should_bootstrap: bool,
 ) -> RuntimeEmbeddingState:
+    """初始化尚无活动记录时的运行期嵌入状态。
+
+    Args: session, configured, should_bootstrap。
+    """
     dominant = await point_semantic.dominant_vector_signature(session)
     if configured is None:
         return RuntimeEmbeddingState(
@@ -176,6 +183,10 @@ def _describe_status(
     is_unavailable: bool,
     unavailable_note: str | None,
 ) -> tuple[PointEmbeddingIndexState, str | None]:
+    """生成点位嵌入索引的状态标识与说明文本。
+
+    Args: configured, runtime, stats, is_unavailable, unavailable_note。
+    """
     if is_unavailable:
         return "unavailable", unavailable_note
     if configured is None:
@@ -210,6 +221,10 @@ def _build_status_out(
     is_unavailable: bool = False,
     unavailable_note: str | None = None,
 ) -> PointEmbeddingStatusOut:
+    """组装对外返回的点位嵌入状态对象。
+
+    Args: configured, runtime, stats, is_unavailable, unavailable_note。
+    """
     status, note = _describe_status(
         configured,
         runtime,
@@ -237,10 +252,7 @@ def _build_status_out(
 async def read_status(
     database: PointSessions, ai: AiClient | None
 ) -> PointEmbeddingStatusOut:
-    """只读查询智能搜索嵌入配置与向量进度，外部调用在事务外执行。
-
-    Args: database, ai。
-    """
+    """查询点位智能搜索嵌入配置与索引进度。Args: database, ai。"""
     configured: PointEmbeddingProfile | None = None
     is_unavailable = ai is None
     unavailable_note = "当前部署未启用 AI 服务" if ai is None else None
@@ -289,6 +301,10 @@ async def _apply_rebuild(
     actor: str,
     mode: PointEmbeddingRebuildMode,
 ) -> PointEmbeddingStatusOut:
+    """应用全量重建或失败重试请求并统计进度。
+
+    Args: session, configured, actor, mode。
+    """
     state = await point_semantic.lock_or_create_state(session)
     if (
         mode == "retry_failed"
@@ -352,7 +368,7 @@ async def trigger_rebuild(
     mode: PointEmbeddingRebuildMode = "full",
     wake: WakeCallback | None = None,
 ) -> PointEmbeddingStatusOut:
-    """确认当前嵌入模型并触发点位向量全量重建或失败重试。
+    """确认当前嵌入模型并触发向量重建或重试。
 
     Args: database, ai, actor, mode, wake。
     """

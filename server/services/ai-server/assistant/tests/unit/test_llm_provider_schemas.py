@@ -1,9 +1,4 @@
-"""模型供应商面的入参校验：拒绝路径逐条至少一条。
-
-守的是几处「放进去不报错、用起来才炸」的形状：嵌入模型没维数（落库对不上账）、
-对话模型带维数（读侧会把它当嵌入模型）、同一路上模型重名（分配时不知道指的是
-哪个）、端点不是 http(s)（客户端拼出来的地址打不出去）。
-"""
+"""验证模型供应商创建、更新与探测入参模式及拒绝路径契约。"""
 
 import pytest
 from pydantic import SecretStr, ValidationError
@@ -21,6 +16,10 @@ from ai_server.apps.llm_providers.schemas import (
 
 
 def _provider(**overrides: object) -> LlmProviderIn:
+    """构造基础供应商入参并应用字段覆盖。
+
+    Args: overrides。
+    """
     base: dict[str, object] = {
         "name": "百炼",
         "base_url": "https://endpoint/compatible-mode/v1",
@@ -32,6 +31,7 @@ def _provider(**overrides: object) -> LlmProviderIn:
 
 
 def test_a_minimal_provider_validates() -> None:
+    """验证最小合法供应商入参通过校验并填入默认值。"""
     made = _provider()
     assert made.is_enabled is True
     assert made.models[0].has_vision is False
@@ -39,11 +39,13 @@ def test_a_minimal_provider_validates() -> None:
 
 
 def test_an_embedding_model_needs_dimensions() -> None:
+    """验证嵌入模型缺少维数时被拒绝。"""
     with pytest.raises(ValidationError, match="维数"):
         LlmModelIn.model_validate({"name": "e", "kind": "embedding"})
 
 
 def test_a_chat_model_must_not_carry_dimensions() -> None:
+    """验证对话模型携带维数时被拒绝。"""
     with pytest.raises(ValidationError, match="嵌入模型"):
         LlmModelIn.model_validate(
             {"name": "c", "kind": "chat", "dimensions": 1536}
@@ -51,11 +53,13 @@ def test_a_chat_model_must_not_carry_dimensions() -> None:
 
 
 def test_an_unknown_kind_is_rejected() -> None:
+    """验证未知模型类别被拒绝。"""
     with pytest.raises(ValidationError, match="种类"):
         LlmModelIn.model_validate({"name": "x", "kind": "audio"})
 
 
 def test_duplicate_model_names_on_one_provider_are_rejected() -> None:
+    """验证同一供应商下重复的模型名被拒绝。"""
     with pytest.raises(ValidationError, match="重复"):
         _provider(
             models=[
@@ -71,11 +75,16 @@ def test_duplicate_model_names_on_one_provider_are_rejected() -> None:
     ids=["ftp", "no-scheme", "empty", "scheme-only", "websocket"],
 )
 def test_a_non_http_endpoint_is_rejected(base_url: str) -> None:
+    """验证非 HTTP(S) 端点地址被拒绝。
+
+    Args: base_url。
+    """
     with pytest.raises(ValidationError):
         _provider(base_url=base_url)
 
 
 def test_an_empty_api_key_is_rejected() -> None:
+    """验证空 API 密钥被拒绝。"""
     with pytest.raises(ValidationError):
         _provider(api_key=SecretStr(""))
 
@@ -86,6 +95,10 @@ def test_an_empty_api_key_is_rejected() -> None:
 def test_funasr_accepts_a_full_websocket_address_without_a_key(
     url: str,
 ) -> None:
+    """验证 FunASR 接受无密钥的合法 WebSocket 地址。
+
+    Args: url。
+    """
     provider = _provider(
         kind="funasr",
         base_url=url,
@@ -111,11 +124,16 @@ def test_funasr_accepts_a_full_websocket_address_without_a_key(
     ],
 )
 def test_funasr_rejects_malformed_or_credential_bearing_urls(url: str) -> None:
+    """验证 FunASR 拒绝非法或携带凭据的地址。
+
+    Args: url。
+    """
     with pytest.raises(ValidationError, match="FunASR 地址"):
         LlmProbeIn(kind="funasr", base_url=url)
 
 
 def test_funasr_rejects_missing_or_wrong_models() -> None:
+    """验证 FunASR 拒绝缺失或非 2pass 模型声明。"""
     with pytest.raises(ValidationError, match="须登记一个 2pass"):
         _provider(kind="funasr", base_url="ws://asr", models=[])
     with pytest.raises(ValidationError, match="使用 2pass"):
@@ -127,13 +145,13 @@ def test_funasr_rejects_missing_or_wrong_models() -> None:
 
 
 def test_unknown_fields_are_rejected_rather_than_ignored() -> None:
-    """⚠ 多带一个字段就拒绝：放行的话，客户端会以为某个拼错的字段生效了。"""
+    """验证未知字段被拒绝而非静默忽略。"""
     with pytest.raises(ValidationError):
         _provider(api_key_hint="…abcd")
 
 
 def test_the_update_body_distinguishes_absent_from_null_extra_body() -> None:
-    """缺省是「不动」，`null` 是「清空方言体」——两者不许混。"""
+    """验证更新入参区分 extra_body 缺省与显式 null。"""
     untouched = LlmProviderUpdateIn.model_validate({"name": "改名"})
     cleared = LlmProviderUpdateIn.model_validate({"extra_body": None})
     assert "extra_body" not in untouched.model_fields_set
@@ -142,22 +160,24 @@ def test_the_update_body_distinguishes_absent_from_null_extra_body() -> None:
 
 
 def test_the_default_kind_is_the_endpoint_one() -> None:
-    """⚠ 不带这一格的客户端建出来的正是端点那一形态：换个默认等于让存量
-    调用方建出一路没人接得了的供应商。"""
+    """验证未指定形态时默认为兼容端点形态。"""
     assert _provider().kind == PROVIDER_KIND_OPENAI_COMPAT
 
 
 def test_an_endpoint_provider_without_a_base_url_is_rejected() -> None:
+    """验证兼容端点供应商缺少端点地址时被拒绝。"""
     with pytest.raises(ValidationError, match="端点地址"):
         _provider(base_url=None)
 
 
 def test_an_endpoint_provider_without_a_key_is_rejected() -> None:
+    """验证兼容端点供应商缺少 API 密钥时被拒绝。"""
     with pytest.raises(ValidationError, match="API 密钥"):
         _provider(api_key=None)
 
 
 def test_a_login_based_provider_validates_without_an_endpoint() -> None:
+    """验证登录形态供应商无需端点地址与密钥即可通过校验。"""
     made = LlmProviderIn.model_validate(
         {
             "name": "Codex",
@@ -171,8 +191,7 @@ def test_a_login_based_provider_validates_without_an_endpoint() -> None:
 
 
 def test_a_login_based_provider_must_not_carry_an_endpoint() -> None:
-    """⚠ 带了就拒而不是存下来当没看见：存下来的那一格填了、读得回来，
-    唯独没有任何一侧会读它。"""
+    """验证登录形态供应商携带端点地址时被拒绝。"""
     with pytest.raises(ValidationError, match="靠登录"):
         LlmProviderIn.model_validate(
             {
@@ -185,6 +204,7 @@ def test_a_login_based_provider_must_not_carry_an_endpoint() -> None:
 
 
 def test_a_login_based_provider_rejects_embedding_models() -> None:
+    """验证登录形态供应商拒绝登记嵌入模型。"""
     with pytest.raises(ValidationError, match="登记不了"):
         LlmProviderIn.model_validate(
             {
@@ -196,6 +216,7 @@ def test_a_login_based_provider_rejects_embedding_models() -> None:
 
 
 def test_an_unknown_effort_is_rejected() -> None:
+    """验证未知推理档位取值被拒绝。"""
     with pytest.raises(ValidationError, match="推理档位"):
         LlmProviderIn.model_validate(
             {
@@ -208,6 +229,7 @@ def test_an_unknown_effort_is_rejected() -> None:
 
 
 def test_an_unknown_option_key_is_rejected() -> None:
+    """验证未知选项键被拒绝。"""
     with pytest.raises(ValidationError, match="不认识配置项"):
         LlmProviderIn.model_validate(
             {
@@ -220,12 +242,13 @@ def test_an_unknown_option_key_is_rejected() -> None:
 
 
 def test_an_endpoint_provider_has_no_reasoning_effort_to_configure() -> None:
-    """⚠ 形态之间的键不通用：端点那一路配得出重排线形，配不出推理档位。"""
+    """验证兼容端点供应商拒绝推理档位选项。"""
     with pytest.raises(ValidationError, match="不认识配置项"):
         _provider(options={"default_effort": "high"})
 
 
 def test_the_endpoint_kind_takes_a_rerank_dialect() -> None:
+    """验证兼容端点供应商接受合法的重排方言选项。"""
     made = _provider(
         models=[{"name": "gte-rerank", "kind": "rerank"}],
         options={"rerank_dialect": "dashscope"},
@@ -234,13 +257,13 @@ def test_the_endpoint_kind_takes_a_rerank_dialect() -> None:
 
 
 def test_an_unknown_rerank_dialect_is_rejected() -> None:
-    """⚠ 这边配得出而调用侧没装的话，表现是「选得中、调用时说不认识」。"""
+    """验证未支持的重排方言取值被拒绝。"""
     with pytest.raises(ValidationError, match="重排线形"):
         _provider(options={"rerank_dialect": "cohere-v3"})
 
 
 def test_a_login_based_provider_rejects_rerank_models() -> None:
-    """⚠ 订阅那一路打的不是重排端点，登记了也没人读得到。"""
+    """验证登录形态供应商拒绝登记重排模型。"""
     with pytest.raises(ValidationError, match="登记不了"):
         LlmProviderIn.model_validate(
             {
@@ -252,6 +275,7 @@ def test_a_login_based_provider_rejects_rerank_models() -> None:
 
 
 def test_a_login_based_provider_has_no_rerank_dialect_to_configure() -> None:
+    """验证登录形态供应商拒绝重排方言选项。"""
     with pytest.raises(ValidationError, match="不认识配置项"):
         LlmProviderIn.model_validate(
             {
@@ -264,7 +288,7 @@ def test_a_login_based_provider_has_no_rerank_dialect_to_configure() -> None:
 
 
 def test_a_rerank_model_carries_no_dimensions() -> None:
-    """⚠ 重排什么都不落库：给它一格维数会让读侧把它当成嵌入模型。"""
+    """验证重排模型携带维数时被拒绝。"""
     with pytest.raises(ValidationError, match="只有嵌入模型"):
         _provider(
             models=[
@@ -274,13 +298,13 @@ def test_a_rerank_model_carries_no_dimensions() -> None:
 
 
 def test_an_unknown_provider_kind_is_rejected() -> None:
+    """验证未登记的供应商形态被拒绝。"""
     with pytest.raises(ValidationError, match="未登记的供应商形态"):
         _provider(kind="ollama")
 
 
 def test_the_update_body_carries_no_kind() -> None:
-    """⚠ 改形态等于换一路接法：密钥、登录态与模型清单全部作废，
-    那是删了重建。放行的话，一路配好的供应商会在改名的那一次静默换掉接法。"""
+    """验证更新入参不包含供应商形态字段。"""
     assert "kind" not in LlmProviderUpdateIn.model_fields
 
 
@@ -298,6 +322,10 @@ def test_the_update_body_carries_no_kind() -> None:
 def test_mineru_rejects_invalid_parse_options(
     options: dict[str, object],
 ) -> None:
+    """验证 MinerU 拒绝非法的解析选项。
+
+    Args: options。
+    """
     with pytest.raises(ValidationError):
         _provider(
             kind="mineru",
@@ -307,6 +335,7 @@ def test_mineru_rejects_invalid_parse_options(
 
 
 def test_mineru_only_registers_the_pipeline_parser() -> None:
+    """验证 MinerU 仅允许登记 pipeline 解析模型。"""
     with pytest.raises(ValidationError):
         _provider(kind="mineru", models=[{"kind": "parser", "name": "unused"}])
     with pytest.raises(ValidationError):

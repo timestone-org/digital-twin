@@ -1,8 +1,4 @@
-"""点位表：数据源下的一个测点。
-
-⚠ `code` 是**身份**、`address` 是**配置**：换协议只改 address，历史曲线连着
-（docs/COLLECT_DESIGN.md §2）。故本表不提供改 `code` 的路径。
-"""
+"""定义采集点位 ORM 模型。"""
 
 import uuid
 
@@ -27,7 +23,7 @@ from platform_server.apps.collect.protocols import sql_values
 
 
 class CollectPoint(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一个点位。`(source_id, code)` 唯一，两者拼出全系统的 `node_key`。"""
+    """数据源下的采集点位表模型，以 (source_id, code) 唯一标识。"""
 
     __tablename__ = "collect_points"
 
@@ -41,14 +37,11 @@ class CollectPoint(UuidPrimaryKeyMixin, TimestampMixin, Base):
     data_type: Mapped[str] = mapped_column(Text, nullable=False)
     unit: Mapped[str | None] = mapped_column(Text, nullable=True)
     sampling_interval_ms: Mapped[int] = mapped_column(Integer, nullable=False)
-    # 死区：变化小于它就不进归档。0 表示每次变化都收
     deadband: Mapped[float] = mapped_column(Float, nullable=False)
     archive_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
-    # 心跳：这么久没写过就强制落一条，曲线才不会在稳态段断掉
     archive_max_interval_ms: Mapped[int] = mapped_column(
         Integer, nullable=False
     )
-    # 按点位的保留期，由 worker 夜间批处理执行；迁移里禁止回填
     archive_retention_days: Mapped[int | None] = mapped_column(
         Integer, nullable=True
     )

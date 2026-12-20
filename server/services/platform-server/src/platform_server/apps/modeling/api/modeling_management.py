@@ -50,6 +50,7 @@ async def archive_instance(
     session: SessionDep,
     write: WriteDep,
 ) -> ApiResponse[ModelingInstanceOut]:
+    """归档指定模型实例。Args: instance_id, payload, session, write。"""
     return ok(
         await write.gate.run_once(
             endpoint=f"modeling.archive_instance.{instance_id}",
@@ -71,6 +72,7 @@ async def restore_instance(
     session: SessionDep,
     write: WriteDep,
 ) -> ApiResponse[ModelingInstanceOut]:
+    """恢复已归档的模型实例。Args: instance_id, payload, session, write。"""
     return ok(
         await write.gate.run_once(
             endpoint=f"modeling.restore_instance.{instance_id}",
@@ -89,6 +91,7 @@ async def restore_instance(
 async def archive_version(
     version_id: uuid.UUID, session: SessionDep, write: PublishDep
 ) -> ApiResponse[ModelVersionOut]:
+    """归档指定模型版本。Args: version_id, session, write。"""
     return ok(
         await write.gate.run_once(
             endpoint=f"modeling.archive_version.{version_id}",
@@ -107,6 +110,7 @@ async def archive_version(
 async def restore_version(
     version_id: uuid.UUID, session: SessionDep, write: PublishDep
 ) -> ApiResponse[ModelVersionOut]:
+    """恢复已归档的模型版本。Args: version_id, session, write。"""
     return ok(
         await write.gate.run_once(
             endpoint=f"modeling.restore_version.{version_id}",
@@ -128,6 +132,7 @@ async def switch_deployment(
     session: SessionDep,
     write: PublishDep,
 ) -> ApiResponse[ModelDeploymentOut]:
+    """切换部署指向的模型版本。Args: deployment_id, payload, session, write。"""
     return ok(
         await write.gate.run_once(
             endpoint=f"modeling.switch_deployment.{deployment_id}",
@@ -149,6 +154,7 @@ async def rollback_deployment(
     session: SessionDep,
     write: PublishDep,
 ) -> ApiResponse[ModelDeploymentOut]:
+    """回滚部署至历史模型版本。Args: deployment_id, payload, session, write。"""
     return ok(
         await write.gate.run_once(
             endpoint=f"modeling.rollback_deployment.{deployment_id}",
@@ -170,6 +176,7 @@ async def list_switches(
     _viewer: ViewDep,
     query: Annotated[CursorListQuery, Query()],
 ) -> ApiResponse[CursorPage[DeploymentSwitchOut]]:
+    """分页查询部署切换历史。Args: deployment_id, session, _viewer, query。"""
     return ok(
         await deployment_switch.list_switches(session, deployment_id, query)
     )
@@ -185,6 +192,10 @@ async def list_version_deployments(
     _viewer: ViewDep,
     query: Annotated[CursorListQuery, Query()],
 ) -> ApiResponse[CursorPage[ModelDeploymentOut]]:
+    """分页查询引用指定版本的部署列表。
+
+    Args: version_id, session, _viewer, query。
+    """
     return ok(
         await management_queries.list_version_deployments(
             session, version_id, query

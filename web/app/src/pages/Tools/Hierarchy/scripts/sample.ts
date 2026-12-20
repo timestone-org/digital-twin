@@ -1,5 +1,7 @@
-/** @fileoverview 计量层级图蒸汽系统案例。 */
+/** @fileoverview 计量层级图蒸汽系统示例文档。 */
 import type { GraphDocument } from './types'
+
+// 蒸汽计量系统示例层级图文档
 export const SAMPLE: GraphDocument = {
   schemaVersion: 1,
   paper: { width: 1516 },

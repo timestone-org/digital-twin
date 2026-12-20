@@ -17,6 +17,7 @@ from integration.test_modeling_templates import (
 
 
 def _rule_graph() -> dict[str, object]:
+    """构造用于规则类型校验的最小流水线图。"""
     return {
         "format_version": "1.0",
         "nodes": [
@@ -30,6 +31,10 @@ def _rule_graph() -> dict[str, object]:
 async def _instance(
     client: httpx.AsyncClient, template_id: str, code: str
 ) -> dict:
+    """基于指定模板创建模型实例并返回响应数据。
+
+    Args: client, template_id, code。
+    """
     response = await client.post(
         INSTANCES,
         json={"template_id": template_id, "code": code, "name": code},
@@ -41,6 +46,10 @@ async def _instance(
 async def test_model_types_are_available_before_training(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证模板与实例在训练前即可在列表与详情返回模型类型。
+
+    Args: app_client。
+    """
     pipeline = await create_pipeline(app_client, "rule-design", _rule_graph())
     response = await app_client.post(
         TEMPLATES,
@@ -62,6 +71,10 @@ async def test_model_types_are_available_before_training(
 async def test_republishing_a_different_task_keeps_old_templates_and_instances(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证源设计改类型重发布后旧模板与旧实例保留原类型。
+
+    Args: app_client。
+    """
     original = await make_instance(app_client)
     template = data_of(
         await app_client.get(f"{TEMPLATES}/{original['template_id']}")

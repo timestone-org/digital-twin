@@ -1,11 +1,5 @@
 /**
- * @fileoverview 一张台账的趋势取数：勾了哪几列、看哪一段、取回来的序列与截断。
- *
- * ⚠ 这份状态整个属于「当前这张台账」。换表时由调用方按 `tableId` 给组件挂
- * `:key` 整体重建，而不是在这里逐项复位——勾选、已取序列、截断标记、查过没有
- * 是四份互相咬合的状态，漏复位其中任何一份都会让新表的图上留着旧表的曲线。
- * ⚠ 取数失败一律走 `failure`，绝不把 `fetched` 留成空对象了事：一张空图与
- * 「这段时间确实没有数据」在界面上长得一模一样。
+ * @fileoverview 台账趋势查询状态管理组合式函数，负责序列勾选、范围校验、竞态请求控制与截断提示。
  */
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 
@@ -34,6 +28,7 @@ import {
   type TrendRangeValue,
 } from './trendRange'
 
+/** 台账趋势对外响应式状态与操作接口。 */
 export interface DatasetTrend {
   items: ComputedRef<TrendItem[]>
   selected: Ref<string[]>
@@ -42,25 +37,25 @@ export interface DatasetTrend {
   hasQueried: Ref<boolean>
   pointCount: ComputedRef<number>
   loading: Ref<boolean>
-  /** 取数失败的那一句；有它时不许再画图。 */
+  /** 查询失败提示文案；无错误时为 null。 */
   failure: Ref<string | null>
-  /** 勾选已经超出上一次查询的结果。 */
+  /** 当前勾选或查询条件是否需重新查询。 */
   dirty: ComputedRef<boolean>
-  /** 截断的那一句；没截断就是 null。 */
+  /** 结果截断提示文案；未截断时为 null。 */
   truncation: ComputedRef<string | null>
   toggle: (key: string) => void
-  /** 一次取消全部勾选。 */
+  /** 清空全部勾选。 */
   clear: () => void
   query: () => Promise<void>
-  /** 卸载时掐掉在途请求。 */
+  /** 取消在途查询请求。 */
   dispose: () => void
 }
 
-/** 一次查询前后要动的那几格。 */
+/** 台账趋势内部查询状态集合。 */
 interface TrendState {
   fetched: Ref<Record<string, DatasetSeriesPoint[]>>
   hasQueried: Ref<boolean>
-  /** 上一次成功查询的范围指纹；没查过是 null。 */
+  /** 上次成功查询的范围指纹；未查询过时为 null。 */
   queriedRange: Ref<string | null>
   isTruncated: Ref<boolean>
   limit: Ref<number>
@@ -68,6 +63,7 @@ interface TrendState {
   failure: Ref<string | null>
 }
 
+/** 创建台账趋势初始查询状态。 */
 function createState(): TrendState {
   return {
     fetched: ref<Record<string, DatasetSeriesPoint[]>>({}),
@@ -81,13 +77,12 @@ function createState(): TrendState {
 }
 
 /**
- * 取一次序列。范围填不全或一条都没勾时**不发请求**——那两种都是本地就看得出
- * 的，占一次往返只会换回一个 422。
- * @param state 要写的那几格
- * @param raced 竞态守卫
- * @param tableId 台账 id
- * @param keys 要取的列
- * @param range 界面上的时间范围
+ * 按当前勾选列与时间范围执行趋势查询并更新状态。
+ * @param state 趋势状态集合
+ * @param raced 竞态请求守卫
+ * @param tableId 台账 ID
+ * @param keys 待查询列键名
+ * @param range 时间范围取值
  */
 async function runQuery(
   state: TrendState,
@@ -125,8 +120,9 @@ async function runQuery(
 }
 
 /**
- * @param tableId 台账 id
- * @param columns 台账的全部列
+ * 创建绑定指定台账与列定义的趋势查询组合式实例。
+ * @param tableId 返回当前台账 ID 的函数
+ * @param columns 返回当前台账列定义的函数
  */
 export function useDatasetTrend(
   tableId: () => string,
@@ -138,8 +134,6 @@ export function useDatasetTrend(
   const state = createState()
   const raced = useRacedFetch()
 
-  // 列是后到的（/trend 页先定表再拉列）：挂载那一刻按空列播种什么都没勾上，
-  // 列到了而用户还没动过勾选、也没查过，就补播一次
   watch(items, (next, prev) => {
     if (
       prev.length === 0 &&
@@ -147,7 +141,6 @@ export function useDatasetTrend(
       !state.hasQueried.value
     ) {
       selected.value = seedTrendSelection(next)
-      // 挂载那一次的「进来就画」是按空勾选跑的，等于没画；补播之后再画一次
       void runQuery(state, raced, tableId(), selected.value, range.value)
     }
   })

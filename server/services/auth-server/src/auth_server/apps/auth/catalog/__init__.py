@@ -1,8 +1,4 @@
-"""权限码目录、内置角色与内置路由规则 —— 全系统权限口径的唯一真源。
-
-数据按职责分文件（`permissions` / `roles` / `rules_<服务>`），这里把它们拼成
-消费方看到的那三个名字。划分口径与三道闸见 auth-server 的 CONTEXT.md。
-"""
+"""汇总并导出权限码目录、内置角色与内置路由规则。"""
 
 from auth_server.apps.auth.catalog.permissions import (
     AC_MANAGE,
@@ -76,7 +72,7 @@ from auth_server.apps.auth.catalog.specs import (
     RouteRuleSpec,
 )
 
-ROUTE_RULES: tuple[RouteRuleSpec, ...] = (
+ROUTE_RULES: tuple[RouteRuleSpec, ...] = (  # 全部内置路由规则
     *AUTH_RULES,
     *PLATFORM_RULES,
     *MODELING_RULES,

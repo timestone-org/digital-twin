@@ -17,7 +17,9 @@ import {
 import { computed, defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
 
+/** 验证模型特效协议解析与文件校验。 */
 describe('toModelEffect 与 parseModelEffectFile', () => {
+  /** 验证服务端出参正确转换为前端模型特效对象。 */
   it('将服务端蛇形出参解析为完整的 ModelEffect 对象', () => {
     const parsed = toModelEffect({
       id: '0198f0f1-2f4c-7bbb-9f0d-3a2b1c4d5e6f',
@@ -85,6 +87,7 @@ describe('toModelEffect 与 parseModelEffectFile', () => {
     })
   })
 
+  /** 验证缺少场景配置时回退为空数组。 */
   it('manifest 缺少 scenarios 时安全回退为空数组', () => {
     const parsed = toModelEffect({
       id: '0198f0f1-2f4c-7bbb-9f0d-3a2b1c4d5e6f',
@@ -102,6 +105,7 @@ describe('toModelEffect 与 parseModelEffectFile', () => {
     expect(parsed.manifest.scenarios).toEqual([])
   })
 
+  /** 验证上传文件校验能够接受合法定义并拒绝异常内容与边界值。 */
   it('校验上传的 JSON 文件并拒绝非法版本或坏 JSON', async () => {
     const good = new File(
       [JSON.stringify({ schemaVersion: 1, name: '空调1特效', variables: [] })],
@@ -193,7 +197,9 @@ describe('toModelEffect 与 parseModelEffectFile', () => {
   })
 })
 
+/** 验证特效模拟通道读写与默认标量换算。 */
 describe('effectSimulation 与标量兜底', () => {
+  /** 验证标量兜底值解析以及模拟覆盖通道的注入、更新和清空。 */
   it('defaultScalarOf 兼容字符串数字与非法文本，simulation 通道支持读写清空', () => {
     expect(
       defaultScalarOf({
@@ -228,6 +234,7 @@ describe('effectSimulation 与标量兜底', () => {
     let calledOutside = false
     mount(
       defineComponent({
+        /** 在无提供者环境下读取模拟通道。 */
         setup() {
           outside = useTwinEffectSimulation()
           calledOutside = true
@@ -242,6 +249,7 @@ describe('effectSimulation 与标量兜底', () => {
       inside: ReturnType<typeof useTwinEffectSimulation>
     } = { inside: null }
     const Child = defineComponent({
+      /** 在提供者子树内获取模拟通道引用。 */
       setup() {
         simHolder.inside = useTwinEffectSimulation()
         return () => null
@@ -249,6 +257,7 @@ describe('effectSimulation 与标量兜底', () => {
     })
     mount(
       defineComponent({
+        /** 挂载模拟通道提供者并渲染子组件。 */
         setup() {
           provideTwinEffectSimulation(computed(() => ({ fanFrequency: 40 })))
           return () => h(Child)
@@ -266,7 +275,9 @@ describe('effectSimulation 与标量兜底', () => {
   })
 })
 
+/** 验证特效变量控制规则同步与视点预设换算。 */
 describe('effectHelpers', () => {
+  /** 验证变量同步保留既有绑定并为新增变量补齐默认规则。 */
   it('syncEffectVariableControls 保留已有绑定并补齐新变量默认规则', () => {
     const vars: ModelEffectVariable[] = [
       {
@@ -333,6 +344,7 @@ describe('effectHelpers', () => {
     if (firstVar !== undefined) expect(defaultScalarOf(firstVar)).toBe(45)
   })
 
+  /** 验证视点预设换算为世界坐标并按名称去重。 */
   it('buildCamerasFromPresets 将局部视点按模型缩放和平移换算到世界坐标并去重', () => {
     const config = normalizeTwinConfig({
       model: { scale: 100, position: [103.07, 268.41, -245.28] },

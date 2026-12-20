@@ -1,4 +1,4 @@
-"""面向素材确认测试的标准小文件。"""
+"""提供素材确认测试所需的标准小文件与打包辅助函数。"""
 
 import json
 import uuid
@@ -8,11 +8,11 @@ from pathlib import Path
 from struct import pack
 from zipfile import ZipFile
 
-PNG = b64decode(
+PNG = b64decode(  # 最小有效 PNG 样例
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQitn5"
     "HwAEEgI3SPNXmQAAAABJRU5ErkJggg=="
 )
-JPEG = b64decode(
+JPEG = b64decode(  # 最小有效 JPEG 样例
     "/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAA"
     "AAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAAaADAAQAAAABAAAAAQAAAAD/"
     "7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBO"
@@ -30,8 +30,9 @@ JPEG = b64decode(
     "CQsQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB"
     "AQEP/dAAQAAf/aAAwDAQACEQMRAD8A+U6KKK/uA/ms/9k="
 )
+# 最小有效 WEBP 样例
 WEBP = b64decode("UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAdQroo0t/+BiOh/AAA=")
-SVG = (
+SVG = (  # 最小有效 SVG 样例
     b'<?xml version="1.0"?>\n<!-- fixture -->\n'
     b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1">'
     b'<path d="M0 0h1v1H0z" fill="blue"/></svg>'
@@ -39,7 +40,7 @@ SVG = (
 
 
 def gltf_bytes(name: str) -> bytes:
-    """一份不依赖外部资源的模型。Args: name。"""
+    """生成不依赖外部资源的 glTF 模型字节数据。Args: name。"""
     return json.dumps(
         {
             "asset": {"version": "2.0"},
@@ -52,7 +53,7 @@ def gltf_bytes(name: str) -> bytes:
 
 
 def glb_bytes(name: str) -> bytes:
-    """带标准容器头及对齐 JSON 块的模型。Args: name。"""
+    """生成标准二进制 GLB 模型字节数据。Args: name。"""
     payload = gltf_bytes(name)
     aligned = payload.ljust((len(payload) + 3) & ~3, b" ")
     return (

@@ -14,6 +14,7 @@ from platform_server.apps.mcp.feedback import InputIssue
 def candidate(
     document: dict[str, Any], batch: EditBatch, catalog: ModuleCatalog
 ) -> tuple[dict[str, Any], list[dict[str, object]]]:
+    """校验版本并将编辑批次应用到文档副本。Args: document, batch, catalog。"""
     if batch.expected_version != document["row_version"]:
         raise InputIssue(
             "changes.expected_version",

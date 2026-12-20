@@ -1,45 +1,28 @@
-/**
- * @fileoverview 应用级常量与后端前缀。地址一律相对路径，由边缘同域反代。
- */
+/** @fileoverview 应用级配置常量与各后端服务接口前缀。 */
 import { parseLiveCardLimit } from './liveCardLimit'
 import { isAiDeploymentEnabled } from './aiFeatures'
 
+// 当前部署是否启用 AI 功能
 export const AI_ENABLED = isAiDeploymentEnabled(import.meta.env.VITE_AI_ENABLED)
 
+// 允许同时活跃的实时卡片上限
 export const MAX_ACTIVE_LIVE_CARDS = parseLiveCardLimit(
   AI_ENABLED
     ? import.meta.env.VITE_KNOWLEDGE_CHAT_MAX_ACTIVE_LIVE_CARDS
     : undefined,
 )
 
-/** auth-server 的对外前缀，与 server/services/auth-server 的 API_PREFIX 同值。 */
-export const AUTH_BASE_URL = '/api/v1/auth'
+export const AUTH_BASE_URL = '/api/v1/auth' // 认证服务对外接口前缀
 
-/** platform-server 的对外前缀，与该服务的 API_PREFIX 同值。 */
-export const PLATFORM_BASE_URL = '/api/v1/platform'
+export const PLATFORM_BASE_URL = '/api/v1/platform' // 平台服务对外接口前缀
 
-/** opcua-server 的对外前缀，与 server/services/opcua-server 的 API_PREFIX 同值。 */
-export const OPCUA_BASE_URL = '/api/v1/opcua'
+export const OPCUA_BASE_URL = '/api/v1/opcua' // OPC UA 服务对外接口前缀
 
-/**
- * AI 服务的助手对外前缀，与 ai_assistant.settings 的 API_PREFIX 同值。
- * 无 AI 部署不装配助手端口。
- */
-export const ASSISTANT_BASE_URL = '/api/v1/assistant'
+export const ASSISTANT_BASE_URL = '/api/v1/assistant' // AI 助手服务对外接口前缀
 
-/**
- * 知识库前缀。
- * 未启用时，网关对知识库专属路径返回 404。
- */
-export const KNOWLEDGE_BASE_URL = '/api/v1/knowledge'
+export const KNOWLEDGE_BASE_URL = '/api/v1/knowledge' // 知识库服务对外接口前缀
 
-/**
- * 素材字节的取回与直传前缀，由边缘反代到对象存储的桶根。
- * ⚠ 与 platform-server 的 `PLATFORM_OBJECTSTORE_PUBLIC_BASE` 以及 nginx 那条
- * `location ^~ /oss/` 是同一个值：三处分叉的表现是上传 404、模型加载不出来，
- * 而三处的配置单看都对。
- */
-export const ASSET_BASE_URL = '/oss/'
+export const ASSET_BASE_URL = '/oss/' // 素材资源访问与上传前缀
 
 export const appConfig = {
   name: '数字孪生平台',
@@ -47,14 +30,10 @@ export const appConfig = {
   tagline: '实时感知 · 虚实映射',
 } as const
 
-/** access token 到期前提前刷新的余量（秒）。 */
-export const REFRESH_SKEW_S = 60
+export const REFRESH_SKEW_S = 60 // 访问令牌到期前提前刷新的余量（秒）
 
-/** setTimeout 的单次最大延时（约 24.8 天）；超过会立刻触发，必须夹住。 */
-export const MAX_TIMEOUT_MS = 2 ** 31 - 1
+export const MAX_TIMEOUT_MS = 2 ** 31 - 1 // 单次定时器最大延时毫秒数
 
-/** 请求超时。下游之和必须小于上游，见 docs/agents/runtime-resilience.md §3。 */
-export const REQUEST_TIMEOUT_MS = 20_000
+export const REQUEST_TIMEOUT_MS = 20_000 // 默认请求超时毫秒数
 
-/** 可选的层级图项目服务。 */
-export const HIERARCHY_BASE_URL = '/api/v1/hierarchy'
+export const HIERARCHY_BASE_URL = '/api/v1/hierarchy' // 层级图项目服务对外接口前缀

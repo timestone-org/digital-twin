@@ -1,6 +1,4 @@
-/**
- * @fileoverview 大屏编辑器页面操作：加载、保存、删除、几何、显隐、挑点与草稿守卫。
- */
+/** @fileoverview 汇总大屏编辑器的节点增删、重载确认、保存、几何调整、显隐切换与点位选择操作。 */
 import type { GetModuleManifest } from '@dt/runtime'
 import type { Ref } from 'vue'
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
@@ -19,6 +17,7 @@ import { useEditorDraftFlow } from './useEditorDraftFlow'
 import type { EditorMeta } from './useEditorMeta'
 import { openSubEditor, useSubEditorEntry } from './useSubEditorEntry'
 
+/** 二次确认对话框依赖接口。 */
 interface ConfirmPort {
   ask: (input: {
     title: string
@@ -27,11 +26,13 @@ interface ConfirmPort {
     danger: boolean
   }) => Promise<boolean>
 }
+/** 轻提示消息通知依赖接口。 */
 interface ToastPort {
   error: (message: string) => void
   success: (message: string) => void
 }
 
+/** 页面操作集合创建依赖。 */
 export interface EditorPageOpsDeps {
   editor: DashboardEditor
   actions: EditorActions
@@ -46,33 +47,38 @@ export interface EditorPageOpsDeps {
   captureThumbnail: (dashboard: DashboardPayload) => Promise<void>
 }
 
+/** 大屏编辑器页面对外提供的操作集合。 */
 export interface EditorPageOps {
-  /** 没有声明子编辑器的节点什么都不做。 */
+  /** 打开指定节点的子编辑器，未声明子编辑器时不执行操作。 */
   openSubEditor: (nodeId: string) => void
-  /** 模块库点击添加；钉位撞单例时提示而不是静默没反应。 */
+  /** 添加指定模块，超出单例限制时提示错误。 */
   addModule: (manifest: ModuleManifest) => void
   removeNode: (nodeId: string) => Promise<void>
   removeSelected: () => Promise<void>
   reload: () => Promise<void>
-  /** 手动重新加载前的确认：有未保存改动时先问，干净时直接放行。 */
+  /** 存在未保存改动时弹窗确认是否重新加载。 */
   confirmReload: () => Promise<boolean>
-  /** 保存两条轴。⚠ 回执带失败原因：助手那条保存工具靠它把 409 如实抛出去。 */
+  /** 保存大屏布局与元数据并返回保存结果。 */
   save: () => Promise<SaveOutcome>
   changeSelectedGeometry: (
     geometry: NodeGeometry,
     isContinuous: boolean,
   ) => void
-  /** 改整个选中集的显隐；单选时就是主选中一个。 */
+  /** 批量更新当前选中节点的显隐状态。 */
   toggleSelectedVisible: (isVisible: boolean) => void
   pickPoint: (point: CollectPoint) => void
   closePicker: (open: boolean) => void
-  /** Esc 的前置出口：挑点面板开着就先关它并报告已消费。 */
+  /** 若挑点面板处于打开状态则关闭它并返回已消费标记。 */
   consumePicker: () => boolean
 }
 
-const GEOMETRY_DIMENSIONS: readonly GeometryDimension[] = ['x', 'y', 'w', 'h']
+const GEOMETRY_DIMENSIONS: readonly GeometryDimension[] = ['x', 'y', 'w', 'h'] // 节点几何维度键列表
 
-/** 面板改的是哪一维：恰好一维在变时给维度键，几何合并键按它细分。 */
+/**
+ * 判断几何变更是否仅涉及单一维度，用于细分变更归并。
+ * @param node 变更前的节点
+ * @param geometry 目标几何信息
+ */
 function changedDimensionOf(
   node: DashboardNodePayload,
   geometry: NodeGeometry,
@@ -83,6 +89,11 @@ function changedDimensionOf(
   return changed.length === 1 ? changed[0] : undefined
 }
 
+/**
+ * 在用户确认后删除指定节点。
+ * @param deps 页面操作依赖
+ * @param nodeId 待删除节点 ID
+ */
 async function removeNode(
   deps: EditorPageOpsDeps,
   nodeId: string,
@@ -96,6 +107,10 @@ async function removeNode(
   if (ok) deps.actions.removeNode(nodeId)
 }
 
+/**
+ * 在用户确认后删除当前选中的全部节点。
+ * @param deps 页面操作依赖
+ */
 async function removeSelected(deps: EditorPageOpsDeps): Promise<void> {
   const count = deps.editor.selectedIds.value.length
   if (count === 0) return
@@ -108,6 +123,10 @@ async function removeSelected(deps: EditorPageOpsDeps): Promise<void> {
   if (ok) deps.arrange.removeSelected()
 }
 
+/**
+ * 重新加载大屏数据并重置编辑器与元数据状态。
+ * @param deps 页面操作依赖
+ */
 async function reload(deps: EditorPageOpsDeps): Promise<void> {
   const targetId = deps.dashboardId()
   const retainCurrentOnError = deps.file.dashboard.value?.id === targetId
@@ -117,12 +136,21 @@ async function reload(deps: EditorPageOpsDeps): Promise<void> {
   deps.meta.reset(loaded)
 }
 
+/**
+ * 向大屏添加指定模块，超出单例限制时提示错误。
+ * @param deps 页面操作依赖
+ * @param manifest 待添加模块清单
+ */
 function addModule(deps: EditorPageOpsDeps, manifest: ModuleManifest): void {
   if (!deps.actions.addModule(manifest)) {
     deps.toast.error('每张大屏最多添加一个此类固定位置模块')
   }
 }
 
+/**
+ * 在存在未保存改动时弹窗确认是否重新加载。
+ * @param deps 页面操作依赖
+ */
 async function confirmReload(deps: EditorPageOpsDeps): Promise<boolean> {
   if (!deps.editor.isDirty.value && !deps.meta.isDirty.value) return true
   return deps.confirm.ask({
@@ -133,7 +161,10 @@ async function confirmReload(deps: EditorPageOpsDeps): Promise<boolean> {
   })
 }
 
-/** 草稿流与离开守卫装在本工厂：要的（编辑器/载荷/元数据/确认框）恰与这里的依赖重合。 */
+/**
+ * 注册编辑器草稿恢复与离开确认流程。
+ * @param deps 页面操作依赖
+ */
 function installDraftFlow(deps: EditorPageOpsDeps): void {
   useEditorDraftFlow({
     editor: deps.editor,
@@ -144,11 +175,13 @@ function installDraftFlow(deps: EditorPageOpsDeps): void {
   })
 }
 
+/**
+ * 创建大屏编辑器页面级操作集合并装配草稿与子编辑器入口。
+ * @param deps 页面操作依赖
+ */
 export function createEditorPageOps(deps: EditorPageOpsDeps): EditorPageOps {
   const { editor, actions, meta, toast } = deps
 
-  // 子编辑器入口挂在这里而不是页面上：它要的东西（选中、脏、保存、提示、路由参数）
-  // 与本工厂完全重合，搬到页面上等于把同一批依赖再列一遍
   const enterSubEditor = useSubEditorEntry({
     dashboardId: deps.dashboardId,
     selectedId: editor.selectedId,

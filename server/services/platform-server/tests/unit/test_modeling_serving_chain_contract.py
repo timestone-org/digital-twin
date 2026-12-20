@@ -1,14 +1,4 @@
-"""推理链顺序契约：非可服务列筛选在图校验及发布期被拦截，填充遵循 ADR-0010。
-
-守住三条边界：
-1. `select_columns` 等不参与推理的列变更算子不许接在可服务步骤之后，避免训练
-   与推理入口及逐步列契约错位；
-2. 遵循平台 ADR-0010（仅链首连续 `FILLS_MISSING` 步骤对入口缺值生效），允许
-   `one_hot -> fill_missing` 与 `time_feature -> fill_missing` 训练并确保签名与
-   推理一致；
-3. 存量 1.0/2.0/2.1/2.2 冻结格式与合法组合（前置 `select_columns`、链首
-   `fill_missing -> time_feature`）仍可用。
-"""
+"""推理链顺序契约与存量工件兼容性测试。"""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -38,10 +28,11 @@ from unit.modeling_fakes import (
     node,
 )
 
-SAMPLE_MOMENT = datetime(2026, 1, 5, 1, 0, tzinfo=UTC)
+SAMPLE_MOMENT = datetime(2026, 1, 5, 1, 0, tzinfo=UTC)  # 示例预测时刻
 
 
 def _records_of(outcome: RunOutcome) -> dict[str, NodeRecord]:
+    """将运行结果转换为节点记录映射。Args: outcome。"""
     return {
         item.node_id: NodeRecord(
             preview=dict(item.preview), fitted=item.fitted, io=dict(item.io)
@@ -136,7 +127,10 @@ def _time_then_fill_graph(
 def test_select_columns_after_time_feature_is_rejected_by_graph_check(
     has_standardize: bool,
 ) -> None:
-    """`time_feature -> select_columns` 会在推理期跳过选列，保存期即拦截。"""
+    """验证时间特征后接选列步骤会在图校验期被拦截。
+
+    Args: has_standardize。
+    """
     graph = _time_then_select_graph(has_standardize=has_standardize)
     issues = check_graph(graph)
     assert any(
@@ -153,7 +147,10 @@ def test_select_columns_after_time_feature_is_rejected_by_graph_check(
 async def test_select_columns_after_time_feature_is_refused_at_publish(
     has_standardize: bool,
 ) -> None:
-    """即使跳过图校验直接发布，`inspect_run` 也不得静默泄露被裁列或错位发布。"""
+    """验证时间特征后接选列步骤会在发布检查期被拒绝。
+
+    Args: has_standardize。
+    """
     graph = _time_then_select_graph(has_standardize=has_standardize)
     outcome = await execute_graph(
         graph,
@@ -235,7 +232,7 @@ async def test_select_columns_before_time_feature_publishes_and_predicts() -> (
 async def test_fill_missing_before_time_feature_applies_frozen_defaults() -> (
     None
 ):
-    """链首 `fill_missing -> time_feature` 遵守 ADR-0010 且线上缺值可填充。"""
+    """验证链首填充步骤在推理时应用冻结缺省值。"""
     graph = PipelineGraph(
         nodes=[
             node(
@@ -311,7 +308,7 @@ def test_one_hot_before_fill_missing_is_allowed_by_graph_check() -> None:
 
 
 async def test_fill_missing_after_time_feature_matches_adr_0010() -> None:
-    """`time_feature -> fill_missing` 允许训练且签名与推理一致不宣称缺省。"""
+    """验证时间特征后的填充步骤允许训练且签名不宣称缺省。"""
     graph = _time_then_fill_graph("time_feature", parts=["hour"])
     assert check_graph(graph) == []
     assert check_graph_structure(graph) == []
@@ -356,7 +353,10 @@ async def test_fill_missing_after_time_feature_matches_adr_0010() -> None:
 def test_fill_missing_after_null_producing_step_remains_allowed(
     operator: str, config: dict[str, object]
 ) -> None:
-    """会在推理期把非法值转为 null 的步骤之后允许接 `fill_missing`。"""
+    """验证可产出空值的步骤之后仍允许接填充步骤。
+
+    Args: operator, config。
+    """
     graph = _time_then_fill_graph(operator, **config)
     assert check_graph(graph) == []
 
@@ -407,7 +407,10 @@ def test_historical_serving_formats_preserve_frozen_missing_semantics(
     fitted_time: dict[str, object],
     expected_missing: float | None,
 ) -> None:
-    """存量 1.0/2.0/2.1/2.2 工件严格保留冻结缺省与时区口径（ADR-0010/0013）。"""
+    """验证历史推理工件保留冻结缺省与时区口径。
+
+    Args: version, fitted_time, expected_missing。
+    """
     serving: dict[str, Any] = {
         "format_version": version,
         "task": "regression",
@@ -438,7 +441,6 @@ def test_historical_serving_formats_preserve_frozen_missing_semantics(
         ],
     }
     compiled = compile_model(serving)
-    # 东八区 09:00：2*7 + 9 = 23.0
     got = compiled.predict([None], SAMPLE_MOMENT)
     if expected_missing is None:
         assert got is None

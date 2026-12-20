@@ -1,4 +1,4 @@
-"""锁住质量位的三档与兜底方向：认不出的输入判 bad，不判 good。"""
+"""验证点位质量等级定义、归一化与异常兜底契约。"""
 
 import pytest
 
@@ -10,6 +10,7 @@ from timeseries.quality import (
 
 
 def test_the_three_grades_are_lowercase_and_ordered() -> None:
+    """验证三档质量等级为小写并按约定顺序排列。"""
     assert QUALITIES == ("good", "uncertain", "bad")
 
 
@@ -27,6 +28,10 @@ def test_the_three_grades_are_lowercase_and_ordered() -> None:
 def test_normalize_accepts_the_three_grades_case_insensitively(
     value: str, expected: str
 ) -> None:
+    """验证归一化忽略大小写与首尾空白并接受三档等级。
+
+    Args: value, expected。
+    """
     assert normalize_quality(value) == expected
 
 
@@ -48,9 +53,13 @@ def test_normalize_accepts_the_three_grades_case_insensitively(
 def test_normalize_falls_back_to_bad_for_anything_unrecognised(
     value: object,
 ) -> None:
-    # ⚠ 兜底方向是 bad：判不出质量位却当好数据用，会污染台账
+    """验证无法识别的输入一律兜底为 bad 等级。
+
+    Args: value。
+    """
     assert normalize_quality(value) == "bad"
 
 
 def test_the_fallback_grade_is_one_of_the_three() -> None:
+    """验证兜底质量等级属于合法的三档等级之一。"""
     assert FALLBACK_QUALITY in QUALITIES

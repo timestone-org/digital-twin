@@ -12,8 +12,7 @@ from platform_server.apps.dashboard.schemas.transfer import (
     ExportNodeIn,
 )
 
-# 导出侧补键的前缀
-DERIVED_KEY_PREFIX = "node"
+DERIVED_KEY_PREFIX = "node"  # 导出侧补键前缀
 
 
 def derived_client_keys(
@@ -28,6 +27,10 @@ def derived_client_keys(
 
 
 def _free_key(index: int, taken: set[str]) -> str:
+    """为节点生成不与已有键冲突的导出键。
+
+    Args: index, taken。
+    """
     candidate = f"{DERIVED_KEY_PREFIX}-{index}"
     serial = 2
     while candidate in taken:
@@ -44,7 +47,7 @@ def export_node(
     parent_key: str | None,
     bindings: Sequence[DashboardBinding],
 ) -> ExportNodeIn:
-    """一个节点在导出包里的形态。
+    """将节点及其绑定序列化为导出结构。
 
     Args: node, client_key, parent_key, bindings。
     """
@@ -64,6 +67,8 @@ def export_node(
 
 
 def _to_export_binding(binding: DashboardBinding) -> ExportBindingIn:
-    # ⚠ 走 `model_validate` 而不是逐字段构造：库里 `source_kind` 是 Text 加
-    # CHECK，取值集合由 source_kinds.py 与 `SourceKind` 同口径守着
+    """将绑定实体转换为导出绑定结构。
+
+    Args: binding。
+    """
     return ExportBindingIn.model_validate(binding, from_attributes=True)

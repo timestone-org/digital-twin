@@ -41,10 +41,8 @@ async def detect(
     resolved: ResolvedCall,
     payload: OpenModelDetectIn,
 ) -> OpenModelDetectOut:
-    """校验后推理并返回判定，整段只记一条调用记录。
+    """校验请求、执行异常检测并记录调用状态。
 
-    ⚠ 校验与判定都包在记录里：校验失败不记会少算 4xx，先记成功再判不出分数
-    会把 503 记成成功。
     Args: deps, resolved, payload。
     """
     started = time.monotonic()
@@ -65,7 +63,7 @@ async def _detected(
     resolved: ResolvedCall,
     payload: OpenModelDetectIn,
 ) -> OpenModelDetectOut:
-    """校验、推理、判定。Args: deps, resolved, payload。"""
+    """校验异常检测模型请求并生成判定结果。Args: deps, resolved, payload。"""
     if resolved.version.task != TASK_ANOMALY:
         raise PredictRequestInvalid(
             "这个模型不是异常检测模型，请选择异常检测版本"
@@ -87,6 +85,7 @@ async def _detected(
 
 
 def _validate_rows(payload: OpenModelDetectIn, resolved: ResolvedCall) -> None:
+    """校验待检测输入行的字段集合与单元格取值。Args: payload, resolved。"""
     inputs = [
         as_dict(item)
         for item in as_list(resolved.version.signature_json.get("inputs"))
@@ -107,6 +106,10 @@ def _validate_rows(payload: OpenModelDetectIn, resolved: ResolvedCall) -> None:
 
 
 def _validate_cell(seat: int, key: str, dtype: str, value: object) -> None:
+    """校验单个输入单元格的数据类型与取值范围。
+
+    Args: seat, key, dtype, value。
+    """
     if dtype == DTYPE_STRING:
         if not isinstance(value, str):
             raise PredictRequestInvalid(
@@ -130,6 +133,7 @@ def _validate_cell(seat: int, key: str, dtype: str, value: object) -> None:
 
 
 def _decision(row: int, score: float | None) -> AnomalyDecisionOut:
+    """根据异常分数生成单行检测判定结果。Args: row, score。"""
     if score is None or not math.isfinite(score):
         raise DeploymentUnservable("模型未产生有效异常分数，无法判断本次输入")
     return AnomalyDecisionOut(

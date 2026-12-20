@@ -1,4 +1,4 @@
-"""把报告期 API 响应转换为与台账一致的有界生效值快照。"""
+"""报告期 API 响应解析与生效值快照转换。"""
 
 import json
 import re
@@ -42,22 +42,22 @@ from platform_server.apps.report.services.source import SourceData
 type ApiJson = str | bool | int | Decimal | list[ApiJson] | dict[
     str, ApiJson
 ] | None
-MAX_ROWS = 1000
-MAX_JSON_DEPTH = 64
-MAX_NUMBER_CHARACTERS = 128
-MAX_NUMBER_DIGITS = 100
-MAX_NUMBER_EXPONENT = 100
-MAX_TEXT_CHARACTERS = 10_000
-MAX_MAPPED_BYTES = 2_000_000
-_STAMP_STRICT = re.compile(
+MAX_ROWS = 1000  # 单次响应允许的最大记录数
+MAX_JSON_DEPTH = 64  # JSON 响应最大嵌套深度
+MAX_NUMBER_CHARACTERS = 128  # 数字文本最大字符数
+MAX_NUMBER_DIGITS = 100  # 数字有效位数上限
+MAX_NUMBER_EXPONENT = 100  # 数字指数绝对值上限
+MAX_TEXT_CHARACTERS = 10_000  # 文本字段最大字符数
+MAX_MAPPED_BYTES = 2_000_000  # 映射结果最大字节数
+_STAMP_STRICT = re.compile(  # 严格 RFC3339 时间格式
     r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})"
 )
-_STAMP_TZ_RELAXED = re.compile(
+_STAMP_TZ_RELAXED = re.compile(  # 宽松带时区时间格式
     r"\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}"
     r"(?:\.\d+)?(?:[Zz]|[+-]\d{2}:?\d{2})"
 )
-_MILLIS_THRESHOLD = 1e11
-_LOCAL_FORMATS = (
+_MILLIS_THRESHOLD = 1e11  # 毫秒时间戳判定阈值
+_LOCAL_FORMATS = (  # 支持的本地时间解析格式
     "%Y-%m-%dT%H:%M:%S.%f",
     "%Y-%m-%dT%H:%M:%S",
     "%Y-%m-%d %H:%M:%S.%f",
@@ -68,12 +68,13 @@ _LOCAL_FORMATS = (
     "%Y/%m/%d",
     "%Y-%m",
 )
-_MISSING = object()
+_MISSING = object()  # 字段缺失哨兵对象
 
 
 def _pointer(
     document: ApiJson, pointer: str, *, allow_missing: bool = False
 ) -> ApiJson | object:
+    """按路径读取文档字段值。Args: document, pointer, allow_missing。"""
     value: ApiJson = document
     for raw in pointer.split("/")[1:] if pointer else ():
         key = raw.replace("~1", "/").replace("~0", "~")
@@ -94,11 +95,12 @@ def _pointer(
 
 
 def _parse(payload: bytes | str) -> ApiJson:
+    """将 JSON 文本或字节解析为文档对象。Args: payload。"""
     return json.loads(payload, parse_float=Decimal, parse_constant=Decimal)
 
 
 def _unwrapped(document: ApiJson) -> ApiJson:
-    """解开上游把 JSON 串再序列化一次的响应，ASP.NET 按 Accept 协商时常见。"""
+    """解开被二次序列化的 JSON 字符串。Args: document。"""
     if not isinstance(document, str) or document.lstrip()[:1] not in ("[", "{"):
         return document
     try:
@@ -128,6 +130,7 @@ def parse_api_json(payload: bytes) -> ApiJson:
 
 
 def _number(value: object, *, is_tolerant: bool = False) -> Decimal | None:
+    """校验并转换为有界十进制数。Args: value, is_tolerant。"""
     if isinstance(value, bool) or not isinstance(value, (str, int, Decimal)):
         raise ReportInvalid("API 数字字段类型不匹配")
     cleaned: str | int | Decimal = value
@@ -155,6 +158,7 @@ def _number(value: object, *, is_tolerant: bool = False) -> Decimal | None:
 
 
 def _boolean(value: object, *, is_tolerant: bool = False) -> bool:
+    """校验并转换为布尔值。Args: value, is_tolerant。"""
     if isinstance(value, bool):
         return value
     if is_tolerant:
@@ -172,6 +176,7 @@ def _boolean(value: object, *, is_tolerant: bool = False) -> bool:
 def _column_value(
     row: ApiJson, column: ReportApiColumn, *, is_tolerant: bool
 ) -> object:
+    """提取并校验单列取值。Args: row, column, is_tolerant。"""
     value = _pointer(row, column.pointer, allow_missing=is_tolerant)
     if value is _MISSING or value is None:
         return None
@@ -203,9 +208,12 @@ def _column_value(
 
 @dataclass
 class _MappingBudget:
+    """映射结果总字节预算计数器。"""
+
     size_bytes: int = 0
 
     def include(self, key: str, value: object) -> None:
+        """累计单个字段体积并校验上限。Args: key, value。"""
         encoded_value = (
             format(value, "f") if isinstance(value, Decimal) else value
         )
@@ -226,6 +234,7 @@ class _MappingBudget:
 def _mapped_values(
     row: ApiJson, source: ReportApiSource, budget: _MappingBudget
 ) -> dict[str, object]:
+    """将单行记录映射为键值字典。Args: row, source, budget。"""
     values: dict[str, object] = {}
     is_tolerant = source.allow_missing_fields
     for column in source.columns:
@@ -236,6 +245,7 @@ def _mapped_values(
 
 
 def _parse_unix_stamp(raw: int | Decimal) -> datetime:
+    """将秒或毫秒时间戳转为 UTC 时间。Args: raw。"""
     numeric = float(raw)
     if numeric > _MILLIS_THRESHOLD:
         numeric /= 1000.0
@@ -246,6 +256,7 @@ def _parse_unix_stamp(raw: int | Decimal) -> datetime:
 
 
 def _parse_flexible_stamp(raw: object, zone: ZoneInfo) -> datetime:
+    """按兼容格式解析时间值为 UTC 时间。Args: raw, zone。"""
     if isinstance(raw, (int, Decimal)) and not isinstance(raw, bool):
         return _parse_unix_stamp(raw)
     if not isinstance(raw, str):
@@ -277,6 +288,10 @@ def _stamp(
     zone: ZoneInfo,
     allow_missing: bool,
 ) -> datetime:
+    """解析记录时间戳并处理缺失。
+
+    Args: row, pointer, fallback, mode, zone, allow_missing。
+    """
     if pointer is None:
         return fallback
     raw = _pointer(row, pointer, allow_missing=allow_missing)
@@ -307,6 +322,10 @@ def _mapped(
     until: datetime,
     zone: ZoneInfo,
 ) -> SourceData:
+    """将响应体映射为时间有序的数据快照。
+
+    Args: payload, source, since, until, zone。
+    """
     selected = _pointer(parse_api_json(payload), source.rows_pointer)
     if isinstance(selected, list) and source.row_shape == "auto":
         rows = cast(list[ApiJson], selected)
@@ -356,12 +375,13 @@ def _mapped(
 
 @dataclass(frozen=True)
 class _Variables:
-    """一次请求的变量取值；base 是偏移后的报告期起始业务日期。"""
+    """单次请求的报告期变量上下文。"""
 
     values: dict[str, str]
     base: date
 
     def resolve(self, token: str) -> str:
+        """解析报告期变量占位符。Args: token。"""
         if token in self.values:
             return self.values[token]
         variable = parse_date_variable(token)
@@ -378,6 +398,7 @@ def _expand(
     variables: _Variables,
     escape: Callable[[str], str] = str,
 ) -> str:
+    """展开字符串中的报告期变量。Args: value, variables, escape。"""
     expanded = VARIABLE.sub(
         lambda found: escape(variables.resolve(found.group(1))), value
     )
@@ -387,6 +408,7 @@ def _expand(
 
 
 def _expand_body(value: JsonValue, variables: _Variables) -> JsonValue:
+    """递归展开请求体中的报告期变量。Args: value, variables。"""
     if isinstance(value, str):
         return _expand(value, variables)
     if isinstance(value, dict):
@@ -399,11 +421,14 @@ def _expand_body(value: JsonValue, variables: _Variables) -> JsonValue:
 
 
 def _escape_path(value: str) -> str:
+    """对路径变量值进行 URL 转义。Args: value。"""
     return quote(value, safe="")
 
 
 @dataclass(frozen=True)
 class _Period:
+    """报告期与时区参数载体。"""
+
     period: str
     granularity: Granularity
     timezone: str
@@ -470,7 +495,7 @@ def build_api_request(
 
 
 class ApiSourceReader:
-    """带可注入 HTTP 传输的 API 快照读取器。"""
+    """支持注入传输层的 API 数据读取器。"""
 
     def __init__(
         self,
@@ -478,6 +503,7 @@ class ApiSourceReader:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        """初始化连接配置与传输层。Args: connections, transport。"""
         self._connections = {
             connection.code: connection for connection in connections
         }

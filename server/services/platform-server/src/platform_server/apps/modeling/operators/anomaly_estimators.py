@@ -1,4 +1,4 @@
-"""可封存的原生异常估计器与分数边界。"""
+"""提供异常检测估计器的创建、拟合、评分与校验能力。"""
 
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -20,9 +20,9 @@ from platform_server.apps.modeling.operators.unsupervised_native import (
     configured,
 )
 
-MAX_FOREST_SAMPLE_NODES = 100000
+MAX_FOREST_SAMPLE_NODES = 100000  # 森林树数与样本数乘积上限
 
-ANOMALY_ROW_LIMITS: Mapping[str, int] = MappingProxyType(
+ANOMALY_ROW_LIMITS: Mapping[str, int] = MappingProxyType(  # 各算法样本行数上限
     {
         "isolation_forest": 50000,
         "local_outlier_factor": 10000,
@@ -33,12 +33,19 @@ ANOMALY_ROW_LIMITS: Mapping[str, int] = MappingProxyType(
 
 
 class _AnomalyEstimator(Protocol):
-    def fit(self, rows: Matrix) -> object: ...
-    def score_samples(self, rows: Matrix) -> NDArray[np.float64]: ...
+    """定义异常检测估计器的最小拟合与打分协议。"""
+
+    def fit(self, rows: Matrix) -> object:
+        """基于正常样本拟合估计器。Args: rows。"""
+        ...
+
+    def score_samples(self, rows: Matrix) -> NDArray[np.float64]:
+        """计算输入样本的正常度得分。Args: rows。"""
+        ...
 
 
 def create_anomaly(config: AnomalyModelConfig, rows: Matrix) -> object:
-    """只创建可对新样本打分的原生估计器；Args: config, rows。"""
+    """创建支持新样本打分的异常检测估计器。Args: config, rows。"""
     if config.algorithm == "isolation_forest":
         samples = min(config.max_samples, len(rows))
         if samples * config.n_estimators > MAX_FOREST_SAMPLE_NODES:
@@ -80,6 +87,7 @@ def create_anomaly(config: AnomalyModelConfig, rows: Matrix) -> object:
 
 
 def _elliptic(config: AnomalyModelConfig, rows: Matrix) -> object:
+    """校验样本条件并构造椭圆包络估计器。Args: config, rows。"""
     if (
         len(rows) <= rows.shape[1] ** 2
         or np.linalg.matrix_rank(rows - np.mean(rows, axis=0)) < rows.shape[1]
@@ -100,6 +108,7 @@ def _elliptic(config: AnomalyModelConfig, rows: Matrix) -> object:
 
 
 def fit_anomaly(estimator: object, rows: Matrix) -> None:
+    """执行估计器拟合收敛校验。Args: estimator, rows。"""
     cast(_AnomalyEstimator, estimator).fit(rows)
     if int(getattr(estimator, "fit_status_", 0)) != 0:
         raise OperatorError(
@@ -108,6 +117,7 @@ def fit_anomaly(estimator: object, rows: Matrix) -> None:
 
 
 def abnormality(estimator: object, rows: Matrix) -> Matrix:
+    """计算逐行有限异常分数，值越大越异常。Args: estimator, rows。"""
     scores = -np.asarray(
         cast(_AnomalyEstimator, estimator).score_samples(rows), dtype=np.float64
     )
@@ -119,6 +129,10 @@ def abnormality(estimator: object, rows: Matrix) -> Matrix:
 def validate_anomaly_estimator(
     estimator: object, algorithm: str, features: int
 ) -> None:
+    """校验加载的估计器与算法及特征维度匹配。
+
+    Args: estimator, algorithm, features。
+    """
     classes = {
         "isolation_forest": IsolationForest,
         "local_outlier_factor": LocalOutlierFactor,

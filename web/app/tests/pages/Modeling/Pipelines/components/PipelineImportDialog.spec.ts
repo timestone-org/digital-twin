@@ -50,10 +50,12 @@ const created: ModelingPipeline = {
 const done = vi.fn()
 const wrappers: VueWrapper[] = []
 
+/** 挂载导入弹窗测试宿主并打开导入流程。 */
 function open() {
   const wrapper = mount(
     defineComponent({
       components: { PipelineImportDialog },
+      /** 初始化导入状态并默认开启弹窗。 */
       setup() {
         const transfer = usePipelineTransfer(done)
         transfer.isOpen.value = true
@@ -67,6 +69,11 @@ function open() {
   return { wrapper, state: wrapper.vm.transfer }
 }
 
+/**
+ * 构造测试用 JSON 导入文件对象。
+ * @param name 文件名称
+ * @param content 文件文本内容
+ */
 function file(
   name = 'pipeline.json',
   content = JSON.stringify(document),
@@ -74,7 +81,9 @@ function file(
   return new File([content], name, { type: 'application/json' })
 }
 
+/** 创建可控延时的异步结果容器。 */
 function pending<T>() {
+  /** 完成延时 Promise 的回调函数。 */
   let resolve: (value: T) => void = () => {
     throw new Error('未初始化')
   }
@@ -98,6 +107,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证选择文件后显示预检结果，修改名称和编码后可成功导入。 */
 it('选择文件后展示预检，允许修改新名称和编码并导入独立设计', async () => {
   const { wrapper, state } = open()
   expect(state.canSubmit.value).toBe(false)
@@ -132,6 +142,7 @@ it('选择文件后展示预检，允许修改新名称和编码并导入独立�
   expect(state.isOpen.value).toBe(false)
 })
 
+/** 验证从指定文件夹发起导入时提交目标文件夹标识。 */
 it('从文件夹发起导入时保留所选目标文件夹', async () => {
   const { state } = open()
   state.open('current-folder')
@@ -144,6 +155,7 @@ it('从文件夹发起导入时保留所选目标文件夹', async () => {
   )
 })
 
+/** 验证无效格式或超限文件被本地拦截且不发起预检请求。 */
 it.each([
   ['bad.txt', '{}', '请选择 JSON 文件'],
   ['bad.json', 'not json', '不是有效的 JSON'],
@@ -156,6 +168,7 @@ it.each([
   expect(state.canSubmit.value).toBe(false)
 })
 
+/** 验证存在阻断性预检问题时展示提示并禁止提交导入。 */
 it('阻断问题与节点提示可读，不能绕过按钮直接提交', async () => {
   vi.mocked(api.inspectPipelineImport).mockResolvedValue({
     ...result,
@@ -172,6 +185,7 @@ it('阻断问题与节点提示可读，不能绕过按钮直接提交', async (
   expect(api.importPipeline).not.toHaveBeenCalled()
 })
 
+/** 验证非阻断警告允许继续导入，但编码或名称无效时禁用提交。 */
 it('版本和数据源警告保留可导入状态，编码或名称无效时禁止提交', async () => {
   vi.mocked(api.inspectPipelineImport).mockResolvedValue({
     ...result,
@@ -190,6 +204,7 @@ it('版本和数据源警告保留可导入状态，编码或名称无效时禁�
   expect(state.canSubmit.value).toBe(false)
 })
 
+/** 验证编码冲突时保留弹窗与已预检文档，修正编码后可重新提交。 */
 it('编码冲突保留表单和原文档，可改编码后重新提交', async () => {
   vi.mocked(api.importPipeline).mockRejectedValueOnce(
     new BizError(41402, '这个流水线编码已经被占用了', 409, 'trace'),
@@ -205,6 +220,7 @@ it('编码冲突保留表单和原文档，可改编码后重新提交', async (
   expect(done).toHaveBeenCalledOnce()
 })
 
+/** 验证响应丢失后原样重试复用幂等键，修改请求参数后重新生成。 */
 it('响应丢失后原样重试保留幂等键，修改逻辑请求才分配新键', async () => {
   vi.mocked(idempotency.newIdempotencyKey)
     .mockReturnValueOnce('first-attempt')
@@ -223,6 +239,7 @@ it('响应丢失后原样重试保留幂等键，修改逻辑请求才分配新�
   expect(done).not.toHaveBeenCalled()
 })
 
+/** 验证选入文件后阻止背景误关并保留用户的手工修改内容。 */
 it('选入文件后的多字段表单阻止误关，并保留手工编辑内容', async () => {
   const { wrapper, state } = open()
   expect(wrapper.getComponent(DtModal).props('dirty')).toBe(false)
@@ -237,6 +254,7 @@ it('选入文件后的多字段表单阻止误关，并保留手工编辑内容'
   expect(state.name.value).toBe('手工名称')
 })
 
+/** 验证快速切换文件仅采用最新预检结果，关闭后丢弃在途响应。 */
 it('快速切换文件只接受最后一次预检，关闭后丢弃在途响应', async () => {
   const first = pending<ModelingImportInspection>()
   const second = pending<ModelingImportInspection>()
@@ -270,6 +288,7 @@ it('快速切换文件只接受最后一次预检，关闭后丢弃在途响应'
   expect(state.isReading.value).toBe(false)
 })
 
+/** 验证提交期间锁定关闭、重复提交与换文件，导出仅下载已保存定义。 */
 it('提交期间阻止关闭、重复提交和换文件，导出仅下载已保存定义', async () => {
   const saving = pending<ModelingPipeline>()
   vi.mocked(api.importPipeline).mockReturnValueOnce(saving.promise)

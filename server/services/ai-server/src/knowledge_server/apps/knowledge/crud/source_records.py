@@ -1,4 +1,4 @@
-"""在库锁内按稳定记录身份关联文档，按批切换已经就绪的版本。"""
+"""管理来源记录与文档版本之间的关联及可见状态切换。"""
 
 import hashlib
 import uuid
@@ -14,8 +14,9 @@ from knowledge_server.apps.knowledge.models import (
 )
 from lib.utils.ids import uuid7
 
-BATCH_SIZE = 128
+BATCH_SIZE = 128  # 单批处理的来源记录数
 
+# 刷新文档版本可见状态
 _VISIBILITY = text("""
     WITH desired AS (
         SELECT d.id, CASE
@@ -37,9 +38,10 @@ _VISIBILITY = text("""
 async def claim(
     session: AsyncSession, source: uuid.UUID, record_key: str
 ) -> KnowledgeSourceRecord:
-    """原子登记来源记录，返回已持久化的唯一身份。
+    """登记来源记录并返回唯一记录对象。
 
-    Args: session, source, record_key。"""
+    Args: session, source, record_key。
+    """
     digest = hashlib.sha256(record_key.encode("utf-8")).hexdigest()
     await session.execute(
         insert(KnowledgeSourceRecord)
@@ -66,7 +68,10 @@ async def claim(
 async def by_hash(
     session: AsyncSession, base: uuid.UUID, digest: str
 ) -> KnowledgeDocument | None:
-    """查当前库中内容一致的不可变快照。Args: session, base, digest。"""
+    """按内容摘要查询知识库中对应的文档快照。
+
+    Args: session, base, digest。
+    """
     return await session.scalar(
         select(KnowledgeDocument)
         .where(
@@ -80,7 +85,10 @@ async def by_hash(
 async def lock_documents(
     session: AsyncSession, documents: Collection[uuid.UUID]
 ) -> bool:
-    """已持库锁时只认领可写的原文行。Args: session, documents。"""
+    """校验并占用指定的文档记录，返回是否全部可用。
+
+    Args: session, documents。
+    """
     if not documents:
         return True
     owned = await session.scalars(
@@ -95,9 +103,10 @@ async def lock_documents(
 async def refresh_visibility(
     session: AsyncSession, documents: Collection[uuid.UUID]
 ) -> None:
-    """同步当前和待处理的引用状态，保留独立上传的可见性。
+    """同步来源关联文档的当前与待处理可见状态。
 
-    Args: session, documents。"""
+    Args: session, documents。
+    """
     if documents:
         await session.execute(_VISIBILITY, {"ids": list(documents)})
 
@@ -107,9 +116,10 @@ async def publish_ready(
     base_id: uuid.UUID,
     document_id: uuid.UUID | None = None,
 ) -> bool:
-    """在同一事务把就绪候选设为当前版本。
+    """将指定知识库或文档中已就绪的待发布版本切换为当前版本。
 
-    Args: session, base_id, document_id。"""
+    Args: session, base_id, document_id。
+    """
     query = (
         select(KnowledgeSourceRecord)
         .join(
@@ -152,7 +162,10 @@ async def publish_ready(
 async def has_current_vectors(
     session: AsyncSession, document: KnowledgeDocument
 ) -> bool:
-    """检查旧快照的每个块是否已进入当前向量代次。Args: session, document。"""
+    """检查指定文档的全部知识块是否已具备当前向量。
+
+    Args: session, document。
+    """
     found = await session.scalar(
         text("""
         SELECT b.embedding_space_id IS NOT NULL AND

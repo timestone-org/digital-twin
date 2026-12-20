@@ -31,6 +31,7 @@ Sessions = Callable[[], CommittingSession]
 
 
 def local_space(dimensions: int, provider: str = "a") -> EmbeddingSpace:
+    """构造本地测试用嵌入空间描述。Args: dimensions, provider。"""
     name = "同名本地模型"
     return EmbeddingSpace(
         embedding_identity("http://local-fixture", name, dimensions, provider),
@@ -40,6 +41,8 @@ def local_space(dimensions: int, provider: str = "a") -> EmbeddingSpace:
 
 
 class LocalEmbedder:
+    """返回固定维数向量的本地嵌入桩实现。"""
+
     id = "local"
     model = "同名本地模型"
     max_input_tokens = 128
@@ -47,13 +50,16 @@ class LocalEmbedder:
     failure = False
 
     def __init__(self, dimensions: int):
+        """初始化嵌入桩维数与默认空间。Args: dimensions。"""
         self.dimensions = dimensions
         self.space: EmbeddingSpace | None = local_space(dimensions)
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """为输入文本列表生成固定维数向量。Args: texts。"""
         return [[1.0] + [0.0] * (self.dimensions - 1) for _ in texts]
 
     async def embed_batch(self, texts: Sequence[str]) -> EmbeddingBatch:
+        """批量生成带空间标识的嵌入结果。Args: texts。"""
         if self.failure:
             raise RuntimeError("synthetic")
         assert self.space is not None
@@ -63,12 +69,13 @@ class LocalEmbedder:
 
 
 async def unchanged() -> None:
-    pass
+    """表示空心跳回调。"""
 
 
 async def corpus(
     sessions: Sessions,
 ) -> tuple[uuid.UUID, uuid.UUID, list[uuid.UUID]]:
+    """准备包含三个分块的就绪知识库文档。Args: sessions。"""
     base, document = await _seeded(sessions)
     async with sessions() as session:
         doc = await session.get(KnowledgeDocument, document)
@@ -96,6 +103,7 @@ async def start_job(
     actor: uuid.UUID,
     target: EmbeddingSpace,
 ):
+    """预览并启动整库重嵌任务。Args: sessions, base, actor, target。"""
     async with sessions() as session:
         info = await reembedding.preview(session, base, target)
         assert info.can_start
@@ -121,6 +129,10 @@ async def start_job(
 async def test_only_a_complete_unchanged_target_is_published(
     db_sessions: Sessions, db_dimensions: int, outcome: str
 ) -> None:
+    """验证仅完整且未被修改的目标重嵌任务才会发布。
+
+    Args: db_sessions, db_dimensions, outcome。
+    """
     base, doc, chunk_ids = await corpus(db_sessions)
     actor = uuid.uuid4()
     space = local_space(db_dimensions)
@@ -155,6 +167,10 @@ async def _assert_published(
     job_id: uuid.UUID,
     outcome: str,
 ) -> None:
+    """校验重嵌任务终态、发布指针与审计记录。
+
+    Args: db_sessions, base, doc, job_id, outcome。
+    """
     async with db_sessions() as session:
         current = await reembedding.read(session, base, job_id)
         stored = await session.get(KnowledgeBase, base)
@@ -198,13 +214,20 @@ async def _assert_published(
 async def test_late_model_reply_cannot_publish_after_losing_authority(
     db_sessions: Sessions, db_dimensions: int, interruption: str
 ) -> None:
+    """验证失权后的滞后模型响应无法发布重嵌结果。
+
+    Args: db_sessions, db_dimensions, interruption。
+    """
     base, _, ids = await corpus(db_sessions)
     actor = uuid.uuid4()
     job = await start_job(db_sessions, base, actor, local_space(db_dimensions))
     began, resume = asyncio.Event(), asyncio.Event()
 
     class Paused(LocalEmbedder):
+        """在批量嵌入时暂停等待恢复信号的桩实现。"""
+
         async def embed_batch(self, texts: Sequence[str]) -> EmbeddingBatch:
+            """阻塞直到恢复信号触发后返回批次向量。Args: texts。"""
             began.set()
             await asyncio.wait_for(resume.wait(), 10)
             return await super().embed_batch(texts)
@@ -247,6 +270,10 @@ async def test_late_model_reply_cannot_publish_after_losing_authority(
 async def _assert_interruption(
     db_sessions: Sessions, base: uuid.UUID, job_id: uuid.UUID, interruption: str
 ) -> None:
+    """校验中断场景下的任务状态与向量计数。
+
+    Args: db_sessions, base, job_id, interruption。
+    """
     async with db_sessions() as session:
         final = await reembedding.read(session, base, job_id)
         assert (

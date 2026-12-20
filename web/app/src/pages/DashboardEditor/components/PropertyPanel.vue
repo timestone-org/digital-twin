@@ -1,10 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 右栏「专属配置」页：由 `configSchema` **泛型渲染**出来的表单，
- * 外加清单声明的配置预设。
- * ⚠ 这里没有一行针对某个具体模块的表单代码——控件按 `ConfigField.type` 查注册表，
- * 分组与条件显示按清单声明走，新增模块自动获得完整属性面板（DASHBOARD_DESIGN §5.2）。
- * 几何、显隐、卡片外观是每个模块都有的，归「通用配置」页，不在这里。
+ * @fileoverview 节点专属配置面板，展示配置预设、校验提示与分组配置表单。
  */
 import type {
   ConfigField,
@@ -58,9 +54,12 @@ const openByGroup = ref(new Map<string, boolean>())
 const groupOptions = computed(() =>
   groups.value.map(({ title }) => ({ label: title, value: title })),
 )
-const SHORT_FORM_GROUPS = 4
+const SHORT_FORM_GROUPS = 4 // 无需显示分组跳转栏的最大分组数
 
-/** 展开所选分组，并把键盘焦点移到该节的折叠标题。 */
+/**
+ * 展开指定分组并定位到其标题。
+ * @param title 分组标题
+ */
 async function jumpToGroup(title: string): Promise<void> {
   openByGroup.value.set(title, true)
   await nextTick()
@@ -78,7 +77,6 @@ async function jumpToGroup(title: string): Promise<void> {
   const offset =
     summary.getBoundingClientRect().top -
     jumpBar.value.getBoundingClientRect().bottom
-  // scrollIntoView 会连同画布的祖先一起滚动。
   host.scrollTo({ top: host.scrollTop + offset })
 }
 provide(
@@ -100,12 +98,10 @@ const validationErrors = computed<readonly string[]>(() => [
     []),
 ])
 
-// 子集匹配：预设写过的键全部与当前 resolved 值相等就点亮，多个同亮是正常的
 const activePresets = computed(() =>
   activePresetIds(presets.value, resolved.value),
 )
 
-// 声明了子编辑器的那个字段不画通用控件，改画入口；其余字段照旧
 const subEditor = computed(() => props.manifest?.subEditor ?? null)
 const subEditorSummary = computed(
   () =>
@@ -113,14 +109,28 @@ const subEditorSummary = computed(
     [],
 )
 
+/**
+ * 提交指定配置字段的新值。
+ * @param field 字段定义
+ * @param value 新值
+ * @param live 是否为连续调整
+ */
 function writeField(field: ConfigField, value: unknown, live: boolean): void {
   emit('config', [field.key], value, live)
 }
 
+/**
+ * 判断字段是否使用子编辑器入口。
+ * @param field 字段定义
+ */
 function isSubEditorField(field: ConfigField): boolean {
   return subEditor.value?.configKey === field.key
 }
 
+/**
+ * 生成配置预设的说明文本。
+ * @param preset 配置预设
+ */
 function presetHelpText(preset: ConfigPreset): string | undefined {
   return presetHelp(preset, props.manifest?.contentKeys ?? [])
 }
@@ -165,7 +175,6 @@ function presetHelpText(preset: ConfigPreset): string | undefined {
         {{ validationErrors.join('；') }}
       </DtNotice>
 
-      <!-- 预设排在最上面：先定基调、再逐项微调，下面每一项都是在它的结果上做局部覆盖 -->
       <PresetGallery
         v-if="manifest?.showPresetThumbnails && presets.length"
         :manifest="manifest"

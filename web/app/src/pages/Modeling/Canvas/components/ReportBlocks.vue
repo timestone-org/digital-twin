@@ -1,14 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 块的**唯一**派发点：按 `ZONE_ORDER` 分区，再按 `kind` 查画法。
- *
- * ⚠ 分区顺序由常量表定、不看数组顺序（规格 §2-P1）；查不到画法的块交给兜底件
- * 照实列出，不静默丢——丢掉的那一块与「这一步没算」在界面上分不出来。
- * ⚠ 对比图那一区再分主体位与辅图格（规格 §3.2）：两位共用 44rem 那一档宽度，
- * 辅图格摆得下两张整图才排两列。图上的刻度字随 `viewBox` 等比缩，格子一窄它就
- * 跟着小一档——故列宽下限不是版式偏好，是这张图读不读得出数的分界线。
- * ⚠ 公式不是块（规格 §6：它随算子代码走、不随运行走），但它摆在 ④ 区里，因此
- * 从这里一并派发——分开渲染的话，同一区会出现两个标题，或者公式落到区外。
+ * @fileoverview 评估报告块分区渲染容器，按分区与块类型分发内容、公式及摘要截断提示。
  */
 import { DtSkeleton } from '@dt/ui'
 import type { Component } from 'vue'
@@ -42,24 +34,11 @@ import UnknownBlock from './UnknownBlock.vue'
 const props = withDefaults(
   defineProps<{
     blocks?: readonly ReportBlock[] | undefined
-    /** 只摆这几区，缺省全要。摆放顺序仍由 `ZONE_ORDER` 定。 */
     zones?: readonly ReportZone[] | undefined
-    /** 详情还没拉回来。⚠ 占位高度按区固定，回来之后不跳版。 */
     pending?: boolean | undefined
-    /**
-     * 被字节预算降档丢掉的那几块的标题。
-     *
-     * ⚠ 摆在块流的末尾而不是整屏顶上（规格 §2-P5 的第二档）：留痕里只有标题、
-     * 没有分区，摆回它原来那一格是编的，但摆在块中间至少答得上「这里本来还有
-     * 东西」。一个字都不说的话，「这一步本来就没有图」与「图被削掉了」在屏幕上
-     * 长得一模一样。
-     */
     dropped?: readonly string[] | undefined
-    /** 降到最后一档时后端留下的那句说明；空串 = 没降到那一档。 */
     note?: string | undefined
-    /** ④ 区的公式。骨架在前端、实参由调用方代好，这里只管摆。 */
     formulas?: readonly FormulaSpec[] | undefined
-    /** 不印区名：外面已经有一条同名的折叠条时用。 */
     isUntitled?: boolean | undefined
   }>(),
   {
@@ -73,8 +52,7 @@ const props = withDefaults(
   },
 )
 
-// 八种块的画法。⚠ 键集由 `Record<BlockKind, …>` 钉死：漏一种就过不了 typecheck，
-// 与后端花名册漂了由 `tests/contract/modeling-blocks.contract.spec.ts` 逮
+// 报告块类型与渲染组件映射
 const BLOCK_VIEWS: Record<BlockKind, Component> = {
   rows: RowsBlock,
   columns: ColumnsBlock,
@@ -86,18 +64,18 @@ const BLOCK_VIEWS: Record<BlockKind, Component> = {
   structure: StructureBlock,
 }
 
-// 骨架的高度按区固定：三档高度是这三区实际内容的常见高度
+// 各分区的加载占位高度配置
 const HOLDS: readonly { zone: ReportZone; height: string }[] = [
   { zone: 'step', height: '3rem' },
   { zone: 'stats', height: '6rem' },
   { zone: 'charts', height: '14rem' },
 ]
 
-/** 对比图区分两档摆法；别的区一档摆完。 */
-const LEAD_LANE = 'lead'
-const AUX_LANE = 'aux'
-const FLAT_LANE = 'flat'
+const LEAD_LANE = 'lead' // 主体图表排布通道
+const AUX_LANE = 'aux' // 辅助图表排布通道
+const FLAT_LANE = 'flat' // 常规单列排布通道
 
+/** 分区内的图表排布通道定义。 */
 interface Lane {
   key: string
   blocks: ReportBlock[]
@@ -117,11 +95,9 @@ const holds = computed(() =>
 )
 
 /**
- * 一个区里的块怎么分排。
- *
- * ⚠ 只有明写了 `is_primary: true` 的才进主体位：缺省是「没标」不是「是主体」，
- * 把没标的一律顶上去会让同一条降档梯子在不同算子上摆出不同的版面（§4.3）。
- * Args: zone, blocks。
+ * 将指定分区内的报告块划分为展示通道。
+ * @param zone 目标分区标识
+ * @param blocks 分区内的报告块列表
  */
 function lanesOf(zone: ReportZone, blocks: readonly ReportBlock[]): Lane[] {
   if (zone !== CHART_ZONE) return [{ key: FLAT_LANE, blocks: [...blocks] }]
@@ -132,11 +108,18 @@ function lanesOf(zone: ReportZone, blocks: readonly ReportBlock[]): Lane[] {
   return lanes.filter((lane) => lane.blocks.length > 0)
 }
 
+/**
+ * 根据报告块类型获取对应的渲染组件。
+ * @param kind 报告块类型标识
+ */
 function viewOf(kind: string): Component {
   return isBlockKind(kind) ? BLOCK_VIEWS[kind] : UnknownBlock
 }
 
-/** 块没有 id，用「区 + 种类 + 标题」当键：它在一次运行里是稳定的。 */
+/**
+ * 生成报告块在当前列表中的稳定唯一键。
+ * @param block 报告块数据
+ */
 function keyOf(block: ReportBlock): string {
   return `${block.zone}:${block.kind}:${block.title}`
 }
@@ -145,7 +128,10 @@ const hasTrace = computed(() => props.dropped.length > 0 || props.note !== '')
 
 const hasBody = computed(() => groups.value.length > 0 || hasTrace.value)
 
-/** 这一区要不要摆公式。⚠ 只有 ④ 区摆，别的区一条都不摆。 */
+/**
+ * 获取指定分区需要展示的公式列表。
+ * @param zone 目标分区标识
+ */
 function formulasIn(zone: ReportZone): readonly FormulaSpec[] {
   return zone === FORMULA_ZONE && hasFormulas.value ? props.formulas : []
 }
@@ -223,15 +209,10 @@ function formulasIn(zone: ReportZone): readonly FormulaSpec[] {
     gap: 0.75rem;
   }
 
-  // 图的宽度归摆放它的这一区管，图元件自己不焊上限（规格 §3.2 的主体图档）
   &__lane[data-lane='lead'] {
     --dt-ml-chart-max: min(44rem, 100%);
   }
 
-  // 辅图格的列宽下限与主体图同档：`svg` 的 viewBox 把 7px 的刻度字按「渲染宽
-  // ÷ 360」等比缩，列一窄字就跟着小一档。⚠ 列宽下限写小了，弹窗越宽反而越糟——
-  // auto-fit 会多排一列，实测 1084px 的辅图格里排三列、每张图只剩 353px，刻度
-  // 字 6.87px，比图注那行 10px 的字还小。摆得下两张 44rem 的图才排两列
   &__lane[data-lane='aux'] {
     --dt-ml-chart-max: 100%;
 
@@ -248,7 +229,6 @@ function formulasIn(zone: ReportZone): readonly FormulaSpec[] {
     letter-spacing: 0.02em;
   }
 
-  // 留痕摆成一个「空出来的位置」：虚线框读起来就是这里缺了东西
   &__gone {
     display: flex;
     flex-direction: column;

@@ -1,11 +1,11 @@
 /**
- * @fileoverview 结果摘要的读取：按 `kind` 派发、缺字段不崩、数值与非数值分开。
+ * @fileoverview 验证结果摘要解析器的分类分发、缺省容错与数值区分行为。
  */
 import { describe, expect, it } from 'vitest'
 
 import { previewOf } from '@/pages/Modeling/Canvas/scripts/preview'
 
-/** 一份真实形状的模型摘要——`fitted` 是拟合参数字典，不是布尔。 */
+/** 构造示例模型结果摘要对象。 */
 function model(): Record<string, unknown> {
   return {
     kind: 'model',
@@ -19,7 +19,9 @@ function model(): Record<string, unknown> {
   }
 }
 
+/** 结果摘要解析测试组。 */
 describe('读一份结果摘要', () => {
+  /** 验证数据框摘要的形状、列统计与截断标记均正确解析。 */
   it('帧的形状、列统计与前几行都读得出来', () => {
     const preview = previewOf({
       kind: 'frame',
@@ -54,6 +56,7 @@ describe('读一份结果摘要', () => {
     expect(preview.isColsTruncated).toBe(false)
   })
 
+  /** 验证非数值列统计项保持空值而不转为零。 */
   it('非数值列的四个数保持 null，不当成 0', () => {
     const preview = previewOf({
       kind: 'frame',
@@ -81,6 +84,7 @@ describe('读一份结果摘要', () => {
     expect(preview.columns[0]?.uniqueCount).toBe(2)
   })
 
+  /** 验证模型超参数转为字符串并保留特征列顺序。 */
   it('模型摘要的超参一律读成字符串，特征列保持顺序', () => {
     const preview = previewOf(model())
 
@@ -92,8 +96,7 @@ describe('读一份结果摘要', () => {
     ])
   })
 
-  // ⚠ 后端给的 `fitted` 是一份**拟合参数字典**，不是布尔。按布尔读的话每个训好
-  // 的模型都会被说成没训出来，而这条只有真跑过一轮才看得见
+  /** 验证非空拟合参数字典识别为已拟合状态。 */
   it('拟合参数是一份字典，有内容就算训出来了', () => {
     const preview = previewOf(model())
 
@@ -108,6 +111,7 @@ describe('读一份结果摘要', () => {
     expect(preview.servingChannel).toBe('json')
   })
 
+  /** 验证空拟合参数字典在文本通道识别为未拟合状态。 */
   it('拟合参数是空字典时才算没训出来', () => {
     const preview = previewOf({ ...model(), fitted: {} })
 
@@ -116,7 +120,7 @@ describe('读一份结果摘要', () => {
     expect(preview.isFittedTrimmed).toBe(false)
   })
 
-  // ⚠ 摘要撑爆字节预算时后端会把 `fitted` 整个摘掉，那与「没训出来」不是一回事
+  /** 验证缺失拟合参数字段时标记为已被裁剪。 */
   it('整个键都不在时算被截断，不算没训出来', () => {
     const trimmed = model()
     delete trimmed['fitted']
@@ -128,9 +132,7 @@ describe('读一份结果摘要', () => {
     expect(preview.isFitted).toBe(false)
   })
 
-  // ⚠ 通道 B（树模型）刻意给一份空的 `fitted`——真参数在二进制产物里
-  // （`operators/trees.py::run`）。按「fitted 空不空」判会把每一个训练成功的树
-  // 模型说成没训出来，而这条只有真跑过一轮树回归才看得见
+  /** 验证二进制服务通道下空拟合参数字典仍视为已拟合。 */
   it('二进制通道不看拟合参数，空字典也算训出来了', () => {
     const preview = previewOf({
       ...model(),
@@ -143,6 +145,7 @@ describe('读一份结果摘要', () => {
     expect(preview.isFittedTrimmed).toBe(false)
   })
 
+  /** 验证 JSON 服务通道下空拟合参数字典仍视为未拟合。 */
   it('纯 JSON 通道的拟合参数为空时，仍旧算没训出来', () => {
     const preview = previewOf({
       ...model(),
@@ -155,6 +158,7 @@ describe('读一份结果摘要', () => {
     expect(preview.isFittedTrimmed).toBe(false)
   })
 
+  /** 验证二进制服务通道下缺少拟合参数字段不标记为裁剪。 */
   it('二进制通道的摘要被削掉 fitted 也不算「参数没带回来」', () => {
     const trimmed: Record<string, unknown> = {
       ...model(),
@@ -169,7 +173,7 @@ describe('读一份结果摘要', () => {
     expect(preview.isFittedTrimmed).toBe(false)
   })
 
-  // ⚠ 两个类目是升序的，正类是后一个（`operators/regression.py::dump_fitted`）
+  /** 验证分类模型的类别列表正确解析。 */
   it('两类模型的类目读得出来，算法不给时是空的', () => {
     const preview = previewOf({
       ...model(),
@@ -181,6 +185,7 @@ describe('读一份结果摘要', () => {
     expect(preview.classes).toEqual([0, 1])
   })
 
+  /** 验证类别列表过滤非数值项而不产生 NaN。 */
   it('拟合参数里没有类目时给空数组，不给 NaN', () => {
     const preview = previewOf({
       ...model(),
@@ -191,6 +196,7 @@ describe('读一份结果摘要', () => {
     expect(preview.classes).toEqual([2])
   })
 
+  /** 验证系数映射过滤非数值项而不混入 NaN。 */
   it('系数里读不出数的那几项丢掉，不混进 NaN', () => {
     const preview = previewOf({
       ...model(),
@@ -201,7 +207,7 @@ describe('读一份结果摘要', () => {
     expect(preview.coefficients).toEqual([['a', 1]])
   })
 
-  // ⚠ 无定义的指标要留着：丢掉等于把「算不出来」显示成「没有这个指标」
+  /** 验证无定义指标保留为空值且配对散点过滤无效值。 */
   it('无定义的指标读成 null 留着，不丢也不显示成 0', () => {
     const preview = previewOf({
       kind: 'metrics',
@@ -224,9 +230,7 @@ describe('读一份结果摘要', () => {
     expect(preview.isPairsTruncated).toBe(true)
   })
 
-  // ⚠ 「点太多只画了一部分」与「整份 pairs 被摘要预算削掉」是两回事：
-  // `preview.py::_stripped` 摘 `pairs` 时不动 `pairs_truncated`，只读后者的话
-  // 散点会无声消失
+  /** 验证缺失配对散点字段时标记为已被裁剪。 */
   it('pairs 这个键整个不在时算被摘要削掉了', () => {
     const preview = previewOf({
       kind: 'metrics',
@@ -240,6 +244,7 @@ describe('读一份结果摘要', () => {
     expect(preview.pairs).toEqual([])
   })
 
+  /** 验证空配对散点数组不标记为已被裁剪。 */
   it('pairs 是空数组时不算被削掉——那是真的一个点都没有', () => {
     const preview = previewOf({
       kind: 'metrics',
@@ -252,6 +257,7 @@ describe('读一份结果摘要', () => {
     expect(preview.isPairsTrimmed).toBe(false)
   })
 
+  /** 验证残差直方图三元组正确解析并过滤缺项数据。 */
   it('残差直方图三元组读成一根根柱子，缺项的那根丢掉', () => {
     const preview = previewOf({
       kind: 'metrics',
@@ -267,6 +273,7 @@ describe('读一份结果摘要', () => {
     expect(preview.residualBins).toEqual([{ low: -1, high: 0, count: 3 }])
   })
 
+  /** 验证取数溯源信息及缺省字段正确解析。 */
   it('取数溯源读得出台账与时间范围，缺的给 null', () => {
     const preview = previewOf({
       kind: 'frame',
@@ -290,6 +297,7 @@ describe('读一份结果摘要', () => {
     })
   })
 
+  /** 验证缺少取数溯源字段时返回空默认值。 */
   it('整份摘要里没有 provenance 时给一份空的，不崩', () => {
     const preview = previewOf({ kind: 'frame', shape: {}, columns: [] })
 
@@ -298,8 +306,7 @@ describe('读一份结果摘要', () => {
     expect(preview.provenance.isTruncated).toBe(false)
   })
 
-  // ⚠ 后端一年前就在传 labels 与 matrix，前端一直没读，混淆矩阵从上线到现在
-  // 一次都没显示过
+  /** 验证分类评估类别标签与混淆矩阵正确解析。 */
   it('分类评估的类目与混淆矩阵读得出来', () => {
     const preview = previewOf({
       kind: 'metrics',
@@ -320,7 +327,7 @@ describe('读一份结果摘要', () => {
     ])
   })
 
-  // ⚠ 按 0 补会把一份读坏的矩阵显示成一份算得出准确率的矩阵
+  /** 验证混淆矩阵中非数值项解析为空值且保留形状。 */
   it('矩阵里读不出数的那一格给 null，形状原样留着', () => {
     const preview = previewOf({
       kind: 'metrics',
@@ -340,6 +347,7 @@ describe('读一份结果摘要', () => {
     ])
   })
 
+  /** 验证回归评估缺少类别与矩阵时返回空数组。 */
   it('预测连续值的评估没有类目与矩阵，给两个空数组而不是 undefined', () => {
     const preview = previewOf({
       kind: 'metrics',
@@ -352,6 +360,7 @@ describe('读一份结果摘要', () => {
     expect(preview.matrix).toEqual([])
   })
 
+  /** 验证未知摘要类型归入 unknown 并保留说明文案。 */
   it('认不出的 kind 读成 unknown，并保留后端那句说明', () => {
     const preview = previewOf({ kind: '将来某种', note: '这一步没有摘要' })
 
@@ -360,6 +369,7 @@ describe('读一份结果摘要', () => {
     expect(preview.note).toBe('这一步没有摘要')
   })
 
+  /** 验证仅按 kind 字段分发而不受附带形状字段干扰。 */
   it('结构长得像帧但 kind 不是 frame，就**不**按帧读', () => {
     const preview = previewOf({
       kind: 'metrics',
@@ -372,6 +382,7 @@ describe('读一份结果摘要', () => {
     expect(preview.kind).toBe('metrics')
   })
 
+  /** 验证空对象摘要安全降级为 unknown。 */
   it('整份摘要是空的也不崩', () => {
     const preview = previewOf({})
 

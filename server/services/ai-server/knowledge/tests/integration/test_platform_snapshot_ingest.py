@@ -42,11 +42,13 @@ class _SnapshotStore(_SyncStore):
     """记录真实边界调用，原件与对象存在性由外部存储替身提供。"""
 
     def __init__(self) -> None:
+        """初始化读取记录与可用性开关。"""
         super().__init__()
         self.read_keys: list[str] = []
         self.is_unavailable = False
 
     async def stat(self, key: str) -> ObjectStat | None:
+        """返回测试对象元数据或模拟存储不可用。Args: key。"""
         if self.is_unavailable:
             raise ObjectStoreUnavailable("测试存储暂时不可用")
         if key not in self.objects:
@@ -54,6 +56,7 @@ class _SnapshotStore(_SyncStore):
         return ObjectStat(key, len(self.objects[key]), "text/markdown", "test")
 
     async def get_bytes(self, key: str) -> bytes:
+        """记录读取键并返回测试对象字节内容。Args: key。"""
         self.read_keys.append(key)
         if key not in self.objects:
             raise ObjectNotFound("测试原件不存在")
@@ -62,6 +65,8 @@ class _SnapshotStore(_SyncStore):
 
 @dataclass(frozen=True)
 class _Snapshot:
+    """封装平台快照摄取测试所需的运行上下文。"""
+
     stack: DbStack
     document_id: uuid.UUID
     object_key: str
@@ -72,12 +77,13 @@ class _Snapshot:
 
 @pytest.fixture
 def pool() -> Iterator[ThreadPoolExecutor]:
-    """测试本地解析；生产管线使用独立进程池。"""
+    """提供测试解析用的执行器。"""
     with ThreadPoolExecutor(max_workers=1) as made:
         yield made
 
 
 async def _registered(stack: DbStack) -> tuple[uuid.UUID, str]:
+    """触发平台来源同步并返回已登记文档标识与对象键。Args: stack。"""
     source_id = await _source_id(stack.client)
     response = await stack.client.post(
         f"/api/v1/knowledge/sources/{source_id}:sync"
@@ -100,10 +106,12 @@ async def snapshot(
     settings: Settings,
     sign: Callable[..., dict[str, str]],
 ) -> AsyncIterator[_Snapshot]:
+    """构造已完成同步登记的平台快照测试夹具。Args: db_stack, settings, sign。"""
     store = _SnapshotStore()
     requests: list[str] = []
 
     async def recorded(request: httpx.Request) -> None:
+        """记录发往平台的请求路径。Args: request。"""
         requests.append(request.url.path)
 
     db_stack.client.headers.update(
@@ -131,6 +139,7 @@ async def snapshot(
 def _deps(
     snapshot: _Snapshot, dimensions: int, pool: ThreadPoolExecutor
 ) -> IngestDeps:
+    """构造使用测试快照存储的摄取依赖集合。Args: snapshot, dimensions, pool。"""
     return IngestDeps(
         sources=build_sources(
             SourceDeps(store=snapshot.store, platform=snapshot.platform)
@@ -149,6 +158,10 @@ async def test_platform_snapshot_reaches_ready_without_platform_fetch(
     db_dimensions: int,
     pool: ThreadPoolExecutor,
 ) -> None:
+    """验证平台快照摄取不再回源平台并成功进入就绪状态。
+
+    Args: snapshot, db_sessions, db_dimensions, pool。
+    """
     made = await ingest(
         db_sessions, _deps(snapshot, db_dimensions, pool), snapshot.document_id
     )
@@ -169,6 +182,10 @@ async def test_platform_snapshot_requires_a_persisted_object_key(
     db_dimensions: int,
     pool: ThreadPoolExecutor,
 ) -> None:
+    """验证缺少持久化对象键的平台快照摄取会失败。
+
+    Args: snapshot, db_sessions, db_dimensions, pool。
+    """
     async with db_sessions() as session:
         document = await session.get(KnowledgeDocument, snapshot.document_id)
         assert document is not None
@@ -189,6 +206,10 @@ async def test_snapshot_uses_document_key_instead_of_external_ref_or_config(
     db_dimensions: int,
     pool: ThreadPoolExecutor,
 ) -> None:
+    """验证快照摄取优先使用文档记录的对象键而非外部引用或来源配置。
+
+    Args: snapshot, db_sessions, db_dimensions, pool。
+    """
     async with db_sessions() as session:
         document = await session.get(KnowledgeDocument, snapshot.document_id)
         assert document is not None
@@ -214,6 +235,10 @@ async def test_missing_snapshot_object_fails_without_refetching_platform(
     db_dimensions: int,
     pool: ThreadPoolExecutor,
 ) -> None:
+    """验证快照对象缺失时直接失败且不回源平台。
+
+    Args: snapshot, db_sessions, db_dimensions, pool。
+    """
     snapshot.store.objects.clear()
     with pytest.raises(IngestFailed, match="不在对象存储里"):
         await ingest(
@@ -231,6 +256,10 @@ async def test_unknown_snapshot_reader_fails_without_empty_fallback(
     db_dimensions: int,
     pool: ThreadPoolExecutor,
 ) -> None:
+    """验证缺少快照读取来源时直接失败而不空回退。
+
+    Args: snapshot, db_sessions, db_dimensions, pool。
+    """
     deps = replace(_deps(snapshot, db_dimensions, pool), sources=())
     with pytest.raises(IngestFailed, match="没有叫 upload 的来源"):
         await ingest(db_sessions, deps, snapshot.document_id)
@@ -244,6 +273,10 @@ async def test_transient_store_error_stays_distinct_from_missing_original(
     db_dimensions: int,
     pool: ThreadPoolExecutor,
 ) -> None:
+    """验证对象存储瞬时异常与原件缺失错误相互区分。
+
+    Args: snapshot, db_sessions, db_dimensions, pool。
+    """
     snapshot.store.is_unavailable = True
     with pytest.raises(SourceUnavailable, match="对象存储暂时不可用"):
         await ingest(
@@ -261,6 +294,10 @@ async def test_upload_still_reads_original_external_ref(
     db_dimensions: int,
     pool: ThreadPoolExecutor,
 ) -> None:
+    """验证上传来源仍按外部引用读取原件。
+
+    Args: snapshot, db_sessions, db_dimensions, pool。
+    """
     snapshot.store.objects["legacy.md"] = snapshot.store.objects[
         snapshot.object_key
     ]
@@ -290,6 +327,10 @@ async def test_empty_platform_snapshot_is_not_a_ready_document(
     db_dimensions: int,
     pool: ThreadPoolExecutor,
 ) -> None:
+    """验证空的平台快照摄取失败且不会进入就绪状态。
+
+    Args: snapshot, db_sessions, db_dimensions, pool。
+    """
     snapshot.store.objects[snapshot.object_key] = b""
     with pytest.raises(IngestFailed, match="原件快照为空"):
         await ingest(

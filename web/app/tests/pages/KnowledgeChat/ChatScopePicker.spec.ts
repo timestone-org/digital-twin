@@ -1,9 +1,5 @@
 /**
- * @fileoverview 范围选择器的契约：默认「全部知识库」、勾选发出的是 id 表、
- * 「全部」发的是 null、最后一个勾禁掉、已删的库照样列出来。
- *
- * ⚠ 模板里的 prop 名、插槽名、图标名写错，typecheck 与 lint 双双放行——
- * 这个文件是唯一的防线。
+ * @fileoverview 知识库范围选择器组件的交互与边界行为测试。
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { enableAutoUnmount, mount, type VueWrapper } from '@vue/test-utils'
@@ -12,6 +8,11 @@ import type { KnowledgeChatScopeBase } from '@dt/contracts'
 import type { KnowledgeBase } from '@/api/knowledge'
 import ChatScopePicker from '@/pages/KnowledgeChat/components/ChatScopePicker.vue'
 
+/**
+ * 构造示例知识库对象。
+ * @param id 知识库标识
+ * @param name 知识库名称
+ */
 function baseOf(id: string, name: string): KnowledgeBase {
   return {
     id,
@@ -25,7 +26,7 @@ function baseOf(id: string, name: string): KnowledgeBase {
   }
 }
 
-const BASES = [baseOf('b1', '手册库'), baseOf('b2', '规程库')]
+const BASES = [baseOf('b1', '手册库'), baseOf('b2', '规程库')] // 示例知识库列表
 
 enableAutoUnmount(afterEach)
 
@@ -33,6 +34,11 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/**
+ * 挂载范围选择器组件。
+ * @param scope 当前检索范围
+ * @param disabled 是否禁用选择
+ */
 function render(
   scope: KnowledgeChatScopeBase[] | null,
   disabled = false,
@@ -43,11 +49,18 @@ function render(
   })
 }
 
-/** 展开面板。DtPopover 用 Teleport，面板不在 wrapper 的子树里。 */
+/**
+ * 展开范围选择面板。
+ * @param wrapper 组件包装器
+ */
 async function open(wrapper: VueWrapper): Promise<void> {
   await wrapper.get('button.chat-scope__trigger').trigger('click')
 }
 
+/**
+ * 按标签文本查找对应的复选框。
+ * @param label 选项标签文本
+ */
 function boxByLabel(label: string): HTMLInputElement {
   const found = [...document.querySelectorAll('label')].find((node) =>
     node.textContent?.includes(label),
@@ -59,11 +72,17 @@ function boxByLabel(label: string): HTMLInputElement {
   return box
 }
 
+/**
+ * 读取组件发出的范围变更事件参数列表。
+ * @param wrapper 组件包装器
+ */
 function emitted(wrapper: VueWrapper): unknown[][] {
   return wrapper.emitted('change') ?? []
 }
 
+/** 触发器展示与禁用状态相关测试。 */
 describe('触发器', () => {
+  /** 验证不限范围时触发器显示全部知识库。 */
   it('默认写「全部知识库」', () => {
     const wrapper = render(null)
 
@@ -72,6 +91,7 @@ describe('触发器', () => {
     )
   })
 
+  /** 验证选中单个知识库时触发器显示对应名称。 */
   it('收窄之后写选中的那个库', () => {
     const wrapper = render([
       { base_id: 'b1', name: '手册库', is_missing: false },
@@ -80,6 +100,7 @@ describe('触发器', () => {
     expect(wrapper.get('button.chat-scope__trigger').text()).toContain('手册库')
   })
 
+  /** 验证禁用状态下触发器不可操作。 */
   it('⚠ 回合跑着时禁掉：改了这一轮已经发出去的工具还按旧范围跑', () => {
     const wrapper = render(null, true)
 
@@ -89,7 +110,9 @@ describe('触发器', () => {
   })
 })
 
+/** 面板内勾选交互相关测试。 */
 describe('面板里勾选', () => {
+  /** 验证不限范围时全部选项均处于勾选状态。 */
   it('不限库时每个库都是勾上的', async () => {
     const wrapper = render(null)
 
@@ -99,6 +122,7 @@ describe('面板里勾选', () => {
     expect(boxByLabel('全部知识库').checked).toBe(true)
   })
 
+  /** 验证取消单个知识库后发出剩余知识库标识列表。 */
   it('取消一个库，发出去的是剩下那几个的 id', async () => {
     const wrapper = render(null)
     await open(wrapper)
@@ -108,6 +132,7 @@ describe('面板里勾选', () => {
     expect(emitted(wrapper)[0]).toEqual([['b2']])
   })
 
+  /** 验证选择全部知识库时发出空范围表示不限制。 */
   it('点「全部知识库」发的是 null 而不是全部 id', async () => {
     const wrapper = render([
       { base_id: 'b1', name: '手册库', is_missing: false },
@@ -119,6 +144,7 @@ describe('面板里勾选', () => {
     expect(emitted(wrapper)[0]).toEqual([null])
   })
 
+  /** 验证仅剩一个已选知识库时禁用该复选框以防清空。 */
   it('⚠ 只剩一个勾时禁掉它：清空不许变成「全部」', async () => {
     const wrapper = render([
       { base_id: 'b1', name: '手册库', is_missing: false },
@@ -130,6 +156,7 @@ describe('面板里勾选', () => {
     expect(boxByLabel('规程库').disabled).toBe(false)
   })
 
+  /** 验证范围中已删除的知识库仍保留展示并标注状态。 */
   it('⚠ 范围里被删掉的库照样列出来：抹掉等于替他把边界改宽', async () => {
     const wrapper = render([
       { base_id: 'b1', name: '手册库', is_missing: false },
@@ -142,6 +169,7 @@ describe('面板里勾选', () => {
     expect(document.body.textContent).toContain('b9')
   })
 
+  /** 验证无可用知识库时展示空态提示。 */
   it('一个库都没有时说清这套部署还没建过库', async () => {
     const wrapper = mount(ChatScopePicker, {
       props: { bases: [], scope: null, disabled: false },
@@ -154,7 +182,9 @@ describe('面板里勾选', () => {
   })
 })
 
+/** 跨页范围选择相关测试。 */
 describe('首次跨页范围选择', () => {
+  /** 验证分页展示大量知识库且跨页勾选不影响既有选择。 */
   it('101库只渲染20个，点击第6页可选择最早库而不改变其它库范围', async () => {
     const bases = Array.from({ length: 101 }, (_, id) =>
       baseOf(`b${id}`, `库${id}`),
@@ -179,6 +209,7 @@ describe('首次跨页范围选择', () => {
     boxByLabel('库100').click()
     expect(emitted(wrapper)).toEqual([[['b0', 'b100']]])
   })
+  /** 验证知识库数量减少时自动回退至有效分页。 */
   it('5000库保持有界渲染，减少库数后夹回有效页', async () => {
     const bases = Array.from({ length: 5000 }, (_, id) =>
       baseOf(`b${id}`, `库${id}`),

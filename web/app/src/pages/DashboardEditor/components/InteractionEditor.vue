@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 大屏联动规则编辑面：列规则、增删规则、改规则，每次改动把整份
- * 规则数组上抛，持久化由页面统一走大屏级 chromeJson。
+ * @fileoverview 大屏联动规则编辑面板，支持规则展示与增删改。
  */
 import { computed } from 'vue'
 import type {
@@ -28,12 +27,7 @@ const props = defineProps<{
   rules: readonly InteractionRule[]
   nodes: readonly DashboardNodePayload[]
   getManifest: GetModuleManifest
-  /**
-   * 只看与这个节点有关的规则（它当触发源，或它被某条规则控制）。
-   * 缺省不给 = 大屏级全表。
-   * ⚠ 增删改照旧对**整份**规则表操作：过滤只影响看得见哪几条，
-   * 按可见子集写回会把别的节点的规则整批删掉。
-   */
+  /** 仅展示与该节点相关的规则；未传时展示全部规则，编辑仍作用于完整列表。 */
   focusNodeId?: string | undefined
 }>()
 
@@ -46,7 +40,6 @@ const sourceOptions = computed(() =>
   ),
 )
 
-// 目标可以是任意节点：被控制的一方不需要自己会响应交互
 const targetOptions = computed(() =>
   nodeOptionsOf(props.nodes, props.getManifest),
 )
@@ -56,43 +49,52 @@ const labels = computed(
     new Map(targetOptions.value.map((option) => [option.value, option.label])),
 )
 
-/** 摘要用的显示名；节点已被删掉时回落 id，否则那条悬空规则在列表里没法辨认。 */
+/**
+ * 获取节点显示名称，节点不存在时返回节点标识。
+ * @param nodeId 节点标识
+ */
 function labelOf(nodeId: string): string {
   return labels.value.get(nodeId) ?? nodeId
 }
 
+/**
+ * 生成联动规则的摘要文案。
+ * @param rule 联动规则
+ */
 function summaryOf(rule: InteractionRule): string {
   return ruleSummary(rule, labelOf)
 }
 
-/** 规则源节点的清单，事件选项按它过滤；源节点已删 / 类型未注册时给 undefined。 */
+/**
+ * 获取规则源节点的模块清单。
+ * @param rule 联动规则
+ */
 function manifestOf(rule: InteractionRule): ModuleManifest | undefined {
   const node = props.nodes.find((item) => item.id === rule.source.nodeId)
   return node === undefined ? undefined : props.getManifest(node.moduleType)
 }
 
-/**
- * 源控件当前的选项集。
- * ⚠ 恒给 null（规则原样不动）：分段类控件的选项集还没接到这一层；
- * 接上之后陈旧组会在这里被清掉，调用点不用改。
- */
+/** 获取源控件当前的选项集合。 */
 function itemsOfSource(): readonly string[] | null {
   return null
 }
 
-/** 一切增删改都从这里出口，保证陈旧的互斥组不会跟着上抛。 */
+/**
+ * 提交更新后的联动规则列表。
+ * @param next 更新后的规则列表
+ */
 function commit(next: InteractionRule[]): void {
   emit('update:rules', reconcileSetActiveGroups(next, itemsOfSource))
 }
 
-/** 页面上列出来的那几条。⚠ 写回永远走 `props.rules` 全表，不是这个子集。 */
+/** 当前视图展示的规则列表。 */
 const visibleRules = computed(() => {
   const focus = props.focusNodeId
   if (focus === undefined) return props.rules
   return props.rules.filter((rule) => ruleTouchesNode(rule, focus))
 })
 
-/** 选中的节点自己能当触发源时，新规则默认从它出发。 */
+/** 新增规则的默认事件源节点标识。 */
 const defaultSourceId = computed(() => {
   const focus = props.focusNodeId
   const options = sourceOptions.value
@@ -102,14 +104,12 @@ const defaultSourceId = computed(() => {
   return options[0]?.value
 })
 
-/** 有没有任何节点能当触发源；没有就只能看，不能新增。 */
+/** 是否存在可作为事件源的节点。 */
 const canAdd = computed(() => defaultSourceId.value !== undefined)
 
 /**
- * 新规则的触发事件：取源模块自报的第一档。
- * ⚠ 不许恒给 `click`：只发 `select` 的控件（页签栏、2D 孪生）会当场拿到一条
- * 永远不触发的规则，而面板上只在下拉里标一句「该模块不会发出此事件」。
- * @param nodeId 事件源节点
+ * 获取指定源节点的默认触发事件。
+ * @param nodeId 事件源节点标识
  */
 function defaultEventOf(nodeId: string): InteractionEventName {
   const node = props.nodes.find((item) => item.id === nodeId)
@@ -118,6 +118,7 @@ function defaultEventOf(nodeId: string): InteractionEventName {
   return supportedEventsOf(manifest)[0] ?? 'click'
 }
 
+/** 新增一条默认联动规则。 */
 function addRule(): void {
   const nodeId = defaultSourceId.value
   if (nodeId === undefined) return
@@ -131,10 +132,18 @@ function addRule(): void {
   ])
 }
 
+/**
+ * 更新指定联动规则。
+ * @param next 更新后的规则
+ */
 function updateRule(next: InteractionRule): void {
   commit(props.rules.map((rule) => (rule.id === next.id ? next : rule)))
 }
 
+/**
+ * 删除指定联动规则。
+ * @param id 规则标识
+ */
 function removeRule(id: string): void {
   commit(props.rules.filter((rule) => rule.id !== id))
 }
@@ -142,8 +151,6 @@ function removeRule(id: string): void {
 
 <template>
   <div class="flex flex-col gap-3">
-    <!-- ⚠ 「没有可交互的模块」只挡新增，不挡列表：一个自己不能当触发源的模块，
-         照样可以被别的模块的规则控制显隐，那些规则必须看得见 -->
     <DtEmpty
       v-if="canAdd === false && visibleRules.length === 0"
       icon="activity"

@@ -28,10 +28,16 @@ import {
   type DraftSchemeExtras,
 } from './modelEffectComposer'
 
+/** 插件版本生命周期变更动作类型。 */
 export type VersionMutationAction =
   'publish' | 'deprecate' | 'disable' | 'delete'
 
-/** 执行单插件版本生命周期动作，返回是否因删除最后版本而应关闭弹窗。 */
+/**
+ * 执行单插件版本生命周期动作并返回关闭建议与提示文案。
+ * @param action 版本变更动作类型
+ * @param detail 插件完整详情
+ * @param version 目标版本对象
+ */
 export async function executePluginVersionAction(
   action: VersionMutationAction,
   detail: EffectPluginDetail,
@@ -62,7 +68,10 @@ export async function executePluginVersionAction(
   }
 }
 
-/** 将单插件当前参数打包成 v2 模型特效并创建到指定模型。 */
+/**
+ * 将单插件当前参数打包为模型特效方案并创建到指定模型。
+ * @param params 插件详情、版本、目标模型及参数配置
+ */
 export async function persistSinglePluginAsModelEffect(params: {
   detail: EffectPlugin
   version: EffectPluginVersion
@@ -88,7 +97,10 @@ export async function persistSinglePluginAsModelEffect(params: {
   return name
 }
 
-/** 保存新建或更新的模型特效方案（兼容 v1 元数据更新与 v2 多槽位定义）。 */
+/**
+ * 新建或更新模型特效方案（兼容 v1 元数据更新与 v2 多槽位定义）。
+ * @param params 方案基本信息、槽位定义与扩展配置
+ */
 export async function persistModelEffectScheme(params: {
   assetId: string
   existingEffect: ModelEffect | null
@@ -126,7 +138,11 @@ export async function persistModelEffectScheme(params: {
   })
 }
 
-/** 删除整套插件并返回提示文案。 */
+/**
+ * 删除指定插件整包并返回操作结果提示文案。
+ * @param pluginId 插件 ID
+ * @param pluginName 插件显示名称
+ */
 export async function removePluginPackage(
   pluginId: string,
   pluginName: string,
@@ -135,7 +151,10 @@ export async function removePluginPackage(
   return `已删除特效「${pluginName}」`
 }
 
-/** 构造单插件试演模式的模型选择下拉项。 */
+/**
+ * 构造单插件试演模式的模型选择下拉选项。
+ * @param models 可选的模型素材列表
+ */
 export function buildSingleModelOptions(
   models: readonly Asset[],
 ): { value: string; label: string }[] {
@@ -145,7 +164,10 @@ export function buildSingleModelOptions(
   ]
 }
 
-/** 构造版本选择下拉项。 */
+/**
+ * 构造插件版本选择下拉选项。
+ * @param versions 插件版本列表
+ */
 export function buildPluginVersionOptions(
   versions: readonly EffectPluginVersion[],
 ): { value: string; label: string }[] {
@@ -155,7 +177,12 @@ export function buildPluginVersionOptions(
   }))
 }
 
-/** 根据草稿保留标记解析当前应选中的插件版本号。 */
+/**
+ * 根据草稿保留标记解析刷新后应选中的插件版本号。
+ * @param pluginData 最新插件详情
+ * @param currentVersion 刷新前选中的版本号
+ * @param preserveDraft 是否优先保留当前选中版本
+ */
 export function resolveKeptPluginVersion(
   pluginData: EffectPluginDetail,
   currentVersion: string,
@@ -170,6 +197,7 @@ export function resolveKeptPluginVersion(
   return pluginData.latestVersion || pluginData.versions[0]?.version || ''
 }
 
+/** 单插件试演工作台的内部响应式状态集合。 */
 export interface SingleWorkspaceState {
   loading: Ref<boolean>
   busy: Ref<boolean>
@@ -188,6 +216,7 @@ export interface SingleWorkspaceState {
   appliedModel: Ref<{ id: string; name: string; schemeName: string } | null>
 }
 
+/** 单插件试演工作台的权限校验与外部事件回调。 */
 export interface SingleWorkspaceCallbacks {
   canManagePlugins: () => boolean
   canManageAssets: () => boolean
@@ -196,7 +225,13 @@ export interface SingleWorkspaceCallbacks {
   onOpenModel: (modelId: string) => void
 }
 
-/** 创建单插件版本生命周期操作（发布/弃用/停用/删除与整包删除）。 */
+/**
+ * 创建单插件版本生命周期操作与整包删除动作。
+ * @param callbacks 外部事件回调
+ * @param state 工作台内部状态
+ * @param activeVersion 当前选中版本
+ * @param load 重新加载插件详情的函数
+ */
 export function createSingleVersionMutations(
   callbacks: SingleWorkspaceCallbacks,
   state: SingleWorkspaceState,
@@ -205,6 +240,10 @@ export function createSingleVersionMutations(
 ) {
   const toast = useToast()
   const confirm = useConfirm()
+  /**
+   * 校验并执行当前选中插件版本的生命周期操作。
+   * @param action 版本变更动作类型
+   */
   async function runVersionAction(
     action: VersionMutationAction,
   ): Promise<void> {
@@ -235,6 +274,7 @@ export function createSingleVersionMutations(
       state.busy.value = false
     }
   }
+  /** 经确认后永久删除当前整套插件及其全部版本。 */
   async function removeWholePlugin(): Promise<void> {
     const d = state.detail.value
     if (d === null || state.busy.value) return
@@ -261,7 +301,13 @@ export function createSingleVersionMutations(
   return { runVersionAction, removeWholePlugin }
 }
 
-/** 创建单插件草稿参数应用与发布保存至指定模型的动作。 */
+/**
+ * 创建将单插件草稿应用或发布后保存至目标模型的动作。
+ * @param callbacks 外部事件回调
+ * @param state 工作台内部状态
+ * @param comp 当前选中版本与目标模型计算属性
+ * @param load 重新加载插件详情的函数
+ */
 export function createSingleModelSubmitter(
   callbacks: SingleWorkspaceCallbacks,
   state: SingleWorkspaceState,
@@ -272,6 +318,13 @@ export function createSingleModelSubmitter(
   load: (id: string, preserveDraft?: boolean) => Promise<void>,
 ) {
   const toast = useToast()
+  /**
+   * 持久化单插件参数至目标模型并更新已应用状态。
+   * @param d 插件完整详情
+   * @param v 目标插件版本
+   * @param target 目标模型素材
+   * @param isPublish 本次操作是否同时发布了该版本
+   */
   async function persistAndApply(
     d: EffectPluginDetail,
     v: EffectPluginVersion,

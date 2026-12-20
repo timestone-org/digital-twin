@@ -1,4 +1,4 @@
-"""真 PostgreSQL 上验证点位语义召回、更新作废、删除和并发回执。"""
+"""验证点位语义召回、更新作废、删除清理、权限校验与排序契约。"""
 
 import uuid
 
@@ -25,6 +25,7 @@ pytestmark = pytest.mark.requires_postgres
 async def seeded(
     context: AppContext,
 ) -> tuple[str, list[point_semantic.PendingPoint]]:
+    """创建测试数据源与点位并返回待索引条目。Args: context。"""
     source = await create_source(context.client)
     await create_points(
         context.client,
@@ -38,6 +39,7 @@ async def seeded(
 
 
 def query(source: str, text_value: str = "送风热不热") -> dict[str, object]:
+    """构造点位语义检索参数。Args: source, text_value。"""
     return {
         "source_id": uuid.UUID(source),
         "query": text_value,
@@ -50,6 +52,7 @@ def query(source: str, text_value: str = "送风热不热") -> dict[str, object]
 async def test_semantics_find_a_point_without_a_shared_keyword(
     app_context: AppContext,
 ) -> None:
+    """验证无关键词重叠时仍能通过语义召回目标点位。Args: app_context。"""
     source, items = await seeded(app_context)
     for item in items:
         vector = [1.0, 0.0] if "temp" in item.content else [0.0, 1.0]
@@ -64,6 +67,7 @@ async def test_semantics_find_a_point_without_a_shared_keyword(
 async def test_exact_code_precedes_a_semantically_closer_candidate(
     app_context: AppContext,
 ) -> None:
+    """验证精确编码匹配优先于语义更近的候选点位。Args: app_context。"""
     source, items = await seeded(app_context)
     for item in items:
         await point_semantic.save(
@@ -79,6 +83,7 @@ async def test_exact_code_precedes_a_semantically_closer_candidate(
 async def test_edit_invalidates_old_embedding_and_late_result(
     app_context: AppContext,
 ) -> None:
+    """验证编辑点位会使旧向量和迟到写入同时失效。Args: app_context。"""
     source, items = await seeded(app_context)
     item = next(one for one in items if "temp" in one.content)
     await point_semantic.save(app_context.session, item, "model-a", [1.0, 0.0])
@@ -97,6 +102,7 @@ async def test_edit_invalidates_old_embedding_and_late_result(
 async def test_source_edit_also_invalidates_its_point_vectors(
     app_context: AppContext,
 ) -> None:
+    """验证编辑数据源会使所属点位的向量失效。Args: app_context。"""
     source, items = await seeded(app_context)
     for item in items:
         await point_semantic.save(
@@ -116,6 +122,7 @@ async def test_source_edit_also_invalidates_its_point_vectors(
 async def test_deletion_removes_vectors_and_late_writes_cannot_resurrect(
     app_context: AppContext,
 ) -> None:
+    """验证删除点位会移除向量且迟到写入无法恢复。Args: app_context。"""
     source, items = await seeded(app_context)
     item = items[0]
     await point_semantic.save(app_context.session, item, "model-a", [1.0, 0.0])
@@ -135,6 +142,7 @@ async def test_deletion_removes_vectors_and_late_writes_cannot_resurrect(
 async def test_model_spaces_are_never_mixed_and_failure_cannot_replace_success(
     app_context: AppContext,
 ) -> None:
+    """验证不同模型空间相互隔离且失败不会覆盖成功结果。Args: app_context。"""
     source, items = await seeded(app_context)
     for item in items:
         await point_semantic.save(
@@ -156,6 +164,7 @@ async def test_model_spaces_are_never_mixed_and_failure_cannot_replace_success(
 async def test_missing_model_explicitly_returns_keyword_mode(
     app_context: AppContext,
 ) -> None:
+    """验证缺少嵌入模型时明确返回关键词检索模式。Args: app_context。"""
     source, _ = await seeded(app_context)
     client = AiClient(
         "http://model.test",
@@ -180,6 +189,7 @@ async def test_missing_model_explicitly_returns_keyword_mode(
 async def test_one_search_finds_opcua_and_plc_with_distinct_sources(
     app_context: AppContext,
 ) -> None:
+    """验证单次检索可同时召回不同协议来源的点位。Args: app_context。"""
     opcua_id, _ = await seeded(app_context)
     plc = await create_source(
         app_context.client,
@@ -218,7 +228,7 @@ async def test_one_search_finds_opcua_and_plc_with_distinct_sources(
 async def test_an_http_point_is_not_labelled_opc_ua(
     app_context: AppContext,
 ) -> None:
-    # ⚠ 除 Modbus 外一律写成 OPC UA 的话，搜「OPC UA」会把 HTTP 点位也捞出来
+    """验证 HTTP 点位不会被错误标记或召回为 OPC UA。Args: app_context。"""
     http = await create_source(
         app_context.client,
         code="weather-api",
@@ -248,6 +258,7 @@ async def test_an_http_point_is_not_labelled_opc_ua(
 async def test_description_roundtrips_and_explicit_null_clears(
     app_context: AppContext,
 ) -> None:
+    """验证点位描述可正常读写且显式空值可清空。Args: app_context。"""
     source, items = await seeded(app_context)
     response = await app_context.client.get(
         POINTS, params={"source_id": source}
@@ -281,6 +292,7 @@ async def test_description_roundtrips_and_explicit_null_clears(
 async def test_search_rejects_unbounded_or_invalid_input(
     app_context: AppContext, parameters: dict[str, str | int]
 ) -> None:
+    """验证检索接口拒绝越界或非法的查询参数。Args: app_context, parameters。"""
     response = await app_context.client.get(
         "/api/v1/platform/collect-point-matches", params=parameters
     )
@@ -290,6 +302,7 @@ async def test_search_rejects_unbounded_or_invalid_input(
 async def test_knowledge_permission_does_not_grant_access_to_point_search(
     app_context: AppContext, sign: SignHeaders
 ) -> None:
+    """验证知识库权限不能访问点位检索接口。Args: app_context, sign。"""
     response = await app_context.client.get(
         "/api/v1/platform/collect-point-matches",
         params={"q": "温度"},
@@ -301,6 +314,7 @@ async def test_knowledge_permission_does_not_grant_access_to_point_search(
 async def test_read_only_collect_permission_can_use_search(
     app_context: AppContext, sign: SignHeaders
 ) -> None:
+    """验证只读采集权限可以正常调用点位检索接口。Args: app_context, sign。"""
     response = await app_context.client.get(
         "/api/v1/platform/collect-point-matches",
         params={"q": "不存在的点位"},
@@ -314,6 +328,7 @@ async def test_read_only_collect_permission_can_use_search(
 async def test_multi_token_keyword_search_matches_compact_chinese_names(
     app_context: AppContext,
 ) -> None:
+    """验证多词关键词检索可匹配紧凑中文点位名称。Args: app_context。"""
     source = await create_source(app_context.client)
     await create_points(
         app_context.client,
@@ -339,6 +354,7 @@ async def test_multi_token_keyword_search_matches_compact_chinese_names(
 async def test_full_lexical_match_ranks_above_unrelated_indexed_semantic_hit(
     app_context: AppContext,
 ) -> None:
+    """验证完整词法匹配排在无关语义命中之前。Args: app_context。"""
     source = await create_source(app_context.client)
     await create_points(
         app_context.client,

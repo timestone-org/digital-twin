@@ -1,25 +1,17 @@
-/**
- * @fileoverview 阈值网格的取料：把后端给的每档四格计数折成滑杆能查的表，以及
- * 站定一档之后的混淆矩阵与四个指标（结果展示规格 §13.3）。
- *
- * ⚠ 查表不重算：前端手上只有抽样过的散点，拿它现算的指标与同屏那几张卡对不上
- * 账。这里做的是「查第几行」与「四个整数怎么折成四个比率」，一个概率都不重算。
- * ⚠ 分母为 0 的比率一律给 null：判成正类的一行都没有时精确率是无定义，写成 0
- * 会被读成「判成正类的全错了」。
- */
+/** @fileoverview 将阈值网格载荷转换为可查询表结构与单档混淆矩阵指标。 */
 import { grouped, niceNumber } from './numbers'
 import { probabilityItemsOf } from './reportBlocks'
 import type { StatItem } from './statCards'
 
+/** 通用键值记录对象。 */
 type Item = Record<string, unknown>
 
-/** 两行两列的行列名：矩阵与卡片共用一副说法。 */
-export const POSITIVE_LABEL = '正类'
-export const NEGATIVE_LABEL = '负类'
+export const POSITIVE_LABEL = '正类' // 正类展示标签
+export const NEGATIVE_LABEL = '负类' // 负类展示标签
 
-/** 网格上的一档：一个阈值与它上面判对判错的四格。 */
+/** 单个阈值档位及其四格计数。 */
 export interface ThresholdRow {
-  /** 后端已经排好版的写法，包括全判负类的边界档。 */
+  /** 阈值展示文本。 */
   text: string
   threshold: number
   truePositive: number
@@ -28,35 +20,36 @@ export interface ThresholdRow {
   falseNegative: number
 }
 
-/** 一整张网格，连它默认停在哪一档。 */
+/** 阈值网格数据及默认参考档位。 */
 export interface ThresholdGrid {
-  /** 按阈值从低到高：滑杆往右推就是把门槛抬高。 */
+  /** 按阈值升序排列的档位列表。 */
   rows: ThresholdRow[]
-  /** 打分那一档：最低正类概率或全判负类边界；null = 旧结果没有边界。 */
+  /** 原始评估参考阈值。 */
   trainedThreshold: number | null
-  /** 默认停在第几档；网格是空的时候是 0。 */
+  /** 默认选中的档位索引。 */
   trainedSeat: number
-  /** 默认那一档正好就是打分那一刀，不是就近找的。 */
+  /** 默认档位是否精确等于参考阈值。 */
   isExact: boolean
 }
 
-/** 网格两端那两档，摆在轨道底下当尺子。 */
+/** 阈值网格首尾端点展示文本。 */
 export interface ThresholdEnds {
   low: string
   high: string
 }
 
-/** 站定一档之后屏幕上那几样。 */
+/** 选定阈值档位后的展示数据。 */
 export interface ThresholdStand {
   text: string
   labels: readonly string[]
   matrix: number[][]
   cards: StatItem[]
   summary: string
-  /** 离打分时那个阈值有多远，以及那意味着什么。 */
+  /** 当前阈值与评估参考阈值的差异说明。 */
   offset: string
 }
 
+// 无可用阈值档位时的默认展示数据
 const EMPTY_STAND: ThresholdStand = {
   text: '',
   labels: [],
@@ -66,19 +59,30 @@ const EMPTY_STAND: ThresholdStand = {
   offset: '',
 }
 
-/** 分母为 0 就是无定义。Args: top, bottom。 */
+/**
+ * 计算两个数的比值，分母为零时返回 null。
+ * @param top 分子数值
+ * @param bottom 分母数值
+ */
 function ratio(top: number, bottom: number): number | null {
   return bottom === 0 ? null : top / bottom
 }
 
-/** F1 = 2PR / (P + R)；与后端 `evaluate._harmonic` 及混淆矩阵同口径，无定义给 null。 */
+/**
+ * 计算精确率与召回率的调和均值，无定义时返回 null。
+ * @param precision 精确率数值
+ * @param recall 召回率数值
+ */
 function f1Of(precision: number | null, recall: number | null): number | null {
   if (precision === null || recall === null) return null
   const sum = precision + recall
   return sum > 0 ? (2 * precision * recall) / sum : null
 }
 
-/** 一档四格齐全才要；缺一个整数的那一档整档不要，不补 0。Args: payload。 */
+/**
+ * 从载荷中提取四格齐全的阈值档位并升序排列。
+ * @param payload 报告块载荷对象
+ */
 function rowsOf(payload: Item): ThresholdRow[] {
   const found: ThresholdRow[] = []
   for (const item of probabilityItemsOf(payload)) {
@@ -99,7 +103,11 @@ function rowsOf(payload: Item): ThresholdRow[] {
   return found.sort((left, right) => left.threshold - right.threshold)
 }
 
-/** 离打分那一刀最近的一档。Args: rows, trained。 */
+/**
+ * 查找最接近参考阈值的档位索引。
+ * @param rows 阈值档位列表
+ * @param trained 评估参考阈值
+ */
 function nearestSeat(
   rows: readonly ThresholdRow[],
   trained: number | null,
@@ -119,12 +127,9 @@ function nearestSeat(
 }
 
 /**
- * 一整张网格。
- *
- * ⚠ 默认那一档是**就近**找的，且 `isExact` 照实说：后端会把打分那一刀强行留在
- * 网格上，留不住时（旧结果没有保留边界）只能就近站，而就近那一
- * 档的四格与 ② 区那张指标卡不是同一组数，界面上得说清楚。
- * Args: payload 这一块的 payload；trained 打分那一刀的阈值。
+ * 构建阈值网格并定位默认参考档位。
+ * @param payload 报告块载荷对象
+ * @param trained 评估参考阈值
  */
 export function buildThresholdGrid(
   payload: Item,
@@ -143,11 +148,8 @@ export function buildThresholdGrid(
 }
 
 /**
- * 这一档的四个指标。
- *
- * ⚠ 中文名写在这里、卡片按「列名」档摆：走指标档的话卡片会去查阈值表给这几个
- * 数染色，而 ② 区同样这四个数是不染色的——同一个语义在一屏上不能有两种冷暖。
- * Args: row。
+ * 计算指定阈值档位的四项分类指标卡片数据。
+ * @param row 目标阈值档位
  */
 function cardsOf(row: ThresholdRow): StatItem[] {
   const total =
@@ -169,12 +171,9 @@ function cardsOf(row: ThresholdRow): StatItem[] {
 }
 
 /**
- * 离打分那一刀有多远。
- *
- * ⚠ 不许写成「打分时用的是 X」：X 是从打分帧反推的——判成正类的行里最低的那个
- * 概率，与用户配的那个超参可以不是同一个数（配 0.5、反推得 0.541），照那么说
- * 用户会去找一个自己从没填过的值。
- * Args: row, grid。
+ * 生成当前阈值档位与评估参考阈值的偏差说明文本。
+ * @param row 目标阈值档位
+ * @param grid 阈值网格对象
  */
 function offsetOf(row: ThresholdRow, grid: ThresholdGrid): string {
   const trained = grid.trainedThreshold
@@ -195,9 +194,9 @@ function offsetOf(row: ThresholdRow, grid: ThresholdGrid): string {
 }
 
 /**
- * 站定一档：混淆矩阵、四个指标与两行说明。
- *
- * Args: grid, seat 第几档。
+ * 生成指定档位索引处的混淆矩阵、指标卡与文字摘要。
+ * @param grid 阈值网格对象
+ * @param seat 档位索引
  */
 export function standAt(grid: ThresholdGrid, seat: number): ThresholdStand {
   const row = grid.rows[seat]
@@ -218,7 +217,10 @@ export function standAt(grid: ThresholdGrid, seat: number): ThresholdStand {
   }
 }
 
-/** 网格两端那两档的写法；空网格给两个空串。Args: grid。 */
+/**
+ * 获取阈值网格首尾两个档位的展示文本。
+ * @param grid 阈值网格对象
+ */
 export function endsOf(grid: ThresholdGrid): ThresholdEnds {
   const low = grid.rows[0]
   const high = grid.rows[grid.rows.length - 1]

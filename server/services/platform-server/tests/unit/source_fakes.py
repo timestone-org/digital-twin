@@ -1,11 +1,4 @@
-"""外库与队列的进程内替身。
-
-⚠ 它们替的是**驱动**，不是被测逻辑——SQL 文本、时区换算与行映射走的都还是
-生产那条路径；替身只负责「不连真库」。
-
-从 conftest 拆出来是因为模块行数闸：夹具与替身混在一处时，加一个替身就要
-在一个六百行的文件里找位置。
-"""
+"""提供外部数据源与消息队列的进程内测试替身。"""
 
 import asyncio
 from collections.abc import Mapping, Sequence
@@ -31,18 +24,17 @@ def full_shape() -> dict[str, str]:
 
 
 def _row_limit(params: Mapping[str, object]) -> int:
-    """SQL 里的行数上限；没给或不是整数按不限处理。"""
+    """解析查询参数中的行数上限，未指定或非整数时返回零。
+
+    Args: params。
+    """
     limit = params.get("row_limit")
     return limit if isinstance(limit, int) else 0
 
 
 @dataclass
 class FakeAcSource:
-    """替掉驱动的假外库：按 SQL 里的特征串分派，不解析 SQL。
-
-    ⚠ 它替的是**驱动**，不是被测逻辑——SQL 文本、时区换算与行映射走的都还是
-    真的 `AcSourceReader`，故用例仍然能拦住取数口径写错。
-    """
+    """提供替代外部数据库驱动的进程内数据源替身。"""
 
     columns: dict[str, dict[str, str]] = field(default_factory=dict)
     shaped_objects: list[str] = field(default_factory=list)
@@ -52,12 +44,16 @@ class FakeAcSource:
     buckets: list[dict[str, object]] = field(default_factory=list)
     queries: list[tuple[str, dict[str, object]]] = field(default_factory=list)
     failure: Exception | None = None
-    #: 每次查询先等这么久，模拟外库连不上时卡满登录超时
+    #: 每次查询前的附加等待秒数
     delay_s: float = 0.0
 
     async def fetch_all(
         self, sql: str, params: Mapping[str, object]
     ) -> list[dict[str, object]]:
+        """按查询语句与参数返回预设测试行。
+
+        Args: sql, params。
+        """
         self.queries.append((sql, dict(params)))
         if self.delay_s:
             await asyncio.sleep(self.delay_s)
@@ -78,6 +74,10 @@ class FakeAcSource:
     def _event_rows(
         self, sql: str, params: Mapping[str, object]
     ) -> list[dict[str, object]]:
+        """按事件时间窗筛选预设样本行。
+
+        Args: sql, params。
+        """
         if "CROSS APPLY" in sql:
             return self._preceding_rows(params)
         return [
@@ -92,6 +92,10 @@ class FakeAcSource:
     def _preceding_rows(
         self, params: Mapping[str, object]
     ) -> list[dict[str, object]]:
+        """选取每个事件时刻之前最近的一条样本行。
+
+        Args: params。
+        """
         rows: list[dict[str, object]] = []
         for at in params.values():
             if not isinstance(at, datetime):
@@ -109,6 +113,10 @@ class FakeAcSource:
     async def describe_columns(
         self, object_names: Sequence[str]
     ) -> dict[str, dict[str, str]]:
+        """返回指定对象名的预设列定义。
+
+        Args: object_names。
+        """
         if self.failure is not None:
             raise self.failure
         return {
@@ -120,12 +128,7 @@ class FakeAcSource:
 
 @dataclass
 class InMemoryStream:
-    """进程内的流假件，满足 `StreamLike`。
-
-    ⚠ `lib.testing` 的 `InMemoryCache` 满足的是 `CacheLike`，那上面没有任何流
-    操作，故这里另造一件而不是复用。它刻意保留待确认表：不确认的消息能被再取
-    一次，「重复投递」这条才测得出来。
-    """
+    """提供满足流协议的进程内消息流替身。"""
 
     entries: list[StreamEntry] = field(default_factory=list[StreamEntry])
     pending: list[StreamEntry] = field(default_factory=list[StreamEntry])
@@ -141,17 +144,29 @@ class InMemoryStream:
     _serial: int = 0
 
     async def publish(self, stream: str, fields: Mapping[str, str]) -> str:
+        """向指定流追加消息并返回消息标识。
+
+        Args: stream, fields。
+        """
         self._serial += 1
         entry_id = f"{stream}:{self._serial}"
         self.entries.append(StreamEntry(entry_id=entry_id, fields=dict(fields)))
         return entry_id
 
     async def ensure_group(self, target: StreamGroup) -> None:
+        """记录待确保存在的消费组名称。
+
+        Args: target。
+        """
         self.groups.append(target.group)
 
     async def read_group(
         self, target: StreamGroup, *, count: int, block_ms: int
     ) -> list[StreamEntry]:
+        """按消费组读取消息并移入待确认集合。
+
+        Args: target, count, block_ms。
+        """
         self.reads.append((target.group, count, block_ms))
         if self.failure is not None:
             raise self.failure
@@ -163,16 +178,25 @@ class InMemoryStream:
     async def claim_stale(
         self, target: StreamGroup, *, min_idle_ms: int, count: int
     ) -> list[StreamEntry]:
+        """记录超时认领请求并返回空列表。
+
+        Args: target, min_idle_ms, count。
+        """
         self.claims.append((target.group, min_idle_ms, count))
         return []
 
     async def ack(self, target: StreamGroup, entry_id: str) -> None:
+        """确认指定消息并从待确认集合移除。
+
+        Args: target, entry_id。
+        """
         self.acked.append(f"{target.group}:{entry_id}")
         self.pending = [
             item for item in self.pending if item.entry_id != entry_id
         ]
 
     async def close(self) -> None:
+        """清空流中缓冲的消息。"""
         self.entries.clear()
 
 

@@ -1,14 +1,5 @@
 /**
- * @fileoverview 守构成环图的 option 形状：每一片都占着 data 的位置（没读数的给 null
- * 并置灰）、图例是逐片状态的唯一承载面且不许点、逐片固定色压过色板且按文档序取色、
- * 内半径不小于外半径时被压回去、环心读数三档各自的算法与「实心饼不写心」这条闸、
- * 点一片上抛的是配置里的名称，以及提示框转义与扇区标签不转义这一对相反的口径。
- *
- * ⚠ 顶层 option 键拼错 typecheck 全绿、运行时静默无效，只能靠这里断言形状。
- * ⚠ 图例条的名字在 `series.data` 里找不到时，echarts 连图元都不建、只在 dev 下打一句
- * warn——那一整档状态因此静默消失，所以两边的名字要逐条对上。
- * ⚠ 提示框的函数 formatter 返回值被 echarts 原样 innerHTML；扇区标签走 canvas，
- * 转义了只会把 `&` 显示成字面量。两处口径相反，各钉一条。
+ * @fileoverview 校验构成环图配置生成器的扇区数据结构、图例状态映射、提示框与标签转义口径、环心读数及点击返回值契约。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -28,6 +19,7 @@ import {
   type SliceView,
 } from '../../../src/modules/pie-chart/slices'
 
+// 测试用图表主题令牌
 const THEME: ChartTheme = {
   palette: ['tone-a', 'tone-b', 'tone-c'],
   text: 'tone-text',
@@ -40,34 +32,58 @@ const THEME: ChartTheme = {
   tooltipBorder: 'tone-border',
 }
 
-const VARS: Record<string, string> = { '--brand': 'tone-brand' }
+const VARS: Record<string, string> = { '--brand': 'tone-brand' } // 测试用样式变量映射表
 
+/**
+ * 解析样式变量对应的色值字符串。
+ * @param name 样式变量名
+ */
 function resolve(name: string): string {
   return VARS[name] ?? ''
 }
 
+/**
+ * 将未知值收敛为普通对象记录。
+ * @param value 待转换的输入值
+ */
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {}
 }
 
+/**
+ * 将未知值收敛为数组。
+ * @param value 待转换的输入值
+ */
 function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
+/**
+ * 调用格式化函数并转为字符串结果。
+ * @param raw 待调用的格式化函数
+ * @param params 传给格式化函数的参数
+ */
 function call(raw: unknown, params: unknown): string {
   return typeof raw === 'function'
     ? String((raw as (input: unknown) => unknown)(params))
     : ''
 }
 
+// 测试用三片扇区配置
 const THREE = [
   { name: '光伏', unit: 'kWh' },
   { name: '市电', unit: 'kWh' },
   { name: '储能', unit: 'kWh' },
 ]
 
+/**
+ * 构建带指定读数与状态的扇区视图列表。
+ * @param config 环图配置对象
+ * @param numbers 各扇区读数列表
+ * @param states 各扇区状态列表
+ */
 function viewsOf(
   config: Record<string, unknown>,
   numbers: readonly unknown[],
@@ -86,6 +102,11 @@ function viewsOf(
   })
 }
 
+/**
+ * 生成环图渲染配置对象。
+ * @param config 环图配置对象
+ * @param views 扇区视图列表
+ */
 function optionOf(
   config: Record<string, unknown>,
   views: readonly SliceView[],
@@ -93,16 +114,26 @@ function optionOf(
   return asRecord(buildPieOption(config, views, THEME, resolve))
 }
 
+/**
+ * 提取图表配置中的主扇区序列对象。
+ * @param option 环图渲染配置对象
+ */
 function seriesOf(option: Record<string, unknown>): Record<string, unknown> {
   return asRecord(asArray(option.series)[0])
 }
 
-const BASE = { [SLICE_ITEMS_KEY]: THREE }
+const BASE = { [SLICE_ITEMS_KEY]: THREE } // 测试基础扇区配置
 
+/** 扇区几何、状态占位、色彩与标签显隐测试。 */
 describe('扇区', () => {
+  /** 校验环心说明字号支持配置且保持默认值与上限钳制。 */
   it('环心说明可调字号且存量默认仍为 11 像素', () => {
     const config = { ...BASE, centerText: 'sum' }
     const views = viewsOf(config, [60, 20, 20])
+    /**
+     * 读取环心说明文字的字号配置。
+     * @param value 待测环图配置对象
+     */
     const size = (value: Record<string, unknown>) =>
       asRecord(asRecord(optionOf(value, views).title).subtextStyle).fontSize
 
@@ -111,6 +142,7 @@ describe('扇区', () => {
     expect(size({ ...config, centerLabelFontSize: 100 })).toBe(24)
   })
 
+  /** 校验右侧读数图例布局及读数与状态展示。 */
   it('平面环图可在右侧显示绑定读数，并将扇区与合计留在左侧', () => {
     const config = { ...BASE, legendPosition: 'right', centerText: 'sum' }
     const views = viewsOf(config, [60, 20, null], ['ok', 'ok', 'pending'])
@@ -128,6 +160,7 @@ describe('扇区', () => {
     expect(call(legend.formatter, '储能（等待读数）')).toBe('等待读数 · 储能')
   })
 
+  /** 校验默认、底部图例及隐藏图例时的几何布局。 */
   it('缺省、显式底部与关闭图例时保留原有平面几何', () => {
     const views = viewsOf(BASE, [60, 20, 20])
     const legacy = optionOf(BASE, views)
@@ -145,6 +178,7 @@ describe('扇区', () => {
     expect(hidden.media).toBeUndefined()
   })
 
+  /** 校验倾斜厚环侧壁不可交互且右侧图例展示读数。 */
   it('倾斜厚环的侧壁不接收点击，右侧图例显示相同的绑定读数', () => {
     const config = { ...BASE, chartStyle: 'raised', showLegend: true }
     const views = viewsOf(config, [60, 20, 20])
@@ -163,8 +197,14 @@ describe('扇区', () => {
       expect(call(legend.formatter, view.legendName)).toContain(view.text)
   })
 
+  /** 校验环形端点圆角支持主题继承、自定义、直角及实心饼忽略。 */
   it('环形端点可继承主题、改圆角或明确设为直角，实心饼沿用扇形', () => {
     const views = viewsOf(BASE, [60, 20, 20])
+    /**
+     * 读取主扇区序列的端点圆角值。
+     * @param config 待测环图配置对象
+     * @param cockpit 是否启用驾驶舱主题标志
+     */
     const radius = (config: Record<string, unknown>, cockpit = false) => {
       const series = seriesOf(
         asRecord(buildPieOption(config, views, { ...THEME, cockpit }, resolve)),
@@ -179,6 +219,7 @@ describe('扇区', () => {
     expect(radius({ ...BASE, chartStyle: 'pie', sliceRadius: 4 }, true)).toBe(0)
   })
 
+  /** 校验无读数扇区保留占位并使用空值。 */
   it('没读数的那几片也占着 data 的位置，值给 null 而不是被剔掉', () => {
     const views = viewsOf(BASE, [60, 20, 20], ['ok', 'pending', 'error'])
     const data = asArray(seriesOf(optionOf(BASE, views)).data)
@@ -191,6 +232,7 @@ describe('扇区', () => {
     expect(data.map((item) => asRecord(item).value)).toEqual([60, null, null])
   })
 
+  /** 校验图例名称均可在扇区数据项中找到对应条目。 */
   it('图例上每一个名字都在 data 里找得到，否则那一条图例根本不会被创建', () => {
     const config = { ...BASE, showLegend: true }
     const views = viewsOf(config, [60, 20, 20], ['ok', 'pending', 'error'])
@@ -204,6 +246,7 @@ describe('扇区', () => {
     }
   })
 
+  /** 校验无读数扇区置灰并隐藏标签及引导线。 */
   it('没读数的那几片置灰、且逐项关掉标签与引线', () => {
     const views = viewsOf(BASE, [60, 20, 20], ['ok', 'error', 'ok'])
     const data = asArray(seriesOf(optionOf(BASE, views)).data).map((item) =>
@@ -216,19 +259,21 @@ describe('扇区', () => {
     expect(Object.keys(asRecord(data[0]))).not.toContain('label')
   })
 
+  /** 校验全零读数时不强制等分圆环。 */
   it('读数全是 0 时不等分圆：那是凭空造出来的「各占 1/N」', () => {
     expect(
       seriesOf(optionOf(BASE, viewsOf(BASE, [0, 0, 0]))).stillShowZeroSum,
     ).toBe(false)
   })
 
-  // ⚠ 不配的话 echarts 画一圈自带的浅灰空环，深色主题下是全屏最亮的那一块
+  /** 校验无读数空环颜色跟随主题分隔色。 */
   it('没有读数时的空环跟主题的弱分隔色，不用 echarts 自带的浅灰', () => {
     const series = seriesOf(optionOf(BASE, viewsOf(BASE, [null, null, null])))
 
     expect(asRecord(series.emptyCircleStyle).color).toBe('tone-split')
   })
 
+  /** 校验扇区固定色优先于色板且未指定时按顺序取色。 */
   it('逐片固定色压过色板，没填的按文档序取色板', () => {
     const config = {
       [SLICE_ITEMS_KEY]: [
@@ -246,6 +291,7 @@ describe('扇区', () => {
     ).toEqual(['tone-a', 'tone-brand', 'tone-c'])
   })
 
+  /** 校验某扇区异常时后续扇区色板下标保持不变。 */
   it('前面一片断了，后面那几片的颜色不跟着挪一格', () => {
     const views = viewsOf(BASE, [1, 2, 3], ['error', 'ok', 'ok'])
     const data = asArray(seriesOf(optionOf(BASE, views)).data)
@@ -255,6 +301,7 @@ describe('扇区', () => {
     ).toEqual(['tone-muted', 'tone-b', 'tone-c'])
   })
 
+  /** 校验实心饼与环形的内外半径配置。 */
   it('实心饼从圆心起画，环形留出内半径', () => {
     const views = viewsOf(BASE, [1])
 
@@ -271,6 +318,7 @@ describe('扇区', () => {
     ).toEqual(['40%', '70%'])
   })
 
+  /** 校验内半径不小于外半径时保留最小环带宽度。 */
   it('内半径不小于外半径时被压回去，环带因此不会宽度为 0', () => {
     const radius = seriesOf(
       optionOf(
@@ -282,6 +330,7 @@ describe('扇区', () => {
     expect(radius).toEqual([`${String(70 - PIE_MIN_RING)}%`, '70%'])
   })
 
+  /** 校验零外半径被钳制到最小可见值。 */
   it('手工配置的零外半径也会夹到可见下限', () => {
     const radius = seriesOf(
       optionOf(
@@ -293,6 +342,7 @@ describe('扇区', () => {
     expect(radius).toEqual(['0%', `${String(PIE_OUTER_RADIUS_MIN)}%`])
   })
 
+  /** 校验玫瑰图启用半径映射而普通环形不设置该选项。 */
   it('玫瑰档把占比也映射到半径，另外两档不写这个键', () => {
     const views = viewsOf(BASE, [1])
 
@@ -304,6 +354,7 @@ describe('扇区', () => {
     ).not.toContain('roseType')
   })
 
+  /** 校验关闭数值标签时同时隐藏引导线。 */
   it('关掉数值标签时引线也跟着不画', () => {
     const views = viewsOf(BASE, [1])
     const off = seriesOf(optionOf({ ...BASE, showValueLabel: false }, views))
@@ -313,7 +364,9 @@ describe('扇区', () => {
   })
 })
 
+/** 扇区标签与提示框各自的转义策略测试。 */
 describe('两处相反的转义口径', () => {
+  /** 校验扇区标签保持原样文案且越界下标返回空串。 */
   it('扇区标签走 canvas，原样写名字与读数', () => {
     const config = { ...BASE, showValueLabel: true }
     const label = asRecord(
@@ -324,6 +377,7 @@ describe('两处相反的转义口径', () => {
     expect(call(label.formatter, { dataIndex: 9 })).toBe('')
   })
 
+  /** 校验提示框对名称和单位执行文本转义。 */
   it('提示框的返回值被原样 innerHTML，名字与单位逐段转义', () => {
     const config = { [SLICE_ITEMS_KEY]: [{ name: '<b>光伏', unit: ' & 备用' }] }
     const tooltip = asRecord(optionOf(config, viewsOf(config, [12])).tooltip)
@@ -334,6 +388,7 @@ describe('两处相反的转义口径', () => {
     expect(call(tooltip.formatter, {})).toBe('')
   })
 
+  /** 校验无占比时标签和提示框均省略百分号。 */
   it('算不出占比时两处都只写读数，不挂一个空的百分号', () => {
     const config = { ...BASE, showValueLabel: true }
     const views = viewsOf(config, [0, 0])
@@ -346,6 +401,7 @@ describe('两处相反的转义口径', () => {
     )
   })
 
+  /** 校验前序扇区异常时标签与提示框下标仍按原始顺序对应。 */
   it('下标按文档序取：前面一片断了，标签不许串到相邻那一片上', () => {
     const config = { ...BASE, showValueLabel: true }
     const views = viewsOf(config, [10, 30, 70], ['error', 'ok', 'ok'])
@@ -359,6 +415,7 @@ describe('两处相反的转义口径', () => {
     )
   })
 
+  /** 校验关闭提示框时仅输出隐藏标志。 */
   it('关掉提示框就只留一个 show:false，不留半份样式', () => {
     expect(
       optionOf({ ...BASE, showTooltip: false }, viewsOf(BASE, [1])).tooltip,
@@ -366,7 +423,9 @@ describe('两处相反的转义口径', () => {
   })
 })
 
+/** 图例状态展示、交互禁用与布局让位测试。 */
 describe('图例是逐片状态的唯一承载面', () => {
+  /** 校验异常扇区在图例保留并按状态应用弱化色。 */
   it('配了但没数的那几片仍列在图例上，取不到的那一条文字置灰', () => {
     const config = { ...BASE, showLegend: true }
     const views = viewsOf(config, [60, 20, 20], ['ok', 'pending', 'error'])
@@ -390,6 +449,7 @@ describe('图例是逐片状态的唯一承载面', () => {
     ])
   })
 
+  /** 校验图例关闭切换交互。 */
   it('图例不许点：点掉一片会让圆心角重新归一，而占比是一次算死的', () => {
     const config = { ...BASE, showLegend: true }
     const legend = asRecord(optionOf(config, viewsOf(config, [60, 40])).legend)
@@ -397,6 +457,7 @@ describe('图例是逐片状态的唯一承载面', () => {
     expect(legend.selectedMode).toBe(false)
   })
 
+  /** 校验弱化色缺失时省略对应颜色属性。 */
   it('主题取不到弱化色时省掉那个键，不写空串', () => {
     const config = { ...BASE, showLegend: true }
     const bare: ChartTheme = { ...THEME, textMuted: '' }
@@ -414,6 +475,7 @@ describe('图例是逐片状态的唯一承载面', () => {
     expect(Object.keys(asRecord(first.itemStyle))).not.toContain('color')
   })
 
+  /** 校验图例默认展示并支持显式关闭。 */
   it('缺省开着：关着的话取不到的那几片在屏上一个字都没有', () => {
     const views = viewsOf(BASE, [1])
 
@@ -423,6 +485,7 @@ describe('图例是逐片状态的唯一承载面', () => {
     })
   })
 
+  /** 校验开启图例时圆心上移留出底部空间。 */
   it('开了图例时圆心上提，给底部那条图例让位', () => {
     const views = viewsOf(BASE, [1])
 
@@ -433,7 +496,9 @@ describe('图例是逐片状态的唯一承载面', () => {
   })
 })
 
+/** 扇区点击上抛值解析测试。 */
 describe('点一片上抛的值', () => {
+  /** 校验点击上抛原始配置名称而非去重后的图例名。 */
   it('上抛配置里写的名称，不是带去重后缀的图例名', () => {
     const config = {
       [SLICE_ITEMS_KEY]: [{ name: '光伏' }, { name: '光伏' }, {}],
@@ -444,6 +509,7 @@ describe('点一片上抛的值', () => {
     expect(pickedSliceValue(views, { dataIndex: 1 })).toBe('光伏')
   })
 
+  /** 校验未命名或越界扇区点击时返回空字符串。 */
   it('没起名的那几片点了不上抛，也不上抛一个「第 N 片」', () => {
     const config = { [SLICE_ITEMS_KEY]: [{}] }
     const views = viewsOf(config, [1])
@@ -453,13 +519,16 @@ describe('点一片上抛的值', () => {
   })
 })
 
+/** 环心汇总读数的计算、单位与显示条件测试。 */
 describe('环心读数', () => {
+  /** 校验默认配置不输出环心标题。 */
   it('缺省不画，也不留一个空标题占着圆心', () => {
     expect(Object.keys(optionOf(BASE, viewsOf(BASE, [1])))).not.toContain(
       'title',
     )
   })
 
+  /** 校验合计模式仅累加当前有效扇区。 */
   it('合计只加当前画得出来的那几片', () => {
     const config = {
       ...BASE,
@@ -474,6 +543,7 @@ describe('环心读数', () => {
     expect(title.subtext).toBe(PIE_CENTER_LABELS.sum)
   })
 
+  /** 校验最大值模式取原读数且计数模式不附带单位。 */
   it('最大片取的是读数不是占比，片数不带小数或单位', () => {
     const shared = {
       ...BASE,
@@ -494,6 +564,7 @@ describe('环心读数', () => {
     ).toBe('2')
   })
 
+  /** 校验环心单位留空时继承整块单位、填写时优先覆盖。 */
   it('环心单位留空时合计跟随整块的单位', () => {
     const config = {
       ...BASE,
@@ -514,6 +585,7 @@ describe('环心读数', () => {
     ).toBe('80台')
   })
 
+  /** 校验实心饼忽略环心读数配置。 */
   it('实心饼没有心可写，配了也不画', () => {
     const config = { ...BASE, chartStyle: 'pie', centerText: 'sum' }
 
@@ -522,6 +594,7 @@ describe('环心读数', () => {
     )
   })
 
+  /** 校验无可用扇区时不渲染环心读数。 */
   it('一片都画不出来时不画环心，免得中间挂一个 0', () => {
     const config = { ...BASE, chartStyle: 'donut', centerText: 'sum' }
     const views = viewsOf(config, [1, 2, 3], ['error', 'error', 'pending'])
@@ -529,6 +602,7 @@ describe('环心读数', () => {
     expect(Object.keys(optionOf(config, views))).not.toContain('title')
   })
 
+  /** 校验全零读数时不渲染环心读数。 */
   it('读数全为 0 时不画环心，免得与空态文案在圆心重叠', () => {
     const config = { ...BASE, chartStyle: 'donut', centerText: 'sum' }
     const views = viewsOf(config, [0, 0])
@@ -536,6 +610,7 @@ describe('环心读数', () => {
     expect(Object.keys(optionOf(config, views))).not.toContain('title')
   })
 
+  /** 校验环心标题锚定圆心并随图例布局联动位移。 */
   it('环心那一段锚在圆心上，不随文字长度左右漂，也跟着圆心一起上提', () => {
     const config = { ...BASE, chartStyle: 'donut', centerText: 'count' }
     const title = asRecord(
@@ -552,7 +627,9 @@ describe('环心读数', () => {
   })
 })
 
+/** 背景色、动画与自定义色板等顶层配置测试。 */
 describe('整块的顶层键', () => {
+  /** 校验透明背景、默认关闭动画及自定义色板覆盖行为。 */
   it('背景透明、动画缺省关着，色板可被自定义色板整片顶掉', () => {
     const config = {
       ...BASE,
@@ -568,6 +645,7 @@ describe('整块的顶层键', () => {
     ).toEqual(['tone-brand', 'tone-brand'])
   })
 
+  /** 校验开启动画时同步输出动画时长。 */
   it('开了动画就把时长一起带上', () => {
     const option = optionOf(
       { ...BASE, animation: true, animationDuration: 300 },

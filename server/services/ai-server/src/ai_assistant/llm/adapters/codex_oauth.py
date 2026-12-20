@@ -1,12 +1,4 @@
-"""订阅账号那一形态：用 ChatGPT 订阅直连 Codex 后端（ADR-0026）。
-
-适配器本身在 `llmcore.codex`（知识库也接这一路，ADR-0041）；这里只回答
-「目录里的一路供应商怎么变成本服务的一个适配器」——模型清单、推理档位与
-来路标识从哪儿来。
-
-⚠ 登录态**不在本服务**：它归 platform，与那一路供应商同属主。这里拿到的是一个
-「领令牌」的口子；没接那个口子时这一路如实缺席，而不是装出一个点了报错的档位。
-"""
+"""订阅账号模型适配器装配模块。"""
 
 from ai_assistant.llm.adapters.endpoint import model_for
 from ai_assistant.llm.ports import CODEX_EFFORTS, MODEL_KINDS
@@ -21,9 +13,7 @@ from llmcore import (
     effort_of,
 )
 
-# 请求头里的来路标识。⚠ 不留成上游默认的 "langchain"：出了事要能从对面的日志里
-# 认出是本系统发的
-ORIGINATOR = "digitaltwin-assistant"
+ORIGINATOR = "digitaltwin-assistant"  # 请求头来源标识
 
 
 def build_catalog_codex(
@@ -32,7 +22,7 @@ def build_catalog_codex(
     tokens: TokenSource | None,
     catalog: ModelCatalog = EMPTY_CATALOG,
 ) -> CodexOAuthAdapter | None:
-    """目录里的一路订阅账号。没接凭据面时给 `None`——那时令牌无处可领。
+    """将目录中的订阅账号供应商装配为适配器，未接入凭据时返回空。
 
     Args: provider, settings, tokens, catalog。
     """

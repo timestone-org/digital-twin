@@ -1,8 +1,4 @@
-"""批量删点的对外契约：整批全删或全不删，且计划变更只广播一次。
-
-守的是「部分成功不许发生」——一半删掉一半留下时，界面上剩下的那几条看着像
-「没勾中」，用户会再勾一次再删一次，永远删不掉也永远看不出原因。
-"""
+"""验证批量删除点位的原子性、数量上限与单次计划变更通知契约。"""
 
 import httpx
 import pytest
@@ -19,8 +15,8 @@ from integration.collect_helpers import (
 
 pytestmark = pytest.mark.requires_postgres
 
-BATCH_DELETE = f"{POINTS}:batch-delete"
-MISSING_ID = "0192f0c0-0000-7000-8000-0000000b47c4"
+BATCH_DELETE = f"{POINTS}:batch-delete"  # 批量删除点位接口路径
+MISSING_ID = "0192f0c0-0000-7000-8000-0000000b47c4"  # 不存在的测试点位标识
 
 
 async def remaining_codes(
@@ -37,6 +33,7 @@ async def remaining_codes(
 async def test_a_whole_selection_goes_in_one_call(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证单次调用可删除选中的多个点位。Args: app_client。"""
     source = await create_source(app_client)
     batch = await create_points(
         app_client,
@@ -54,6 +51,7 @@ async def test_a_whole_selection_goes_in_one_call(
 async def test_the_same_id_twice_deletes_it_once(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证重复传入同一标识时仅删除一次并正常返回。Args: app_client。"""
     source = await create_source(app_client)
     batch = await create_points(
         app_client, source["id"], point_item("alpha"), point_item("beta")
@@ -69,8 +67,7 @@ async def test_the_same_id_twice_deletes_it_once(
 async def test_one_missing_id_leaves_the_whole_batch_alone(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 这一条守的是「别人刚删掉其中一条」这个真实场景：静默跳过会让人以为
-    # 自己删的是另一条，而那一条还好好地在表里
+    """验证批次含不存在标识时返回 404 且保留其余点位。Args: app_client。"""
     source = await create_source(app_client)
     batch = await create_points(
         app_client, source["id"], point_item("alpha"), point_item("beta")
@@ -87,6 +84,7 @@ async def test_one_missing_id_leaves_the_whole_batch_alone(
 async def test_an_empty_selection_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证空选择列表被拒绝并返回 400。Args: app_client。"""
     response = await app_client.post(BATCH_DELETE, json={"point_ids": []})
     assert response.status_code == 400
 
@@ -94,6 +92,7 @@ async def test_an_empty_selection_is_refused(
 async def test_a_selection_past_the_batch_limit_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证超过批量上限的删除请求被拒绝并返回 400。Args: app_client。"""
     response = await app_client.post(
         BATCH_DELETE, json={"point_ids": [MISSING_ID] * 201}
     )
@@ -103,7 +102,7 @@ async def test_a_selection_past_the_batch_limit_is_refused(
 async def test_the_whole_batch_broadcasts_one_plan_change(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
-    # ⚠ 一批一次，不是一条一次：逐条广播会让采集侧为一次批量删除重拉 N 遍计划
+    """验证批量删除只发布一次计划变更通知。Args: app_client, collect_fakes。"""
     source = await create_source(app_client)
     batch = await create_points(
         app_client, source["id"], point_item("alpha"), point_item("beta")

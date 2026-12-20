@@ -1,7 +1,4 @@
-/**
- * @fileoverview 模型材质主题与外壳 X-Ray 透视控制器；卸载时完整还原原始 PBR 材质，
- * 并通过网格材质协调钩子与 `PartMaterials` 安全共存。
- */
+/** @fileoverview 模型材质主题与外壳透视控制器，管理主题切换、透视线框与原始材质还原。 */
 import * as THREE from 'three'
 
 import {
@@ -13,6 +10,7 @@ import {
 import { createBrushedMetalTexture } from './textures'
 import type { EffectThemeSpec, EffectXraySpec } from './schema'
 
+/** 单个标准材质的原始属性快照。 */
 interface MaterialSnapshot {
   color: THREE.Color
   metalness: number
@@ -26,6 +24,10 @@ interface MaterialSnapshot {
   bumpScale: number
 }
 
+/**
+ * 判断对象是否为标准金属粗糙度材质。
+ * @param mat 待检测材质对象
+ */
 function isStandardMaterial(mat: unknown): mat is THREE.MeshStandardMaterial {
   return (
     mat instanceof THREE.Material &&
@@ -34,6 +36,10 @@ function isStandardMaterial(mat: unknown): mat is THREE.MeshStandardMaterial {
   )
 }
 
+/**
+ * 判断对象是否为特效覆盖层节点。
+ * @param obj 待检测对象节点
+ */
 function isEffectOverlayNode(obj: THREE.Object3D): boolean {
   return (
     obj.name.startsWith('model-effect-runtime-') ||
@@ -42,6 +48,11 @@ function isEffectOverlayNode(obj: THREE.Object3D): boolean {
   )
 }
 
+/**
+ * 遍历模型自身子树对象，跳过特效覆盖层。
+ * @param root 遍历根节点
+ * @param visit 节点访问回调
+ */
 function visitModelObjects(
   root: THREE.Object3D,
   visit: (obj: THREE.Object3D) => void,
@@ -59,10 +70,18 @@ function visitModelObjects(
   }
 }
 
+/**
+ * 判断对象是否为网格节点。
+ * @param obj 待检测对象
+ */
 function isMesh(obj: THREE.Object3D): obj is THREE.Mesh {
   return obj instanceof THREE.Mesh
 }
 
+/**
+ * 提取网格对象引用的所有标准材质。
+ * @param obj 目标对象节点
+ */
 function materialsOf(obj: THREE.Object3D): THREE.MeshStandardMaterial[] {
   if (!isMesh(obj)) return []
   const raw: unknown = obj.material
@@ -70,6 +89,10 @@ function materialsOf(obj: THREE.Object3D): THREE.MeshStandardMaterial[] {
   return list.filter(isStandardMaterial)
 }
 
+/**
+ * 采集标准材质当前的属性快照。
+ * @param mat 目标标准材质
+ */
 function snapshotOf(mat: THREE.MeshStandardMaterial): MaterialSnapshot {
   return {
     color: mat.color.clone(),
@@ -85,6 +108,11 @@ function snapshotOf(mat: THREE.MeshStandardMaterial): MaterialSnapshot {
   }
 }
 
+/**
+ * 将属性快照还原至目标标准材质。
+ * @param mat 目标标准材质
+ * @param snap 原始属性快照
+ */
 function restoreSnapshot(
   mat: THREE.MeshStandardMaterial,
   snap: MaterialSnapshot,
@@ -102,6 +130,10 @@ function restoreSnapshot(
   mat.needsUpdate = true
 }
 
+/**
+ * 根据透视配置创建边线线框材质。
+ * @param spec 外壳透视配置
+ */
 function createWireframeMaterial(
   spec: EffectXraySpec,
 ): THREE.LineBasicMaterial {
@@ -114,7 +146,7 @@ function createWireframeMaterial(
   })
 }
 
-/** 管理 GLB 材质主题覆盖、拉丝微纹理与 X-Ray 蓝图线框。 */
+/** 管理模型材质主题覆盖、拉丝纹理与外壳透视线框。 */
 export class ModelThemeController {
   private readonly originals = new Map<
     THREE.MeshStandardMaterial,
@@ -134,6 +166,12 @@ export class ModelThemeController {
   private activeThemeSpec: EffectThemeSpec | null = null
   private readonly materialHook: ThemeMaterialHook
 
+  /**
+   * 索引模型材质并初始化主题协调钩子与可选透视线框。
+   * @param modelRoot 模型根节点
+   * @param themes 可用主题列表
+   * @param xraySpec 初始外壳透视配置
+   */
   constructor(
     private readonly modelRoot: THREE.Object3D,
     private readonly themes: readonly EffectThemeSpec[],
@@ -153,6 +191,11 @@ export class ModelThemeController {
     if (xraySpec !== null) this.buildXrayWireframes(xraySpec)
   }
 
+  /**
+   * 记录网格关联的标准材质快照及名称索引。
+   * @param mesh 所属网格对象
+   * @param mat 标准材质对象
+   */
   private trackMeshMaterial(
     mesh: THREE.Mesh,
     mat: THREE.MeshStandardMaterial,
@@ -167,6 +210,10 @@ export class ModelThemeController {
     if (this.shellMeshes.has(mesh)) this.shellMaterials.add(mat)
   }
 
+  /**
+   * 为单个网格登记材质协调钩子并索引其材质。
+   * @param mesh 目标网格对象
+   */
   private indexMesh(mesh: THREE.Mesh): void {
     if (!this.hookedMeshes.has(mesh)) {
       this.hookedMeshes.add(mesh)
@@ -175,12 +222,18 @@ export class ModelThemeController {
     for (const mat of materialsOf(mesh)) this.trackMeshMaterial(mesh, mat)
   }
 
+  /** 扫描并索引模型根节点下的所有网格材质。 */
   private indexMaterials(): void {
     visitModelObjects(this.modelRoot, (obj) => {
       if (isMesh(obj)) this.indexMesh(obj)
     })
   }
 
+  /**
+   * 判断指定材质是否仍被目标网格以外的其他网格共享引用。
+   * @param targetMesh 当前待替换材质的网格
+   * @param mat 待检测标准材质
+   */
   private isMaterialSharedOutside(
     targetMesh: THREE.Mesh,
     mat: THREE.MeshStandardMaterial,
@@ -191,6 +244,10 @@ export class ModelThemeController {
     return false
   }
 
+  /**
+   * 从控制器快照与索引中移除指定材质引用。
+   * @param mat 待移除标准材质
+   */
   private detachMaterial(mat: THREE.MeshStandardMaterial): void {
     this.originals.delete(mat)
     this.shellMaterials.delete(mat)
@@ -202,6 +259,10 @@ export class ModelThemeController {
     else this.byName.set(key, next)
   }
 
+  /**
+   * 在网格材质被外部替换前先还原原始属性并更新索引。
+   * @param mesh 即将替换材质的网格
+   */
   private handleBeforeMaterialReplace(mesh: THREE.Mesh): void {
     for (const mat of materialsOf(mesh)) {
       const snap = this.originals.get(mat)
@@ -214,6 +275,10 @@ export class ModelThemeController {
     }
   }
 
+  /**
+   * 在网格材质被外部替换后重新索引并恢复当前主题与透视状态。
+   * @param mesh 已完成材质替换的网格
+   */
   private handleAfterMaterialReplace(mesh: THREE.Mesh): void {
     this.indexMesh(mesh)
     const touched = new Set<THREE.MeshStandardMaterial>([
@@ -231,6 +296,11 @@ export class ModelThemeController {
     }
   }
 
+  /**
+   * 在外部局部样式应用后重新叠加当前主题与透视属性。
+   * @param mesh 目标网格对象
+   * @param hasColorOverride 是否存在外部颜色覆盖
+   */
   private handleAfterStyleApply(
     mesh: THREE.Mesh,
     hasColorOverride: boolean,
@@ -245,6 +315,7 @@ export class ModelThemeController {
     }
   }
 
+  /** 清除全部透视线框并恢复外壳材质透明度。 */
   private clearXrayWireframes(): void {
     const prevShellMeshes = [...this.shellMeshes]
     for (const mat of this.shellMaterials) {
@@ -268,6 +339,10 @@ export class ModelThemeController {
     for (const mesh of prevShellMeshes) notifyPartOverlayRestored(mesh)
   }
 
+  /**
+   * 根据透视配置为外壳网格构建边缘线框。
+   * @param spec 外壳透视配置
+   */
   private buildXrayWireframes(spec: EffectXraySpec): void {
     const wireMat = this.wireframeMaterial
     if (wireMat === null) return
@@ -292,7 +367,10 @@ export class ModelThemeController {
     })
   }
 
-  /** 动态替换外壳 X-Ray 规格（供 v2 内置透视插件共享同一控制器而不覆盖主题）。 */
+  /**
+   * 动态替换外壳透视配置并重建线框。
+   * @param spec 新的透视配置，传空时关闭透视
+   */
   setXraySpec(spec: EffectXraySpec | null): void {
     this.clearXrayWireframes()
     this.xraySpec = spec
@@ -305,11 +383,19 @@ export class ModelThemeController {
     this.applyXrayState()
   }
 
-  /** 按名称查找模型内的标准材质（供热力学/信标动态调制自发光）。 */
+  /**
+   * 按名称获取模型内已索引的标准材质列表。
+   * @param name 材质名称
+   */
   materialsNamed(name: string): readonly THREE.MeshStandardMaterial[] {
     return this.byName.get(name) ?? []
   }
 
+  /**
+   * 将局部外观补丁属性写入指定标准材质。
+   * @param mat 目标标准材质
+   * @param patch 外观补丁属性对象
+   */
   private applyMaterialPatch(
     mat: THREE.MeshStandardMaterial,
     patch: {
@@ -329,6 +415,12 @@ export class ModelThemeController {
     mat.needsUpdate = true
   }
 
+  /**
+   * 将指定主题规则应用到单个标准材质。
+   * @param mat 目标标准材质
+   * @param theme 视觉主题配置
+   * @param skipColorOverride 是否跳过颜色与自发光覆盖
+   */
   private applyThemeToMaterial(
     mat: THREE.MeshStandardMaterial,
     theme: EffectThemeSpec,
@@ -358,7 +450,10 @@ export class ModelThemeController {
     }
   }
 
-  /** 切换材质主题；找不到时回落首个主题或原材质。 */
+  /**
+   * 切换模型材质主题，未命中时回落至首个主题或原始材质。
+   * @param themeKey 目标主题键名
+   */
   applyTheme(themeKey: string): EffectThemeSpec | null {
     this.activeThemeKey = themeKey
     for (const [mat, snap] of this.originals) restoreSnapshot(mat, snap)
@@ -388,7 +483,7 @@ export class ModelThemeController {
     return theme
   }
 
-  /** 还原自发光等瞬态调制并重新应用当前主题与 X-Ray 状态。 */
+  /** 还原瞬态材质改动并重新应用当前主题与透视状态。 */
   reapplyCurrentState(): void {
     if (this.activeThemeKey !== null) {
       this.applyTheme(this.activeThemeKey)
@@ -399,7 +494,10 @@ export class ModelThemeController {
     this.applyXrayState()
   }
 
-  /** 开启或关闭外壳 X-Ray 透视与蓝图边线。 */
+  /**
+   * 开启或关闭外壳透视效果及边缘线框。
+   * @param enabled 是否启用透视
+   */
   setXray(enabled: boolean): void {
     const wasActive = this.xrayActive
     this.xrayActive = enabled && this.xraySpec !== null
@@ -409,6 +507,10 @@ export class ModelThemeController {
     }
   }
 
+  /**
+   * 按当前透视开关更新单个外壳材质的透明属性。
+   * @param mat 外壳标准材质
+   */
   private applyXrayToMaterial(mat: THREE.MeshStandardMaterial): void {
     const spec = this.xraySpec
     if (spec === null) return
@@ -425,13 +527,14 @@ export class ModelThemeController {
     mat.needsUpdate = true
   }
 
+  /** 同步全部外壳材质与边缘线框的透视状态。 */
   private applyXrayState(): void {
     if (this.xraySpec === null) return
     for (const mat of this.shellMaterials) this.applyXrayToMaterial(mat)
     for (const lines of this.wireframes) lines.visible = this.xrayActive
   }
 
-  /** 还原所有原始材质并释放拉丝纹理与线框几何。 */
+  /** 注销协调钩子、还原全部原始材质并释放临时资源。 */
   dispose(): void {
     const meshes = [...this.hookedMeshes]
     for (const mesh of meshes) unregisterThemeHook(mesh, this.materialHook)

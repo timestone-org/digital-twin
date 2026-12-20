@@ -46,19 +46,29 @@ const sources = [
   { value: 'saved', label: '已保存模板' },
 ]
 
+/**
+ * 清理已删除模板的当前选中状态并向上通知。
+ * @param key 已删除模板的唯一键
+ */
 function templateDeleted(key: string): void {
   if (savedChoice.value?.key === key) savedChoice.value = null
   emit('deleted', key)
 }
 
+/**
+ * 切换模板来源标签页。
+ * @param next 目标来源标识
+ */
 function changeSource(next: string): void {
   if (!isDeleting.value) source.value = next
 }
 
+/** 在未执行删除时关闭模板选择弹窗。 */
 function close(): void {
   if (!isDeleting.value) emit('close')
 }
 
+/** 提交当前选中的工作流模板。 */
 function applyChoice(): void {
   if (!isDeleting.value && choice.value !== null) emit('select', choice.value)
 }

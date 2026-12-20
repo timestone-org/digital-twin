@@ -1,4 +1,4 @@
-"""运行参数面的入参与出参。ORM 模型绝不直接返给 HTTP 层。"""
+"""运行参数接口入参与出参模型导出。"""
 
 from platform_server.apps.runtime_params.schemas.param import (
     RuntimeParamOut,

@@ -23,6 +23,7 @@ from platform_server.apps.modeling.protocols import ACTIVE_RUN_STATUSES
 async def lock_instance(
     session: AsyncSession, identity: uuid.UUID
 ) -> ModelingInstance | None:
+    """锁定并获取最新实例记录。Args: session, identity。"""
     return await session.get(
         ModelingInstance, identity, with_for_update=True, populate_existing=True
     )
@@ -31,6 +32,7 @@ async def lock_instance(
 async def lock_version(
     session: AsyncSession, identity: uuid.UUID
 ) -> ModelVersion | None:
+    """锁定并获取最新模型或规则版本记录。Args: session, identity。"""
     trained = await session.get(
         ModelingModelVersion,
         identity,
@@ -46,6 +48,7 @@ async def lock_version(
 
 
 async def version_references(session: AsyncSession, identity: uuid.UUID) -> int:
+    """统计版本的部署与公式绑定引用数。Args: session, identity。"""
     deployments = await session.scalar(
         select(func.count())
         .select_from(ModelingDeployment)
@@ -65,6 +68,7 @@ async def version_references(session: AsyncSession, identity: uuid.UUID) -> int:
 async def instance_references(
     session: AsyncSession, identity: uuid.UUID
 ) -> int:
+    """统计实例的活跃训练、部署与绑定引用数。Args: session, identity。"""
     runs = await session.scalar(
         select(func.count())
         .select_from(ModelingRun)
@@ -98,6 +102,7 @@ async def instance_references(
 async def version_history_references(
     session: AsyncSession, identity: uuid.UUID
 ) -> int:
+    """统计版本在部署切换历史中的引用数。Args: session, identity。"""
     row = ModelingDeploymentSwitch
     return int(
         await session.scalar(

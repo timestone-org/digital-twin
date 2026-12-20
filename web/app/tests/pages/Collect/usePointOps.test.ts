@@ -23,6 +23,7 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
+/** 验证保存后存在未校验详情时会弹出对应告警提示。 */
 it.each(['采集侧暂不支持寻址串校验', '数据源当前没有活会话', '采集侧未答复'])(
   '保存后显示未校验详情：%s',
   async (detail) => {
@@ -39,6 +40,7 @@ it.each(['采集侧暂不支持寻址串校验', '数据源当前没有活会话
   },
 )
 
+/** 验证缺少未校验详情时仍弹出默认告警提示。 */
 it('缺少详情时仍提示未校验', async () => {
   vi.mocked(collect.createPoints).mockResolvedValue({
     items: [],

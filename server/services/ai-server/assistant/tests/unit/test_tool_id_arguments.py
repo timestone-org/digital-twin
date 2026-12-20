@@ -1,8 +1,4 @@
-"""模型给的 id 进 URL 路径之前必须先认成 id。
-
-守的是「只读工具不能被注入的文字拐去打写端点」：`dashboard_id="<id>:publish?"`
-拼进路径后 `?` 把 `:validate` 挤成查询串，实际打到的是发布端点。
-"""
+"""验证工具参数中的标识校验与上游路径段转义契约。"""
 
 import uuid
 from typing import Any
@@ -20,7 +16,7 @@ from ai_assistant.apps.chat.services.tools.providers.server import (
 from ai_assistant.upstream import KnowledgeClient, PlatformClient
 from llmcore.tools.ports import UnknownTool
 
-ENVELOPE: dict[str, object] = {
+ENVELOPE: dict[str, object] = {  # 模拟上游标准响应信封
     "code": 0,
     "message": "ok",
     "trace_id": "t",
@@ -29,9 +25,14 @@ ENVELOPE: dict[str, object] = {
 
 
 def _recorder() -> tuple[list[httpx.Request], httpx.MockTransport]:
+    """构造记录请求并返回默认响应的模拟传输层。"""
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        """记录收到的请求并返回成功信封。
+
+        Args: request。
+        """
         seen.append(request)
         return httpx.Response(200, json=ENVELOPE)
 
@@ -39,13 +40,14 @@ def _recorder() -> tuple[list[httpx.Request], httpx.MockTransport]:
 
 
 def _server() -> tuple[list[httpx.Request], ServerTools]:
+    """构造挂载模拟传输层的服务端工具集。"""
     seen, transport = _recorder()
     client = PlatformClient(base_url="http://platform.test", timeout_s=5)
     client.use_transport(transport)
     return seen, ServerTools(platform=client, headers={})
 
 
-INJECTED: list[tuple[str, dict[str, Any]]] = [
+INJECTED: list[tuple[str, dict[str, Any]]] = [  # 非法路径注入用例
     ("dashboard.validate", {"dashboard_id": f"{uuid.uuid4()}:publish?"}),
     (
         "formula.validate",
@@ -63,6 +65,10 @@ INJECTED: list[tuple[str, dict[str, Any]]] = [
 async def test_a_crafted_id_never_reaches_the_platform(
     name: str, arguments: dict[str, Any]
 ) -> None:
+    """验证非法构造的标识会在请求平台前被拦截。
+
+    Args: name, arguments。
+    """
     seen, tools = _server()
     with pytest.raises(UnknownServerTool, match="不是合法"):
         await tools(name, arguments)
@@ -70,6 +76,7 @@ async def test_a_crafted_id_never_reaches_the_platform(
 
 
 async def test_a_real_dashboard_id_still_hits_the_validate_endpoint() -> None:
+    """验证合法大屏标识仍会请求校验端点。"""
     seen, tools = _server()
     target = uuid.uuid4()
     await tools("dashboard.validate", {"dashboard_id": f" {target} "})
@@ -78,6 +85,7 @@ async def test_a_real_dashboard_id_still_hits_the_validate_endpoint() -> None:
 
 
 async def test_a_crafted_base_id_never_reaches_the_knowledge_server() -> None:
+    """验证非法构造的知识库标识会在请求上游前被拦截。"""
     seen, transport = _recorder()
     client = KnowledgeClient(base_url="http://knowledge.test", timeout_s=5)
     client.use_transport(transport)
@@ -91,7 +99,7 @@ async def test_a_crafted_base_id_never_reaches_the_knowledge_server() -> None:
 
 
 async def test_the_platform_client_escapes_every_path_segment() -> None:
-    """工具层之外还有别的调用方，客户端自己也不让一段 id 变成多段路径。"""
+    """验证平台客户端会对每个路径段执行转义。"""
     seen, transport = _recorder()
     client = PlatformClient(base_url="http://platform.test", timeout_s=5)
     client.use_transport(transport)
@@ -102,6 +110,7 @@ async def test_the_platform_client_escapes_every_path_segment() -> None:
 
 
 async def test_a_dot_dot_segment_stays_one_segment() -> None:
+    """验证父路径片段会被转义为单个路径段。"""
     seen, transport = _recorder()
     client = PlatformClient(base_url="http://platform.test", timeout_s=5)
     client.use_transport(transport)

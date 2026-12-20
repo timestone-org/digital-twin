@@ -5,9 +5,9 @@
 
 from datetime import timedelta
 
-HISTORY_SCHEMA = "collect"
-HISTORY_TABLE = "point_history"
-HISTORY_COLUMNS = (
+HISTORY_SCHEMA = "collect"  # 历史表模式名
+HISTORY_TABLE = "point_history"  # 历史表名
+HISTORY_COLUMNS = (  # 历史表列名
     "source_id",
     "point_code",
     "ts",
@@ -15,9 +15,7 @@ HISTORY_COLUMNS = (
     "value_text",
     "quality",
 )
-# 自然复合键，一物三用：幂等去重 / 主查询索引 / 分区约束
-PRIMARY_KEY_COLUMNS = ("source_id", "point_code", "ts")
-TIME_COLUMN = "ts"  # 超表的分区列
-CHUNK_INTERVAL = timedelta(hours=6)
-# ⚠ 永远不要从段键里拿掉 point_code：按点位删除会退化成解压整段
-SEGMENT_BY = ("source_id", "point_code")
+PRIMARY_KEY_COLUMNS = ("source_id", "point_code", "ts")  # 主键列名
+TIME_COLUMN = "ts"  # 时间分区列
+CHUNK_INTERVAL = timedelta(hours=6)  # 分块时间跨度
+SEGMENT_BY = ("source_id", "point_code")  # 压缩分段键

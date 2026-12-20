@@ -1,4 +1,4 @@
-"""地址空间节点数据访问。"""
+"""提供地址空间节点的数据访问能力。"""
 
 import uuid
 from collections.abc import Collection
@@ -9,27 +9,28 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.db import LIKE_ESCAPE, CrudBase, escape_like
 from opcua_server.apps.instance.models import Node
 
-_NUMERIC_NODE_ID_PREFIX = "ns=2;i="
-_NUMERIC_IDENTIFIER_MAX = 2**32 - 1
+_NUMERIC_NODE_ID_PREFIX = "ns=2;i="  # 数值节点标识前缀
+_NUMERIC_IDENTIFIER_MAX = 2**32 - 1  # 数值标识上限
 
-SORTABLE = {
+SORTABLE = {  # 可排序字段
     "browse_name": Node.browse_name,
     "identifier": Node.identifier,
     "created_at": Node.created_at,
 }
-DEFAULT_ORDER = (Node.browse_name.asc(),)
+DEFAULT_ORDER = (Node.browse_name.asc(),)  # 默认排序规则
 
 
 class NodeCrud(CrudBase[Node]):
-    """`opcua_nodes` 的数据访问。"""
+    """提供地址空间节点记录的读写与查询接口。"""
 
     def __init__(self) -> None:
+        """初始化节点数据访问对象。"""
         super().__init__(Node)
 
     async def get_by_identifier(
         self, session: AsyncSession, *, instance_id: uuid.UUID, identifier: str
     ) -> Node | None:
-        """按实例内的标识取节点。
+        """按实例与节点标识查询节点记录。
 
         Args: session, instance_id, identifier。
         """
@@ -51,7 +52,7 @@ class NodeCrud(CrudBase[Node]):
         node_class: str,
         exclude_id: uuid.UUID | None = None,
     ) -> bool:
-        """检查同一父节点下是否与 property 节点的 BrowseName 冲突。
+        """检查同父节点下是否存在属性浏览名冲突。
 
         Args: session, instance_id, parent_id, browse_name, node_class,
             exclude_id。
@@ -80,10 +81,7 @@ class NodeCrud(CrudBase[Node]):
         instance_id: uuid.UUID,
         ids: Collection[uuid.UUID],
     ) -> list[Node]:
-        """按行 id 批量取同一实例下的节点。
-
-        ⚠ 结果**可能比入参少**：问到的 id 里有已删除的、或属于别的实例的。
-        调用方按 id 自己对齐，不许按下标对齐。
+        """按标识集合批量读取指定实例下的节点。
 
         Args: session, instance_id, ids。
         """
@@ -99,10 +97,7 @@ class NodeCrud(CrudBase[Node]):
     async def list_of_instance(
         self, session: AsyncSession, instance_id: uuid.UUID
     ) -> list[Node]:
-        """取某实例的全部节点，供启动时一次性建出地址空间。
-
-        ⚠ 建树要一次取全：逐个节点各查一次父节点是典型的 N+1，
-        而地址空间在实例启动的热路径上。
+        """列出指定实例的全部节点。
 
         Args: session, instance_id。
         """
@@ -116,7 +111,7 @@ class NodeCrud(CrudBase[Node]):
     async def children_of(
         self, session: AsyncSession, parent_id: uuid.UUID
     ) -> list[Node]:
-        """取直接子节点。
+        """列出指定节点的直接子节点。
 
         Args: session, parent_id。
         """
@@ -130,7 +125,7 @@ class NodeCrud(CrudBase[Node]):
     async def count_by_instances(
         self, session: AsyncSession, instance_ids: Collection[uuid.UUID]
     ) -> dict[uuid.UUID, int]:
-        """一批实例各自的节点数，一次查询；没有节点的实例不在结果里。
+        """批量统计多个实例各自的节点数量。
 
         Args: session, instance_ids。
         """
@@ -146,7 +141,7 @@ class NodeCrud(CrudBase[Node]):
     async def count_of_instance(
         self, session: AsyncSession, instance_id: uuid.UUID
     ) -> int:
-        """某实例的节点数。
+        """统计指定实例的节点总数。
 
         Args: session, instance_id。
         """
@@ -161,7 +156,7 @@ class NodeCrud(CrudBase[Node]):
     def build_query(
         *, instance_id: uuid.UUID, keyword: str | None
     ) -> Select[tuple[Node]]:
-        """按实例与关键字构造列表查询。
+        """按实例与关键字构造节点列表查询条件。
 
         Args: instance_id, keyword。
         """
@@ -199,7 +194,7 @@ class NodeCrud(CrudBase[Node]):
 
 
 def _canonical_numeric_identifier(keyword: str) -> str | None:
-    """将标准或带前导零的 `ns=2;i=<UInt32>` 归一化为无前导零十进制串。
+    """提取并校验数值节点标识的规范数字文本。
 
     Args: keyword。
     """

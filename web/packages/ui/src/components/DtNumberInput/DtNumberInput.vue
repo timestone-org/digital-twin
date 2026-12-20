@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview DtNumberInput —— 数字步进输入（v-model:number|undefined）。
- * 换算全在 ./number.ts；这里只管显示态与事件。
+ * @fileoverview 数字步进输入组件，提供文本解析、范围限制与步进控制。
  */
 import { computed, nextTick, ref, useAttrs, watch } from 'vue'
 import { DT_CONTROL_DEFAULT_SIZE, DT_CONTROL_ICON_PX } from '@dt/contracts'
@@ -25,7 +24,7 @@ const props = withDefaults(
     size?: DtSize | undefined
     disabled?: boolean | undefined
     required?: boolean | undefined
-    /** 关掉 +/- 键。窄栏里两个键要吃掉约 76px，方向键仍可增减。 */
+    /** 是否显示增减步进按钮。 */
     steppers?: boolean | undefined
   }>(),
   {
@@ -41,11 +40,9 @@ const emit = defineEmits<{ 'update:modelValue': [value: number | undefined] }>()
 const range = computed<DtNumberRange>(() => props.range ?? {})
 const display = ref('')
 
-// immediate 兼作初值：在 setup 根作用域直接读 props 会丢响应性
 watch(
   () => props.modelValue,
   (value) => {
-    // 已经等价就不动，否则会把用户正敲到一半的 '1.' 抹成 '1'
     if (parseInput(display.value) !== value) {
       display.value = formatValue(value, range.value)
     }
@@ -53,7 +50,6 @@ watch(
   { immediate: true },
 )
 
-/** 步进基准优先取当前文本：它比 modelValue 新。 */
 const stepBase = computed(() => {
   const typed = parseInput(display.value) ?? props.modelValue
   return typed ?? range.value.min ?? 0
@@ -61,13 +57,8 @@ const stepBase = computed(() => {
 
 const attrs = useAttrs()
 
-// class / style 归外壳、其余原生属性归里面的原生元素；混作一处的后果见 useHostAttrs
 const { hostClass, hostStyle, nativeAttrs } = useHostAttrs()
 
-/**
- * ⚠ `readonly` 经 $attrs 进来，它只挡得住键入——步进键与上下方向键是另外两条
- * 改值路径，不在这里一起挡住的话，只读的数字框仍然点得动、按得动。
- */
 const isLocked = computed(
   () => props.disabled === true || (attrs.readonly ?? false) !== false,
 )
@@ -84,16 +75,17 @@ const canIncrease = computed(() => {
 
 const iconPx = computed(() => DT_CONTROL_ICON_PX[props.size])
 
-/**
- * ⚠ 落定后要按父组件**实际回写**的值刷新显示：父组件校验不通过、不回写时
- * 组件不会重渲染，输入框会留着刚才那个被拒的值，看着像已经生效了。
- */
+/** 在下一轮更新后按外部实际绑定的值同步显示文本。 */
 function settle(): void {
   void nextTick(() => {
     display.value = formatValue(props.modelValue, range.value)
   })
 }
 
+/**
+ * 归一化并提交新数值。
+ * @param raw 原始数值
+ */
 function commit(raw: number): void {
   const next = normalize(raw, range.value)
   display.value = formatValue(next, range.value)
@@ -101,16 +93,24 @@ function commit(raw: number): void {
   settle()
 }
 
+/**
+ * 按指定方向步进一格。
+ * @param direction 步进方向（1 增加，-1 减少）
+ */
 function step(direction: 1 | -1): void {
   if (isLocked.value) return
   commit(stepFrom(stepBase.value, direction, range.value))
 }
 
+/**
+ * 同步输入框当前文本。
+ * @param event 输入事件对象
+ */
 function onInput(event: Event): void {
   display.value = (event.target as HTMLInputElement).value
 }
 
-/** 提交时才归一：键入过程中夹取会让「先删一位再补」变成不可能。 */
+/** 提交当前输入文本并完成值归一化或回滚。 */
 function onChange(): void {
   const parsed = parseInput(display.value)
   if (parsed !== undefined) {
@@ -122,7 +122,6 @@ function onChange(): void {
     settle()
     return
   }
-  // 键入 'abc' 这类解析不出的，回滚到上一个合法值而不是清空
   display.value = formatValue(props.modelValue, range.value)
 }
 </script>
@@ -148,7 +147,6 @@ function onChange(): void {
           { 'dt-number--disabled': disabled, 'dt-number--invalid': invalid },
         ]"
       >
-        <!-- ⚠ tabindex=-1：步进键不进 Tab 序，否则每个数字输入都要按三下才能跳过 -->
         <button
           v-if="steppers"
           type="button"
@@ -301,7 +299,6 @@ function onChange(): void {
     transition: none;
   }
 }
-// 窄配置格把步进键叠在右侧并加分割线，避免图标挤碰读数。
 @container dt-number-cell (max-width: 9rem) {
   .dt-number:has(> .dt-number__step) {
     display: grid;

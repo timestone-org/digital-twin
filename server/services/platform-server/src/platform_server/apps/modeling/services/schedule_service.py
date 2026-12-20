@@ -1,4 +1,4 @@
-"""工作流定时训练规则的读取、覆盖与审计。"""
+"""提供工作流定时训练规则的读取、保存与审计服务。"""
 
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -36,6 +36,7 @@ from platform_server.apps.modeling.services.template_service import record_audit
 async def get_schedule(
     session: AsyncSession, pipeline_id: uuid.UUID
 ) -> ModelingScheduleOut:
+    """查询工作流定时训练规则及最近异常摘要。Args: session, pipeline_id。"""
     await require_pipeline(session, pipeline_id)
     row = await schedules.get(session, pipeline_id)
     if row is None:
@@ -59,6 +60,10 @@ async def save_schedule(
     payload: ModelingScheduleIn,
     caller: CallerContext,
 ) -> ModelingScheduleOut:
+    """保存工作流定时训练规则并记录审计。
+
+    Args: session, pipeline_id, payload, caller。
+    """
     if (
         payload.is_enabled
         and payload.should_auto_publish
@@ -108,6 +113,7 @@ def _apply(
     caller: CallerContext,
     now: datetime,
 ) -> None:
+    """将请求配置应用至定时规则记录。Args: row, payload, caller, now。"""
     should_reset = (
         not row.is_enabled or row.interval_minutes != payload.interval_minutes
     )

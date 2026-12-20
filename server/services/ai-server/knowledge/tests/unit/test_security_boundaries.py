@@ -1,4 +1,4 @@
-"""知识库服务安全边界单测：SVG 存储型 XSS、OOXML 炸弹与进程池自愈。"""
+"""验证知识库服务安全边界：SVG 防护、OOXML 炸弹拦截与解析池故障恢复。"""
 
 import base64
 import io
@@ -45,6 +45,7 @@ from lib.objectstore import ObjectStore
 
 
 def _docx_with_svg() -> bytes:
+    """构造包含嵌入式 SVG 图片的测试 DOCX 字节。"""
     svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>x=1</script></svg>'
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
@@ -96,7 +97,7 @@ def _docx_with_svg() -> bytes:
 
 
 def test_svg_figures_are_blocked_on_ingest_and_sandboxed_on_response() -> None:
-    """嵌入式 SVG 图与非位图 data URI 必须被拒收，下载响应附带安全头与兜底。"""
+    """验证嵌入式 SVG 与非位图数据被拒收且响应附带安全头。"""
     parsed = DocxParser().parse(
         RawItem(
             filename="manual.docx",
@@ -117,7 +118,6 @@ def test_svg_figures_are_blocked_on_ingest_and_sandboxed_on_response() -> None:
     assert decoded_bytes == b"\x89PNG\r\n\x1a\n"
     assert decoded_media == "image/png"
 
-    # 历史库中已存的非白名单类型按附件八位流降级，且一律带 CSP sandbox + nosniff
     legacy_resp = _figure_response(
         FigureBytes(
             content=b"<svg><script>alert(1)</script></svg>",
@@ -139,6 +139,7 @@ def test_svg_figures_are_blocked_on_ingest_and_sandboxed_on_response() -> None:
 
 
 def _spoofed_zip(name: str, payload: bytes, comp: int) -> bytes:
+    """构造伪造解压大小的压缩包测试数据。Args: name, payload, comp。"""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=comp) as zf:
         zf.writestr(name, payload)
@@ -156,7 +157,7 @@ def _spoofed_zip(name: str, payload: bytes, comp: int) -> bytes:
 async def test_docx_preview_rejects_zip_bombs_and_handles_corrupt_zlib() -> (
     None
 ):
-    """DOCX 预览清洗必须低内存拦截炸弹，且损坏 deflate 不阻断摄取。"""
+    """验证 DOCX 预览会拦截压缩炸弹且损坏数据不抛穿流程。"""
     big = b"A" * (20 * 1024 * 1024)
     for bad_zip in (
         _spoofed_zip("_rels/.rels", big, zipfile.ZIP_DEFLATED),
@@ -176,7 +177,6 @@ async def test_docx_preview_rejects_zip_bombs_and_handles_corrupt_zlib() -> (
             tracemalloc.stop()
         assert peak < 8 * 1024 * 1024
 
-    # 损坏的 deflate 流不得把 zlib.error 抛穿 generate_preview（ADR-0054）
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("word/media/corrupt.bin", b"Hello world " * 200)
@@ -203,7 +203,7 @@ async def test_docx_preview_rejects_zip_bombs_and_handles_corrupt_zlib() -> (
 
 
 def test_ooxml_parsers_reject_lzma_and_spoofed_zip_bombs() -> None:
-    """DocxParser/XlsxParser/PptxParser 必须在解压前拒绝非法压缩与伪造炸弹。"""
+    """验证 Office 文档解析器拒绝非法压缩方式与伪造炸弹。"""
     lzma_zip = _spoofed_zip(
         "word/document.xml", b"A" * (5 * 1024 * 1024), zipfile.ZIP_LZMA
     )
@@ -223,6 +223,7 @@ def test_ooxml_parsers_reject_lzma_and_spoofed_zip_bombs() -> None:
 
 
 def _kill_self(_raw: RawItem) -> object:
+    """终止当前进程以模拟解析子进程崩溃。Args: _raw。"""
     os.kill(os.getpid(), signal.SIGKILL)
     return None
 
@@ -230,7 +231,7 @@ def _kill_self(_raw: RawItem) -> object:
 async def test_broken_process_pool_recovers_for_subsequent_documents(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """解析子进程意外崩溃后必须自动换新进程池，后续正常文档不受影响。"""
+    """验证解析进程崩溃后后续正常文档仍可恢复解析。Args: monkeypatch。"""
     pool = RecyclingPool()
     deps = IngestDeps(
         sources=(),

@@ -1,8 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview 把一张屏另存为整屏模板：名称 / 分类 / 描述，打开时按源屏预填。
- * 整包与缩略图都由服务端从源屏拷，这里只出这三项文字。
- */
+/** @fileoverview 将指定大屏另存为模板的弹窗，采集名称、分类与描述。 */
+
 import { computed, ref, watch } from 'vue'
 import { DtButton, DtInput, DtModal, DtNotice, DtTextarea } from '@dt/ui'
 
@@ -28,7 +26,6 @@ const name = ref('')
 const category = ref('')
 const description = ref('')
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty(
   [name, category, description],
   () => props.open,
@@ -48,6 +45,7 @@ watch(
   { immediate: true },
 )
 
+/** 提交另存为模板的表单数据。 */
 function submit(): void {
   if (!canSubmit.value) return
   emit('submit', {

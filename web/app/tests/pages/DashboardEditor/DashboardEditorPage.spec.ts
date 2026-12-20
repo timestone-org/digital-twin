@@ -28,6 +28,7 @@ vi.mock('@/bootstrap/dashboard', () => ({
   installDashboardModules: vi.fn(),
 }))
 
+// 测试用大屏载荷
 const DASHBOARD: DashboardPayload = {
   id: 'dash-1',
   projectId: 'proj-1',
@@ -163,6 +164,12 @@ vi.mock('@/pages/DashboardEditor/scripts/useEditorExtras', () => ({
 
 import DashboardEditor from '@/pages/DashboardEditor/index.vue'
 
+/**
+ * 创建带指定事件声明的轻量占位组件。
+ *
+ * @param name 占位组件标识名
+ * @param emits 组件允许触发的事件列表
+ */
 function stub(name: string, emits: string[] = []) {
   return defineComponent({
     emits,
@@ -204,7 +211,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 大屏编辑器页面装配与事件转发行为。 */
 describe('DashboardEditor page wiring', () => {
+  /** 验证页面转发工具栏、画布与右栏事件，并处理重载确认与卸载释放。 */
   it('转发工具栏、画布缩放、右栏拾取与浮层开关，并处理工具栏重载确认和卸载释放', async () => {
     const wrapper = mount(DashboardEditor, {
       global: {
@@ -232,7 +241,6 @@ describe('DashboardEditor page wiring', () => {
     expect(previewOpen.value).toBe(true)
     expect(offlineOpen.value).toBe(true)
 
-    // 离线弹窗打开时 consumePicker 负责关闭它并返回 true
     expect(capturedConsumePicker?.()).toBe(true)
     expect(offlineOpen.value).toBe(false)
     expect(capturedConsumePicker?.()).toBe(false)

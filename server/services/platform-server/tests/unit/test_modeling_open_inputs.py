@@ -22,13 +22,14 @@ from platform_server.apps.modeling.services.open_model_service import (
     predict_and_record,
 )
 
-BAD_REQUEST = 400
+BAD_REQUEST = 400  # 非法预测请求 HTTP 状态码
 
 
 @pytest.mark.parametrize("is_value", [True, False])
 def test_prediction_numeric_column_rejects_boolean_values(
     is_value: bool,
 ) -> None:
+    """验证数值输入列拒绝布尔值。Args: is_value。"""
     payload = OpenModelPredictIn.model_validate(
         {"rows": [{"temperature": is_value}]}
     )
@@ -41,6 +42,7 @@ def test_prediction_numeric_column_rejects_boolean_values(
 def test_prediction_input_preserves_numeric_and_null_values(
     value: int | float | None,
 ) -> None:
+    """验证预测输入保留数值与空值。Args: value。"""
     payload = OpenModelPredictIn.model_validate(
         {"rows": [{"temperature": value}]}
     )
@@ -48,6 +50,7 @@ def test_prediction_input_preserves_numeric_and_null_values(
 
 
 def test_prediction_does_not_coerce_a_numeric_string() -> None:
+    """验证数值字符串不会被自动转型为数值。"""
     payload = OpenModelPredictIn.model_validate(
         {"rows": [{"temperature": "25.5"}]}
     )
@@ -61,6 +64,7 @@ def test_prediction_does_not_coerce_a_numeric_string() -> None:
 def test_prediction_rejects_a_number_that_is_not_finite(
     value: float | int,
 ) -> None:
+    """验证预测输入拒绝非有限数值。Args: value。"""
     payload = OpenModelPredictIn.model_validate({"rows": [{"x": value}]})
     with pytest.raises(PredictRequestInvalid):
         _as_number(payload.rows[0]["x"], "x", 0)
@@ -78,6 +82,7 @@ def test_prediction_rejects_a_number_that_is_not_finite(
 def test_prediction_timestamp_rejects_missing_timezone(
     value: str | int,
 ) -> None:
+    """验证缺少时区或非法格式的时间戳被拒绝。Args: value。"""
     with pytest.raises(PredictRequestInvalid):
         _row_moment({"__ts__": value}, 0)
 
@@ -86,12 +91,14 @@ def test_prediction_timestamp_rejects_missing_timezone(
     "value", ["2026-11-04T00:00:00Z", "2026-11-04T08:00:00+08:00"]
 )
 def test_prediction_timestamp_normalizes_explicit_offsets(value: str) -> None:
+    """验证带显式时区偏移的时间戳会归一化为 UTC。Args: value。"""
     assert _row_moment({"__ts__": value}, 0) == datetime(
         2026, 11, 4, tzinfo=UTC
     )
 
 
 def test_prediction_without_a_timestamp_preserves_missing_value() -> None:
+    """验证缺省或空时间戳保持缺失。"""
     assert _row_moment({}, 0) is None
     assert _row_moment({"__ts__": None}, 0) is None
 
@@ -100,6 +107,7 @@ class OverflowingModel:
     """有限输入算出非有限结果的模型。"""
 
     def __init__(self, answers: list[float | None]) -> None:
+        """初始化预设预测结果。Args: answers。"""
         self._answers = answers
 
     async def predict(self, *_: object) -> list[float | None]:
@@ -108,6 +116,7 @@ class OverflowingModel:
 
 
 def resolved_call() -> ResolvedCall:
+    """构造测试用已解析调用上下文。"""
     version = SimpleNamespace(
         task="regression",
         version=1,
@@ -129,7 +138,7 @@ def resolved_call() -> ResolvedCall:
 async def test_a_result_that_is_not_finite_is_a_recorded_failure(
     monkeypatch: pytest.MonkeyPatch, answer: float
 ) -> None:
-    """有限输入溢出成 inf：拒绝并记 400，不能记成一次成功。"""
+    """验证非有限预测结果会报错并记录 400 状态。Args: monkeypatch, answer。"""
     recorded: list[int] = []
 
     deps = SimpleNamespace(
@@ -143,6 +152,7 @@ async def test_a_result_that_is_not_finite_is_a_recorded_failure(
         status: int,
         *_: object,
     ) -> None:
+        """记录调用状态码。Args: _deps, _resolved, _started, status, _。"""
         recorded.append(status)
 
     monkeypatch.setattr(open_model_service, "record_call", record)
@@ -160,7 +170,7 @@ async def test_a_result_that_is_not_finite_is_a_recorded_failure(
 async def test_a_blank_result_is_still_an_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """算不出的行回 null 是约定，不是溢出。"""
+    """验证空预测值作为合法结果返回。Args: monkeypatch。"""
 
     deps = SimpleNamespace(inference=OverflowingModel([None, 2.5]), store=None)
 

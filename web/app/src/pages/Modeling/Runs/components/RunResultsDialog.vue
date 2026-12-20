@@ -25,6 +25,10 @@ const sampleUnit = computed(() =>
     ? '次'
     : '条',
 )
+/**
+ * 格式化训练或测试样本数量文案。
+ * @param amount 样本数量
+ */
 function sampleText(amount: number | null | undefined): string {
   return amount == null ? '—' : amount + ' ' + sampleUnit.value
 }

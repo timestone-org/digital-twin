@@ -11,7 +11,7 @@ from auth_server.apps.auth.catalog import (
 from auth_server.apps.auth.services.matching import find_rule
 from contract.rule_views import catalog_rule_views
 
-PREFIX = "/api/v1/platform"
+PREFIX = "/api/v1/platform"  # 平台接口前缀
 
 
 @pytest.mark.parametrize(
@@ -37,6 +37,10 @@ PREFIX = "/api/v1/platform"
 def test_hvac_endpoint_permissions(
     method: str, suffix: str, codes: tuple[str, ...]
 ) -> None:
+    """验证空调与工作流端点匹配到期望的权限组合。
+
+    Args: method, suffix, codes。
+    """
     rule = find_rule(catalog_rule_views(), path=PREFIX + suffix, method=method)
     assert rule is not None
     assert rule.permission_codes == frozenset(codes)

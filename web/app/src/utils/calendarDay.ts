@@ -1,7 +1,11 @@
-/** @fileoverview 自然日边界按明确的 IANA 时区解析，不使用浏览器本地时区。 */
+/** @fileoverview 按指定时区解析自然日边界的工具函数。 */
 
-export const DEFAULT_CALENDAR_TIMEZONE = 'Asia/Shanghai'
+export const DEFAULT_CALENDAR_TIMEZONE = 'Asia/Shanghai' // 默认自然日计算时区
 
+/**
+ * 创建按指定时区输出日期的格式化器。
+ * @param timezone 目标时区标识
+ */
 function dayFormatter(timezone: string): Intl.DateTimeFormat {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: timezone,
@@ -11,7 +15,12 @@ function dayFormatter(timezone: string): Intl.DateTimeFormat {
   })
 }
 
-/** 判断采样时刻是否属于当前自然日，未来值不作为当前累计展示。 */
+/**
+ * 判断采样时刻是否落在当前自然日内。
+ * @param timestampMs 待判断的采样毫秒时间戳
+ * @param nowMs 当前参考毫秒时间戳
+ * @param timezone 目标时区标识
+ */
 export function isCurrentCalendarDay(
   timestampMs: number,
   nowMs: number,
@@ -25,7 +34,11 @@ export function isCurrentCalendarDay(
   )
 }
 
-/** 找到当前自然日的首个毫秒，夏令时日不按固定 24 小时倒推。 */
+/**
+ * 计算当前自然日起始位置的毫秒时间戳。
+ * @param nowMs 当前参考毫秒时间戳
+ * @param timezone 目标时区标识
+ */
 export function calendarDayStart(
   nowMs: number,
   timezone = DEFAULT_CALENDAR_TIMEZONE,

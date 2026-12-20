@@ -1,4 +1,4 @@
-"""幻觉工具名落库防崩与纯图消息上下文钉住回归测试（BUG-160/186/161）。"""
+"""验证异常工具名规范化落库与纯图消息上下文保留契约。"""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from llmcore.turn import TurnStep
 
 
 def test_step_name_sanitizes_empty_and_overlong_names() -> None:
-    """BUG-160 / BUG-186: 空串与超长工具名落库前规范化，避免回滚整轮。"""
+    """验证空串与超长工具名在落库前会规范化为合法长度。"""
     message_id = uuid4()
     overlong = "hallucinated_tool_" + "x" * 100
     for raw_name, expected in (
@@ -52,7 +52,7 @@ def test_step_name_sanitizes_empty_and_overlong_names() -> None:
 
 
 def test_image_only_turn_keeps_current_image_without_pinning_old_text() -> None:
-    """BUG-161: 纯图消息 user_text='' 不误钉旧问题，压缩保住本轮图片。"""
+    """验证纯图消息回合保留本轮图片且不误钉住旧文本请求。"""
     old_text = "旧回合的问题：查询一号机组温度"
     rows = [
         HistoryRow(role="user", seq=1, content_json={"text": old_text}),
@@ -82,7 +82,6 @@ def test_image_only_turn_keeps_current_image_without_pinning_old_text() -> None:
     assert len(current_user_messages) == 1
     current_image_message = current_user_messages[0]
 
-    # 极端紧缩下旧问题允许被折叠，而本轮纯图消息必须留在 kept 与 required 中
     dropped, kept = split_messages(assembled, 50, pinned_text)
     assert any(
         isinstance(item, HumanMessage) and item.content == old_text
@@ -97,7 +96,6 @@ def test_image_only_turn_keeps_current_image_without_pinning_old_text() -> None:
         for item in required
     )
 
-    # 发往模型前必须剥离内部投影标记
     cleaned = model_messages(required)
     assert all(
         CURRENT_REQUEST_SLOT not in item.additional_kwargs for item in cleaned
@@ -105,7 +103,7 @@ def test_image_only_turn_keeps_current_image_without_pinning_old_text() -> None:
 
 
 def test_tool_resume_after_image_only_turn_ignores_older_text() -> None:
-    """BUG-161: 纯图回合触发工具续跑时，不跨过本轮去钉更早的文本问题。"""
+    """验证纯图回合触发工具续跑时不跨过本轮钉住更早文本。"""
     rows = [
         HistoryRow(role="user", seq=1, content_json={"text": "更早的旧问题"}),
         HistoryRow(role="assistant", seq=2, content_json={"text": "旧回答"}),
@@ -118,7 +116,6 @@ def test_tool_resume_after_image_only_turn_ignores_older_text() -> None:
         user_text=None,
     )
     assert advance_service._pinned_request_text(resume, rows) is None
-    # 而最新用户行含文本时，工具续跑仍正常钉住该文本
     text_rows = [
         *rows,
         HistoryRow(role="user", seq=4, content_json={"text": "最新文本要求"}),
@@ -127,5 +124,4 @@ def test_tool_resume_after_image_only_turn_ignores_older_text() -> None:
         advance_service._pinned_request_text(resume, text_rows)
         == "最新文本要求"
     )
-    # 顺带确认 AIMessage 不干扰最新用户识别
     _ = AIMessage(content="ok")

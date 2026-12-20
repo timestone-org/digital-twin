@@ -1,12 +1,4 @@
-"""主题对账：两个方向都要，且都不许让启动失败。
-
-⚠ 守的是 ADR-0007 那条「注销按 at-least-once 处理，且必须有一条对账」。
-漂移的两种后果各自都很难查：
-- 主题**缺** → 那台实例永远推不出值，而页面上一切正常
-- 主题**多** → 客户端订得上、也不报错，就是永远收不到数据
-
-打真库：要对的就是「实例表 vs hub 清单」，实例表用假件等于没测那半边。
-"""
+"""验证实例与实时推送中心之间的主题缺失补登与孤儿注销对账契约。"""
 
 import uuid
 
@@ -23,39 +15,37 @@ pytestmark = [
     pytest.mark.usefixtures("clean_tables"),
 ]
 
-INSTANCES = "/api/v1/opcua/instances"
+INSTANCES = "/api/v1/opcua/instances"  # 实例接口根路径
 
 
 @pytest.fixture
 def container(app: httpx.ASGITransport) -> Container:
-    """从整装应用上取组合根。
-
-    ⚠ 取的是 app fixture 装配好的那一个（缓存与 hub 都已换成假件），
-    另造一个会连真 Redis 与真 hub。
-
-    Args: app。
-    """
+    """从测试应用获取已装配的组合根容器。Args: app。"""
     built = app.app.state.container  # type: ignore[union-attr]  # 就是 FastAPI
     assert isinstance(built, Container)
     return built
 
 
 class FakeRealtime:
-    """记下对账做了哪些动作的假 hub 客户端。"""
+    """记录主题对账动作的实时推送中心替身。"""
 
     def __init__(self, *, listed: list[str] | None = None) -> None:
+        """初始化已有主题列表与操作记录。Args: listed。"""
         self.listed = listed or []
         self.declared: list[uuid.UUID] = []
         self.revoked: list[str] = []
 
     async def topics(self) -> list[str]:
+        """返回预设的已登记主题列表。"""
         return self.listed
 
     async def declare(self, instance_id: uuid.UUID) -> bool:
+        """记录补登实例主题的调用。Args: instance_id。"""
         self.declared.append(instance_id)
         return True
 
     async def revoke_topic(self, topic: str) -> bool:
+        """记录注销孤儿主题的调用。Args: topic。"""
         self.revoked.append(topic)
         return True
 
@@ -63,6 +53,7 @@ class FakeRealtime:
 def _reconciler(
     container: Container, realtime: FakeRealtime
 ) -> TopicReconciler:
+    """构造绑定指定容器数据库与替身的主题对账器。Args: container, realtime。"""
     return TopicReconciler(
         database=container.database,
         realtime=realtime,  # type: ignore[arg-type]  # 结构相同的假件
@@ -70,6 +61,7 @@ def _reconciler(
 
 
 async def _create(client: httpx.AsyncClient, headers: object, name: str) -> str:
+    """通过管理接口创建测试实例并返回标识。Args: client, headers, name。"""
     response = await client.post(
         INSTANCES,
         json={
@@ -89,7 +81,10 @@ async def test_a_missing_topic_is_declared_again(
     sign_headers: object,
     container: Container,
 ) -> None:
-    """⚠ 缺主题的实例永远推不出值，而页面上一切正常。"""
+    """验证缺失主题的实例会被重新登记。
+
+    Args: client, sign_headers, container。
+    """
     instance_id = await _create(client, sign_headers, "recon-missing")
     realtime = FakeRealtime(listed=[])
     declared, revoked = await _reconciler(container, realtime).reconcile()
@@ -103,14 +98,16 @@ async def test_an_orphan_topic_is_revoked(
     sign_headers: object,
     container: Container,
 ) -> None:
-    """⚠ 实例没了主题还挂着：客户端订得上、不报错，就是收不到数据。"""
+    """验证无对应实例的孤儿主题会被注销。
+
+    Args: client, sign_headers, container。
+    """
     instance_id = await _create(client, sign_headers, "recon-orphan")
     orphan = topic_of(uuid.uuid4())
     realtime = FakeRealtime(listed=[topic_of(uuid.UUID(instance_id)), orphan])
     declared, revoked = await _reconciler(container, realtime).reconcile()
     assert realtime.revoked == [orphan]
     assert revoked == 1
-    # 已经在的那个不该被重复登记
     assert declared == 0
 
 
@@ -119,6 +116,10 @@ async def test_a_matching_pair_changes_nothing(
     sign_headers: object,
     container: Container,
 ) -> None:
+    """验证主题与实例完全一致时不触发变更。
+
+    Args: client, sign_headers, container。
+    """
     instance_id = await _create(client, sign_headers, "recon-aligned")
     realtime = FakeRealtime(listed=[topic_of(uuid.UUID(instance_id))])
     declared, revoked = await _reconciler(container, realtime).reconcile()

@@ -27,19 +27,22 @@ from platform_server.apps.modeling.schemas.deletion import DeletionTarget
 
 @dataclass(frozen=True)
 class RunReference:
+    """待删除关联训练的摘要引用。"""
+
     id: uuid.UUID
     status: str
     publication_status: str | None
 
 
 def _ids(values: list[uuid.UUID]) -> BindParameter[Sequence[uuid.UUID]]:
+    """将 UUID 列表封装为数组查询参数。Args: values。"""
     return bindparam(None, values, type_=ARRAY(UUID(as_uuid=True)))
 
 
 async def pipeline_id(
     session: AsyncSession, target: DeletionTarget
 ) -> uuid.UUID | None:
-    """查训练或版本所属工作流。Args: session, target。"""
+    """查询训练或版本所属工作流标识。Args: session, target。"""
     if target.kind == "run":
         return await session.scalar(
             select(ModelingRun.pipeline_id).where(ModelingRun.id == target.id)
@@ -57,6 +60,10 @@ async def runs(
     *,
     should_lock: bool,
 ) -> list[RunReference]:
+    """查询删除目标关联的训练记录。
+
+    Args: session, target, should_lock。
+    """
     row = ModelingRun
     statement = select(row.id, row.status, row.publication_status)
     if target.kind == "pipeline":
@@ -83,6 +90,10 @@ async def version_ids(
     *,
     should_lock: bool,
 ) -> list[uuid.UUID]:
+    """查询删除目标关联的版本标识列表。
+
+    Args: session, target, should_lock。
+    """
     result: list[uuid.UUID] = []
     for row in (ModelingModelVersion, ModelingRuleVersion):
         field = {
@@ -100,6 +111,10 @@ async def version_ids(
 async def deployments(
     session: AsyncSession, versions: list[uuid.UUID], *, should_lock: bool
 ) -> list[ModelingDeployment]:
+    """查询引用指定版本的部署记录。
+
+    Args: session, versions, should_lock。
+    """
     row = ModelingDeployment
     ids = _ids(versions)
     statement = (
@@ -122,6 +137,10 @@ async def switch_ids(
     versions: list[uuid.UUID],
     deployment_ids: list[uuid.UUID],
 ) -> list[uuid.UUID]:
+    """查询受影响部署或版本关联的切换记录标识。
+
+    Args: session, versions, deployment_ids。
+    """
     row = ModelingDeploymentSwitch
     ids = _ids(versions)
     affected = (
@@ -137,7 +156,6 @@ async def switch_ids(
         )
         .cte(recursive=True)
     )
-    # 回滚记录本身也可能成为后续回滚的来源。
     closure = affected.union(
         select(row.id).join(affected, row.rollback_of_id == affected.c.id)
     )
@@ -149,6 +167,7 @@ async def switch_ids(
 async def formula_codes(
     session: AsyncSession, versions: list[uuid.UUID]
 ) -> list[str]:
+    """查询绑定指定版本的公式标识列表。Args: session, versions。"""
     row = ModelingBinding
     return list(
         await session.scalars(
@@ -162,7 +181,10 @@ async def formula_codes(
 async def has_pending_publication(
     session: AsyncSession, deployment_ids: list[uuid.UUID]
 ) -> bool:
-    """检测使用待删除部署作为发布目标的训练。Args: session, deployment_ids。"""
+    """判断待删除部署是否仍被待发布训练引用。
+
+    Args: session, deployment_ids。
+    """
     if not deployment_ids:
         return False
     run = ModelingRun
@@ -181,6 +203,10 @@ async def delete_related(
     deployment_ids: list[uuid.UUID],
     versions: list[uuid.UUID],
 ) -> None:
+    """批量删除关联切换记录、部署和版本。
+
+    Args: session, switches, deployment_ids, versions。
+    """
     await session.execute(
         delete(ModelingDeploymentSwitch).where(
             ModelingDeploymentSwitch.id == any_(_ids(switches))

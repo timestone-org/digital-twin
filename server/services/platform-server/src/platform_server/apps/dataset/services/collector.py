@@ -1,16 +1,4 @@
-"""台账聚合采集器：worker 角色里的一条常驻循环，一拍扫完全部台账。
-
-**必须单活**：worker 有多个副本，不加租约就是每个副本每拍各算一遍同一批桶。
-写入本身是幂等的（D2），但两个副本会互相把对方刚算的结果原地覆盖一遍，白烧
-一份数据库负载。⚠ Redis 不可达一律判非 leader（runtime-resilience §6.2）。
-
-⚠ **一条循环管全部台账**，不是一张表一条循环：台账是几十张级别的低频派生层，
-每张一条循环等于几十个各自持租约、各自定时的独立单元，而它们共用同一个事件
-循环与同一个连接池。逐表的隔离靠「一表一事务、一表一超时」拿到（§12）。
-
-⚠ 总开关在**每一拍**里读，不是启动时读一次：运维在界面上一关，下一拍就停，
-不必重启进程。口径见 docs/DATASET_DESIGN.md §13。
-"""
+"""提供台账周期聚合采集的常驻调度循环与运行参数解析能力。"""
 
 import asyncio
 import contextlib
@@ -47,18 +35,13 @@ from platform_server.settings import Settings
 
 _logger = get_logger("platform.dataset.collector")
 
-# 跨度的一半：trace_id 与 span_id 各取一段十六进制
-_TRACE_ID_LENGTH = 32
-_SPAN_ID_LENGTH = 16
+_TRACE_ID_LENGTH = 32  # 链路追踪标识十六进制长度
+_SPAN_ID_LENGTH = 16  # 跨度标识十六进制长度
 
 
 @dataclass(frozen=True)
 class CollectorContext:
-    """采集循环的全部协作者。
-
-    ⚠ `settings` 带进来是因为运行参数的默认值每一拍现取：环境变量是永久默认值
-    而不是一次性播种，抄一份进内存等于让「恢复默认」永远回不到真正的默认值。
-    """
+    """封装采集调度循环所需的协作依赖与配置。"""
 
     database: Sessions
     history: HistoryReader
@@ -68,7 +51,7 @@ class CollectorContext:
 
 @dataclass(frozen=True)
 class CollectorKnobs:
-    """这一拍的运行参数快照，全部来自 `dataset` 那一组的有效值。"""
+    """表示单轮采集使用的有效运行参数快照。"""
 
     is_enabled: bool
     interval_s: float
@@ -77,10 +60,10 @@ class CollectorKnobs:
 
 
 class DatasetCollector:
-    """采集循环：持租约 → 读开关 → 逐表算一段 → 推水位。"""
+    """协调租约竞争、参数读取与全部聚合台账的周期采集。"""
 
     def __init__(self, *, context: CollectorContext, lease: Lease) -> None:
-        """按依赖初始化，构造时不做 IO。
+        """初始化采集器实例及其依赖项。
 
         Args: context, lease。
         """
@@ -90,20 +73,15 @@ class DatasetCollector:
         self._idle = asyncio.Event()
         self._idle.set()
         self._is_leader = False
-        # 读不到运行参数时按环境变量给的节奏走，而不是原地空转
         self._interval_s = context.settings.dataset_interval_s
 
     @property
     def is_leader(self) -> bool:
-        """此刻是否持有租约。"""
+        """判断当前实例是否持有采集租约。"""
         return self._is_leader
 
     async def run(self) -> None:
-        """主循环。
-
-        ⚠ 一拍出错不许带走整个循环：带走了就再也不续租约、也不再采集，而进程
-        还活着——这是最难察觉的一种停摆。
-        """
+        """持续执行采集调度循环直至收到停止信号。"""
         while not self._stopped.is_set():
             self._idle.clear()
             try:
@@ -119,11 +97,7 @@ class DatasetCollector:
             await self._pause(self._interval_s)
 
     async def tick(self) -> None:
-        """跑一拍：续租约 → 读开关 → 逐表算。
-
-        ⚠ 每一拍开头换一条 trace：一条几天不停的循环共用一个 trace_id 等于没有
-        trace，而 contextvars 不跨任务传播——不绑就取到一串全零。
-        """
+        """执行单轮租约维护、参数读取与全量台账采集。"""
         token = _bind_tick_trace()
         try:
             if not await self._hold_lease():
@@ -137,11 +111,11 @@ class DatasetCollector:
             reset_log_context(token)
 
     def stop(self) -> None:
-        """停收新活。⚠ 只置位，不等待——等在 `drain` 里做。"""
+        """向采集循环发出停止信号。"""
         self._stopped.set()
 
     async def drain(self, timeout_s: float) -> None:
-        """等手上这一拍跑完。超时就不等了，让租约那一步照常进行。
+        """在指定超时时间内等待当前采集轮次完成。
 
         Args: timeout_s。
         """
@@ -149,7 +123,7 @@ class DatasetCollector:
             await asyncio.wait_for(self._idle.wait(), timeout=timeout_s)
 
     async def release(self) -> None:
-        """让租约。持有才让，且让完就不再是 leader。"""
+        """在持有租约时主动释放并清除领导者标记。"""
         if not self._is_leader:
             return
         self._is_leader = False
@@ -157,7 +131,7 @@ class DatasetCollector:
         _logger.info("dataset_collect_lease_released", "已让出台账采集租约")
 
     async def _read_knobs(self) -> CollectorKnobs:
-        """取这一拍的运行参数：覆盖行优先，没覆盖的回落到环境变量。"""
+        """读取当前生效的台账采集运行参数。"""
         async with self._context.database.session() as session:
             values = await param_service.effective_values(
                 session,
@@ -167,7 +141,7 @@ class DatasetCollector:
         return knobs_of(values, self._context.settings)
 
     async def _collect_all(self, knobs: CollectorKnobs) -> None:
-        """把全部按周期聚合的台账各算一段。
+        """遍历全部按周期聚合的台账并依次执行单表采集。
 
         Args: knobs。
         """
@@ -181,21 +155,16 @@ class DatasetCollector:
             outcome = await self._collect_one(table_id, knobs, now)
             if outcome is not None:
                 outcomes.append(outcome)
-            # ⚠ 一拍可能长过 TTL：逐表之间续一次，续不上就把剩下的表留给接任者
             if not await self._hold_lease():
                 break
-            # ⚠ 逐表之间主动让出：这条循环与另外五条消费循环共用一个事件循环，
-            # 几十张表连着算会把同进程的 /health 一起卡住
             await asyncio.sleep(0)
         _log_tick(outcomes)
 
     async def _collect_one(
         self, table_id: uuid.UUID, knobs: CollectorKnobs, now: datetime
     ) -> RunOutcome | None:
-        """算一张表。它自己出错不许打断这一拍里其余的表。
+        """在独立超时保护下采集单张台账。
 
-        ⚠ 一表一事务：整拍共用一个事务的话，一张表撞上约束就会把同一拍里已经
-        算好的其余表一起回滚掉。
         Args: table_id, knobs, now。
         """
         try:
@@ -217,11 +186,7 @@ class DatasetCollector:
             return None
 
     def _run_context(self) -> RunContext:
-        """逐表采集要用的协作者与桶时区。
-
-        ⚠ 时区取 `dataset` 那一个而不是采集面那一个：两者配得不一样时，SQL 按
-        一种边界分桶、Python 按另一种算水位，行会成批落进隔壁那一格（§4.5.1）。
-        """
+        """构建单表采集所需的上下文与时区配置。"""
         return RunContext(
             history=self._context.history,
             dirty=self._context.dirty,
@@ -229,13 +194,7 @@ class DatasetCollector:
         )
 
     async def _hold_lease(self) -> bool:
-        """续或抢租约，返回此刻是不是 leader。
-
-        ⚠ renew-or-die：续不上立刻判非 leader。接任者从水位往下接着算，手上没有
-        任何需要交接的状态——写入是按桶身份幂等的。
-        ⚠ 续不上时当场按 NX 再抢一次：间隔可以配得比 TTL 长，那时键早已过期，
-        不重抢就是每隔一拍空过一拍；NX 抢不走别的副本手上的活租约。
-        """
+        """续期或尝试获取采集租约并返回当前持有状态。"""
         if self._is_leader and await self._lease.renew():
             return True
         was_leader = self._is_leader
@@ -253,7 +212,7 @@ class DatasetCollector:
         return is_acquired
 
     async def _pause(self, delay_s: float) -> None:
-        """等到下一拍，被叫停就提前醒。
+        """等待下一轮调度并在收到停止信号时提前唤醒。
 
         Args: delay_s。
         """
@@ -264,9 +223,8 @@ class DatasetCollector:
 def knobs_of(
     values: dict[str, bool | int | float], settings: Settings
 ) -> CollectorKnobs:
-    """把 `dataset` 那一组的有效值收敛成这一拍要用的旋钮。
+    """将运行参数字典与默认配置汇总为采集参数快照。
 
-    ⚠ 形状不对时回落到环境变量而不是拿一个 0 去跑：0 的间隔是空转打满一个核。
     Args: values, settings。
     """
     return CollectorKnobs(
@@ -298,10 +256,8 @@ def knobs_of(
 
 
 def number_or(raw: object, fallback: float) -> float:
-    """把一个运行参数收窄成数；不是数就回落。保留期清理那条循环共用它。
+    """将参数值收窄为非布尔数值或返回回落值。
 
-    ⚠ 布尔要单独挡掉：它在 Python 里是 int 的子类，不挡就会有一个 True 悄悄
-    变成 1 秒的间隔。
     Args: raw, fallback。
     """
     if isinstance(raw, bool) or not isinstance(raw, int | float):
@@ -310,9 +266,8 @@ def number_or(raw: object, fallback: float) -> float:
 
 
 def _log_tick(outcomes: Sequence[RunOutcome]) -> None:
-    """一拍的规模落进日志。
+    """在产生写入或待配置列时记录本轮采集汇总日志。
 
-    ⚠ 无事发生的一拍**不记**：一分钟一条的流水会把真正有内容的那几条埋掉。
     Args: outcomes。
     """
     rows = sum(outcome.written for outcome in outcomes)
@@ -328,13 +283,12 @@ def _log_tick(outcomes: Sequence[RunOutcome]) -> None:
         "台账采集这一拍算完了",
         tables=len(outcomes),
         rows=rows,
-        # ⚠ 一根点位列都没绑的表水位原地不动，等配好之后从原地接着算
         awaiting_columns=sorted(awaiting),
     )
 
 
 def _bind_tick_trace() -> Token[LogContext]:
-    """给这一拍绑一条新的 trace，返回还原用的 token。"""
+    """为当前采集轮次绑定新的链路追踪上下文。"""
     return bind_log_context(
         trace_id=uuid7().hex[:_TRACE_ID_LENGTH],
         span_id=uuid7().hex[:_SPAN_ID_LENGTH],

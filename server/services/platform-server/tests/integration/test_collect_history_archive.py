@@ -1,10 +1,4 @@
-"""点位历史读侧对着**真库**跑一遍：查得出、翻得动、桶分得开。
-
-⚠ 这一份存在的理由：读侧原来只有「拿假件断言 SQL 文本」的用例，于是
-`ts >= :range_start` 绑字符串、`CAST(:bucket_width AS interval)` 绑字符串这两处
-全绿地过了闸——而真库上驱动按上下文把这两个占位符认成 timestamptz 与 interval，
-喂字符串是当场 DataError，整条读侧恒 503。假件永远看不出这一类，只能对着真库跑。
-"""
+"""验证点位历史读侧在真实归档库上的查询、游标翻页、最新值与时间桶聚合契约。"""
 
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -21,13 +15,13 @@ from platform_server.apps.collect.services import (
 
 pytestmark = pytest.mark.requires_postgres
 
-POINT_CODE = "outlet_temp"
-RANGE_START = datetime(2026, 8, 1, tzinfo=UTC)
-RANGE_END = datetime(2026, 8, 1, 1, tzinfo=UTC)
+POINT_CODE = "outlet_temp"  # 测试点位编码
+RANGE_START = datetime(2026, 8, 1, tzinfo=UTC)  # 测试时间窗起点
+RANGE_END = datetime(2026, 8, 1, 1, tzinfo=UTC)  # 测试时间窗终点
 
 
 def minute(index: int) -> datetime:
-    """区间内第 index 分钟。
+    """计算测试时间窗内第指定分钟的时刻。
 
     Args: index。
     """
@@ -35,7 +29,7 @@ def minute(index: int) -> datetime:
 
 
 async def seed(archive: ArchiveWriter, count: int) -> str:
-    """种 count 条逐分钟读数，回这个点位的 node_key。
+    """写入指定数量的逐分钟样本并返回点位键。
 
     Args: archive, count。
     """
@@ -47,7 +41,7 @@ async def seed(archive: ArchiveWriter, count: int) -> str:
 
 
 def query(node_key: str) -> history_service.HistoryQuery:
-    """一条覆盖整段的查询。
+    """构造覆盖默认测试时间窗的历史查询条件。
 
     Args: node_key。
     """
@@ -61,6 +55,10 @@ def query(node_key: str) -> history_service.HistoryQuery:
 async def test_a_seeded_window_reads_back_from_the_real_archive(
     history_source: ReadOnlyHistorySource, archive: ArchiveWriter
 ) -> None:
+    """验证写入时间窗的样本能够完整读回。
+
+    Args: history_source, archive。
+    """
     node_key = await seed(archive, 5)
     page = await history_service.read_history(
         history_source, query=query(node_key), page=CursorParams(50, None)
@@ -72,8 +70,10 @@ async def test_a_seeded_window_reads_back_from_the_real_archive(
 async def test_the_cursor_walks_the_window_without_repeats_or_gaps(
     history_source: ReadOnlyHistorySource, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 翻页那一跳单独验：`after_ts` 是第二个只在游标路径上才绑的时刻参数，
-    # 首页查得出不蕴含它也查得出
+    """验证游标翻页遍历完整时间窗且无重复或遗漏。
+
+    Args: history_source, archive。
+    """
     node_key = await seed(archive, 5)
     seen: list[object] = []
     after: str | None = None
@@ -94,7 +94,10 @@ async def test_the_cursor_walks_the_window_without_repeats_or_gaps(
 async def test_the_cursor_anchor_survives_a_sub_millisecond_moment(
     history_source: ReadOnlyHistorySource, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 对外那份 RFC3339 截到毫秒：拿它当锚点的话，这一行会在下一页里再来一次
+    """验证游标锚点保留亚毫秒精度且不重复返回样本。
+
+    Args: history_source, archive。
+    """
     await archive.write(
         POINT_CODE,
         [
@@ -119,6 +122,10 @@ async def test_the_cursor_anchor_survives_a_sub_millisecond_moment(
 async def test_latest_preserved_sample_is_independent_of_display_time(
     history_source: ReadOnlyHistorySource, archive: ArchiveWriter
 ) -> None:
+    """验证最新归档记录返回最后写入样本并在缺失时返回空。
+
+    Args: history_source, archive。
+    """
     key = await seed(archive, 3)
     await archive.write(
         POINT_CODE,
@@ -141,7 +148,10 @@ async def test_latest_preserved_sample_is_independent_of_display_time(
 async def test_buckets_come_back_from_the_real_time_bucket(
     history_source: ReadOnlyHistorySource, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 聚合那条是第二条绑非文本参数的路径（桶宽是 interval），单独验
+    """验证时间桶聚合返回准确的桶起点、样本数与均值。
+
+    Args: history_source, archive。
+    """
     node_key = await seed(archive, 40)
     result = await history_service.aggregate_history(
         history_source,
@@ -166,7 +176,10 @@ async def test_buckets_come_back_from_the_real_time_bucket(
 async def test_a_point_outside_the_asked_window_stays_out(
     history_source: ReadOnlyHistorySource, archive: ArchiveWriter
 ) -> None:
-    # ⚠ 区间真的进了 SQL 才算数：绑参数漏成常量时，这一条会连隔壁一小时一起捞
+    """验证查询结果仅包含左闭右开时间窗内的样本。
+
+    Args: history_source, archive。
+    """
     await archive.write(
         POINT_CODE,
         [
@@ -186,6 +199,10 @@ async def test_a_point_outside_the_asked_window_stays_out(
 async def test_an_unknown_point_reads_back_empty_rather_than_failing(
     history_source: ReadOnlyHistorySource,
 ) -> None:
+    """验证查询不存在的点位返回空结果而非失败。
+
+    Args: history_source。
+    """
     node_key = f"{uuid.uuid4()}:{POINT_CODE}"
     page = await history_service.read_history(
         history_source, query=query(node_key), page=CursorParams(50, None)

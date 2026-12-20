@@ -43,7 +43,7 @@ async def get_by_code(
 async def create(
     session: AsyncSession, record: ReportApiConnectionRecord
 ) -> ReportApiConnectionRecord:
-    """持久化新连接并 flush 获取默认值。Args: session, record。"""
+    """新增在线管理连接记录。Args: session, record。"""
     session.add(record)
     await session.flush()
     return record

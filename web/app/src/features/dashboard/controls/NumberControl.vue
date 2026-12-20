@@ -1,9 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview `type: 'number'` 的控件。
- * ⚠ 清空输入给的是 `undefined` 而不是 0：0 是一个合法取值，
- * 拿它冒充「没配」会让「留空回落缺省」这条路径永远走不到。
- */
+/** @fileoverview 数值类型配置项控件，留空时提交未配置状态。 */
 import { DtNumberInput } from '@dt/ui'
 import { computed } from 'vue'
 

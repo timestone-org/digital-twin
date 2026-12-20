@@ -1,12 +1,4 @@
-"""每日增量：把刚过去那一天的开机事件补进房间的当前批次。
-
-口径见 docs/AC_PUBLISH_DESIGN.md §6。⚠ 与全量重算的关键差别有两处：
-
-1. **写的是当前批次**，不新建也不切换——代价是批次从此不再是「一次跑出来的
-   不可变快照」，换来的是当天数据次日即可训练，而不必每晚把厂商外库的三年
-   全史重读一遍。
-2. **整窗替换**而不是只插不删（见 `replace_window` 的理由）。
-"""
+"""房间每日开机事件增量追加服务，口径见 docs/AC_PUBLISH_DESIGN.md §6。"""
 
 import uuid
 from dataclasses import dataclass, replace
@@ -41,20 +33,15 @@ from platform_server.apps.hvac.services.sessions import Sessions
 
 _logger = get_logger("platform.hvac.ac_startup_daily")
 
-# 一次日增量的去向
-DAILY_RUN_APPENDED = "appended"
-DAILY_RUN_SKIPPED = "skipped"
+DAILY_RUN_APPENDED = "appended"  # 日增量结果：已追加
+DAILY_RUN_SKIPPED = "skipped"  # 日增量结果：已跳过
 
-_DATE_FORMAT = "%Y-%m-%d"
+_DATE_FORMAT = "%Y-%m-%d"  # 业务日期格式
 
 
 @dataclass(frozen=True)
 class DailyRun:
-    """一次日增量跑完之后的去向。
-
-    ⚠ 跳过必须带原因并由调用方单独记一条日志：跳过与追加成功混成一条 event
-    的话，一个从来没追加成功过的房间在日志里与正常的一模一样。
-    """
+    """一次日增量的执行结果。"""
 
     outcome: str
     appended: int = 0
@@ -63,12 +50,7 @@ class DailyRun:
 
 
 def parse_business_date(raw: str) -> date | None:
-    """`YYYY-MM-DD` → 业务日；读不懂给 None。
-
-    Args: raw。
-    """
-    # ⚠ 这里刻意造一个 naive 的日期：业务日是「哪一天」而不是「哪一刻」，
-    # 给它挂时区等于提前替 `day_bounds` 做了换算，而那一步要的是业务时区
+    """解析 YYYY-MM-DD 格式的业务日期。Args: raw。"""
     try:
         return date.fromisoformat(raw)
     except ValueError:
@@ -76,29 +58,17 @@ def parse_business_date(raw: str) -> date | None:
 
 
 def format_business_date(day: date) -> str:
-    """业务日 → `YYYY-MM-DD`。
-
-    Args: day。
-    """
+    """将业务日期格式化为 YYYY-MM-DD 字符串。Args: day。"""
     return day.strftime(_DATE_FORMAT)
 
 
 def local_today(timezone: str, *, now: datetime) -> date:
-    """此刻在业务时区里是哪一天。
-
-    Args: timezone, now。
-    """
+    """获取指定时刻在业务时区对应的日期。Args: timezone, now。"""
     return now.astimezone(ZoneInfo(timezone)).date()
 
 
 def day_bounds(day: date, timezone: str) -> TimeWindow:
-    """一个业务日在业务时区里的 00:00 与次日 00:00，换算成 UTC。
-
-    ⚠ 必须按业务时区算而不是按 UTC 切：东八区的「当天」比 UTC 日早 8 小时，
-    按 UTC 切出来的一天会把当地的早班劈成两半。
-
-    Args: day, timezone。
-    """
+    """计算业务日在业务时区对应的起止时间窗。Args: day, timezone。"""
     zone = ZoneInfo(timezone)
     start = datetime.combine(day, time.min, tzinfo=zone)
     return TimeWindow(start=start, end=start + timedelta(days=1))
@@ -112,9 +82,7 @@ async def append_day(
     day: date,
     timezone: str,
 ) -> DailyRun:
-    """把一个业务日的开机事件追进这个房间的当前批次。
-
-    ⚠ 全程幂等：整窗替换，同一天跑多少遍结果都一样。
+    """将指定业务日的开机事件追加到房间当前批次。
 
     Args: sessions, context, room_id, day, timezone。
     """
@@ -160,6 +128,10 @@ async def _daily_snapshot(
     room_id: uuid.UUID,
     timezone: str,
 ) -> tuple[uuid.UUID, ExtractionContext] | DailyRun:
+    """准备日增量所需的当前批次与抽取上下文。
+
+    Args: session, context, room_id, timezone。
+    """
     batch = await ac_startup_batch_crud.find_current(session, room_id)
     if batch is None:
         return DailyRun(
@@ -184,13 +156,7 @@ async def _daily_snapshot(
 def _fingerprint_mismatch(
     batch: AcStartupBatch, context: ExtractionContext
 ) -> str | None:
-    """批次是按哪套规则算的、与现在这套一样吗；一样给 None。
-
-    ⚠ 不一样就**跳过**而不是照追：混两套规则算出的事件比缺一天更糟——页面上
-    这批数据会声称自己是按某一个指纹算的，而其中一部分不是。
-
-    Args: batch, context。
-    """
+    """检查批次规则及参数指纹与当前配置是否一致。Args: batch, context。"""
     if fingerprint_logic_version(batch.logic_version) != (
         fingerprint_logic_version(LOGIC_VERSION)
     ):
@@ -218,7 +184,10 @@ async def _append(
     window: TimeWindow,
     episodes: list[Episode],
 ) -> DailyRun:
-    """按业务日替换事件，顺延批次。Args: session, batch, window, episodes。"""
+    """按窗口替换批次中的开机事件并更新统计。
+
+    Args: session, batch, window, episodes。
+    """
     replaced = await ac_startup_episode_crud.replace_window(
         session,
         batch_id=batch.id,
@@ -236,13 +205,7 @@ async def _append(
 async def _extend(
     session: AsyncSession, batch: AcStartupBatch, *, until: datetime
 ) -> None:
-    """把批次的窗口右端顺延到这一天的末尾，并重数一次事件总数。
-
-    ⚠ 右端只前进不后退：一次补跑历史某一天的日增量，不该把窗口缩回去。
-    ⚠ 事件总数重数而不是加减：整窗替换会既删又插，加减法在重跑同一天时会漂。
-
-    Args: session, batch, until。
-    """
+    """更新批次窗口右端并重算事件总数。Args: session, batch, until。"""
     batch.window_end = max(batch.window_end, until)
     batch.episode_count = await ac_startup_episode_crud.count_by_batch(
         session, batch.id
@@ -251,11 +214,5 @@ async def _extend(
 
 
 async def rooms_with_current_batch(session: AsyncSession) -> list[uuid.UUID]:
-    """有当前批次的全部房间，按 id 升序。
-
-    ⚠ 没有当前批次的房间不入队：没有可追加的地方，投进去只会每天多一条
-    「跳过」的日志。
-
-    Args: session。
-    """
+    """查询存在当前批次的全部房间标识。Args: session。"""
     return await ac_startup_batch_crud.rooms_with_current(session)

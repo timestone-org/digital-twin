@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一个房间连同它里面的空调，画成一个容器。
- *
- * ⚠ 房间不是标签而是**边界**：框在同一个容器里的这几台共处一个热力空间、
- * 会互相影响，这正是这一页要一眼看出来的东西。所以房间即使空着也要画出框，
- * 而不是只列有空调的房间——空房间同样是现场的一个事实。
- */
+/** @fileoverview 单个房间及其所属空调列表的分组卡片。 */
 import type { AcUnit, Room } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtCard, DtHelpTip, DtTag } from '@dt/ui'
@@ -14,8 +8,7 @@ import PermGuard from '@/components/PermGuard.vue'
 
 import AcUnitChip from './AcUnitChip.vue'
 
-/** 只有一台时没有「互相影响」可言，热耦合提示只在两台以上出现。 */
-const COUPLED_FROM = 2
+const COUPLED_FROM = 2 // 启用热耦合提示的最少空调数量
 
 const props = defineProps<{
   room: Room
@@ -115,8 +108,6 @@ const emit = defineEmits<{
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   }
 
-  // 空房间的那句话画成一格虚线占位：它与上面那些实线小卡占同一条格线，
-  // 「这里本该有空调」才看得出来，而不是一段悬空的灰字
   &__empty {
     display: flex;
     align-items: center;

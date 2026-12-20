@@ -1,4 +1,4 @@
-"""重排：一批候选按与问题的相关度重新排一次序。方言可插拔（ADR-0042）。"""
+"""导出重排协议、客户端、动态适配器、方言与注册表公共接口。"""
 
 from llmcore.rerank.client import RERANK_SOURCE, HttpReranker
 from llmcore.rerank.dashscope import DIALECT_DASHSCOPE

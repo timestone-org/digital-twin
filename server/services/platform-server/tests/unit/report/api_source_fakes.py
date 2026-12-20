@@ -13,6 +13,7 @@ from platform_server.apps.report.services.api_source import (
 
 
 def connection(**changes):
+    """构造测试用报告 API 连接配置。Args: changes。"""
     return ReportApiConnection.model_validate(
         {
             "code": "energy",
@@ -25,6 +26,7 @@ def connection(**changes):
 
 
 def source(**changes):
+    """构造测试用报告 API 数据源配置。Args: changes。"""
     return ReportApiSource.model_validate(
         {
             "code": "usage",
@@ -46,6 +48,7 @@ def source(**changes):
 
 
 async def read(payload, *, configured=None, wanted=None):
+    """用注入响应读取报告 API 数据源。Args: payload, configured, wanted。"""
     transport = httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
     reader = ApiSourceReader(configured or [connection()], transport=transport)
     return await reader.fetch(

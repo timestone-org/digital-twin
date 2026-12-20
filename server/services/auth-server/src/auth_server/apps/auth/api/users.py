@@ -1,9 +1,4 @@
-"""用户面。
-
-⚠ `/users/me*` 必须声明在 `/users/{user_id}` **之前**，否则 `me` 会被当作
-路径参数去解析成 UUID 而 422。它们也不复用管理端点：`/users*` 的路由规则要
-`user:view`，普通用户查自己会在闸 1 就被拒。
-"""
+"""提供当前用户自服务与用户账号管理、角色及直权分配接口。"""
 
 import uuid
 from typing import Annotated
@@ -65,7 +60,7 @@ def user_filters(
     is_active: bool | None = None,
     role_id: uuid.UUID | None = None,
 ) -> UserFilters:
-    """列表过滤条件依赖。
+    """构建用户列表过滤条件。
 
     Args: q, is_active, role_id。
     """
@@ -95,7 +90,7 @@ StatusOperationDep = Annotated[
     summary="当前用户（含权限码）",
 )
 async def read_me(identity: MeDep) -> ApiResponse[UserDetailOut]:
-    """自服务端点，任意登录用户可访问，不要求权限码。
+    """获取当前登录用户的资料与权限码。
 
     Args: identity。
     """
@@ -113,7 +108,7 @@ async def update_me(
     container: ContainerDep,
     identity: MeDep,
 ) -> ApiResponse[UserDetailOut]:
-    """只能改自己，且改不了启停、角色与权限。
+    """更新当前登录用户的个人资料。
 
     Args: payload, session, container, identity。
     """
@@ -133,7 +128,7 @@ async def change_my_password(
     container: ContainerDep,
     identity: DetachedMeDep,
 ) -> Response:
-    """必须验旧密码。
+    """校验旧密码后修改当前登录用户的密码。
 
     Args: payload, container, identity。
     """
@@ -158,9 +153,9 @@ async def list_users(
     _viewer: ViewDep,
     sort: str | None = None,
 ) -> ApiResponse[Page[UserListItemOut]]:
-    """分页列出用户。
+    """分页查询用户列表。
 
-    Args: session, page, _viewer, filters, sort。
+    Args: session, page, filters, _viewer, sort。
     """
     result = await user_service.list_users(
         session, filters=filters, page=page, sort=sort
@@ -180,7 +175,7 @@ async def create_user(
     operation: DetachedOperationDep,
     _creator: DetachedCreateDep,
 ) -> ApiResponse[UserDetailOut]:
-    """建号并授予初始角色，需要 `user:manage` 和 `user:grant`。
+    """创建用户账号并授予初始角色。
 
     Args: payload, container, operation, _creator。
     """
@@ -201,7 +196,7 @@ async def create_user(
 async def read_user(
     user_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[UserDetailOut]:
-    """不存在与无权看见都返回 404。
+    """获取指定用户详情。
 
     Args: user_id, session, _viewer。
     """
@@ -219,7 +214,7 @@ async def update_user(
     session: SessionDep,
     operation: StatusOperationDep,
 ) -> ApiResponse[UserDetailOut]:
-    """改他人资料。
+    """更新指定用户的资料。
 
     Args: user_id, payload, session, operation。
     """
@@ -239,7 +234,7 @@ async def delete_user(
     session: SessionDep,
     operation: DeleteOperationDep,
 ) -> Response:
-    """删已删的返回 404；不可删自己与最后一个全权账号。
+    """删除指定用户账号。
 
     Args: user_id, session, operation。
     """
@@ -257,7 +252,7 @@ async def activate_user(
     session: SessionDep,
     operation: StatusOperationDep,
 ) -> ApiResponse[UserDetailOut]:
-    """启用账号。
+    """启用指定用户账号。
 
     Args: user_id, session, operation。
     """
@@ -277,7 +272,7 @@ async def deactivate_user(
     session: SessionDep,
     operation: StatusOperationDep,
 ) -> ApiResponse[UserDetailOut]:
-    """停用账号。
+    """停用指定用户账号。
 
     Args: user_id, session, operation。
     """
@@ -299,7 +294,7 @@ async def reset_password(
     operation: DetachedOperationDep,
     _manager: DetachedManageDep,
 ) -> Response:
-    """重置他人密码。目标权限高于自己时拒绝。
+    """重置指定用户的密码。
 
     Args: user_id, payload, container, operation, _manager。
     """
@@ -324,7 +319,7 @@ async def assign_role(
     session: SessionDep,
     operation: GrantOperationDep,
 ) -> ApiResponse[UserDetailOut]:
-    """提权入口，受四条授权不变式约束。
+    """为指定用户改派角色。
 
     Args: user_id, payload, session, operation。
     """
@@ -345,7 +340,7 @@ async def set_permissions(
     session: SessionDep,
     operation: GrantOperationDep,
 ) -> ApiResponse[UserDetailOut]:
-    """给什么就是什么，不做增量合并。
+    """覆盖式设置指定用户的直接权限。
 
     Args: user_id, payload, session, operation。
     """

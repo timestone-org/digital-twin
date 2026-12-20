@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 出处条：这份评估是拿哪一段数据、什么口径、什么时候训出来的。
- *
- * ⚠ 与状态条的 stale 提示不重复：状态条说**该做什么**（「建议重训」），
- * 这里说**是什么**（「特征 v2」）。两者语气不同，都要有。
- */
+/** @fileoverview 模型评估出处摘要，展示数据窗口、样本量、半衰期、特征版本与训练时间。 */
 import { DtHelpTip } from '@dt/ui'
 import { computed } from 'vue'
 import type { AcModel } from '@dt/contracts'

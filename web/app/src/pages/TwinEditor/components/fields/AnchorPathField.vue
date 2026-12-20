@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 能量流的路径：按顺序挑一串锚点，可增删、可调序、可重复选同一个。
- *
- * ⚠ 少于两个可解析的点画不出线：渲染层对这种流是**整条不画**，问题由
- * `collectTwinConfigIssues` 的 `flow-too-short` 报出来。所以面板上必须当场说，
- * 否则用户看到的是「配了一条流，画面上什么都没有」。
- */
+/** @fileoverview 能量流路径编辑器，支持锚点增删与顺序调整。 */
 import type { TwinAnchor } from '@dt/twin-config'
 import { DtButton, DtEmpty, DtNotice, DtSelect, DtIconButton } from '@dt/ui'
 import { computed, ref } from 'vue'
@@ -17,10 +11,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{ 'update:modelValue': [string[]] }>()
 
-/** 待添加的锚点；空串 = 还没选过，按下拉第一项算。 */
+/** 待添加到路径的锚点 id。 */
 const pending = ref('')
 
-/** 锚点没名字时退回「锚点 N」：一行没有任何标识比显示 id 更难认。 */
+/**
+ * 获取锚点的显示名称。
+ * @param anchor 锚点配置
+ * @param index 锚点序号
+ */
 function nameOf(anchor: TwinAnchor, index: number): string {
   const name = anchor.name.trim()
   return name === '' ? `锚点 ${index + 1}` : name
@@ -33,7 +31,6 @@ const anchorOptions = computed(() =>
   })),
 )
 
-// 选中项跟着列表走：pending 空着（或指向已删掉的锚点）时落到第一项
 const picked = computed(() => {
   const chosen = anchorOptions.value.find(
     (option) => option.value === pending.value,
@@ -41,9 +38,9 @@ const picked = computed(() => {
   return chosen?.value ?? anchorOptions.value[0]?.value ?? ''
 })
 
-/** 路径上的一段：第几站、显示名，以及它是不是指到了不存在的锚点。 */
+/** 路径节点视图项。 */
 interface PathStop {
-  /** ⚠ 同一个锚点允许在路径里出现多次，所以行 key 必须带上位置。 */
+  /** 唯一行键。 */
   key: string
   index: number
   label: string
@@ -63,10 +60,7 @@ const stops = computed<PathStop[]>(() =>
   }),
 )
 
-/**
- * 能解析出坐标的站数，紧挨着的同一站只算一个；画不画得出线只看它。
- * ⚠ 与诊断的 `flow-too-short` 同一口径：渲染层把连着的重合点并成一个，[甲, 甲] 画不出线。
- */
+/** 有效且不与前一项连续重复的锚点数。 */
 const resolved = computed(() => {
   let count = 0
   let previous: string | null = null
@@ -78,23 +72,32 @@ const resolved = computed(() => {
   return count
 })
 
+/**
+ * 提交更新后的锚点路径列表。
+ * @param next 新的锚点 id 列表
+ */
 function write(next: string[]): void {
   emit('update:modelValue', next)
 }
 
+/** 追加当前选中的锚点到路径末尾。 */
 function add(): void {
   if (picked.value === '') return
   write([...props.modelValue, picked.value])
 }
 
+/**
+ * 移除指定位置的路径点。
+ * @param index 待移除位置索引
+ */
 function removeAt(index: number): void {
   write(props.modelValue.filter((_, at) => at !== index))
 }
 
 /**
- * 挪动一站。
- * @param index 当前位置
- * @param delta -1 上移，1 下移
+ * 按偏移量移动指定路径点。
+ * @param index 当前位置索引
+ * @param delta 移动偏移量
  */
 function move(index: number, delta: number): void {
   const to = index + delta

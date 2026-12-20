@@ -1,8 +1,4 @@
-"""失败分档：哪一档该让断路器打开，是这一层最要紧的判断。
-
-⚠ 判错的代价是**把真正的原因盖掉**：密钥配错了却让断路器打开，报出来的是
-「暂时不可用」，于是人会去查网络——查很久。
-"""
+"""验证模型错误分档、安全提示语、诊断明细提取与错误码唯一性契约。"""
 
 import httpx
 import pytest
@@ -32,26 +28,38 @@ from llmcore.errors import (
     reason_of_status,
 )
 
+# 测试用占位请求对象
 _REQUEST = httpx.Request("POST", "http://model-endpoint/v1/chat/completions")
 
 
 def _status(code: int) -> httpx.Response:
+    """构造指定状态码的模拟 HTTP 响应。
+
+    Args: code。
+    """
     return httpx.Response(code, request=_REQUEST)
 
 
 def _auth() -> AuthenticationError:
+    """构造模拟认证失败异常。"""
     return AuthenticationError("", response=_status(401), body=None)
 
 
 def _forbidden() -> PermissionDeniedError:
+    """构造模拟权限拒绝异常。"""
     return PermissionDeniedError("", response=_status(403), body=None)
 
 
 def _bad_request(body: object = None) -> BadRequestError:
+    """构造模拟请求非法异常。
+
+    Args: body。
+    """
     return BadRequestError("", response=_status(400), body=body)
 
 
 def _rate_limited() -> RateLimitError:
+    """构造模拟限流异常。"""
     return RateLimitError("", response=_status(429), body=None)
 
 
@@ -59,7 +67,10 @@ def _rate_limited() -> RateLimitError:
     "error", [_auth(), _forbidden(), _bad_request()], ids=["401", "403", "400"]
 )
 def test_our_own_mistakes_never_open_the_breaker(error: OpenAIError) -> None:
-    """⚠ 401 / 403 / 400 是「我们发错了」：重试与短路都没有意义。"""
+    """验证客户端自身请求错误被判为不可重试拒绝。
+
+    Args: error。
+    """
     assert is_our_fault(error) is True
     assert isinstance(classified(error), ModelRejected)
 
@@ -75,7 +86,10 @@ def test_our_own_mistakes_never_open_the_breaker(error: OpenAIError) -> None:
     ids=["429", "连不上", "503", "认不出"],
 )
 def test_downstream_trouble_is_retryable(error: OpenAIError) -> None:
-    """⚠ 限流也算「下游此刻不行」：它正是短路最该省下白等时间的那一档。"""
+    """验证下游限流、连接故障与服务端错误被判为可重试不可用。
+
+    Args: error。
+    """
     assert is_our_fault(error) is False
     made = classified(error)
     assert isinstance(made, ModelUnavailable)
@@ -83,8 +97,7 @@ def test_downstream_trouble_is_retryable(error: OpenAIError) -> None:
 
 
 def test_an_unclassified_failure_still_reads_as_unavailable() -> None:
-    """⚠ 认不出的异常按「下游不行」处理，不按「我们发错了」：判反的话，
-    一次真实的端点故障会被当成配置错误而永远不短路。"""
+    """验证未分类异常默认归入下游不可用。"""
     assert isinstance(classified(OpenAIError("说不清")), ModelUnavailable)
 
 
@@ -103,6 +116,10 @@ def test_an_unclassified_failure_still_reads_as_unavailable() -> None:
 def test_the_reason_is_specific_enough_to_act_on(
     error: OpenAIError, expected: str
 ) -> None:
+    """验证不同失败类别生成对应的可读原因描述。
+
+    Args: error, expected。
+    """
     assert expected in reason_of(error)
 
 
@@ -119,6 +136,10 @@ def test_the_reason_is_specific_enough_to_act_on(
 def test_the_status_bucket_agrees_with_the_exception_bucket(
     status: int, error: OpenAIError
 ) -> None:
+    """验证 HTTP 状态码分档与异常分档结果一致。
+
+    Args: status, error。
+    """
     assert is_our_fault_status(status)
     assert is_our_fault(error)
     sdk = classified(error)
@@ -133,16 +154,21 @@ def test_the_status_bucket_agrees_with_the_exception_bucket(
 
 @pytest.mark.parametrize("status", [429, 500, 502, 503])
 def test_downstream_status_codes_are_the_retryable_bucket(status: int) -> None:
+    """验证下游限流与服务端状态码归入可重试档位。
+
+    Args: status。
+    """
     assert is_our_fault_status(status) is False
     assert classified_status(status).is_retryable is True
 
 
 def test_an_unnamed_status_still_says_which_one_it_was() -> None:
+    """验证未具名状态码在提示语中保留状态码数值。"""
     assert "418" in reason_of_status(418)
 
 
 def test_the_reason_never_leaks_the_endpoint() -> None:
-    """⚠ 这句话会显示在界面上：带 URL 就等于把内网地址贴给了每一个用户。"""
+    """验证失败提示语不泄漏上游端点地址。"""
     error = APIStatusError("", response=_status(500), body=None)
     assert "model-endpoint" not in reason_of(error)
     assert "http" not in reason_of(error)
@@ -156,6 +182,10 @@ def test_the_reason_never_leaks_the_endpoint() -> None:
 def test_context_overflow_has_an_actionable_safe_reason(
     detail_key: str, error_code: str, is_nested: bool
 ) -> None:
+    """验证上下文超限错误生成安全且可操作的提示语。
+
+    Args: detail_key, error_code, is_nested。
+    """
     payload: dict[str, object] = {
         detail_key: error_code,
         "message": "request to http://private-model with key hunter2",
@@ -186,15 +216,17 @@ def test_context_overflow_has_an_actionable_safe_reason(
     ids=["unknown-type", "unknown-code", "message-only", "nested-message"],
 )
 def test_unknown_bad_requests_keep_the_generic_reason(body: object) -> None:
+    """验证未识别的请求错误保留通用原因提示。
+
+    Args: body。
+    """
     error = _bad_request(body)
 
     assert reason_of(error) == "模型端点认为请求不合法"
 
 
 def test_the_machine_readable_detail_is_kept_for_the_log() -> None:
-    """⚠ 「模型端点认为请求不合法」对排查毫无帮助：真实原因只在上游的错误体
-    里。实测踩过一次——一台 `n_ctx=6656` 的本地端点，检索回执一进上下文就
-    400，而日志里看不出跟长度有任何关系。"""
+    """验证诊断明细提取保留结构化错误字段。"""
     error = BadRequestError(
         "",
         response=_status(400),
@@ -218,8 +250,7 @@ def test_the_machine_readable_detail_is_kept_for_the_log() -> None:
 
 
 def test_the_free_text_message_never_reaches_the_log() -> None:
-    """⚠ `message` 是自由文本，有的端点会把请求内容原样回显进去——而请求内容
-    不许进日志（observability §3）。"""
+    """验证诊断明细过滤上游自由文本消息字段。"""
     error = BadRequestError(
         "",
         response=_status(400),
@@ -230,15 +261,12 @@ def test_the_free_text_message_never_reaches_the_log() -> None:
 
 
 def test_a_body_less_rejection_yields_nothing_rather_than_blowing_up() -> None:
-    """端点回一句纯文本 400 是常事；取不到细节不该把这条链路再炸一次。"""
+    """验证无响应体的拒绝错误返回空诊断字典。"""
     assert detail_of(_bad_request()) == {}
 
 
 def _own_codes() -> dict[str, list[int]]:
-    """llmcore 里每个自己声明了错误码的 AppError 子类。
-
-    ⚠ 靠顶部 `import llmcore` 把各子模块的错误类都载进来，否则子类表不全。
-    """
+    """收集领域包内各应用错误子类声明的错误码。"""
     found: dict[str, list[int]] = {}
     pending: list[type[AppError]] = [AppError]
     while pending:
@@ -250,7 +278,7 @@ def _own_codes() -> dict[str, list[int]]:
 
 
 def test_every_llmcore_error_code_is_unique() -> None:
-    """⚠ 两个错误共用一个码，客户端与日志分不清「没接重排」与「要重新登录」。"""
+    """验证领域包内声明的所有错误码互不重复。"""
     assert llmcore.RerankUnavailable is not None
     codes = [code for many in _own_codes().values() for code in many]
     assert codes

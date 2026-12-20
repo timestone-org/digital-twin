@@ -1,11 +1,4 @@
-/**
- * @fileoverview 部件外观与状态染色的归一化。
- *
- * ⚠ 「没配染色」与「配了一条空规则」必须分得开：`tint` 为 null 时这个部件
- * **不占绑定行**，而 `{ mode: 'stops', stops: [] }` 是「取数但一档都没命中」。
- * 把前者归一成后者会凭空多出一行绑定，而它绑上点位也永远不会有任何效果。
- * ⚠ 档位的**顺序**是配置的一部分（自上而下取第一个命中的），这里只清洗不重排。
- */
+/** @fileoverview 部件外观、状态染色、点击行为与详情弹窗的配置归一化。 */
 import { isUsablePose } from './cameraSelect'
 import { normalizePanelField, MAX_PANEL_COLUMNS } from './normalizeElements'
 import { normalizeFocusView } from './normalizeScene'
@@ -39,11 +32,9 @@ import {
   type TwinTintStop,
 } from './types'
 
-/** 常态染色浓度：染上去还看得出金属/纹理，不至于糊成一块纯色。 */
-const DEFAULT_BLEND = 0.85
-/** 自发光上限；再高只是把画面烧白。 */
-const MAX_GLOW = 3
-/** 渐变缺省区间，配成 0–100 让百分比类点位开箱即用。 */
+const DEFAULT_BLEND = 0.85 // 常态染色默认混合浓度
+const MAX_GLOW = 3 // 自发光强度上限
+// 渐变染色默认配置
 export const DEFAULT_TINT_GRADIENT: TwinTintGradient = Object.freeze({
   min: 0,
   max: 100,
@@ -51,7 +42,7 @@ export const DEFAULT_TINT_GRADIENT: TwinTintGradient = Object.freeze({
   to: '--state-danger',
 })
 
-/** 一条都没配的常态外观：完全按模型自带的材质走。 */
+// 默认部件常态外观配置
 export const DEFAULT_PART_LOOK: TwinPartLook = Object.freeze({
   opacity: 1,
   color: '',
@@ -60,17 +51,16 @@ export const DEFAULT_PART_LOOK: TwinPartLook = Object.freeze({
 })
 
 /**
- * 颜色规格；解析不出来一律空串（= 不染色）。
- * ⚠ 不回落到某个默认色：回落会让「token 名写错了」看起来像「配对了」，
- * 而 3D 画面上没有任何别的迹象能提示这一点。
+ * 归一化颜色规格，无效时返回空串。
+ * @param raw 原始颜色规格
  */
 function colorSpec(raw: unknown): string {
   return normalizeColorSpec(raw) ?? ''
 }
 
 /**
- * 部件常态外观。
- * @param raw 落库的外观
+ * 归一化部件常态外观配置。
+ * @param raw 原始外观配置
  */
 export function normalizePartLook(raw: unknown): TwinPartLook {
   if (!isRecord(raw)) return { ...DEFAULT_PART_LOOK }
@@ -83,9 +73,9 @@ export function normalizePartLook(raw: unknown): TwinPartLook {
 }
 
 /**
- * 一档取色。
- * ⚠ 颜色空着的档位**照样保留**：它的意思是「命中这一档就保持原色」，
- * 与「没有这一档」不同——有它才能截住后面的档位。
+ * 归一化单条分档染色规则。
+ * @param raw 原始档位数据
+ * @param index 原始列表下标
  */
 function normalizeStop(raw: unknown, index: number): TwinTintStop | null {
   if (!isRecord(raw)) return null
@@ -100,6 +90,10 @@ function normalizeStop(raw: unknown, index: number): TwinTintStop | null {
   }
 }
 
+/**
+ * 归一化渐变染色配置。
+ * @param raw 原始渐变配置
+ */
 function normalizeGradient(raw: unknown): TwinTintGradient {
   if (!isRecord(raw)) return { ...DEFAULT_TINT_GRADIENT }
   return {
@@ -111,8 +105,8 @@ function normalizeGradient(raw: unknown): TwinTintGradient {
 }
 
 /**
- * 部件的状态染色规则；不是对象即「这个部件不取数」。
- * @param raw 落库的规则
+ * 归一化部件状态染色规则，非对象时返回 null。
+ * @param raw 原始染色规则
  */
 export function normalizePartTint(raw: unknown): TwinPartTint | null {
   if (!isRecord(raw)) return null
@@ -124,23 +118,12 @@ export function normalizePartTint(raw: unknown): TwinPartTint | null {
   }
 }
 
-/** 弹窗里那块 3D 的高度区间 px；太矮的话一个设备也摆不下。 */
-const MIN_MODEL_HEIGHT = 120
-const MAX_MODEL_HEIGHT = 1080
-/**
- * 弹窗宽度区间 px。
- * ⚠ 上限按大屏给，不按笔记本给：这个弹窗是在 2K/4K 的墙上看的，1200px 在那种
- * 尺寸下只占屏幕的三分之一。窄屏上由 `DtModal` 的 `max-width: 100%` 收住。
- */
-const MIN_MODAL_WIDTH = 320
-const MAX_MODAL_WIDTH = 2400
+const MIN_MODEL_HEIGHT = 120 // 详情弹窗三维视区最小高度
+const MAX_MODEL_HEIGHT = 1080 // 详情弹窗三维视区最大高度
+const MIN_MODAL_WIDTH = 320 // 详情弹窗最小宽度
+const MAX_MODAL_WIDTH = 2400 // 详情弹窗最大宽度
 
-/**
- * 一条都没配的点击动作。
- * ⚠ 远距是 `approach`（先把部件框进画面），与两段式点击本来的行为一致；
- * 近距是 `none`：缺省就弹窗的话，一份还没配过详情字段的配置会在每次点击部件时
- * 弹出一张空卡片。
- */
+// 默认部件点击行为配置
 export const DEFAULT_PART_CLICK: TwinPartClick = Object.freeze({
   far: 'approach',
   near: 'none',
@@ -149,7 +132,7 @@ export const DEFAULT_PART_CLICK: TwinPartClick = Object.freeze({
   cameraId: '',
 })
 
-/** 一条都没配的详情弹窗。 */
+// 默认部件详情弹窗配置
 export const DEFAULT_PART_DETAIL: TwinPartDetail = Object.freeze({
   title: '',
   subtitle: '',
@@ -165,8 +148,8 @@ export const DEFAULT_PART_DETAIL: TwinPartDetail = Object.freeze({
 })
 
 /**
- * 部件的点击动作；缺省值及其理由见 `DEFAULT_PART_CLICK`。
- * @param raw 落库的点击动作
+ * 归一化部件点击动作配置。
+ * @param raw 原始点击动作配置
  */
 export function normalizePartClick(raw: unknown): TwinPartClick {
   if (!isRecord(raw)) return { ...DEFAULT_PART_CLICK }
@@ -184,6 +167,10 @@ export function normalizePartClick(raw: unknown): TwinPartClick {
   }
 }
 
+/**
+ * 判断输入是否为包含三个有限数值的数组。
+ * @param raw 待校验值
+ */
 function isFiniteVec3(raw: unknown): boolean {
   return (
     Array.isArray(raw) &&
@@ -192,7 +179,10 @@ function isFiniteVec3(raw: unknown): boolean {
   )
 }
 
-/** 校验详情取景坐标，视野采用视点的归一化区间。 */
+/**
+ * 归一化部件详情弹窗的取景姿态，无效时返回 null。
+ * @param raw 原始取景配置
+ */
 function normalizeDetailView(raw: unknown): TwinFocusView | null {
   if (
     !isRecord(raw) ||
@@ -205,10 +195,8 @@ function normalizeDetailView(raw: unknown): TwinFocusView | null {
 }
 
 /**
- * 部件详情弹窗。
- * ⚠ 一个字段都没有也照样产出一份详情：字段是不是空由 `fields.length` 说了算，
- * 用 null 表达「没配」会多出一处口径，而两处口径不一致就是绑定行整片错位。
- * @param raw 落库的详情
+ * 归一化部件详情弹窗配置。
+ * @param raw 原始详情配置
  */
 export function normalizePartDetail(raw: unknown): TwinPartDetail {
   const source = isRecord(raw) ? raw : {}

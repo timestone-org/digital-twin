@@ -9,14 +9,26 @@ import type {
 import { KNOWLEDGE_BASE_URL } from '@/config/app'
 import { requestData, TransportError } from './client'
 
+/**
+ * 构造指定知识库重嵌任务的接口路径。
+ * @param baseId 知识库标识
+ */
 function jobs(baseId: string): string {
   return `/knowledge-bases/${encodeURIComponent(baseId)}/reembeddings`
 }
 
+/**
+ * 判断值是否为非负安全整数。
+ * @param value 待校验的值
+ */
 function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
+/**
+ * 判断预检结果是否包含有效的目标向量空间信息。
+ * @param preview 重嵌预检结果
+ */
 function hasTarget(preview: KnowledgeReembeddingPreview): boolean {
   return (
     typeof preview.target_space_id === 'string' &&
@@ -28,6 +40,12 @@ function hasTarget(preview: KnowledgeReembeddingPreview): boolean {
   )
 }
 
+/**
+ * 校验重嵌任务数据是否归属目标知识库及任务编号。
+ * @param job 重嵌任务数据
+ * @param baseId 预期知识库标识
+ * @param jobId 预期任务标识
+ */
 function checkedJob(
   job: KnowledgeReembeddingJob,
   baseId: string,
@@ -47,6 +65,11 @@ function checkedJob(
   return job
 }
 
+/**
+ * 预检指定知识库的整库重嵌工作量与可执行性。
+ * @param baseId 知识库标识
+ * @param signal 请求中止信号
+ */
 export async function previewReembedding(
   baseId: string,
   signal: AbortSignal,
@@ -75,6 +98,11 @@ export async function previewReembedding(
   return result
 }
 
+/**
+ * 查询指定知识库最近一次重嵌任务。
+ * @param baseId 知识库标识
+ * @param signal 请求中止信号
+ */
 export async function latestReembedding(
   baseId: string,
   signal: AbortSignal,
@@ -91,6 +119,12 @@ export async function latestReembedding(
   return null
 }
 
+/**
+ * 查询指定重嵌任务的当前状态与进度。
+ * @param baseId 知识库标识
+ * @param jobId 任务标识
+ * @param signal 请求中止信号
+ */
 export async function readReembedding(
   baseId: string,
   jobId: string,
@@ -103,6 +137,12 @@ export async function readReembedding(
   return checkedJob(job, baseId, jobId)
 }
 
+/**
+ * 启动指定知识库的整库重嵌任务。
+ * @param baseId 知识库标识
+ * @param body 启动请求参数
+ * @param key 请求幂等键
+ */
 export async function startReembedding(
   baseId: string,
   body: KnowledgeReembeddingStart,
@@ -117,6 +157,11 @@ export async function startReembedding(
   return checkedJob(job, baseId)
 }
 
+/**
+ * 取消指定的重嵌任务。
+ * @param baseId 知识库标识
+ * @param jobId 任务标识
+ */
 export async function cancelReembedding(
   baseId: string,
   jobId: string,

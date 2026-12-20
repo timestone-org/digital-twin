@@ -1,9 +1,4 @@
-/**
- * @fileoverview 列表页共用的取数状态机：分页 + 加载中 / 出错 / 数据 + 竞态防护。
- *
- * ⚠ 竞态防护是必须的，不是可选的：筛选条件被快速切换时，慢的那次请求后返回
- * 会覆盖快的那次的结果，界面显示过期数据**且没有任何报错**。
- */
+/** @fileoverview 列表页通用的分页取数状态机，提供加载状态、错误提示与竞态防护。 */
 
 import {
   computed,
@@ -20,13 +15,11 @@ import type { DtPaginationState } from '@dt/ui'
 import { BizError, TransportError } from '@/api/client'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
-// 参数校验失败时文案里最多列几条字段原因
-const SHOWN_FIELD_ERRORS = 3
+const SHOWN_FIELD_ERRORS = 3 // 校验错误最多展示的字段条数
 
 /**
- * 参数校验失败时把逐字段原因拼在后面。
- * ⚠ 只认通用校验码：别的业务码的 details 各有用途（如删列的引用者），拼进文案会重复。
- * @param caught 业务错误
+ * 为参数校验错误拼接逐字段原因摘要。
+ * @param caught 业务错误对象
  */
 function withFieldErrors(caught: BizError): string {
   const summary = caught.message || '请求失败'
@@ -39,36 +32,42 @@ function withFieldErrors(caught: BizError): string {
   return `${summary}：${shown.join('；')}${rest > 0 ? `；另有 ${rest} 项` : ''}`
 }
 
-/** 把后端与网络错误归一成一句能给用户看的话。 */
+/**
+ * 将后端业务错误与网络错误转换为面向用户的提示文本。
+ * @param caught 捕获的异常对象
+ */
 export function describeError(caught: unknown): string {
   if (caught instanceof BizError) return withFieldErrors(caught)
   if (caught instanceof TransportError) return caught.message
   return '请求失败，请重试'
 }
 
+/** 列表分页查询参数。 */
 export interface AsyncListPage {
   page: number
   size: number
 }
 
+/** 异步分页列表状态与操作接口。 */
 export interface AsyncList<TItem> {
   items: Ref<TItem[]>
   total: Ref<number>
   loading: Ref<boolean>
   error: Ref<string | null>
-  /** 直接喂给 DtDataView 的 `pagination`。 */
+  /** 分页器绑定状态。 */
   pager: ComputedRef<DtPaginationState>
   reload: () => Promise<void>
-  /** 翻页并重新取数。 */
+  /** 跳转到指定页码并重新拉取数据。 */
   goToPage: (page: number) => Promise<void>
-  /** 改每页条数并重新取数。 */
+  /** 修改每页条数并回到第一页重新拉取数据。 */
   setSize: (size: number) => Promise<void>
-  /** 改筛选条件后回到第一页再取数。 */
+  /** 重置到第一页并重新拉取数据。 */
   reloadFromFirstPage: () => Promise<void>
 }
 
 /**
- * @param fetcher 按当前页码与页大小取一页数据
+ * 创建并管理异步分页列表状态与请求生命周期。
+ * @param fetcher 按当前页码与页大小拉取一页数据
  * @param initialSize 初始每页条数
  */
 export function useAsyncList<TItem>(
@@ -84,9 +83,14 @@ export function useAsyncList<TItem>(
   const raced = useRacedFetch()
   if (getCurrentScope() !== undefined) onScopeDispose(raced.cancel)
 
+  /** 按当前页码与页大小重新拉取列表数据。 */
   async function reload(): Promise<void> {
     loading.value = true
     error.value = null
+    /**
+     * 执行单次分页拉取任务。
+     * @param signal 请求取消信号
+     */
     const task = (signal: AbortSignal): Promise<Page<TItem>> =>
       fetcher({ page: page.value, size: size.value }, signal)
     await raced.run(task, {
@@ -94,7 +98,6 @@ export function useAsyncList<TItem>(
         items.value = rows
         total.value = count
       },
-      // ⚠ 失败时保留总数：清零会让分页器把页码夹回第一页并自己再取一次数
       fail: (caught) => {
         error.value = describeError(caught)
         items.value = []
@@ -112,13 +115,17 @@ export function useAsyncList<TItem>(
   return { ...state, reload, ...pageActions({ page, size, reload }) }
 }
 
+/** 分页操作依赖的状态与重载回调。 */
 interface PagingRefs {
   page: Ref<number>
   size: Ref<number>
   reload: () => Promise<void>
 }
 
-/** 三个翻页动作。它们只改页码与页大小，取数一律交回 `reload`。 */
+/**
+ * 创建翻页、调整页大小与回首页重载操作集合。
+ * @param refs 分页状态与重载回调
+ */
 function pageActions(refs: PagingRefs) {
   return {
     goToPage: async (next: number): Promise<void> => {
@@ -126,8 +133,6 @@ function pageActions(refs: PagingRefs) {
       refs.page.value = next
       await refs.reload()
     },
-    // ⚠ 改每页条数必须回第一页：在第 9 页把每页条数从 10 改成 100，原来的
-    // 页码会落到一个空页上，用户看到的是「数据没了」。
     setSize: async (next: number): Promise<void> => {
       if (next === refs.size.value) return
       refs.size.value = next

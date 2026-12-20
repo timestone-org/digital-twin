@@ -1,4 +1,4 @@
-"""助手业务工具说明接入共享的校验与执行机制。"""
+"""将业务工具说明与预算控制接入共享工具执行器。"""
 
 import json
 from dataclasses import dataclass
@@ -19,11 +19,14 @@ from llmcore.tools.execution import ToolExecutor as SharedToolExecutor
 
 @dataclass(frozen=True)
 class ToolExecutor(SharedToolExecutor):
+    """带业务工具说明与只读结果预算控制的执行器。"""
+
     describe: ToolDescriber = describe_tool
 
     async def run_with_budget(
         self, name: str, arguments: dict[str, Any], max_chars: int
     ) -> Any:
+        """在字符预算内执行工具并返回结果。Args: name, arguments, max_chars。"""
         if name not in READ_TOOLS or name in {
             "skills.load",
             "skills.read_resource",

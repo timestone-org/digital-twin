@@ -10,16 +10,24 @@ from platform_server.ai_client import AiClient
 from platform_server.app import build_app
 from platform_server.settings import Settings
 
-PATH = "/api/v1/platform/llm-providers"
-INTERNAL = "/internal/v1/platform/llm-catalog"
+PATH = "/api/v1/platform/llm-providers"  # 管理面网关路径
+INTERNAL = "/internal/v1/platform/llm-catalog"  # 内部目录路径
 
 
 async def test_management_gateway_preserves_auth_and_never_retries(
     settings: Settings, sign: SignHeaders
 ) -> None:
+    """验证管理网关透传鉴权与幂等信息且对超时请求不重试。
+
+    Args: settings, sign。
+    """
     calls: list[httpx.Request] = []
 
     def upstream(request: httpx.Request) -> httpx.Response:
+        """模拟上游响应并校验请求超时配置。
+
+        Args: request。
+        """
         assert request.extensions["timeout"]["read"] < 20
         calls.append(request)
         if request.method == "PATCH":
@@ -64,6 +72,10 @@ async def test_management_gateway_preserves_auth_and_never_retries(
 async def test_no_ai_and_unauthorized_requests_do_not_reach_any_model(
     settings: Settings, sign: SignHeaders
 ) -> None:
+    """验证未配置上游或未授权请求分别返回不可用与未认证错误。
+
+    Args: settings, sign。
+    """
     app = build_app(settings.model_copy(update={"ai_base_url": None}))
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"

@@ -1,4 +1,4 @@
-/** @fileoverview 点位详情的有界历史查询；窗口切换作废旧请求。 */
+/** @fileoverview 管理点位历史聚合查询与时间窗口切换。 */
 import { computed, ref, watch, onBeforeUnmount, type Ref } from 'vue'
 import type { CollectPoint, CollectHistoryAggregate } from '@dt/contracts'
 import { pointHistorySeries } from './pointHistorySeries'
@@ -9,12 +9,17 @@ import {
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
+// 历史查询可选时间窗口列表
 export const HISTORY_WINDOWS = [
   { value: '15', label: '最近 15 分钟' },
   { value: '60', label: '最近 1 小时' },
   { value: '1440', label: '最近 24 小时' },
 ]
 
+/**
+ * 管理当前点位的历史聚合查询与时间窗口切换。
+ * @param point 当前点位引用
+ */
 export function usePointHistory(point: Ref<CollectPoint | null>) {
   const windowMinutes = ref('60')
   const aggregate = ref('avg')
@@ -24,6 +29,7 @@ export function usePointHistory(point: Ref<CollectPoint | null>) {
   const error = ref<string | null>(null)
   const raced = useRacedFetch()
   onBeforeUnmount(raced.cancel)
+  /** 重新加载当前点位的历史聚合数据。 */
   async function reload(): Promise<void> {
     raced.cancel()
     result.value = null
@@ -65,6 +71,12 @@ export function usePointHistory(point: Ref<CollectPoint | null>) {
   }
 }
 
+/**
+ * 构造点位历史聚合查询参数。
+ * @param nodeKey 点位键
+ * @param minutesText 时间窗口分钟文本
+ * @param aggregate 聚合方式
+ */
 function historyQuery(
   nodeKey: string,
   minutesText: string,

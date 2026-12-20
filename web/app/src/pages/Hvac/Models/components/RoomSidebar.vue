@@ -1,12 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左栏「房间」：按车间分组列房间与各自的模型数，点一个筛右区。
- *
- * ⚠ 过滤只影响显示、不动选中：当前选中的房间被筛掉时它仍然是选中的，右区照常
- * 显示它的模型，栏里补一句说明。
- * ⚠ 2xl 以下这一栏是横躺在表格上方的，排成一列会让房间名与它的模型数隔着整屏
- * 宽——所以窄档按网格铺，只有真立成侧栏（2xl）时才收回一列。
- */
+/** @fileoverview 房间侧边栏：按车间分组展示房间及模型数量，支持关键词筛选与房间选中。 */
+
 import { computed, ref } from 'vue'
 import { DtCard, DtEmpty, DtIcon, DtInput, DtTag } from '@dt/ui'
 
@@ -31,10 +25,8 @@ const keyword = ref('')
 
 const visible = computed(() => filterRooms(props.entries, keyword.value))
 const groups = computed(() => groupByWorkshop(visible.value))
-// 只有一个车间时不渲染分组头，省掉一行噪声
 const showGroupHeads = computed(() => groups.value.length > 1)
 const showFilter = computed(() => props.entries.length > ROOM_FILTER_MIN)
-/** 选中的房间被筛掉了：它仍然选中，右区照常显示，但栏里要说一句。 */
 const isSelectedHidden = computed(
   () =>
     props.selected !== '' &&
@@ -65,8 +57,6 @@ const isSelectedHidden = computed(
       <template #leading><DtIcon name="search" :size="14" /></template>
     </DtInput>
 
-    <!-- ⚠ 出路那句话只写在右区那条空态上：两边同时铺开一模一样的一段，
-         2xl 以下它们是上下叠着的，读起来像同一句话说了两遍 -->
     <DtEmpty
       v-if="props.entries.length === 0"
       icon="building"

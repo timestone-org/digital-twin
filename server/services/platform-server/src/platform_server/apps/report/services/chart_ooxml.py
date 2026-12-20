@@ -1,4 +1,4 @@
-"""原生 DrawingML 折线、柱状与饼图，复用缓存数据与 OPC 装配方式。"""
+"""原生 DrawingML 折线、柱状与饼图生成。"""
 
 from math import ceil
 from xml.sax.saxutils import escape
@@ -21,18 +21,22 @@ from platform_server.apps.report.services.ooxml import (
 )
 from platform_server.apps.report.services.typography import clean_font_family
 
+# 图表 XML 命名空间。
 C_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart"
+# 绘图主 XML 命名空间。
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+# 文档关系 XML 命名空间。
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-CHART_CONTENT_TYPE = (
+CHART_CONTENT_TYPE = (  # 图表部件内容类型
     "application/vnd.openxmlformats-officedocument.drawingml.chart+xml"
 )
-CHART_REL = f"{R_NS}/chart"
-_CAT_AXIS = 101
-_VAL_AXIS = 102
+CHART_REL = f"{R_NS}/chart"  # 图表关系类型
+_CAT_AXIS = 101  # 类目轴标识
+_VAL_AXIS = 102  # 数值轴标识
 
 
 def _number_format(decimals: int | None) -> str:
+    """生成数值轴格式代码。Args: decimals。"""
     if decimals is None:
         return "General"
     if decimals <= 0:
@@ -41,6 +45,7 @@ def _number_format(decimals: int | None) -> str:
 
 
 def _points(values: list[str | None], *, is_positive_only: bool = False) -> str:
+    """生成序列数据点 XML 片段。Args: values, is_positive_only。"""
     return "".join(
         f'<c:pt idx="{index}"><c:v>{number}</c:v></c:pt>'
         for index, value in enumerate(values)
@@ -50,6 +55,7 @@ def _points(values: list[str | None], *, is_positive_only: bool = False) -> str:
 
 
 def _categories(categories: list[str]) -> str:
+    """生成类目轴标签 XML 片段。Args: categories。"""
     names = "".join(
         f'<c:pt idx="{index}"><c:v>'
         f"{escape(sanitize_xml_text(name))}</c:v></c:pt>"
@@ -67,6 +73,7 @@ def _values(
     *,
     is_positive_only: bool = False,
 ) -> str:
+    """生成数值序列 XML 片段。Args: values, format_code, is_positive_only。"""
     safe_format = escape(sanitize_xml_text(format_code))
     return (
         f"<c:val><c:numLit><c:formatCode>{safe_format}</c:formatCode>"
@@ -77,6 +84,7 @@ def _values(
 
 
 def _fill(color: str) -> str:
+    """生成纯色填充 XML 片段。Args: color。"""
     return f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
 
 
@@ -87,11 +95,14 @@ def _series_xml(
     kind: str,
     format_code: str,
 ) -> str:
+    """生成单条图表序列 XML 片段。
+
+    Args: series, index, categories, kind, format_code。
+    """
     color = series_color(index)
     shape = (
         f'<c:spPr>{_fill(color)}<a:ln w="19050">{_fill(color)}</a:ln></c:spPr>'
     )
-    # Word 对折线缺省按平滑曲线画，编辑器是直线段，故显式关掉。
     smooth = '<c:smooth val="0"/>' if kind != "bar" else ""
     marker = (
         '<c:marker><c:symbol val="none"/></c:marker>' if kind != "bar" else ""
@@ -108,6 +119,7 @@ def _series_xml(
 def _pie_xml(
     series: ChartSeries, categories: list[str], format_code: str
 ) -> str:
+    """生成饼图绘图区 XML 片段。Args: series, categories, format_code。"""
     has_positive = any(
         (number := decimal_value(raw)) is not None and number > 0
         for raw in series.values
@@ -137,6 +149,7 @@ def _pie_xml(
 
 
 def _plot_xml(node: NodeValue, format_code: str) -> str:
+    """按图表类型生成绘图区 XML 片段。Args: node, format_code。"""
     if node.kind == "pie":
         return _pie_xml(node.series[0], node.categories, format_code)
     series_xml = "".join(
@@ -156,7 +169,7 @@ def _plot_xml(node: NodeValue, format_code: str) -> str:
 
 
 def has_legend(node: NodeValue) -> bool:
-    """图例只在能区分多条内容时出现，编辑器同一口径。Args: node。"""
+    """判断图表是否需要显示图例。Args: node。"""
     return node.kind == "pie" or len(node.series) > 1
 
 
@@ -166,7 +179,7 @@ def chart_xml(
     decimals: int | None = None,
     font_family: str = "Noto Sans CJK SC",
 ) -> bytes:
-    """构造图表 XML，缺失值保留断点。Args: node, decimals, font_family。"""
+    """构造图表 XML 字节内容。Args: node, decimals, font_family。"""
     if not node.categories or not node.series:
         raise ValueError("图表没有有效数据")
     format_code = _number_format(decimals)
@@ -205,6 +218,10 @@ def _axis(
     count: int,
     format_code: str,
 ) -> str:
+    """生成坐标轴 XML 片段。
+
+    Args: kind, axis_id, cross_id, position, count, format_code。
+    """
     step = max(1, ceil(count / 6))
     category = (
         f'<c:tickLblSkip val="{step}"/><c:tickMarkSkip val="{step}"/>'
@@ -237,7 +254,7 @@ def add_chart(
     decimals: int | None = None,
     font_family: str = "Noto Sans CJK SC",
 ) -> None:
-    """把图表部件挂到文档并内联显示。
+    """将图表部件内联添加到文档中。
 
     Args: document, node, decimals, font_family。
     """

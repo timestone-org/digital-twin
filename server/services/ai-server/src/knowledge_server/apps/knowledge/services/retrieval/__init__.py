@@ -1,4 +1,4 @@
-"""层 6 检索编排：一次检索怎么走。"""
+"""导出知识检索策略、结果契约与构建入口。"""
 
 from knowledge_server.apps.knowledge.services.retrieval.agentic import (
     AGENTIC,

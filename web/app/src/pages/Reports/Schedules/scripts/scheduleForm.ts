@@ -1,20 +1,26 @@
-/** @fileoverview 定时规则名称与延迟的表单校验，边界与 ScheduleBody 一致。 */
+/** @fileoverview 定时规则名称与延迟小时数的表单校验。 */
 import type { ReportScheduleUpdate } from '@dt/contracts'
 
+/** 定时规则表单字段错误信息。 */
 export interface ScheduleErrors {
   name: string
   delayHours: string
 }
+/** 校验通过后的定时规则可编辑字段。 */
 type ScheduleFields = Required<
   Pick<ReportScheduleUpdate, 'name' | 'delay_hours'>
 >
 
-/** 字段校验提示的空状态。 */
+/** 创建空的定时规则字段错误对象。 */
 export function emptyScheduleErrors(): ScheduleErrors {
   return { name: '', delayHours: '' }
 }
 
-/** 校验填写值，并将合法延迟转换为整数小时。 */
+/**
+ * 校验定时规则表单输入并将合法延迟转为整数小时。
+ * @param name 规则名称
+ * @param delay 延迟小时数文本
+ */
 export function validateScheduleFields(
   name: string,
   delay: string,

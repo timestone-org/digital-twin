@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 报告编辑器外壳：Umo 主题映射、页眉页脚纸面预览与正文排版，
- * 数值与 Word 生成器一一对应（services/typography.py、table_layout.py、chart_theme.py）。
+ * @fileoverview 报告编辑器外壳，提供编辑器主题映射、页眉页脚纸面预览与正文排版样式。
  */
 import { computed } from 'vue'
 import type { ReportPage } from '@dt/contracts'
@@ -83,7 +82,6 @@ const paperStyle = computed(() => ({
   background: var(--fx-const-paper);
 }
 
-/* 开源版 Umo 无内置页眉/页脚编辑带，把模板的页眉页脚文本原位投射到上下页边距带。 */
 .umo-dt-theme .umo-page-node-header,
 .umo-dt-theme .umo-page-node-footer {
   position: relative;
@@ -127,7 +125,6 @@ const paperStyle = computed(() => ({
   line-height: 1.65;
 }
 
-/* 以下数值与 services/typography.py、table_layout.py 逐项对应。 */
 .umo-dt-theme .umo-editor-content .umo-editor > * + *:not(.umo-floating-node) {
   margin-top: 6pt;
 }
@@ -166,7 +163,6 @@ const paperStyle = computed(() => ({
   font-size: 11pt;
 }
 
-/* Word 把正文第一段一级标题设为「标题」样式：22pt 居中。 */
 .umo-dt-theme .umo-editor-content .umo-editor > h1:first-child {
   margin-top: 0;
   margin-bottom: 8pt;
@@ -216,7 +212,6 @@ const paperStyle = computed(() => ({
   flex-wrap: wrap;
 }
 
-/* 隐藏第三方编辑器品牌水印与内置多语言切换入口。 */
 .umo-dt-theme .umo-status-bar-button:has(.umo-icon-copyright),
 .umo-dt-theme .umo-lang-button {
   display: none;

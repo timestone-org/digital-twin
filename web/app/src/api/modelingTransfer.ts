@@ -10,6 +10,11 @@ import { PLATFORM_BASE_URL } from '@/config/app'
 import { MODELING_CANVAS_HEADERS } from './modelingCanvasProtocol'
 import { requestData } from './client'
 
+/**
+ * 预检待导入流水线文档的兼容性与校验结果。
+ * @param document 待导入的迁移文档内容
+ * @param signal 请求中止信号
+ */
 export async function inspectPipelineImport(
   document: unknown,
   signal?: AbortSignal,
@@ -26,6 +31,12 @@ export async function inspectPipelineImport(
   )
 }
 
+/**
+ * 导入迁移文档并创建独立流水线。
+ * @param input 导入请求参数
+ * @param idempotencyKey 请求幂等键
+ * @param signal 请求中止信号
+ */
 export async function importPipeline(
   input: ModelingPipelineImportInput,
   idempotencyKey: string,
@@ -40,6 +51,11 @@ export async function importPipeline(
   })
 }
 
+/**
+ * 导出指定流水线已保存的迁移文档。
+ * @param pipelineId 流水线标识
+ * @param signal 请求中止信号
+ */
 export async function exportPipeline(
   pipelineId: string,
   signal?: AbortSignal,

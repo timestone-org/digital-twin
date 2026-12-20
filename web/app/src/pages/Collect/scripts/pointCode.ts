@@ -4,7 +4,10 @@ import {
   isCollectPointCode,
 } from '@dt/contracts'
 
-/** 返回已去首尾空白的点位编码的校验提示。 */
+/**
+ * 校验已去除首尾空白的点位编码并返回错误提示。
+ * @param code 已去除首尾空白的点位编码
+ */
 export function pointCodeProblem(code: string): string | null {
   if (code === '') return '点位编码不能为空'
   if (code.length > COLLECT_POINT_CODE_MAX_LENGTH)

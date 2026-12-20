@@ -1,4 +1,4 @@
-"""ORM 模型。只描述表，业务规则不写在这里。"""
+"""导出采集域 ORM 模型与共享常量。"""
 
 from platform_server.apps.collect.models.audit_event import CollectAuditEvent
 from platform_server.apps.collect.models.base import Base

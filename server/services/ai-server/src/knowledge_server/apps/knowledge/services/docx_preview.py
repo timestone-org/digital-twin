@@ -1,4 +1,4 @@
-"""DOCX 原件的高保真 PDF 派生物（ADR-0054）。"""
+"""提供将 DOCX 文档派生为 PDF 预览件的能力。"""
 
 import asyncio
 import os
@@ -25,22 +25,23 @@ from lib.objectstore import ObjectStore, ObjectStoreError
 
 _logger = get_logger("knowledge.docx_preview")
 
-PDF_MEDIA_TYPE = "application/pdf"
-PDF_HEADER = b"%PDF-"
-MAX_UNPACKED_BYTES = MAX_RAW_BYTES * 8
-MAX_RELATIONSHIP_BYTES = 4 * 1024 * 1024
-KILL_GRACE_S = 5.0
-_COPY_CHUNK_BYTES = 64 * 1024
+PDF_MEDIA_TYPE = "application/pdf"  # PDF 媒体类型
+PDF_HEADER = b"%PDF-"  # PDF 文件头标识
+MAX_UNPACKED_BYTES = MAX_RAW_BYTES * 8  # DOCX 解包字节上限
+MAX_RELATIONSHIP_BYTES = 4 * 1024 * 1024  # 关系表字节上限
+KILL_GRACE_S = 5.0  # 子进程终止等待宽限（秒）
+_COPY_CHUNK_BYTES = 64 * 1024  # 流式复制分块字节数
+# 允许的压缩方式
 _ALLOWED_ZIP_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
-_BLOCKED_RELATIONSHIP_SUFFIXES = (
+_BLOCKED_RELATIONSHIP_SUFFIXES = (  # 禁止的关系类型后缀
     "/aFChunk",
     "/attachedTemplate",
     "/externalLink",
     "/oleObject",
     "/package",
 )
-_INHERITED_ENV = (
+_INHERITED_ENV = (  # 允许继承的环境变量名
     "DYLD_LIBRARY_PATH",
     "LD_LIBRARY_PATH",
     "PATH",
@@ -51,38 +52,45 @@ _INHERITED_ENV = (
 
 
 class PreviewRenderFailed(RuntimeError):
-    """DOCX 派生预览没能安全地产出。"""
+    """表示 DOCX 派生 PDF 预览生成失败。"""
 
 
 @dataclass(frozen=True)
 class PreviewArtifact:
-    """一份可直接存储的 PDF 派生物。"""
+    """表示生成的可存储 PDF 预览产物。"""
 
     content: bytes
 
 
 class DocumentPreviewer(Protocol):
-    """worker 需要的 DOCX 预览派生面。"""
+    """定义 DOCX 预览派生器的探活与渲染契约。"""
 
-    async def probe(self) -> None: ...
+    async def probe(self) -> None:
+        """校验预览派生运行环境可用。"""
+        ...
 
-    async def render(self, raw: RawItem) -> PreviewArtifact | None: ...
+    async def render(self, raw: RawItem) -> PreviewArtifact | None:
+        """将文档原件渲染为 PDF 预览产物。
+
+        Args: raw。
+        """
+        ...
 
 
 @dataclass(frozen=True)
 class LibreOfficeDocxPreviewer:
-    """用无界面的 LibreOffice 把 DOCX 派生为 PDF。"""
+    """基于 LibreOffice 的 DOCX 转 PDF 预览派生器。"""
 
     executable: str
     timeout_s: float
     max_output_bytes: int = MAX_RAW_BYTES
 
     async def probe(self) -> None:
-        """启动前确认可执行文件存在。"""
+        """校验转换可执行文件是否可用。"""
         await asyncio.to_thread(_resolved_command, self.executable)
 
     async def render(self, raw: RawItem) -> PreviewArtifact | None:
-        """DOCX 给 PDF；其它格式不参与。
+        """将 DOCX 原件转换为 PDF 预览产物。
 
         Args: raw。
         """
@@ -109,7 +117,7 @@ class LibreOfficeDocxPreviewer:
 def build_previewer(
     is_enabled: bool, executable: str, timeout_s: float
 ) -> DocumentPreviewer | None:
-    """按开关装出 DOCX 派生器。
+    """根据开关与配置构建预览派生器实例。
 
     Args: is_enabled, executable, timeout_s。
     """
@@ -126,9 +134,9 @@ async def generate_preview(
     where: tuple[uuid.UUID, uuid.UUID],
     raw: RawItem,
 ) -> bool:
-    """尽力派生并存储预览；附属预览失败不阻断正文摄取。
+    """尝试生成并存储文档的 PDF 预览产物。
 
-    Args: previewer, store, where（库 id 与文档 id）, raw。
+    Args: previewer, store, where, raw。
     """
     if previewer is None or store is None:
         return False
@@ -159,7 +167,7 @@ async def generate_preview(
 
 
 def _resolved_command(executable: str) -> str:
-    """可执行名或绝对路径 → 已确认存在的绝对路径。
+    """解析并校验可执行文件路径。
 
     Args: executable。
     """
@@ -172,7 +180,7 @@ def _resolved_command(executable: str) -> str:
 
 
 def _write_sanitized_docx(content: bytes, target: Path) -> None:
-    """移除宏与会出站的关系，直接写进 Office 临时目录。
+    """校验并清洗 DOCX 后写入目标路径。
 
     Args: content, target。
     """
@@ -209,6 +217,10 @@ def _write_sanitized_docx(content: bytes, target: Path) -> None:
 
 
 def _assert_stream_complete(stream: object) -> None:
+    """校验压缩流已完整读取且声明大小相符。
+
+    Args: stream。
+    """
     decompressor = getattr(stream, "_decompressor", None)
     if decompressor is not None and (
         not getattr(decompressor, "eof", True)
@@ -220,6 +232,10 @@ def _assert_stream_complete(stream: object) -> None:
 def _read_bounded_rels(
     source: zipfile.ZipFile, entry: zipfile.ZipInfo, max_bytes: int
 ) -> bytes:
+    """在字节上限内读取关系表条目内容。
+
+    Args: source, entry, max_bytes。
+    """
     chunks = bytearray()
     with source.open(entry) as opened:
         while chunk := opened.read(_COPY_CHUNK_BYTES):
@@ -237,7 +253,7 @@ def _copy_entry(
     *,
     remaining_bytes: int,
 ) -> int:
-    """关系表清洗后写，其余条目流式有界复制，返回实测写入字节数。
+    """按安全限制复制单个压缩条目并返回写入字节数。
 
     Args: source, target, entry, remaining_bytes。
     """
@@ -273,7 +289,7 @@ def _copy_entry(
 
 
 def _reject_macros(entries: list[zipfile.ZipInfo]) -> None:
-    """伪装成 `.docx` 的宏包不交给 Office 进程。
+    """拒绝包含宏内容的文档压缩条目。
 
     Args: entries。
     """
@@ -284,7 +300,7 @@ def _reject_macros(entries: list[zipfile.ZipInfo]) -> None:
 
 
 def _safe_relationships(content: bytes) -> bytes:
-    """关系表里移除外链与可执行嵌入。
+    """校验并移除关系表中的外链与不安全嵌入项。
 
     Args: content。
     """
@@ -311,12 +327,11 @@ def _safe_relationships(content: bytes) -> bytes:
     if not removed:
         return content
     serialized = ET.tostring(root, encoding="utf-8", xml_declaration=True)
-    # ⚠ LibreOffice 对关系表的默认命名空间更兼容；元素前缀没有业务含义
     return serialized.replace(b"xmlns:ns0=", b"xmlns=").replace(b"ns0:", b"")
 
 
 def _decoded_xml(content: bytes) -> str:
-    """关系 XML 按 BOM 或四字节前导安全解码。
+    """根据字节特征解码关系表 XML 文本。
 
     Args: content。
     """
@@ -335,9 +350,9 @@ def _decoded_xml(content: bytes) -> str:
 
 
 def _office_environment(root: Path) -> dict[str, str]:
-    """只给 Office 进程最小环境，不继承服务密钥。
+    """构造转换子进程所需的最小环境变量集合。
 
-    Args: root（临时 HOME 与 TEMP）。
+    Args: root。
     """
     inherited = {key.casefold(): value for key, value in os.environ.items()}
     made = {
@@ -363,7 +378,7 @@ def _office_environment(root: Path) -> dict[str, str]:
 async def _run_libreoffice(
     executable: str, source: Path, output_dir: Path, timeout_s: float
 ) -> None:
-    """无 shell 跑一次转换，超时或取消都杀掉子进程。
+    """执行文档到 PDF 的转换并在超时或取消时终止子进程。
 
     Args: executable, source, output_dir, timeout_s。
     """
@@ -386,8 +401,6 @@ async def _run_libreoffice(
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL,
         env=_office_environment(output_dir),
-        # ⚠ 自成一个进程组：soffice 只是启动器，干活的 soffice.bin 是它 fork
-        # 出来的，杀的时候要整组一起杀
         start_new_session=True,
     )
     try:
@@ -404,10 +417,7 @@ async def _run_libreoffice(
 
 
 async def _kill(process: asyncio.subprocess.Process) -> None:
-    """杀掉整个 Office 进程组并回收启动器。
-
-    ⚠ 只杀启动器那一个 pid 的话，它 fork 出来的转换进程成了孤儿，接着吃 CPU
-    与内存，而它的临时目录已经被删了。
+    """终止转换子进程组并回收进程句柄。
 
     Args: process。
     """
@@ -423,7 +433,7 @@ async def _kill(process: asyncio.subprocess.Process) -> None:
 
 
 def _checked_pdf(content: bytes, limit: int) -> bytes:
-    """只放行有 PDF 头且未越过上限的产物。
+    """校验输出字节为有效 PDF 且未超过大小上限。
 
     Args: content, limit。
     """

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * @fileoverview 节点样式工作台的左侧结构栏：用四签分段控件收拢图层、引脚、槽位与变体，
- * 点击任意项即联动中央画布高亮与右侧上下文检查器。
+ * @fileoverview 节点样式工作台左侧结构栏，提供图层、引脚、数据槽与变体的分组浏览、
+ * 增删排序及与画布和检查器的选中联动。
  */
 import type {
   Twin2dCondition,
@@ -19,6 +19,7 @@ import PrimTree from './inspector/PrimTree.vue'
 /** 左栏四个页签。 */
 type Twin2dStudioTab = 'layers' | 'ports' | 'slots' | 'variants'
 
+// 左侧结构栏页签选项
 const TABS = [
   { value: 'layers', label: '图层' },
   { value: 'ports', label: '引脚' },
@@ -52,7 +53,7 @@ const emit = defineEmits<{
   recordVariant: [variantId: string]
 }>()
 
-const EMPTY_PATCHED: ReadonlySet<string> = new Set()
+const EMPTY_PATCHED: ReadonlySet<string> = new Set() // 空的已覆盖图元集合
 const patchedSet = computed(() => props.patchedPrims ?? EMPTY_PATCHED)
 const activeRecId = computed(() => props.recordingVariantId ?? '')
 
@@ -60,19 +61,29 @@ const tab = ref<Twin2dStudioTab>('layers')
 
 const isRoot = computed(() => props.target.kind === 'root')
 
+/**
+ * 切换左侧结构栏当前页签。
+ * @param value 目标页签标识
+ */
 function setTab(value: string): void {
   const found = TABS.find((item) => item.value === value)
   if (found !== undefined) tab.value = found.value
 }
 
-/** 引脚位置简短摘要。 */
+/**
+ * 生成引脚位置的简短文本摘要。
+ * @param port 引脚定义
+ */
 function portMeta(port: Twin2dPort): string {
   return port.at.kind === 'perim'
     ? `t=${port.at.t}`
     : `${port.at.x},${port.at.y}`
 }
 
-/** 变体条件的人类可读简短摘要。 */
+/**
+ * 生成变体触发条件的简短可读摘要。
+ * @param cond 变体条件定义
+ */
 function conditionSummary(cond: Twin2dCondition): string {
   switch (cond.kind) {
     case 'state':

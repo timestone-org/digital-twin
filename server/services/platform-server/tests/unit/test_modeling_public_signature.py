@@ -24,6 +24,10 @@ from platform_server.apps.modeling.services.open_model_service import (
 def test_public_signature_identifies_task_and_strips_training_stats(
     task: str, action: str
 ) -> None:
+    """验证公开签名暴露任务类型与调用地址并剔除训练统计信息。
+
+    Args: task, action。
+    """
     version = ModelingModelVersion(
         task=task,
         signature_json={
@@ -62,6 +66,7 @@ def test_public_signature_identifies_task_and_strips_training_stats(
 
 
 def test_legacy_signature_keeps_missing_policies_absent() -> None:
+    """验证旧版签名不包含未设置的缺失策略字段。"""
     version = ModelingModelVersion(
         task="regression",
         signature_json={
@@ -78,6 +83,7 @@ def test_legacy_signature_keeps_missing_policies_absent() -> None:
 
 
 def test_empty_legacy_signature_still_exposes_the_pinned_task() -> None:
+    """验证空旧版签名仍返回版本固定的任务类型。"""
     version = ModelingModelVersion(task="classification", signature_json={})
     result = public_signature(version, code="legacy")
     assert result.task == "classification"
@@ -105,6 +111,10 @@ def test_empty_legacy_signature_still_exposes_the_pinned_task() -> None:
 def test_public_signature_exposes_the_frozen_data_period(
     period: dict[str, object],
 ) -> None:
+    """验证公开签名保留冻结的数据周期描述。
+
+    Args: period。
+    """
     version = ModelingModelVersion(
         task="regression",
         signature_json={"data_period": period},
@@ -114,6 +124,7 @@ def test_public_signature_exposes_the_frozen_data_period(
 
 
 def test_legacy_signature_exposes_unknown_data_period() -> None:
+    """验证旧版签名的数据周期返回空值。"""
     version = ModelingModelVersion(task="regression", signature_json={})
     data = public_signature(version, code="legacy").model_dump(
         exclude_unset=True
@@ -133,6 +144,10 @@ def test_legacy_signature_exposes_unknown_data_period() -> None:
 def test_public_signature_rejects_invalid_data_period(
     period: dict[str, object],
 ) -> None:
+    """验证公开签名拒绝非法的周期配置。
+
+    Args: period。
+    """
     version = ModelingModelVersion(
         task="regression", signature_json={"data_period": period}
     )
@@ -141,6 +156,7 @@ def test_public_signature_rejects_invalid_data_period(
 
 
 def test_openapi_describes_data_period_as_a_nullable_typed_contract() -> None:
+    """验证 OpenAPI 模式将数据周期声明为可空的类型联合。"""
     schema = OpenModelSignatureOut.model_json_schema()
     field = schema["properties"]["data_period"]
     assert field["anyOf"] == [

@@ -1,10 +1,4 @@
-/**
- * @fileoverview 契约：弹窗里那块 3D 只装一个部件、把祖先变换烘进克隆件、
- * 释放时**不碰**与主场景共用的几何与材质。
- *
- * ⚠ 走 `disposeSceneGraph` 会把主场景正在用的几何与材质一并释放，表现是大屏上
- * 那个部件整块消失——而这里已经关掉了，没有任何线索指回来。
- */
+/** @fileoverview 验证独立部件预览的取景、装配去重、自转更新与不释放共享资源的生命周期契约。 */
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import type { TwinFocusView } from '@dt/twin-config'
@@ -16,19 +10,22 @@ import {
 } from '../src/partPreview'
 import { createHeadlessRenderer } from '../src/testing/createHeadlessRenderer'
 
+/** 测试用模拟模型结构。 */
 interface FakeModel {
   root: THREE.Object3D
   pump: THREE.Mesh
   material: THREE.Material
 }
 
-// ⚠ 必须显式收窄再回：`instanceof` 就地收窄出来的是 `Mesh<any, any, any>`，
-// 三个 any 会一路漏到调用方，把材质与几何的类型检查全部关掉
+/**
+ * 判断三维对象是否为网格。
+ * @param object 待判断的三维对象
+ */
 function isMesh(object: THREE.Object3D): object is THREE.Mesh {
   return object instanceof THREE.Mesh
 }
 
-/** 根 → 挪开的一层 → 泵体网格；祖先带位移，好看出烘没烘进去。 */
+/** 构造包含带位移祖先节点的模拟部件模型。 */
 function buildModel(): FakeModel {
   const root = new THREE.Group()
   const shifted = new THREE.Group()
@@ -45,6 +42,10 @@ function buildModel(): FakeModel {
   return { root, pump, material }
 }
 
+/**
+ * 创建独立部件预览测试夹具。
+ * @param autoRotate 是否启用自动旋转
+ */
 function setup(autoRotate = false) {
   const model = buildModel()
   const container = document.createElement('div')
@@ -59,6 +60,11 @@ function setup(autoRotate = false) {
   return { ...model, container, renderer, preview }
 }
 
+/**
+ * 创建带自定义取景与平移开关的预览测试夹具。
+ * @param view 初始聚焦机位配置
+ * @param allowPan 是否允许右键平移
+ */
 function setupView(view: TwinFocusView | null, allowPan = false) {
   const model = buildModel()
   const renderer = createHeadlessRenderer()
@@ -79,7 +85,9 @@ function setupView(view: TwinFocusView | null, allowPan = false) {
   return { ...model, preview, renderer, camera }
 }
 
+/** 验证独立模型取景、快照转换、交互控制与异常机位回退。 */
 describe('独立模型取景', () => {
+  /** 验证右键平移仅在允许编辑位置时生效。 */
   it.each([false, true])('右键平移只在允许编辑位置时生效 %s', (allowPan) => {
     const { preview, renderer } = setupView(
       {
@@ -130,6 +138,7 @@ describe('独立模型取景', () => {
     preview.dispose()
   })
 
+  /** 验证快照输出将预览机位与注视点还原为世界坐标。 */
   it('独立预览快照把机位与注视点转换回世界坐标', () => {
     const { preview, camera } = setupView({
       position: [13, 4, 12],
@@ -156,6 +165,7 @@ describe('独立模型取景', () => {
     reopened.preview.dispose()
   })
 
+  /** 验证滚轮缩放反映在快照中且恢复默认会重新框选部件。 */
   it('滚轮调节后保存当前缩放，恢复默认重新框住部件', () => {
     const { preview, renderer, camera } = setupView({
       position: [13, 4, 12],
@@ -181,6 +191,7 @@ describe('独立模型取景', () => {
     preview.dispose()
   })
 
+  /** 验证未配置独立机位时采用默认自动取景。 */
   it('没保存独立机位时保留默认的自动取景', () => {
     const { preview, camera } = setupView(null)
 
@@ -190,6 +201,7 @@ describe('独立模型取景', () => {
     preview.dispose()
   })
 
+  /** 验证世界机位与注视点相对部件中心换算且视野跟随配置。 */
   it('世界机位与注视点一起减去部件中心，视野跟随配置', () => {
     const { preview, camera, pump } = setupView({
       position: [13, 4, 12],
@@ -212,6 +224,7 @@ describe('独立模型取景', () => {
     preview.dispose()
   })
 
+  /** 验证容器尺寸变化后仍保持已配置的机位位置。 */
   it('已配置机位换舞台尺寸后仍保留取景', () => {
     const { preview, camera } = setupView({
       position: [13, 4, 12],
@@ -228,6 +241,7 @@ describe('独立模型取景', () => {
     preview.dispose()
   })
 
+  /** 验证远距离保存机位时扩展远裁剪面以避免裁切部件。 */
   it('远处保存的机位不会把整个部件裁掉', () => {
     const { preview, camera } = setupView({
       position: [10, 0, 100000],
@@ -240,6 +254,7 @@ describe('独立模型取景', () => {
     preview.dispose()
   })
 
+  /** 验证用户继续拉远镜头时远裁剪面同步扩大。 */
   it('用户继续拉远镜头时剪裁面跟着扩大', () => {
     const { preview, camera } = setupView({
       position: [10, 0, 100000],
@@ -256,6 +271,7 @@ describe('独立模型取景', () => {
     preview.dispose()
   })
 
+  /** 验证非法或退化的机位配置回退至默认取景。 */
   it.each([
     { position: [1, 2, 3], target: [1, 2, 3], fov: 45 },
     { position: [Number.NaN, 2, 3], target: [0, 0, 0], fov: 45 },
@@ -275,7 +291,9 @@ describe('独立模型取景', () => {
   })
 })
 
+/** 验证预览场景装配、祖先变换烘焙、资源共用与创建失败处理。 */
 describe('装配', () => {
+  /** 验证半透明部件预览使用独立排序几何并在关闭时保留共享资源。 */
   it('半透明部件预览独占墙面排序几何，关闭时保留主场景资源', () => {
     const { pump, material } = buildModel()
     material.transparent = true
@@ -312,6 +330,7 @@ describe('装配', () => {
     expect(cloneDisposed).toBe(1)
   })
 
+  /** 验证预览画布挂载至宿主容器并铺满定位。 */
   it('画布挂进宿主并铺满', () => {
     const { container, renderer } = setup()
 
@@ -319,6 +338,7 @@ describe('装配', () => {
     expect(renderer.domElement.style.position).toBe('absolute')
   })
 
+  /** 验证预览场景仅装配指定的目标部件。 */
   it('只装点名的那一个部件，别的东西一概不进来', () => {
     const { preview, renderer } = setup()
     preview.measure(300, 200)
@@ -332,8 +352,7 @@ describe('装配', () => {
     expect(meshes).toBe(1)
   })
 
-  // ⚠ `clone()` 只带自己那一层的变换：不烘祖先的话，挂在别处的部件会以模型
-  //   原点为准摆放，看着像「模型跑到画面外去了」
+  /** 验证克隆件保留祖先变换以维持场上一致摆位。 */
   it('祖先的变换烘进克隆件，摆位与场上一致', () => {
     const { preview, renderer } = setup()
     preview.measure(300, 200)
@@ -345,6 +364,7 @@ describe('装配', () => {
     expect(clone?.getWorldPosition(new THREE.Vector3()).x).toBeCloseTo(0)
   })
 
+  /** 验证预览部件共用主场景几何与材质而不复制副本。 */
   it('几何与材质与场上那份共用，不另复制一遍', () => {
     const { preview, renderer, material } = setup()
     preview.measure(300, 200)
@@ -357,6 +377,7 @@ describe('装配', () => {
     }
   })
 
+  /** 验证空对象列表可安全创建并执行帧更新。 */
   it('一个对象都没有时也不炸', () => {
     const container = document.createElement('div')
     const preview = createPartPreview({
@@ -370,6 +391,7 @@ describe('装配', () => {
     expect(() => preview?.frame(0.016)).not.toThrow()
   })
 
+  /** 验证无法创建渲染器时返回空值。 */
   it('环境造不出渲染器时给 null，不留半份', () => {
     const preview = createPartPreview({
       container: document.createElement('div'),
@@ -382,8 +404,12 @@ describe('装配', () => {
   })
 })
 
+/** 验证预览每帧自转行为与零尺寸容器容错。 */
 describe('每帧', () => {
-  /** 装部件的那个组：场景里含着 `pump` 的那一支。 */
+  /**
+   * 查找场景中包含目标部件的舞台组对象。
+   * @param scene 待查找的场景对象
+   */
   function stageOf(scene: THREE.Object3D | undefined): THREE.Object3D {
     const found = scene?.children.find(
       (child) => child.getObjectByName('pump') !== undefined,
@@ -392,6 +418,7 @@ describe('每帧', () => {
     return found
   }
 
+  /** 验证启用自转时随帧推进改变旋转角度。 */
   it('自转开着时逐帧转一点', () => {
     const { preview, renderer } = setup(true)
     preview.measure(300, 200)
@@ -403,7 +430,7 @@ describe('每帧', () => {
     expect(stageOf(renderer.renders[1]?.scene).rotation.y).not.toBe(before)
   })
 
-  // ⚠ 绕舞台原点转而不是绕部件中心转：离模型原点远的部件会画着大圈甩出画面
+  /** 验证自转围绕部件中心进行且不偏离画幅中央。 */
   it('自转绕部件中心转，部件始终留在画面中央', () => {
     const { preview, renderer } = setup(true)
     preview.measure(300, 200)
@@ -419,6 +446,7 @@ describe('每帧', () => {
     }
   })
 
+  /** 验证关闭自转时保持部件静止。 */
   it('自转关着时一动不动', () => {
     const { preview, renderer } = setup(false)
     preview.measure(300, 200)
@@ -433,7 +461,7 @@ describe('每帧', () => {
     expect(spun).toBe(0)
   })
 
-  // ⚠ 宿主被折叠时 height 是 0，aspect 变 Infinity 会让投影矩阵整片 NaN
+  /** 验证容器尺寸为零时夹紧为最小有效尺寸避免投影异常。 */
   it('尺寸为零时不让投影矩阵变 NaN', () => {
     const { preview, renderer } = setup()
 
@@ -443,7 +471,9 @@ describe('每帧', () => {
   })
 })
 
+/** 验证预览释放时清理画布与渲染上下文且不释放共享资源。 */
 describe('释放', () => {
+  /** 验证释放操作移除画布并销毁渲染器与上下文。 */
   it('画布摘掉、上下文主动丢掉', () => {
     const { preview, container, renderer } = setup()
 
@@ -454,7 +484,7 @@ describe('释放', () => {
     expect(renderer.forceContextLossCount).toBe(1)
   })
 
-  // ⚠ 共用的几何与材质在这里被释放的话，大屏上那个部件会整块消失
+  /** 验证释放操作不销毁与主场景共用的几何与材质。 */
   it('共用的几何与材质一个都不释放', () => {
     const { preview, pump, material } = setup()
     const geometry = pump.geometry
@@ -472,8 +502,9 @@ describe('释放', () => {
   })
 })
 
+/** 验证嵌套对象清单的祖先包含去重规则。 */
 describe('父件带着后代一起摆进来', () => {
-  // ⚠ 不去重就是同一块几何重叠着画两遍，表面互相穿插闪烁——看着像模型坏了
+  /** 验证祖先已存在于清单时移除其后代对象。 */
   it('祖先已经在清单里的丢掉', () => {
     const parent = new THREE.Group()
     const child = new THREE.Mesh()
@@ -484,12 +515,14 @@ describe('父件带着后代一起摆进来', () => {
     expect(dropNestedObjects([parent, child, deep])).toEqual([parent])
   })
 
+  /** 验证重复出现的同一对象仅保留一份。 */
   it('重复列到的同一个对象只留一份', () => {
     const mesh = new THREE.Mesh()
 
     expect(dropNestedObjects([mesh, mesh])).toEqual([mesh])
   })
 
+  /** 验证无嵌套关系的兄弟对象全部保留且次序不变。 */
   it('互不相干的兄弟一个都不丢，次序照旧', () => {
     const root = new THREE.Group()
     const left = new THREE.Mesh()
@@ -500,12 +533,9 @@ describe('父件带着后代一起摆进来', () => {
   })
 })
 
+/** 验证舞台宽高比变化时自动取景与用户接管后的保持策略。 */
 describe('换宽高比时的取景', () => {
-  /**
-   * 一台长条形机组：20 长、2 高、4 深。
-   * ⚠ 不能拿立方体验这一条：立方体的取景距离由**高度**那一支定，宽高比再怎么变
-   * 都是同一个数，用例会绿得毫无意义。
-   */
+  /** 构造用于校验宽高比响应的长条形部件预览夹具。 */
   function longPart() {
     const mesh = new THREE.Mesh(
       new THREE.BoxGeometry(20, 2, 4),
@@ -522,7 +552,13 @@ describe('换宽高比时的取景', () => {
     return { preview, renderer }
   }
 
-  /** 这一帧画出去的相机机位；渲染记账里记的就是那台真相机。 */
+  /**
+   * 调整预览尺寸并渲染一帧后返回相机位置。
+   * @param preview 部件预览实例
+   * @param renderer 无头渲染器实例
+   * @param width 目标宽度
+   * @param height 目标高度
+   */
   function eyeAfter(
     preview: ReturnType<typeof setup>['preview'],
     renderer: ReturnType<typeof setup>['renderer'],
@@ -536,7 +572,7 @@ describe('换宽高比时的取景', () => {
     return last.camera.position.clone()
   }
 
-  // 舞台变宽了就该凑近，否则放大弹窗只是把黑边一起放大
+  /** 验证用户未操作镜头前舞台宽高比变化会重新取景。 */
   it('还没人碰过镜头时，舞台一变就重新取景', () => {
     const { preview, renderer } = longPart()
 
@@ -546,7 +582,7 @@ describe('换宽高比时的取景', () => {
     expect(wide.length()).toBeLessThan(square.length())
   })
 
-  // ⚠ 换宽高比时把用户正看的角度拽走，比画面小得多更让人火大
+  /** 验证用户接管镜头后舞台宽高比变化不再覆盖当前视角。 */
   it('用户接管镜头之后就不再动它', () => {
     const { preview, renderer } = longPart()
     const before = eyeAfter(preview, renderer, 400, 400)
@@ -554,13 +590,13 @@ describe('换宽高比时的取景', () => {
     preview.releaseFraming()
     const after = eyeAfter(preview, renderer, 1200, 400)
 
-    // 不逐位比：`controls.update()` 每帧把机位在球坐标上来回换一趟，末位会飘
     expect(after.distanceTo(before)).toBeLessThan(1e-6)
   })
 })
 
+/** 验证不同舞台宽高比与部件朝向下的取景距离计算。 */
 describe('取景距离', () => {
-  /** 一台长条形机组：长 20、高 2、深 4。 */
+  /** 构造长条形测试包围盒。 */
   function unitBox(): THREE.Box3 {
     return new THREE.Box3(
       new THREE.Vector3(-10, -1, -2),
@@ -568,11 +604,15 @@ describe('取景距离', () => {
     )
   }
 
+  /**
+   * 构造指定宽高比的测试透视相机。
+   * @param aspect 视口宽高比
+   */
   function cameraAt(aspect: number): THREE.PerspectiveCamera {
     return new THREE.PerspectiveCamera(45, aspect, 0.1, 100)
   }
 
-  // ⚠ 舞台宽了却按方形取景的话，放大弹窗只是把黑边一起放大
+  /** 验证视口越宽时同一长条形部件的取景距离越近。 */
   it('舞台越宽，相机凑得越近', () => {
     const box = unitBox()
 
@@ -581,7 +621,7 @@ describe('取景距离', () => {
     )
   })
 
-  // ⚠ 自转绕的是竖轴：按盒宽贴边取景的话，长轴转到正对镜头那一刻两头会被裁掉
+  /** 验证水平旋转后的同一部件保持相同的取景距离。 */
   it('横着摆与竖着摆的同一个部件，取景距离相同', () => {
     const lying = new THREE.Box3(
       new THREE.Vector3(-10, -1, -2),
@@ -598,7 +638,7 @@ describe('取景距离', () => {
     )
   })
 
-  // 高个子部件在窄舞台上由高度定距离，不该被宽度那一支盖掉
+  /** 验证细高部件按高度约束计算取景距离。 */
   it('又高又窄的部件按高度取景', () => {
     const tower = new THREE.Box3(
       new THREE.Vector3(-0.5, -20, -0.5),
@@ -610,6 +650,7 @@ describe('取景距离', () => {
       20 / Math.tan(halfFov),
     )
   })
+  /** 验证斜俯视角度下包围盒八个顶点均位于画幅内。 */
   it('斜俯视时，机体和底座的包围盒四角都留在画幅内', () => {
     const camera = cameraAt(1.55)
     const box = new THREE.Box3(

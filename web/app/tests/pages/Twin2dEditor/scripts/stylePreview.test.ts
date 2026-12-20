@@ -1,14 +1,5 @@
 /**
- * @fileoverview 契约：样式预览的算料——临时节点跟着样式尺寸走、覆盖尺寸真的换盒、
- * 示例读数经运行态那条缝合管线（派生槽跟着算出来），以及缩放盒的两段变换次序。
- *
- * ⚠ 示例读数必须走 `twin2dValues`：在预览这一侧另拼一张槽键表的话，派生槽在预览里
- * 与在墙上不是同一个数，而两处单看都对（§10.1）。这里正面断言派生槽算得出来——
- * 只断言基础槽有值的话，另拼一张表的实现照样绿。
- * ⚠ 有 `enumMap` 的槽要取表里头一个键：喂一个不在表里的数，映射查不到就退回数字直出，
- * 于是配了词表的槽在预览里显示的是裸数字，看着像词表没生效。
- * ⚠ `translate` 排在 `scale` 左边：CSS 的变换列表从右往左作用，排右边那半格位移会
- * 跟着一起缩，缩得越狠偏得越多。
+ * @fileoverview 验证样式预览快照生成、示例槽位读数计算与预览框缩放变换契约。
  */
 import { normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Twin2dNodeStyle } from '@dt/twin2d'
@@ -20,15 +11,12 @@ import {
   twin2dPreviewShots,
 } from '@/pages/Twin2dEditor/scripts/stylePreview'
 
-/** 夹具坏了要当场炸，不能悄悄退化成一个空样式。 */
+/** 在夹具样式归一化失败时抛出错误。 */
 function throwMissing(): never {
   throw new Error('夹具样式没通过归一化')
 }
 
-/**
- * 三个槽都被 `txt` 图元引到，否则它们连绑定行都不成，示例读数无从落位。
- * `double` 是派生槽：它自己不成行，但引到的 `power` 要成行。
- */
+// 包含数值槽、枚举槽与派生槽的测试节点样式
 const STYLE: Twin2dNodeStyle =
   normalizeTwin2dConfig({
     styles: [
@@ -61,12 +49,11 @@ const STYLE: Twin2dNodeStyle =
     ],
   }).styles[0] ?? throwMissing()
 
-/** 缺省那一档：跟样式尺寸走、不镜像、示例读数给 10。 */
-const BASE = { size: null, flipped: false, sample: 10 } as const
+const BASE = { size: null, flipped: false, sample: 10 } as const // 默认预览选项
 
 /**
- * 一帧预览；归一化把种子丢掉就当场炸，不悄悄退化成空表。
- * @param options 这一帧的开关
+ * 计算单帧预览快照，结果为空时抛出错误。
+ * @param options 预览选项
  */
 function shot(options: Parameters<typeof twin2dPreviewShots>[1]) {
   const first = twin2dPreviewShots(STYLE, options)[0]
@@ -74,7 +61,9 @@ function shot(options: Parameters<typeof twin2dPreviewShots>[1]) {
   return first
 }
 
+/** 验证预览临时节点的基础字段与尺寸覆盖。 */
 describe('临时节点', () => {
+  /** 验证临时节点使用固定 ID 且位姿归零。 */
   it('位姿归零、id 定死，一份预览只有一个节点', () => {
     const one = shot(BASE)
 
@@ -84,10 +73,12 @@ describe('临时节点', () => {
     expect(one.node.y).toBe(0)
   })
 
+  /** 验证未指定覆盖尺寸时采用样式默认尺寸。 */
   it('不给覆盖尺寸就跟样式自己的 size 走', () => {
     expect(shot(BASE).size).toEqual({ w: 120, h: 80 })
   })
 
+  /** 验证指定覆盖尺寸时按覆盖值输出。 */
   it('给了覆盖尺寸就按覆盖的画', () => {
     expect(shot({ ...BASE, size: { w: 300, h: 40 } }).size).toEqual({
       w: 300,
@@ -95,25 +86,31 @@ describe('临时节点', () => {
     })
   })
 
+  /** 验证镜像选项同步反映在临时节点 flipX 字段。 */
   it('镜像那一档真的翻在节点上，不是只喂一档变体', () => {
     expect(shot({ ...BASE, flipped: true }).node.flipX).toBe(true)
     expect(shot(BASE).node.flipX).toBe(false)
   })
 })
 
+/** 验证预览示例读数与派生槽计算规则。 */
 describe('示例读数', () => {
+  /** 验证基础数值槽使用传入的示例值。 */
   it('数值槽喂进示例值', () => {
     expect(shot(BASE).readSlot('power')?.value).toBe(10)
   })
 
+  /** 验证派生槽值随基础槽示例值自动算出。 */
   it('派生槽跟着算出来——走的是运行态那条缝合管线', () => {
     expect(shot(BASE).readSlot('double')?.value).toBe(20)
   })
 
+  /** 验证枚举槽选取词表首个键作为示例读数。 */
   it('配了词表的槽取表里头一个键，好让词表看得见', () => {
     expect(shot(BASE).readSlot('mode')?.value).toBe(3)
   })
 
+  /** 验证清空示例值后基础槽与派生槽均为空。 */
   it('清空示例读数时每个槽都无值，于是出自己的占位符', () => {
     const one = shot({ ...BASE, sample: null })
 
@@ -121,19 +118,23 @@ describe('示例读数', () => {
     expect(one.readSlot('double')?.value ?? null).toBeNull()
   })
 
+  /** 验证槽位元信息随读数原样透传。 */
   it('槽位口径原样带出来，格式化不在这一层另开一份', () => {
     expect(shot(BASE).readSlot('power')?.slot.unit).toBe('kW')
   })
 
+  /** 验证查询不存在的槽键返回 null。 */
   it('这份样式没有的槽键读不出东西来', () => {
     expect(shot(BASE).readSlot('nope')).toBeNull()
   })
 
+  /** 验证槽位映射包含与 readSlot 一致的基础槽与派生槽读数。 */
   it('变体的 slot 与 has 两档读的是同一袋读数', () => {
     expect(shot(BASE).slots.get('power')).toBe(10)
     expect(shot(BASE).slots.get('double')).toBe(20)
   })
 
+  /** 验证按槽覆盖值精准生效且支持单槽置空重算派生槽。 */
   it('按槽覆盖 slotOverrides 精准生效，支持单槽置空并实时驱动派生槽重算', () => {
     const custom = shot({
       ...BASE,
@@ -153,25 +154,30 @@ describe('示例读数', () => {
   })
 })
 
+/** 验证预览缩放盒尺寸与 CSS 变换输出。 */
 describe('缩放盒', () => {
+  /** 验证缩放比例按两轴较紧一侧等比计算。 */
   it('按框等比缩，两轴取更紧的那一边', () => {
     const fit = twin2dPreviewFit({ w: 100, h: 100 }, { w: 200, h: 50 }, 3)
 
     expect(fit.transform).toContain('scale(0.5)')
   })
 
+  /** 验证小尺寸符号放大倍数受上限封顶控制。 */
   it('小符号最多放大到封顶那一档，不按框铺满', () => {
     const fit = twin2dPreviewFit({ w: 200, h: 200 }, { w: 10, h: 10 }, 3)
 
     expect(fit.transform).toContain('scale(3)')
   })
 
+  /** 验证变换字符串中 translate 位于 scale 之前。 */
   it('translate 排在 scale 左边', () => {
     const fit = twin2dPreviewFit({ w: 100, h: 100 }, { w: 50, h: 50 }, 3)
 
     expect(fit.transform).toBe('translate(-50%, -50%) scale(2)')
   })
 
+  /** 验证缩放盒宽高直接对应节点逻辑宽高像素值。 */
   it('盒的宽高就是节点在画布坐标里占的宽高', () => {
     const fit = twin2dPreviewFit({ w: 100, h: 100 }, { w: 120, h: 80 }, 3)
 

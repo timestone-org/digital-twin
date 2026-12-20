@@ -1,12 +1,4 @@
-"""授权不变式：纯函数，全部写路径在 service 层最先调用。
-
-没有这几条，「某个角色不含 X」只是种子配置的默认值，不是安全属性——
-持 `role:manage` + `user:grant` 的账号三步即可自升全权：
-建角色 → 授全部码 → 改派自己。
-
-**全权账号**（有效码集 ⊇ 内置码集）对前两条豁免。判定不看角色名，
-因此内置角色改名或增删都不影响它。
-"""
+"""提供授权变更所需的纯函数安全不变式校验能力。"""
 
 import uuid
 
@@ -21,7 +13,7 @@ from auth_server.apps.auth.errors import (
 def is_super_admin(
     held_codes: frozenset[str], builtin_codes: frozenset[str]
 ) -> bool:
-    """是否全权账号。基准集只收内置码，手工建码不影响判定。
+    """判断给定权限码集合是否覆盖全部内置权限码。
 
     Args: held_codes, builtin_codes。
     """
@@ -34,7 +26,7 @@ def assert_grantable(
     granted_codes: frozenset[str],
     is_super: bool,
 ) -> None:
-    """授予不超过自身。
+    """校验待授予权限码未超出操作者自身权限范围。
 
     Args: operator_codes, granted_codes, is_super。
     """
@@ -53,10 +45,9 @@ def assert_target_not_higher(
     is_super: bool,
     action: str,
 ) -> None:
-    """目标不高于自身。挡的是「重置全权管理员的密码后接管账号」。
+    """校验目标账号权限不高于操作者。
 
-    Args: operator_codes, target_codes, is_super,
-        action（写进 message 的动作名）。
+    Args: operator_codes, target_codes, is_super, action。
     """
     if is_super:
         return
@@ -70,10 +61,7 @@ def assert_role_not_higher(
     role_codes: frozenset[str],
     is_super: bool,
 ) -> None:
-    """被改角色的**当前**码集不得超过操作者。
-
-    ⚠ 只校验「新码集 ⊆ 操作者」是不够的：那对「把高权角色**降**到自己这一层」
-    完全不设防，低权账号一条改角色请求即可摧毁并劫持内置管理员角色。
+    """校验待修改角色当前权限不高于操作者。
 
     Args: operator_codes, role_codes, is_super。
     """
@@ -89,9 +77,7 @@ def assert_builtin_role_mutable(
     is_changing_name: bool,
     is_changing_codes: bool,
 ) -> None:
-    """内置角色的名称与权限集不可改（描述仍可改）。
-
-    ⚠ `name` 是种子的幂等键：改名后种子只会新建一个空壳而不是修复它。
+    """校验内置角色未被修改名称或权限集。
 
     Args: is_builtin, is_changing_name, is_changing_codes。
     """
@@ -106,7 +92,7 @@ def assert_builtin_role_mutable(
 def assert_not_self(
     *, operator_id: uuid.UUID, target_id: uuid.UUID, action: str
 ) -> None:
-    """禁止对自己执行该操作。
+    """校验操作目标不是操作者本人。
 
     Args: operator_id, target_id, action。
     """
@@ -117,7 +103,7 @@ def assert_not_self(
 def assert_not_last_super_admin(
     *, is_target_super: bool, super_admin_count: int, action: str
 ) -> None:
-    """不能让系统失去最后一个全权账号。
+    """校验操作不会移除系统最后一个全权账号。
 
     Args: is_target_super, super_admin_count, action。
     """
@@ -132,7 +118,7 @@ def assert_keeps_admin_capability(
     remaining_codes: frozenset[str],
     required_codes: frozenset[str],
 ) -> None:
-    """改自己的权限时不得移除赖以继续管理的码，否则会把自己锁在门外。
+    """校验修改自身权限时保留必需的管理权限码。
 
     Args: operator_id, target_id, remaining_codes, required_codes。
     """

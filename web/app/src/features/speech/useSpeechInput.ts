@@ -1,6 +1,5 @@
 /**
- * @fileoverview 知识库对话的语音输入：把 `speechSession.ts` 的状态机绑到当前作用域，
- * 登录态从 auth store 取，卸载即作废（连接、麦克风、定时器一起放掉）。
+ * @fileoverview 语音输入组合式函数，绑定当前作用域生命周期，卸载时自动取消会话并释放资源。
  */
 import { getCurrentScope, onScopeDispose, ref, type Ref } from 'vue'
 
@@ -15,22 +14,24 @@ import {
 
 export type { SpeechStatus } from './speechSession'
 
+/** 语音输入对外状态与操作接口。 */
 export interface SpeechInput {
   status: Ref<SpeechStatus>
-  /** 到目前为止的整段转写；每帧整体替换，不在这里拼。 */
+  /** 当前累计的整段转写文本。 */
   transcript: Ref<string>
-  /** 一句给人看的失败原因；空串 = 没出错。 */
+  /** 失败原因提示；空串表示无错误。 */
   error: Ref<string>
   start: () => Promise<void>
-  /** 这一句说完了：送 stop、停麦、等终稿。 */
+  /** 结束本次录音并等待终稿。 */
   stop: () => void
-  /** 作废：送 cancel、全部清理、转写清空。 */
+  /** 取消当前会话并清空转写。 */
   cancel: () => void
 }
 
-/** 造一路语音输入。同一时刻只有一句在录；卸载即作废。 */
+/** 创建单句语音输入实例，同一时刻仅允许一路录音并在作用域销毁时自动取消。 */
 export function useSpeechInput(): SpeechInput {
   const session = createSession(ref<SpeechStatus>('idle'), ref(''), ref(''))
+  /** 取消当前语音会话并释放资源。 */
   const cancel = (): void => cancelSession(session)
   if (getCurrentScope() !== undefined) onScopeDispose(cancel)
   return {

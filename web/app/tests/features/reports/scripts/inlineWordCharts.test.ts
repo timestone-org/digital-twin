@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** @fileoverview 图表定位保留左右单元格、正文顺序和原件字节。 */
+/** @fileoverview 验证 Word 原位图表的定位、缓存解析与原件完整性。 */
 import JSZip from 'jszip'
 import { Blob as NodeBlob } from 'node:buffer'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -13,7 +13,6 @@ import {
   wordElements,
 } from '@/features/reports/scripts/wordChart'
 
-// jsdom 的 Blob 尚未提供 arrayBuffer。
 beforeAll(() => vi.stubGlobal('Blob', NodeBlob))
 afterAll(() => vi.unstubAllGlobals())
 
@@ -25,6 +24,10 @@ const relationNamespace =
 const extentNamespace =
   'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing'
 
+/**
+ * 构造测试用 Word 图表 XML 片段。
+ * @param kind 图表类型
+ */
 function chartXml(kind = 'line'): string {
   return `<c:chartSpace xmlns:c="${chartNamespace}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
     <c:chart><c:title><a:t>指数趋势</a:t></c:title><c:plotArea><c:${kind}Chart><c:ser>
@@ -33,11 +36,19 @@ function chartXml(kind = 'line'): string {
     <c:val><c:numRef><c:numCache><c:ptCount val="3"/><c:pt idx="0"><c:v>0.5</c:v></c:pt><c:pt idx="2"><c:v>NaN</c:v></c:pt></c:numCache></c:numRef></c:val>
     </c:ser></c:${kind}Chart></c:plotArea></c:chart></c:chartSpace>`
 }
+/**
+ * 构造包含单个内联图表引用的表格单元格 XML。
+ * @param id 图表关系标识
+ */
 function cell(id: string): string {
   return `<w:tc><w:p><w:r><w:drawing><wp:inline><wp:extent cx="2520000" cy="1800000"/>
     <a:graphic><a:graphicData><c:chart r:id="${id}"/></a:graphicData></a:graphic>
     </wp:inline></w:drawing></w:r></w:p></w:tc>`
 }
+/**
+ * 构造包含双图表的测试 Word 文档字节对象。
+ * @param target 左侧图表关系目标路径
+ */
 async function reportFixture(target = 'charts/chart1.xml'): Promise<Blob> {
   const zip = new JSZip()
   zip.file(
@@ -57,7 +68,9 @@ async function reportFixture(target = 'charts/chart1.xml'): Promise<Blob> {
   return new Blob([bytes])
 }
 
+/** 验证 Word 原位图表的定位、解析与校验契约。 */
 describe('Word 原位图表', () => {
+  /** 验证图表留在原单元格内且原件字节不被修改。 */
   it('左右图表各留在原单元格内，尾段仍在表格后，下载原件不变', async () => {
     const original = await reportFixture()
     const bytes = await original.arrayBuffer()
@@ -83,6 +96,7 @@ describe('Word 原位图表', () => {
     )
     expect(await original.arrayBuffer()).toEqual(bytes)
   })
+  /** 验证图表宿主挂载在对应单元格且正文顺序不变。 */
   it('DOM 图表宿主分别位于左右单元格，而不是追加到文末', async () => {
     const prepared = await prepareInlineWordCharts(await reportFixture())
     const host = document.createElement('div')
@@ -107,6 +121,7 @@ describe('Word 原位图表', () => {
     expect(anchors[0]?.target.style.height).toBe('5cm')
     expect(host.lastElementChild?.textContent).toBe('结论')
   })
+  /** 验证定位失败与非法外部引用均会被明确拒绝。 */
   it('图表定位失败时明确拒绝，外部与越界引用不读取', async () => {
     const prepared = await prepareInlineWordCharts(await reportFixture())
     expect(() =>
@@ -121,6 +136,7 @@ describe('Word 原位图表', () => {
       prepareInlineWordCharts(await reportFixture('../chart.xml')),
     ).rejects.toThrow('引用无效')
   })
+  /** 验证文档不含图表时直接沿用原件。 */
   it('不含图表时直接沿用原件', async () => {
     const zip = new JSZip()
     zip.file(
@@ -134,6 +150,7 @@ describe('Word 原位图表', () => {
       watermarkText: '',
     })
   })
+  /** 验证各类型原生图表缓存读取并保留缺失值。 */
   it.each(['line', 'bar', 'pie'])('读取 %s 的原生缓存，保留缺失值', (kind) => {
     const result = readWordChart(chartXml(kind))
     expect(result.title).toBe('指数趋势')
@@ -142,12 +159,14 @@ describe('Word 原位图表', () => {
       { name: '综合指数', points: [], values: ['0.5', null, null] },
     ])
   })
+  /** 验证未知图表类型与超量缓存被拒绝。 */
   it('拒绝未知类型和超量缓存', () => {
     expect(() => readWordChart(chartXml('scatter'))).toThrow('暂不支持')
     expect(() =>
       readWordChart(chartXml().replace('val="3"', 'val="20001"')),
     ).toThrow('超出')
   })
+  /** 验证缺失可选元素时返回空值且损坏 XML 被拒绝。 */
   it('缺少可选标题、序列名称与缓存时保留空值', () => {
     const result = readWordChart(
       `<c:chartSpace xmlns:c="${chartNamespace}"><c:lineChart><c:ser/></c:lineChart></c:chartSpace>`,
@@ -163,6 +182,7 @@ describe('Word 原位图表', () => {
     expect(empty.series).toEqual([])
     expect(() => parseWordXml('<broken>')).toThrow('无法读取')
   })
+  /** 验证越界数据点与空白文本不会被视为零值。 */
   it('忽略缓存中的越界点，不能用空文本当成零', () => {
     const result = readWordChart(
       chartXml()
@@ -171,6 +191,7 @@ describe('Word 原位图表', () => {
     )
     expect(result.series?.[0]?.values).toEqual([null, null, null])
   })
+  /** 验证缺少内部文件或图表数量超限时拒绝预览。 */
   it('缺失内部文件和超过图表数量限制时拒绝预览', async () => {
     const empty = new JSZip()
     await expect(
@@ -189,6 +210,7 @@ describe('Word 原位图表', () => {
       ),
     ).rejects.toThrow('图表数量超出')
   })
+  /** 验证图表尺寸无效时回退为有效缺省尺寸。 */
   it('原件图表尺寸无效时使用纸面缺省尺寸，超宽图形有界', async () => {
     const blob = await reportFixture()
     const zip = await JSZip.loadAsync(new Uint8Array(await blob.arrayBuffer()))

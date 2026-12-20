@@ -1,22 +1,7 @@
 <script setup lang="ts">
 /**
- * @fileoverview 样式那一栏的装配：把当下生效的那一份样式喂给 `StyleInspector`，
- * 并把它留的两个具名插槽填上——图元树选中的那一枚交给 `PrimFields`，变体表整列
- * 交给 `VariantFields`，外加一枚「加一条变体」。
- *
- * ⚠ 收的是**当下生效**的那一份样式（`twin2dNodeStyleOf`：文档里的优先，落不到才回
- *   预置库）。喂预置库那一份会把已有的覆盖整个抹掉，而界面上只表现为「刚才改的几项
- *   一起没了」（§13.4）。
- * ⚠ 两条样式轴各有各的检查器：节点样式那一副带图元树与变体，连线样式那一副带描边、
- *   走线与两端标记。硬塞同一副面的话每一格都写不回去，且一处都不报错。
- * ⚠ 图元字段与变体逐键写回一律走**合并撤销**，在控件 `blur` 时断段：每敲一个字母压
- *   一帧的话，撤销键按二十下才退得回一个词。合并键带上样式 id 与那一枚的身份，
- *   不带的话改完 A 接着改 B，两笔会并进同一帧。
- * ⚠ 取点那一路本层不给 `canPick`：画布还接不住取点请求，给了就是一枚按下去毫无
- *   反应的键（`PrimFields` 的口径）。
- * ⚠ 预览钉在这一栏顶上，画的是**当下生效**的那一份——一份刚新建、画布上还没有节点在用
- *   的样式，除了这里没有第二个地方看得见它长什么样。样式编辑面自带一张更大的，那边
- *   给 `showPreview: false` 关掉这一张，两张一起摆会把配置挤出屏外。
+ * @fileoverview 样式编辑侧栏面板，按当前样式焦点装配节点样式或连线样式检查器，
+ * 并集成样式预览、选中图元属性与变体列表编辑能力。
  */
 import type {
   Twin2dConfig,
@@ -48,34 +33,34 @@ import VariantFields from './VariantFields.vue'
 
 const props = withDefaults(
   defineProps<{
-    /** 整份配置；改动整份产出往上 emit。 */
+    /** 当前图纸配置。 */
     config: Twin2dConfig
-    /** 正在编辑哪一份样式。 */
+    /** 当前编辑的样式焦点。 */
     focus: Twin2dStyleFocus
-    /** 图元树上选中的那一枚；空串 = 一枚都没选。 */
+    /** 图元树中选中的图元标识，未选中时为空串。 */
     selectedPrim: string
-    /** 顶上那张预览画不画；样式编辑面自带一张更大的，那边关掉这一张。 */
+    /** 是否展示顶部样式预览。 */
     showPreview?: boolean
   }>(),
   { showPreview: true },
 )
 
 const emit = defineEmits<{
-  /** 一次性改动，落一帧撤销。 */
+  /** 产出一次性更新后的配置。 */
   change: [config: Twin2dConfig]
-  /** 连续输入：同 `key` 的连着并成一帧。 */
+  /** 产出连续输入中的配置更新与分段标识。 */
   merge: [config: Twin2dConfig, key: string]
-  /** 焦点离开输入框，这一段连续输入到此为止。 */
+  /** 通知结束当前连续输入分段。 */
   endMerge: []
-  /** 图元树上选中了一枚；空串 = 取消选中。 */
+  /** 通知图元树选中项变更。 */
   pickPrim: [primId: string]
-  /** 图元树上按了复制；剪贴板归页面持有，本层只转发。 */
+  /** 转发图元复制请求。 */
   copyPrim: []
-  /** 图元树上按了粘贴；同上。 */
+  /** 转发图元粘贴请求。 */
   pastePrim: []
 }>()
 
-/** 新变体的种子：一条判得出的条件，否则归一化会把整条丢掉。 */
+// 新增变体的默认条件配置
 const NEW_VARIANT: Twin2dVariantSeed = {
   when: { kind: 'status', in: ['alarm'] },
 }
@@ -92,7 +77,7 @@ const edgeStyle = computed<Twin2dEdgeStyle | null>(() =>
     : null,
 )
 
-/** 图元树上选中的那一枚；选中的那枚已经不在了也落到 null。 */
+/** 当前在图元树中选中的图元。 */
 const prim = computed<Twin2dPrim | null>(() => {
   const style = nodeStyle.value
   if (style === null || props.selectedPrim === '') return null
@@ -104,9 +89,9 @@ const variants = computed<readonly Twin2dVariant[]>(
 )
 
 /**
- * 连续输入的一帧：合并键带上样式 id 与那一段的身份。
- * @param next 整份新配置
- * @param what 这一段连续输入的身份（图元 id、变体 id）
+ * 向外发送连续输入分段内的配置更新。
+ * @param next 更新后的完整配置
+ * @param what 参与分段标识的目标对象标识
  */
 function mergeOut(next: Twin2dConfig, what: string): void {
   if (next !== props.config)
@@ -114,8 +99,8 @@ function mergeOut(next: Twin2dConfig, what: string): void {
 }
 
 /**
- * 改一枚图元。
- * @param next 整枚新图元
+ * 更新当前选中的图元。
+ * @param next 新的图元数据
  */
 function onPrim(next: Twin2dPrim): void {
   const style = nodeStyle.value
@@ -124,8 +109,8 @@ function onPrim(next: Twin2dPrim): void {
 }
 
 /**
- * 改一条变体。
- * @param next 整条新变体
+ * 更新指定变体配置。
+ * @param next 新的变体数据
  */
 function onVariant(next: Twin2dVariant): void {
   const style = nodeStyle.value
@@ -134,9 +119,9 @@ function onVariant(next: Twin2dVariant): void {
 }
 
 /**
- * 调一条变体的次序；变体按文档序求值、后者覆盖前者，所以这一步就是改渲染结果。
- * @param variantId 要动的那一条
- * @param move 四档层序
+ * 调整指定变体在列表中的顺序。
+ * @param variantId 目标变体标识
+ * @param move 排序方向
  */
 function onMove(variantId: string, move: Twin2dOrderMove): void {
   const style = nodeStyle.value
@@ -146,8 +131,8 @@ function onMove(variantId: string, move: Twin2dOrderMove): void {
 }
 
 /**
- * 删一条变体。
- * @param variantId 要删的那一条
+ * 删除指定变体。
+ * @param variantId 目标变体标识
  */
 function onRemoveVariant(variantId: string): void {
   const style = nodeStyle.value
@@ -156,7 +141,7 @@ function onRemoveVariant(variantId: string): void {
   if (next !== props.config) emit('change', next)
 }
 
-/** 加一条变体，追加在末尾（= 最后求值、覆盖前面几条）。 */
+/** 在变体列表末尾新增一条变体。 */
 function onAddVariant(): void {
   const style = nodeStyle.value
   if (style === null) return
@@ -164,14 +149,15 @@ function onAddVariant(): void {
   if (added.id !== null) emit('change', added.config)
 }
 
+/** 结束当前连续输入分段。 */
 function onEndMerge(): void {
   emit('endMerge')
 }
 
 /**
- * 样式面自己那些格子的连续输入原样往上抛。
- * @param next 整份新配置
- * @param key 这一段连续输入的标识
+ * 转发子检查器的连续输入配置更新。
+ * @param next 更新后的完整配置
+ * @param key 连续输入分段标识
  */
 function onMerge(next: Twin2dConfig, key: string): void {
   emit('merge', next, key)

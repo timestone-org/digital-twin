@@ -1,22 +1,17 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtField —— 表单字段外壳：标签、提示、错误与 a11y 关联。
- * 默认插槽拿到 id / describedby / invalid，由具体控件绑到自己的元素上。
- */
+/** @fileoverview 表单字段外壳组件，提供标签、提示、错误展示与无障碍关联。 */
 import { computed, useId } from 'vue'
 import { DT_CONTROL_DEFAULT_SIZE } from '@dt/contracts'
 import type { DtSize } from '@dt/contracts'
 import DtHelpTip from '../DtHelpTip/DtHelpTip.vue'
 
 const props = withDefaults(
-  // ⚠ 显式写出 `| undefined`：开着 exactOptionalPropertyTypes 时
-  // 「没有这个属性」与「属性值是 undefined」是两回事，透传方传下来的是后者。
   defineProps<{
     controlId?: string | undefined
     group?: boolean
     inline?: boolean
     label?: string | undefined
-    /** 标签旁的按需说明；需要常驻显示的短提示仍用 hint。 */
+    /** 标签旁的按需说明文案。 */
     help?: string | undefined
     hint?: string | undefined
     error?: string | undefined
@@ -33,7 +28,7 @@ const hintId = `${uid}-hint`
 const errorId = `${uid}-error`
 
 const invalid = computed(() => Boolean(props.error))
-/** error 与 hint 同传时只渲染 error，否则 describedby 会指向未渲染的节点。 */
+/** 同时提供错误与提示时仅展示错误信息。 */
 const shownHint = computed(() => (props.error ? undefined : props.hint))
 const describedby = computed(() => {
   if (props.error) return errorId

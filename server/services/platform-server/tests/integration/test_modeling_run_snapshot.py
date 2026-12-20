@@ -22,6 +22,10 @@ pytestmark = pytest.mark.requires_postgres
 async def test_new_run_freezes_defaults_without_editing_the_pipeline(
     app_client: httpx.AsyncClient, config: dict[str, object], action: str
 ) -> None:
+    """验证发起新运行时会冻结默认参数而不修改已保存流水线。
+
+    Args: app_client, config, action。
+    """
     graph = {
         "format_version": "1.0",
         "nodes": [
@@ -49,6 +53,7 @@ async def test_new_run_freezes_defaults_without_editing_the_pipeline(
 async def test_nonfinite_parameters_are_rejected_before_snapshot_storage(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证非有限数值参数在写入运行快照前被拒绝。Args: app_client。"""
     response = await app_client.post(
         PIPELINES,
         json={

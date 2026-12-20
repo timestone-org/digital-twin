@@ -1,4 +1,4 @@
-"""在数据库事务外读取 BDM 序列，并按时间构造特征帧。"""
+"""读取 BDM 时序数据并按时间对齐组装特征帧。"""
 
 from __future__ import annotations
 
@@ -42,24 +42,26 @@ from platform_server.apps.modeling.services.frame_source import Prefetched
 if TYPE_CHECKING:
     from platform_server.apps.modeling.services.run_pool import NodePool
 
-MAX_REQUESTS = 1000
-MAX_FRAME_CELLS = 2_000_000
-MAX_OFFSET = 100_000
-PAGE_SIZE = 500
-QUERY_PATHS = MappingProxyType(
+MAX_REQUESTS = 1000  # 单次取数最大请求次数
+MAX_FRAME_CELLS = 2_000_000  # 组装帧最大单元格数
+MAX_OFFSET = 100_000  # 上游分页最大偏移量
+PAGE_SIZE = 500  # 单页查询最大记录数
+QUERY_PATHS = MappingProxyType(  # 各类数据的查询路径
     {
         "point": "/points/query",
         "raw": "/raw/query",
         "formula": "/formula/query",
     }
 )
-ID_FIELDS = MappingProxyType(
+ID_FIELDS = MappingProxyType(  # 各类数据的标识参数名
     {"point": "pointIds", "raw": "propertyIds", "formula": "codes"}
 )
 
 
 @dataclass
 class _Read:
+    """单个标识的分页读取聚合结果。"""
+
     identifier: str
     name: str = ""
     unit: str = ""
@@ -69,9 +71,12 @@ class _Read:
 
 @dataclass
 class _RequestBudget:
+    """单次取数流程的请求次数计数器。"""
+
     count: int = 0
 
     def take(self) -> None:
+        """消耗一次请求额度并在超限时抛错。"""
         self.count += 1
         if self.count > MAX_REQUESTS:
             raise BdmReadFailed(
@@ -82,7 +87,7 @@ class _RequestBudget:
 async def load_frame(
     client: BdmClient, config: BdmSourceConfig, *, now: datetime, pool: NodePool
 ) -> Frame:
-    """按标识逐个分页，返回带截断标记的帧。
+    """按配置读取全部标识序列并组装特征帧。
 
     Args: client, config, now, pool。
     """
@@ -112,6 +117,10 @@ async def _read_identifier(
     identifier: str,
     budget: _RequestBudget,
 ) -> _Read:
+    """按时间窗口分页读取单个标识的全部样本。
+
+    Args: client, config, window, identifier, budget。
+    """
     result = _Read(identifier=identifier)
     windows = (
         formula_windows(window, config.granularity, config.interval_minutes)
@@ -152,6 +161,7 @@ def _query(
     identifier: str,
     offset: int,
 ) -> dict[str, JsonValue]:
+    """组装单次上游查询请求载荷。Args: config, period, identifier, offset。"""
     payload: dict[str, JsonValue] = {
         **period,
         ID_FIELDS[config.kind]: [identifier],
@@ -168,6 +178,7 @@ def _query(
 
 
 def _one_series(data: BdmSeriesData, kind: str, identifier: str) -> BdmSeries:
+    """校验响应并返回目标标识的唯一序列。Args: data, kind, identifier。"""
     if data.kind not in (None, kind) or len(data.series) != 1:
         raise BdmReadFailed("BDM 响应的序列数量或类别不匹配")
     series = data.series[0]
@@ -187,6 +198,10 @@ def _validate_formula(
     config: BdmSourceConfig,
     window: BdmWindow,
 ) -> None:
+    """校验分时公式响应的粒度与时间对齐契约。
+
+    Args: data, series, config, window。
+    """
     if config.kind != "formula" or config.granularity not in ("hour", "minute"):
         return
     if (
@@ -203,6 +218,7 @@ def _validate_formula(
 
 
 def _merge(result: _Read, series: BdmSeries, window: BdmWindow) -> None:
+    """将序列样本合并进聚合结果并检测冲突值。Args: result, series, window。"""
     result.name = (
         series.name
         or " · ".join(
@@ -223,6 +239,7 @@ def _merge(result: _Read, series: BdmSeries, window: BdmWindow) -> None:
 
 
 def _next_offset(series: BdmSeries, offset: int) -> int | None:
+    """校验并返回下一分页偏移量。Args: series, offset。"""
     next_offset = series.next_offset
     if next_offset is not None and (
         not series.samples or next_offset <= offset or next_offset > MAX_OFFSET
@@ -237,6 +254,7 @@ def _build_frame(
     window: BdmWindow,
     now: datetime,
 ) -> Frame:
+    """将聚合样本按时间对齐构造为特征帧。Args: reads, config, window, now。"""
     stamps = sorted({stamp for result in reads for stamp in result.samples})
     truncated = len(stamps) > config.row_limit or any(
         result.is_truncated for result in reads
@@ -283,7 +301,7 @@ def _build_frame(
 def _data_period(
     config: BdmSourceConfig, window: BdmWindow
 ) -> DataPeriod | None:
-    """保留公式接口的明确业务周期。Args: config, window。"""
+    """计算公式数据源对应的业务数据周期。Args: config, window。"""
     if config.kind != "formula":
         return None
     if config.granularity in ("day", "month"):
@@ -298,6 +316,7 @@ def _data_period(
 
 
 def _coerce(value: CellValue, value_type: str) -> tuple[CellValue, bool]:
+    """按目标类型转换单个样本单元格值。Args: value, value_type。"""
     if value is None:
         return None, False
     if value_type == "string":
@@ -316,7 +335,7 @@ async def prefetch(
     now: datetime,
     pool: NodePool | None = None,
 ) -> Prefetched:
-    """预取外部源并逐节点记录失败。
+    """预取图中所有 BDM 数据源节点并记录失败原因。
 
     Args: connection, graph, now, pool。
     """

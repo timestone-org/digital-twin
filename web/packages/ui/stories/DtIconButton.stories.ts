@@ -20,6 +20,7 @@ const meta = {
 } satisfies Meta<typeof DtIconButton>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {

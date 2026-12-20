@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 已导入点位表：配置、分片实时值、历史记录开关与批量操作。
- * 整源订阅与断线陈旧口径见 docs/COLLECT_DESIGN.md §9。
- */
+/** @fileoverview 已导入点位表组件，提供点位配置、实时值展示、历史开关与批量操作。 */
 import { computed, ref, watch } from 'vue'
 import type { CollectPoint, CollectSource } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -49,7 +46,7 @@ import PointFormDialog from './PointFormDialog.vue'
 import PointValueCell from './PointValueCell.vue'
 import WriteValueDialog from './WriteValueDialog.vue'
 
-/** 状态筛选的口径，挂在筛选框的提示里，不常驻占一行。 */
+// 状态筛选提示文案
 const STATUS_FILTER_HINT =
   '状态筛选覆盖当前数据源的全部点位。“全部异常”包含等待数据、数据陈旧和质量异常；状态变化后点击“刷新列表”重新查询。'
 
@@ -64,7 +61,10 @@ const detailSample = computed(() =>
     ? undefined
     : live.samples.value.get(detail.value.node_key),
 )
-/** 通道中断或缺少心跳时保留最后读数；来源状态随每帧送达。 */
+/**
+ * 判断指定点位的当前读数是否陈旧。
+ * @param nodeKey 点位节点键
+ */
 function isStale(nodeKey: string): boolean {
   return !live.isConnected.value || live.staleKeys.value.has(nodeKey)
 }
@@ -78,7 +78,7 @@ const canManage = computed(() =>
 )
 
 const { tableArea, layout, minWidth } = useCompactPointTable()
-const COLUMNS = computed(() => nodeTableColumns(canManage.value, layout.value))
+const COLUMNS = computed(() => nodeTableColumns(canManage.value, layout.value)) // 表格列定义
 
 const sourceId = computed(() => props.source.id)
 const sourceProtocol = computed(() => props.source.protocol)
@@ -139,20 +139,25 @@ const writeSample = computed(() =>
     : live.samples.value.get(editing.writing.value.node_key),
 )
 
+/** 导入完成后刷新点位列表。 */
 async function afterImport(): Promise<void> {
   await list.reload()
 }
 
-/** 供父页在「浏览树导入完成」后刷新当前页。 */
+/** 刷新当前点位列表数据。 */
 async function reload(): Promise<void> {
   await list.reload()
 }
 
+/** 打开所选点位的批量编辑弹窗。 */
 function openBatchEdit(): void {
   batchEditing.value = selectedRows.value
 }
 
-/** 拆分长寻址串以实现中段省略，保留尾部点位标识段避免同前缀难以区分。 */
+/**
+ * 将长寻址串拆分为前后两段以便中段省略展示。
+ * @param address 完整寻址串
+ */
 function splitAddress(address: string): { head: string; tail: string } {
   if (address.length <= 28) return { head: address, tail: '' }
   const minStart = Math.max(8, address.length - 24)
@@ -166,13 +171,13 @@ function splitAddress(address: string): { head: string; tail: string } {
   return { head: address.slice(0, cut), tail: address.slice(cut) }
 }
 
+/** 选中当前页的全部点位。 */
 function selectPage(): void {
   archive.selectAll(list.items.value.map((one) => one.id))
 }
 
 defineExpose({ reload })
 
-// 换源要清多选；搜索词与重拉由 usePointList 自己管
 watch(
   sourceId,
   () => {
@@ -312,7 +317,6 @@ watch(list.items, (rows) => {
           />
         </template>
 
-        <!-- 行内盒没有宽度约束，截断文本必须使用块级元素。 -->
         <template #cell-name="{ row }">
           <DtButton
             variant="ghost"
@@ -339,7 +343,6 @@ watch(list.items, (rows) => {
           </DtTag>
         </template>
 
-        <!-- 寻址串中段省略，保留尾部点位标识；完整值由标题和详情展示。 -->
         <template #cell-address="{ row }">
           <span
             class="flex min-w-0 whitespace-nowrap font-mono text-xs"
@@ -376,7 +379,6 @@ watch(list.items, (rows) => {
           />
         </template>
 
-        <!-- 无改点权限时仍展示历史开关的状态。 -->
         <template #cell-archive="{ row }">
           <DtSwitch
             size="sm"

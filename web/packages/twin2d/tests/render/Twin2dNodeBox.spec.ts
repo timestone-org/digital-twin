@@ -1,10 +1,5 @@
 /**
- * @fileoverview 一个节点守的契约：根容器的位姿与六个 `--t2-*`、状态三级解析与五档配色、
- * hover 由本组件自检并走变体补丁（含抬 z 与「未被碰到的图元保持原引用」）、节点级
- * `patch` / `layers` 与变体的先后，以及图元树拿到的盒尺寸与两个注入槽。
- *
- * ⚠ 这些错了都不报错：状态映射抄错只是颜色不对；hover 不抬 z 只在两个节点靠得近时
- * 才看得出来；整树重建让 hover 一个节点重绘整张图，而每一帧的画面都是「对」的。
+ * @fileoverview 校验节点容器组件的根位姿与变量注入、状态解析、悬停变体与翻转逻辑、覆盖优先级、子树上下文、槽位与图标解析以及字段条件求值。
  */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -39,9 +34,10 @@ import type {
   Twin2dVecPrim,
 } from '../../src/typesPrim'
 
-/** 按槽键取口径与读数，与组件那个可选 prop 同型。 */
+/** 按槽键读取口径与当前值的函数类型。 */
 type SlotReader = (key: string) => Twin2dSlotRead | null
 
+// 测试用图元基础属性
 const BASE: Omit<Twin2dPrimBase, 'id'> = {
   at: { kind: 'flow' },
   size: { w: 40, h: 40 },
@@ -60,6 +56,7 @@ const BASE: Omit<Twin2dPrimBase, 'id'> = {
   keepUpright: false,
 }
 
+// 测试用容器布局配置
 const LAYOUT: Twin2dLayout = {
   flow: 'row',
   gap: 6,
@@ -69,6 +66,7 @@ const LAYOUT: Twin2dLayout = {
   pad: [4, 8, 12, 16],
 }
 
+// 测试用默认无边框配置
 const BORDER: Twin2dBorder = {
   width: 0,
   style: 'none',
@@ -76,6 +74,10 @@ const BORDER: Twin2dBorder = {
   sides: { top: true, right: true, bottom: true, left: true },
 }
 
+/**
+ * 构造测试用容器图元。
+ * @param patch 可选覆盖字段
+ */
 function boxOf(patch: Partial<Twin2dBoxPrim> = {}): Twin2dBoxPrim {
   return {
     ...BASE,
@@ -94,6 +96,10 @@ function boxOf(patch: Partial<Twin2dBoxPrim> = {}): Twin2dBoxPrim {
   }
 }
 
+/**
+ * 构造测试用文本图元。
+ * @param patch 可选覆盖字段
+ */
 function txtOf(patch: Partial<Twin2dTxtPrim> = {}): Twin2dTxtPrim {
   return {
     ...BASE,
@@ -113,6 +119,10 @@ function txtOf(patch: Partial<Twin2dTxtPrim> = {}): Twin2dTxtPrim {
   }
 }
 
+/**
+ * 构造测试用图标图元。
+ * @param patch 可选覆盖字段
+ */
 function icoOf(patch: Partial<Twin2dIcoPrim> = {}): Twin2dIcoPrim {
   return {
     ...BASE,
@@ -124,6 +134,10 @@ function icoOf(patch: Partial<Twin2dIcoPrim> = {}): Twin2dIcoPrim {
   }
 }
 
+/**
+ * 构造测试用矢量图元。
+ * @param patch 可选覆盖字段
+ */
 function vecOf(patch: Partial<Twin2dVecPrim> = {}): Twin2dVecPrim {
   return {
     ...BASE,
@@ -139,7 +153,10 @@ function vecOf(patch: Partial<Twin2dVecPrim> = {}): Twin2dVecPrim {
   }
 }
 
-/** 非方形节点：两轴换算写反了才看得出来 */
+/**
+ * 构造非方形测试节点对象。
+ * @param patch 可选覆盖字段
+ */
 function nodeOf(patch: Partial<Twin2dNode> = {}): Twin2dNode {
   return {
     id: 'n1',
@@ -167,6 +184,10 @@ function nodeOf(patch: Partial<Twin2dNode> = {}): Twin2dNode {
   }
 }
 
+/**
+ * 构造测试用节点样式对象。
+ * @param patch 可选覆盖字段
+ */
 function styleOf(patch: Partial<Twin2dNodeStyle> = {}): Twin2dNodeStyle {
   return {
     id: 's1',
@@ -184,7 +205,7 @@ function styleOf(patch: Partial<Twin2dNodeStyle> = {}): Twin2dNodeStyle {
   }
 }
 
-/** 带一个局部渐变的样式：渐变 id 要靠实例前缀才在整个文档里唯一。 */
+/** 构造包含局部线性渐变矢量图元的测试样式。 */
 function gradientStyle(): Twin2dNodeStyle {
   return styleOf({
     prims: [
@@ -208,7 +229,10 @@ function gradientStyle(): Twin2dNodeStyle {
   })
 }
 
-/** hover 抬起来的那一条：抬 z 是为了别被右邻节点整块盖住。 */
+/**
+ * 构造测试用悬停变体定义。
+ * @param patch 可选覆盖字段
+ */
 function hoverVariant(patch: Partial<Twin2dVariant> = {}): Twin2dVariant {
   return {
     id: 'v-hover',
@@ -219,6 +243,7 @@ function hoverVariant(patch: Partial<Twin2dVariant> = {}): Twin2dVariant {
   }
 }
 
+/** 节点容器组件挂载选项。 */
 interface RenderOptions {
   node?: Twin2dNode
   nodeStyle?: Twin2dNodeStyle
@@ -230,8 +255,8 @@ interface RenderOptions {
 }
 
 /**
- * ⚠ 两个注入槽是「一个键都不给」而不是「给 undefined」：给了键就等于装了一个槽，
- * 那正是这份用例要分开的两种情形。
+ * 挂载节点容器组件并按需传入可选插槽回调。
+ * @param options 挂载属性选项
  */
 function render(options: RenderOptions = {}) {
   const { readSlot, resolveIcon, ...rest } = options
@@ -248,11 +273,19 @@ function render(options: RenderOptions = {}) {
   })
 }
 
+/**
+ * 读取节点根元素的内联样式字符串。
+ * @param wrapper 组件挂载包装器
+ */
 function styleOfRoot(wrapper: ReturnType<typeof render>): string {
   return wrapper.get('[data-test="node"]').attributes('style') ?? ''
 }
 
-/** 按图元 id 取那个子件当下拿到的图元对象。 */
+/**
+ * 按图元标识获取子图元组件当前接收到的图元对象。
+ * @param wrapper 组件挂载包装器
+ * @param id 图元标识
+ */
 function primAt(
   wrapper: ReturnType<typeof render>,
   id: string,
@@ -263,7 +296,9 @@ function primAt(
     .find((prim) => prim.id === id)
 }
 
+/** 验证节点根容器的类名、尺寸、定位变换与变量注入。 */
 describe('根容器', () => {
+  /** 验证根容器挂载基础类与当前生效状态修饰类。 */
   it('挂 .t2-node 与按生效状态的那个类', () => {
     const wrapper = render()
 
@@ -271,6 +306,7 @@ describe('根容器', () => {
     expect(wrapper.classes()).toContain('t2-node--online')
   })
 
+  /** 验证根容器使用节点自身宽高。 */
   it('尺寸取节点自己的宽高', () => {
     const style = styleOfRoot(render())
 
@@ -278,7 +314,7 @@ describe('根容器', () => {
     expect(style).toContain('height: 120px')
   })
 
-  // ⚠ 0 是「跟样式的 size 走」的哨兵，不是「宽 0」：直接用会画出一个什么都没有的节点
+  /** 验证节点宽高为零时回退至样式默认尺寸。 */
   it('宽高为 0 时跟样式的 size 走', () => {
     const style = styleOfRoot(render({ node: nodeOf({ w: 0, h: 0 }) }))
 
@@ -286,7 +322,7 @@ describe('根容器', () => {
     expect(style).toContain('height: 90px')
   })
 
-  // ⚠ 位移量以 left/top 为 0 为前提，靠 auto 的静态位置兜着只是恰好对
+  /** 验证根容器左上定位固定为零并使用 transform 定位。 */
   it('left 与 top 恒为 0，位移全交给 transform', () => {
     const style = styleOfRoot(render())
 
@@ -294,6 +330,7 @@ describe('根容器', () => {
     expect(style).toContain('top: 0')
   })
 
+  /** 验证节点位姿变换按平移、旋转、缩放顺序组合。 */
   it('位姿是 translate → rotate → scale 三段', () => {
     const node = nodeOf({ rotate: 90, flipX: true })
 
@@ -302,6 +339,7 @@ describe('根容器', () => {
     )
   })
 
+  /** 验证根容器输出全部主题与运行时 CSS 变量。 */
   it('六个 --t2-* 都注在根上', () => {
     const style = styleOfRoot(render())
 
@@ -318,7 +356,9 @@ describe('根容器', () => {
   })
 })
 
+/** 验证节点状态三级解析优先级及各档位状态色映射。 */
 describe('生效状态三级', () => {
+  /** 验证运行时状态覆盖节点静态状态。 */
   it('数据线上的覆盖压过节点上的静态状态', () => {
     const node = nodeOf({ status: 'online' })
 
@@ -327,8 +367,7 @@ describe('生效状态三级', () => {
     expect(style).toContain('--t2-status: var(--state-danger)')
   })
 
-  // ⚠ null 是「这条数据线没说」而不是「离线」：把没有数据的设备显示成一个确定状态，
-  // 是这套系统里代价最大的一种谎
+  /** 验证运行时状态为空时使用节点静态状态。 */
   it('覆盖为 null 时用节点上的静态状态', () => {
     const node = nodeOf({ status: 'alarm' })
 
@@ -337,6 +376,7 @@ describe('生效状态三级', () => {
     expect(style).toContain('--t2-status: var(--state-danger)')
   })
 
+  /** 验证节点无静态状态时回退至样式默认状态。 */
   it('节点没给状态时用样式的缺省', () => {
     const nodeStyle = styleOf({ defaultStatus: 'warning' })
 
@@ -345,8 +385,7 @@ describe('生效状态三级', () => {
     expect(style).toContain('--t2-status: var(--state-warning)')
   })
 
-  // offline 取 --state-idle（本仓没有 --state-offline，写错了整条声明报废）、
-  // 待机档取 --state-warning，这两处刻意不同名
+  /** 验证各可见状态档位映射至对应的语义状态色变量。 */
   it.each([
     ['online', 'var(--state-success)'],
     ['warning', 'var(--state-warning)'],
@@ -358,7 +397,7 @@ describe('生效状态三级', () => {
     expect(style).toContain(`--t2-status: ${color}`)
   })
 
-  // hidden 是「整个状态点不渲染」：产一个空值会让 var(--t2-status) 整条声明报废
+  /** 验证隐藏状态档位不输出状态色变量。 */
   it('hidden 档一条 --t2-status 都不产', () => {
     const nodeStyle = styleOf({ defaultStatus: 'hidden' })
 
@@ -367,6 +406,7 @@ describe('生效状态三级', () => {
     expect(style).not.toContain('--t2-status')
   })
 
+  /** 验证根容器的 data-status 属性与生效状态一致。 */
   it('生效状态也落在 data 属性上', () => {
     const wrapper = render({ status: 'alarm' })
 
@@ -374,7 +414,9 @@ describe('生效状态三级', () => {
   })
 })
 
+/** 验证节点悬停态检测、悬浮卡翻转、补丁应用与根节点样式覆盖。 */
 describe('hover 自检', () => {
+  /** 验证鼠标进入时将越出舞台底边的悬浮卡翻转至节点上方。 */
   it('进入时先把会越出舞台下沿的悬浮卡翻到节点上方', async () => {
     const stage = document.createElement('div')
     stage.className = 't2-stage'
@@ -414,6 +456,7 @@ describe('hover 自检', () => {
     stage.remove()
   })
 
+  /** 验证鼠标进入后悬停变体补丁生效到对应子图元。 */
   it('mouseenter 让 hover 变体的补丁落到对应子图元上', async () => {
     const nodeStyle = styleOf({ variants: [hoverVariant()] })
     const wrapper = render({ nodeStyle })
@@ -423,12 +466,14 @@ describe('hover 自检', () => {
     expect(primAt(wrapper, 'frame')?.opacity).toBe(0.5)
   })
 
+  /** 验证非悬停状态下悬停变体补丁不生效。 */
   it('未 hover 时那条补丁一点都不生效', () => {
     const nodeStyle = styleOf({ variants: [hoverVariant()] })
 
     expect(primAt(render({ nodeStyle }), 'frame')?.opacity).toBe(1)
   })
 
+  /** 验证鼠标离开后悬停变体补丁撤回。 */
   it('mouseleave 之后补丁撤回', async () => {
     const nodeStyle = styleOf({ variants: [hoverVariant()] })
     const wrapper = render({ nodeStyle })
@@ -439,7 +484,7 @@ describe('hover 自检', () => {
     expect(primAt(wrapper, 'frame')?.opacity).toBe(1)
   })
 
-  // ⚠ 不抬 z 的表现是悬浮卡被右邻节点整块盖住，而它只在两个节点靠得近时才看得出来
+  /** 验证悬停变体的层级属性输出至根容器 z-index。 */
   it('hover 变体的 z 抬到根的 z-index 上', async () => {
     const nodeStyle = styleOf({ variants: [hoverVariant()] })
     const wrapper = render({ nodeStyle })
@@ -449,13 +494,14 @@ describe('hover 自检', () => {
     expect(styleOfRoot(wrapper)).toContain('z-index: 30')
   })
 
+  /** 验证未配置层级属性的变体不输出 z-index 声明。 */
   it('没配 z 的那一条不产 z-index，让层序留给 DOM 顺序', () => {
     const nodeStyle = styleOf({ variants: [hoverVariant({ rootPatch: {} })] })
 
     expect(styleOfRoot(render({ nodeStyle }))).not.toContain('z-index')
   })
 
-  // ⚠ 整树重建会让每一帧都换掉所有子组件的 props 引用，hover 一个节点就重绘整张图
+  /** 验证悬停仅替换受补丁影响的图元引用而保持其余图元引用稳定。 */
   it('hover 只换被补丁碰到的那一枝，其余保持原引用', async () => {
     const nodeStyle = styleOf({ variants: [hoverVariant()] })
     const wrapper = render({ nodeStyle })
@@ -468,6 +514,7 @@ describe('hover 自检', () => {
     expect(primAt(wrapper, 'frame')).not.toBe(frameBefore)
   })
 
+  /** 验证悬停抬升与等比缩放在变换链中的顺序。 */
   it('抬升排在最左、等比缩放排在最右', async () => {
     const nodeStyle = styleOf({
       variants: [hoverVariant({ rootPatch: { lift: 3, scale: 1.025 } })],
@@ -481,7 +528,7 @@ describe('hover 自检', () => {
     )
   })
 
-  // inset 与外阴影只差一个前缀，抄错的表现是「内发光跑到外面去」
+  /** 验证内阴影配置输出 inset 前缀。 */
   it('内阴影带上 inset 前缀', async () => {
     const nodeStyle = styleOf({
       variants: [
@@ -511,6 +558,7 @@ describe('hover 自检', () => {
     )
   })
 
+  /** 验证变体根补丁的强调色、边框色与阴影均正确输出至根样式。 */
   it('变体的三样根覆盖各自落到一条声明上', async () => {
     const nodeStyle = styleOf({
       variants: [
@@ -538,8 +586,6 @@ describe('hover 自检', () => {
     await wrapper.trigger('mouseenter')
 
     const style = styleOfRoot(wrapper)
-    // ⚠ 强调色恒带兜底链：内联的 var() 拼错时没有兜底会让整条声明失效，而内联优先级
-    // 更高，连根上的兜底一起遮掉
     expect(style).toContain(
       '--t2-accent: var(--state-danger, var(--accent-primary))',
     )
@@ -548,14 +594,16 @@ describe('hover 自检', () => {
   })
 })
 
+/** 验证节点级补丁、追加图层与条件变体的生效顺序。 */
 describe('节点级覆盖与变体的先后', () => {
-  // ⚠ 节点级 patch 走的是变体那条浅合并，条件恒成立；变体那边一改这里就静默失效
+  /** 验证节点级补丁无需命中变体即可生效。 */
   it('节点 patch 无条件生效，不需要任何变体命中', () => {
     const node = nodeOf({ patch: { label: { opacity: 0.25 } } })
 
     expect(primAt(render({ node }), 'label')?.opacity).toBe(0.25)
   })
 
+  /** 验证节点追加图元渲染在样式图元之后。 */
   it('追加图元排在样式图元之后', () => {
     const node = nodeOf({
       layers: [txtOf({ id: 'extra', src: { kind: 'lit', text: '追加' } })],
@@ -568,6 +616,7 @@ describe('节点级覆盖与变体的先后', () => {
     expect(ids).toEqual(['frame', 'label', 'dot', 'extra'])
   })
 
+  /** 验证命中变体可覆盖节点级补丁的同名属性。 */
   it('变体盖得住节点自己的 patch', async () => {
     const node = nodeOf({ patch: { frame: { opacity: 0.25 } } })
     const nodeStyle = styleOf({ variants: [hoverVariant()] })
@@ -578,6 +627,7 @@ describe('节点级覆盖与变体的先后', () => {
     expect(primAt(wrapper, 'frame')?.opacity).toBe(0.5)
   })
 
+  /** 验证节点标签用于标签条件变体求值。 */
   it('节点上的自由标签喂给 tag 那一档条件', () => {
     const node = nodeOf({ tags: { subtype: 'solar' } })
     const nodeStyle = styleOf({
@@ -594,6 +644,7 @@ describe('节点级覆盖与变体的先后', () => {
     expect(primAt(render({ node, nodeStyle }), 'dot')?.opacity).toBe(0.75)
   })
 
+  /** 验证槽位值用于槽位条件变体求值。 */
   it('槽读数喂给 slot 那一档条件', () => {
     const nodeStyle = styleOf({
       variants: [
@@ -620,29 +671,30 @@ describe('节点级覆盖与变体的先后', () => {
   })
 })
 
+/** 验证传入图元子树的盒尺寸与局部渐变标识前缀隔离。 */
 describe('图元树的上下文', () => {
-  // ⚠ 子孙拿盒尺寸算 perim 摆位的周长落点与 unit 档 vec 的坐标换算，喂错的表现是
-  // 药丸与描边贴到别的地方去，而每一处单看都说得通
+  /** 验证子图元接收到的盒尺寸等于节点尺寸。 */
   it('子图元拿到的盒尺寸是节点盒', () => {
     const wrapper = render()
 
     expect(wrapper.get('svg').attributes('viewBox')).toBe('0 0 200 120')
   })
 
+  /** 验证节点宽高为零时子图元回退使用样式尺寸。 */
   it('宽高为 0 的节点喂给子图元的是样式尺寸', () => {
     const wrapper = render({ node: nodeOf({ w: 0, h: 0 }) })
 
     expect(wrapper.get('svg').attributes('viewBox')).toBe('0 0 160 90')
   })
 
+  /** 验证自定义实例前缀出现在局部渐变 DOM 标识中。 */
   it('实例前缀落到局部渐变的 DOM id 上', () => {
     const wrapper = render({ nodeStyle: gradientStyle(), idPrefix: 'stage7' })
 
     expect(wrapper.get('linearGradient').attributes('id')).toContain('stage7')
   })
 
-  // ⚠ 渐变 id 只在一枚图元里唯一：复制一枚 vec 图元会把渐变原样带过去，两枚各出一份
-  // 同 id 的定义的话 `url(#…)` 只认头一个，改副本的色标画面上纹丝不动
+  /** 验证同一节点内同名局部渐变生成互不冲突的标识。 */
   it('同一节点里两枚 vec 图元用同名渐变时 DOM id 各不相同', () => {
     const base = gradientStyle()
     const first = base.prims[0]
@@ -665,11 +717,11 @@ describe('图元树的上下文', () => {
     expect(fills).toEqual(ids.map((id) => `url(#${id ?? ''})`))
   })
 
-  // ⚠ 缺省不能是空串：同一份样式在同一张图上出现两次时局部渐变 id 会相撞，浏览器
-  // 只认头一个，表现是「另一个节点的颜色跑到这个节点上」
+  /** 验证未传入前缀时同一应用中的多个节点仍获得独立渐变标识。 */
   it('不给实例前缀时同一应用里的两个节点各拿一个', () => {
     const nodeStyle = gradientStyle()
     const Pair = defineComponent({
+      /** 返回两个共享同一样式的节点渲染函数。 */
       setup() {
         return () => [
           h(Twin2dNodeBox, { node: nodeOf(), nodeStyle }),
@@ -687,8 +739,11 @@ describe('图元树的上下文', () => {
   })
 })
 
+/** 验证槽位读取函数与图标解析函数的透传及缺失回退行为。 */
 describe('两个注入槽', () => {
+  /** 验证槽位读取函数透传至文本图元并按槽位口径格式化。 */
   it('取数槽一路传到 txt 图元', () => {
+    /** 返回固定功率读数。 */
     const read: SlotReader = () => ({
       slot: {
         precision: 1,
@@ -708,6 +763,7 @@ describe('两个注入槽', () => {
     expect(render({ nodeStyle, readSlot: read }).text()).toBe('63.4 kW')
   })
 
+  /** 验证传感器药丸存在独立单位片时读数不再重复拼接单位。 */
   it('预置传感器药丸有独立单位片时读数不再重复拼单位，单独 slot 文本仍带单位', () => {
     const tt = TWIN_2D_SENSOR_DEFS[0]
     const ft = TWIN_2D_SENSOR_DEFS[1]
@@ -718,6 +774,10 @@ describe('两个注入槽', () => {
       [tt.slotKey, { slot: twin2dSensorSlot(tt), value: 65.2 }],
       [ft.slotKey, { slot: twin2dSensorSlot(ft), value: 12.5 }],
     ])
+    /**
+     * 按槽位键名读取传感器测试读数。
+     * @param key 槽位键名
+     */
     const read: SlotReader = (key) => {
       const hit = slots.get(key)
       return hit === undefined
@@ -755,7 +815,7 @@ describe('两个注入槽', () => {
     expect(wrapper.get('[data-prim-id="standalone-tt"]').text()).toBe('65.2℃')
   })
 
-  // 未注入时那一格显示占位符：空串看着像「这一格没配」，而实际是「没人喂读数」
+  /** 验证未提供槽位读取函数时文本图元显示默认占位符。 */
   it('未注入取数槽时 slot 档显示占位符', () => {
     const nodeStyle = styleOf({
       prims: [txtOf({ src: { kind: 'slot', slot: 'p' } })],
@@ -764,10 +824,12 @@ describe('两个注入槽', () => {
     expect(render({ nodeStyle }).text()).toBe('—')
   })
 
+  /** 验证 label 文本来源读取节点显示名称。 */
   it('label 档读的是节点显示名', () => {
     expect(render().text()).toBe('一号换热站')
   })
 
+  /** 验证图标资源解析函数透传至图标图元。 */
   it('素材解析槽一路传到 ico 图元', () => {
     const nodeStyle = styleOf({
       prims: [icoOf({ src: { kind: 'asset', ref: 'asset:7f3a' } })],
@@ -778,7 +840,7 @@ describe('两个注入槽', () => {
     expect(wrapper.get('img').attributes('src')).toBe('/oss/asset:7f3a')
   })
 
-  // 未注入时那一档整枝不渲染：留一个空 src 会让浏览器把当前页地址再请求一遍
+  /** 验证未提供图标解析函数时不渲染图片元素。 */
   it('未注入素材解析槽时 asset 档不渲染', () => {
     const nodeStyle = styleOf({
       prims: [icoOf({ src: { kind: 'asset', ref: 'asset:7f3a' } })],
@@ -788,12 +850,17 @@ describe('两个注入槽', () => {
   })
 })
 
+/** 验证 field 条件读取节点字段且不受同名标签干扰。 */
 describe('field 一档的条件读到的是节点字段，不是 tags', () => {
-  /** 一枚只有 `when` 不同的文本图元，配上一份只挂它的样式 */
+  /**
+   * 构造仅包含单个条件文本图元的测试节点样式。
+   * @param when 文本图元显示条件
+   */
   function labelStyle(when: Twin2dTxtPrim['when']): Twin2dNodeStyle {
     return styleOf({ prims: [txtOf({ id: 'outer', when })] })
   }
 
+  /** 验证标签位置字段命中条件时显示而未命中时隐藏。 */
   it('labelPos 落在名单里才渲染，落在别档整枝不渲染', () => {
     const when: Twin2dTxtPrim['when'] = {
       kind: 'field',
@@ -816,8 +883,7 @@ describe('field 一档的条件读到的是节点字段，不是 tags', () => {
     ).toBe('')
   })
 
-  // ⚠ 少了这一条，角标就得在渲染层写一句 `v-if="node.badge"`，而那正是「预置数据
-  //   长回渲染分支」的第一步
+  /** 验证角标字段非空时显示并输出节点角标文本。 */
   it('badge 有值才渲染，且文本取的就是 node.badge', () => {
     const when: Twin2dTxtPrim['when'] = {
       kind: 'field',
@@ -835,6 +901,7 @@ describe('field 一档的条件读到的是节点字段，不是 tags', () => {
     expect(render({ node: nodeOf({ badge: '' }), nodeStyle }).text()).toBe('')
   })
 
+  /** 验证同名标签不会覆盖节点字段条件求值结果。 */
   it('同名 tag 顶不掉节点字段', () => {
     const when: Twin2dTxtPrim['when'] = {
       kind: 'field',

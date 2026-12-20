@@ -10,22 +10,25 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from platform_server.apps.report.models import ReportRender
 
-_CAPACITY_LOCK = "platform.report.pending_capacity"
+_CAPACITY_LOCK = "platform.report.pending_capacity"  # 并发容量控制锁标识
 
 
 async def get(
     session: AsyncSession, render_id: uuid.UUID
 ) -> ReportRender | None:
+    """按主键查询报告生成记录。Args: session, render_id。"""
     return await session.get(ReportRender, render_id)
 
 
 async def by_request(session: AsyncSession, key: str) -> ReportRender | None:
+    """按请求幂等键查询报告生成记录。Args: session, key。"""
     return await session.scalar(
         select(ReportRender).where(ReportRender.request_key == key)
     )
 
 
 async def add(session: AsyncSession, row: ReportRender) -> ReportRender:
+    """新增报告生成记录。Args: session, row。"""
     session.add(row)
     await session.flush()
     return row
@@ -39,7 +42,10 @@ async def page(
     *,
     kind: str | None = "render",
 ) -> list[ReportRender]:
-    # ⚠ 列表只出状态字段：快照与试算结果（含 API 快照）可达数 MB，不取
+    """按游标分页查询报告生成记录列表。
+
+    Args: session, template_id, anchor, limit, kind。
+    """
     query = select(ReportRender).options(
         defer(ReportRender.snapshot_json), defer(ReportRender.result_json)
     )
@@ -72,7 +78,7 @@ async def recent_succeeded(
     template_id: uuid.UUID | None,
     limit: int = 50,
 ) -> list[ReportRender]:
-    """查询最近已成功生成的报告（忽略 import 与大体积 result_json）。
+    """查询最近已成功生成的报告记录。
 
     Args: session, template_id, limit。
     """
@@ -101,6 +107,7 @@ async def recent_succeeded(
 async def claim(
     session: AsyncSession, render_id: uuid.UUID, now: datetime
 ) -> ReportRender | None:
+    """原子认领待执行的报告生成任务。Args: session, render_id, now。"""
     result = await session.execute(
         update(ReportRender)
         .where(ReportRender.id == render_id, ReportRender.status == "pending")
@@ -115,6 +122,10 @@ async def claim(
 async def finish(
     session: AsyncSession, render_id: uuid.UUID, changes: dict[str, object]
 ) -> bool:
+    """更新运行中报告生成任务的终态字段。
+
+    Args: session, render_id, changes。
+    """
     result = await session.execute(
         update(ReportRender)
         .where(ReportRender.id == render_id, ReportRender.status == "running")
@@ -127,6 +138,10 @@ async def finish(
 async def fail_stale(
     session: AsyncSession, cutoff: datetime, now: datetime, limit: int
 ) -> int:
+    """将超时滞留的运行中任务批量标记失败。
+
+    Args: session, cutoff, now, limit。
+    """
     expired = or_(
         ReportRender.started_at < cutoff,
         and_(
@@ -159,6 +174,7 @@ async def fail_stale(
 
 
 async def dispatch_clock(session: AsyncSession) -> datetime:
+    """获取数据库当前的投递基准时间。Args: session。"""
     moment = await session.scalar(select(func.clock_timestamp()))
     if not isinstance(moment, datetime):
         raise ValueError("数据库未能返回投递时钟")
@@ -168,6 +184,7 @@ async def dispatch_clock(session: AsyncSession) -> datetime:
 async def pending_dispatch(
     session: AsyncSession, limit: int
 ) -> list[ReportRender]:
+    """锁定并读取待投递的报告生成任务。Args: session, limit。"""
     due = cast(
         ReportRender.result_json["_dispatch"]["next_attempt_at"].as_string(),
         DateTime(timezone=True),
@@ -186,6 +203,7 @@ async def pending_dispatch(
 
 
 def _dispatch_identity(render_id: uuid.UUID, token: str) -> ColumnElement[bool]:
+    """构造待投递任务的归属校验条件。Args: render_id, token。"""
     return and_(
         ReportRender.id == render_id,
         ReportRender.status == "pending",
@@ -203,6 +221,10 @@ def _dispatch_identity(render_id: uuid.UUID, token: str) -> ColumnElement[bool]:
 async def owns_dispatch(
     session: AsyncSession, render_id: uuid.UUID, token: str
 ) -> bool:
+    """校验指定令牌是否仍持有任务投递权。
+
+    Args: session, render_id, token。
+    """
     return (
         await session.scalar(
             select(ReportRender.id).where(_dispatch_identity(render_id, token))
@@ -217,6 +239,10 @@ async def save_dispatch(
     token: str,
     payload: dict[str, object],
 ) -> bool:
+    """在持有投递权时保存任务投递状态。
+
+    Args: session, render_id, token, payload。
+    """
     result = await session.execute(
         update(ReportRender)
         .where(_dispatch_identity(render_id, token))
@@ -227,6 +253,7 @@ async def save_dispatch(
 
 
 async def active_count(session: AsyncSession) -> int:
+    """统计当前未完成的报告生成任务数量。Args: session。"""
     await session.execute(
         select(
             func.pg_advisory_xact_lock(func.hashtextextended(_CAPACITY_LOCK, 0))

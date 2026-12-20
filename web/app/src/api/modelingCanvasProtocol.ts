@@ -2,9 +2,12 @@
 import { PLATFORM_BASE_URL } from '@/config/app'
 import type { RequestOptions } from './client'
 
-export const MODELING_CANVAS_HEADERS = { 'X-Modeling-Canvas': '1.1' }
+export const MODELING_CANVAS_HEADERS = { 'X-Modeling-Canvas': '1.1' } // 画布读写协议版本请求头
 
-/** 画布请求同时保留鉴权、幂等和取消配置。 */
+/**
+ * 为画布请求补充平台地址与协议版本请求头。
+ * @param options 原始请求选项
+ */
 export function onModelingCanvas(options: RequestOptions = {}): RequestOptions {
   return {
     ...options,

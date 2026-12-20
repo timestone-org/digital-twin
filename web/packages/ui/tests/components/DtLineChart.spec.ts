@@ -1,9 +1,4 @@
-/**
- * @fileoverview 锁住 DtLineChart 的实例生命周期：只 init 一次、换数据只 setOption、
- * 卸载必须 dispose 并断开尺寸监听。
- * ⚠ 打桩打在 `shared/chart/echarts` 这个装配点上，不是 echarts 包本身，
- * 见 testing-standard-typescript §5.2。
- */
+/** @fileoverview DtLineChart 的图表实例生命周期、数据映射与状态展示契约测试。 */
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -29,25 +24,34 @@ vi.mock('../../src/shared/chart/echarts', () => ({
   createChart: seam.createChart,
 }))
 
-// ⚠ happy-dom 自带 ResizeObserver，这里换成 **spy** 不是补能力：
-// 要拿到回调才能断言尺寸变化真的转成了 resize()，也才能数 disconnect。
 let notifySize: (() => void) | null = null
 let disconnectCount = 0
 
+/** 用于捕获尺寸变更回调与断开计数的 ResizeObserver 替身。 */
 class SpyResizeObserver {
+  /**
+   * 创建监听替身并记录回调。
+   * @param callback 尺寸变化时触发的回调函数
+   */
   constructor(callback: () => void) {
     notifySize = callback
   }
-  observe(): void {
-    // 只为记住回调，观察本身不需要做事
-  }
+  /** 占位监听方法。 */
+  observe(): void {}
+  /** 断开监听并累计调用次数。 */
   disconnect(): void {
     disconnectCount += 1
   }
 }
 
-const AT = '2026-08-12T02:55:00.000Z'
+const AT = '2026-08-12T02:55:00.000Z' // 测试数据默认时间戳
 
+/**
+ * 构造测试用折线图数据系列。
+ * @param key 系列唯一键名
+ * @param axis 所属坐标轴分组
+ * @param points 系列数据点集合
+ */
 function series(
   key: string,
   axis: string,
@@ -56,6 +60,10 @@ function series(
   return { key, name: key.toUpperCase(), unit: '℃', axis, points }
 }
 
+/**
+ * 读取指定次数的图表配置调用参数。
+ * @param index 调用下标
+ */
 function optionAt(index: number): DtChartOption | undefined {
   return seam.setOption.mock.calls[index]?.[0]
 }
@@ -76,7 +84,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** 验证折线图实例创建、更新、尺寸响应与卸载清理行为。 */
 describe('DtLineChart 实例生命周期', () => {
+  /** 验证挂载时在宿主元素上仅创建一次图表实例。 */
   it('挂载时在自己的宿主元素上建一次图', async () => {
     const wrapper = mount(DtLineChart, {
       props: { series: [series('t', 'a')] },
@@ -88,6 +98,7 @@ describe('DtLineChart 实例生命周期', () => {
     )
   })
 
+  /** 验证数据变更仅更新图表配置而不重建实例。 */
   it('换数据只 setOption，不重新建图', async () => {
     const wrapper = mount(DtLineChart, {
       props: { series: [series('t', 'a')] },
@@ -99,6 +110,7 @@ describe('DtLineChart 实例生命周期', () => {
     expect(optionAt(1)?.series.map((item) => item.id)).toEqual(['t', 'h'])
   })
 
+  /** 验证卸载时销毁图表实例并断开尺寸监听。 */
   it('卸载时释放实例并断开尺寸监听', async () => {
     const wrapper = mount(DtLineChart, {
       props: { series: [series('t', 'a')] },
@@ -109,6 +121,7 @@ describe('DtLineChart 实例生命周期', () => {
     expect(disconnectCount).toBe(1)
   })
 
+  /** 验证宿主尺寸变化会触发图表 resize。 */
   it('尺寸变化转成实例的 resize', async () => {
     mount(DtLineChart, { props: { series: [series('t', 'a')] } })
     await flushPromises()
@@ -116,6 +129,7 @@ describe('DtLineChart 实例生命周期', () => {
     expect(seam.resize).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证主题切换会合并批量更新并重建图表配置。 */
   it('换肤后按新 token 重建 option，一批变更只重画一次', async () => {
     const frames: FrameRequestCallback[] = []
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
@@ -140,6 +154,7 @@ describe('DtLineChart 实例生命周期', () => {
     document.documentElement.style.removeProperty('--text-secondary')
   })
 
+  /** 验证卸载后主题变化不再操作已释放的实例。 */
   it('卸载后换肤不再碰已释放的实例', async () => {
     const cancel = vi.fn()
     vi.stubGlobal('requestAnimationFrame', () => 7)
@@ -160,6 +175,7 @@ describe('DtLineChart 实例生命周期', () => {
     expect(seam.setOption).not.toHaveBeenCalled()
   })
 
+  /** 验证异步创建未完成即卸载时会在就绪后立即释放实例。 */
   it('实例还没到手就卸载时，到手即释放——否则它永远没人回收', async () => {
     const wrapper = mount(DtLineChart, { props: { series: [] } })
     wrapper.unmount()
@@ -169,7 +185,9 @@ describe('DtLineChart 实例生命周期', () => {
   })
 })
 
+/** 验证折线图取值映射、空态、加载态与无障碍属性。 */
 describe('DtLineChart 取值与状态', () => {
+  /** 验证图表配置显式设置鸿蒙字体族。 */
   it('Canvas 文字显式使用鸿蒙字体，不能依赖 DOM 继承', async () => {
     document.documentElement.style.setProperty(
       '--font-family-harmony',
@@ -184,6 +202,7 @@ describe('DtLineChart 取值与状态', () => {
     })
   })
 
+  /** 验证空值数据点作为断档处理且不跨点连线。 */
   it('null 传成断档而不是 0，且不连线', async () => {
     mount(DtLineChart, {
       props: {
@@ -203,6 +222,7 @@ describe('DtLineChart 取值与状态', () => {
     ])
   })
 
+  /** 验证不同分组的系列分配至独立的纵坐标轴。 */
   it('分组不同的系列分到不同的 Y 轴', async () => {
     mount(DtLineChart, {
       props: { series: [series('t', 'temperature'), series('h', 'humidity')] },
@@ -212,6 +232,7 @@ describe('DtLineChart 取值与状态', () => {
     expect(optionAt(0)?.series.map((item) => item.yAxisIndex)).toEqual([0, 1])
   })
 
+  /** 验证无系列数据时渲染空态且配置系列为空。 */
   it('一条系列都没有时出空态，option 里的系列也是空的', async () => {
     const wrapper = mount(DtLineChart, { props: { series: [] } })
     await flushPromises()
@@ -219,6 +240,7 @@ describe('DtLineChart 取值与状态', () => {
     expect(optionAt(0)?.series).toEqual([])
   })
 
+  /** 验证加载状态覆盖空态显示加载指示。 */
   it('加载中盖加载态，且不同时显示空态', async () => {
     const wrapper = mount(DtLineChart, {
       props: { series: [], loading: true },
@@ -228,6 +250,7 @@ describe('DtLineChart 取值与状态', () => {
     expect(wrapper.find('.dt-empty').exists()).toBe(false)
   })
 
+  /** 验证有数据且非加载时不显示遮罩层。 */
   it('有数据且不在加载时两层遮罩都不出现', async () => {
     const wrapper = mount(DtLineChart, {
       props: { series: [series('t', 'a')] },
@@ -236,6 +259,7 @@ describe('DtLineChart 取值与状态', () => {
     expect(wrapper.find('.dt-line-chart__veil').exists()).toBe(false)
   })
 
+  /** 验证高度属性应用到根节点样式。 */
   it('高度按 prop 落到根节点上', () => {
     const wrapper = mount(DtLineChart, {
       props: { series: [], height: '480px' },
@@ -245,6 +269,7 @@ describe('DtLineChart 取值与状态', () => {
     )
   })
 
+  /** 验证画布具备图片语义角色与可访问名称。 */
   it('画布有可访问名称，读屏不会读成一块空白', () => {
     const wrapper = mount(DtLineChart, {
       props: { series: [], ariaLabel: '车间温湿度趋势' },

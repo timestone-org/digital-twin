@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一条路由规则上的三个操作入口，表格单元格与卡片共用。
- * ⚠ PermGuard 在根之外：无权限时连调用方挂上来的分隔线一起消失，
- * 卡片底部才不会剩一条空横线。因此 class 要显式落到内层 div 上——
- * PermGuard 渲染的是插槽 fragment，自动透传落不下来。
- */
+/** @fileoverview 单条路由规则的操作按钮组，提供编辑、启停与删除入口。 */
 import type { RouteRule } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtIconButton } from '@dt/ui'

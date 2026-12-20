@@ -12,6 +12,10 @@ from alembic.config import Config
 def test_collector_migration_only_requires_database(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """验证采集服务迁移仅依赖数据库配置即可生成版本指令。
+
+    Args: monkeypatch, tmp_path。
+    """
     for module in tuple(sys.modules):
         if module.startswith("collector_server."):
             monkeypatch.delitem(sys.modules, module)

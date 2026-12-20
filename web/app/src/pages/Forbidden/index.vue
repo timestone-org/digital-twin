@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 403 页。⚠ 只是体验：真正的拦截在后端，这里不做任何判定。
+ * @fileoverview 无权限访问提示页（403）。
  */
 import { useRouter } from 'vue-router'
 import { DtButton, DtCard, DtIcon } from '@dt/ui'

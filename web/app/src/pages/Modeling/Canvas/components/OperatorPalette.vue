@@ -57,6 +57,11 @@ const chartKinds = computed(() => {
   )
 })
 
+/**
+ * 处理观察图型拖向画布的起始事件。
+ * @param event 拖拽事件
+ * @param kind 观察图型
+ */
 function onObserverDrag(event: DragEvent, kind: ModelingObservationKind): void {
   if (props.isReadonly || event.dataTransfer === null)
     return event.preventDefault()
@@ -64,7 +69,7 @@ function onObserverDrag(event: DragEvent, kind: ModelingObservationKind): void {
   event.dataTransfer.effectAllowed = 'copy'
 }
 
-/** 大类的显示顺序与中文名。**认不出的大类排在最后**，不丢掉。 */
+// 算子分类中文显示名
 const CATEGORY_LABELS: Record<string, string> = {
   source: '取数',
   preprocess: '预处理',
@@ -73,6 +78,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   postprocess: '后处理',
   evaluate: '评估',
 }
+// 算子分类展示顺序
 const CATEGORY_ORDER: readonly ModelingCategory[] = [
   'source',
   'preprocess',
@@ -147,16 +153,28 @@ const groups = computed(() => {
     }))
 })
 
+/**
+ * 返回算子分类的排序权重。
+ * @param category 算子分类编码
+ */
 function rank(category: string): number {
   const at = CATEGORY_ORDER.indexOf(category as ModelingCategory)
   return at < 0 ? CATEGORY_ORDER.length : at
 }
 
+/**
+ * 请求将指定算子添加到画布。
+ * @param operator 目标算子定义
+ */
 function onAddOperator(operator: ModelingOperator): void {
   if (!props.isReadonly) emit('addOperator', operator.code)
 }
 
-/** 开始把一个算子拖向画布。只读时不给拖。 */
+/**
+ * 处理算子拖向画布的起始事件；只读模式下阻止拖拽。
+ * @param event 拖拽事件
+ * @param operator 被拖拽的算子定义
+ */
 function onDragStart(event: DragEvent, operator: ModelingOperator): void {
   if (props.isReadonly || event.dataTransfer === null)
     return event.preventDefault()
@@ -279,7 +297,6 @@ function onDragStart(event: DragEvent, operator: ModelingOperator): void {
   gap: 0.5rem;
   width: 13rem;
   padding: 0.75rem;
-  // 与大屏编辑器的侧栏面板同一副样子：整圈描边 + 圆角，而不是只贴一条右边线
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: var(--surface-panel);

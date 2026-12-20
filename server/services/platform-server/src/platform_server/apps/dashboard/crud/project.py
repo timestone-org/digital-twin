@@ -1,4 +1,4 @@
-"""项目数据访问。"""
+"""提供大屏项目的数据访问能力。"""
 
 import uuid
 
@@ -8,17 +8,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.db import CrudBase
 from platform_server.apps.dashboard.models import Dashboard, DashboardProject
 
-SORTABLE = {
+SORTABLE = {  # 列表允许的排序字段
     "name": DashboardProject.name,
     "created_at": DashboardProject.created_at,
 }
+# 项目列表默认排序规则
 DEFAULT_ORDER = (DashboardProject.name.asc(), DashboardProject.id.asc())
 
 
 class ProjectCrud(CrudBase[DashboardProject]):
-    """`dashboard_projects` 的数据访问。"""
+    """管理大屏项目实体的数据访问对象。"""
 
     def __init__(self) -> None:
+        """初始化项目数据访问对象。"""
         super().__init__(DashboardProject)
 
     async def get_locked(
@@ -28,7 +30,7 @@ class ProjectCrud(CrudBase[DashboardProject]):
         *,
         is_deleting: bool,
     ) -> DashboardProject | None:
-        """删除独占项目行，大屏写入方持共享键锁。
+        """按标识获取项目并在当前事务内按操作类型加锁。
 
         Args: session, project_id, is_deleting。
         """
@@ -44,7 +46,7 @@ class ProjectCrud(CrudBase[DashboardProject]):
     async def dashboard_counts(
         self, session: AsyncSession, project_ids: frozenset[uuid.UUID]
     ) -> dict[uuid.UUID, int]:
-        """批量取每个项目下的大屏数，避免列表页 N+1。
+        """批量统计各指定项目下的大屏数量。
 
         Args: session, project_ids。
         """
@@ -62,7 +64,7 @@ class ProjectCrud(CrudBase[DashboardProject]):
 
     @staticmethod
     def build_query(*, keyword: str | None) -> Select[tuple[DashboardProject]]:
-        """按关键字构造列表查询。
+        """按关键字构造项目列表查询条件。
 
         Args: keyword。
         """

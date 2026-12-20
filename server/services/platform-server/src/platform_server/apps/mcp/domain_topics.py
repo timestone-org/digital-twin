@@ -5,7 +5,7 @@ from platform_server.apps.report.services.document import (
     data_node_spec_schema,
 )
 
-_TOOLS_MANUAL_BASE: dict[str, object] = {
+_TOOLS_MANUAL_BASE: dict[str, object] = {  # 常驻工具总手册基础内容
     "topic": "tools",
     "summary": (
         "全部 5 个平台 MCP 工具的参数细节、返回格式、"
@@ -185,7 +185,7 @@ _TOOLS_MANUAL_BASE: dict[str, object] = {
     ),
 }
 
-_OPCUA_PROTOCOL: dict[str, object] = {
+_OPCUA_PROTOCOL: dict[str, object] = {  # OPC UA 协议配置手册
     "endpoint": "opc.tcp://<host>:<port>[/path]",
     "addressSyntax": "OPC UA NodeId，如 ns=2;s=Temp1 或 ns=2;i=1001。",
     "optionsJson": {
@@ -207,7 +207,7 @@ _OPCUA_PROTOCOL: dict[str, object] = {
     ),
 }
 
-_MODBUS_PROTOCOL: dict[str, object] = {
+_MODBUS_PROTOCOL: dict[str, object] = {  # Modbus TCP 协议配置手册
     "endpoint": "modbus+tcp://<host>:<port> 或 <host>:<port>（只读）",
     "addressSyntax": (
         "area:zero_based_offset:value_kind；"
@@ -225,7 +225,7 @@ _MODBUS_PROTOCOL: dict[str, object] = {
     },
 }
 
-_S7_PROTOCOL: dict[str, object] = {
+_S7_PROTOCOL: dict[str, object] = {  # S7 协议配置手册
     "endpoint": "s7://<ip>:<port>（默认端口 102，只读轮询，周期 >= 1000ms）",
     "addressSyntax": (
         "DB<编号>:字节偏移[.位]:类型 或 <I|Q|M|V>:字节偏移[.位]:类型；"
@@ -250,7 +250,7 @@ _S7_PROTOCOL: dict[str, object] = {
     },
 }
 
-_POINT_IDENTITY_AND_IMPORT: dict[str, object] = {
+_POINT_IDENTITY_AND_IMPORT: dict[str, object] = {  # 点位标识与导入说明
     "nodeKey": "{source_id}:{code}；code 不可改，address 可改。",
     "importPoints": (
         "collection.import_points 每批最多 200 条、整批原子，"
@@ -262,7 +262,7 @@ _POINT_IDENTITY_AND_IMPORT: dict[str, object] = {
     ),
 }
 
-_LEDGER_MANUAL: dict[str, object] = {
+_LEDGER_MANUAL: dict[str, object] = {  # 台账领域专题手册
     "topic": "ledger",
     "summary": (
         "台账建表建列、公式语法、values 字典键、"
@@ -306,7 +306,7 @@ _LEDGER_MANUAL: dict[str, object] = {
     },
 }
 
-_MODELING_MANUAL: dict[str, object] = {
+_MODELING_MANUAL: dict[str, object] = {  # 分析建模与空调专题手册
     "topic": "modeling",
     "summary": (
         "算子参数 Schema、模板/实例配置、能管 BDM 目录、"
@@ -366,7 +366,7 @@ _MODELING_MANUAL: dict[str, object] = {
     },
 }
 
-_REPORTS_API_AND_FLOWS: dict[str, object] = {
+_REPORTS_API_AND_FLOWS: dict[str, object] = {  # 报告数据源与流程说明
     "apiSourcesAndValidation": {
         "runtimeSettings": (
             "先调 reports.read_report_runtime_settings 获取业务时区、"

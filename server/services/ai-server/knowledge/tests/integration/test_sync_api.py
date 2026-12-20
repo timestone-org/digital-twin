@@ -1,4 +1,4 @@
-"""来源同步，打真库。外部记录摄成这个库的文档，之后走同一条管线。"""
+"""验证外部来源同步的文档落库、去重、游标记忆与分页上限契约。"""
 
 import uuid
 from collections.abc import Mapping
@@ -20,12 +20,12 @@ from lib.stream import StreamGroup
 
 pytestmark = pytest.mark.requires_postgres
 
-BASES = f"{API_PREFIX}/knowledge-bases"
+BASES = f"{API_PREFIX}/knowledge-bases"  # 知识库资源接口前缀
 
 
 @dataclass
 class _Pull:
-    """按页吐固定条目的假外部来源。"""
+    """提供固定分页条目的模拟外部来源。"""
 
     pages: list[tuple[tuple[DiscoveredItem, ...], str | None]] = field(
         default_factory=list
@@ -34,11 +34,16 @@ class _Pull:
     kind: str = PLATFORM_KIND
 
     def config_schema(self) -> Mapping[str, object]:
+        """返回模拟来源的配置模式。"""
         return {}
 
     async def discover(
         self, config: Mapping[str, object], cursor: str | None
     ) -> DiscoveredPage:
+        """按页返回预设条目与下一页游标。
+
+        Args: config, cursor。
+        """
         del config, cursor
         items, more = (
             self.pages[self.calls]
@@ -49,37 +54,63 @@ class _Pull:
         return DiscoveredPage(items=items, cursor=more)
 
     async def fetch(self, config: Mapping[str, object], ref: str) -> object:
+        """占位实现，当前测试不会调用远程拉取。
+
+        Args: config, ref。
+        """
         del config, ref
         raise NotImplementedError
 
 
 class _Store:
+    """记录写入与删除对象的内存模拟存储。"""
+
     def __init__(self) -> None:
+        """初始化模拟对象存储记录。"""
         self.objects: dict[str, bytes] = {}
         self.deleted: list[str] = []
 
     async def put_bytes(
         self, key: str, data: bytes, *, content_type: str
     ) -> None:
+        """保存指定键对应的字节内容。
+
+        Args: key, data, content_type。
+        """
         del content_type
         self.objects[key] = data
 
     async def delete(self, key: str) -> None:
+        """删除指定键并记录删除操作。
+
+        Args: key。
+        """
         self.deleted.append(key)
         self.objects.pop(key, None)
 
 
 class _Stream:
+    """记录已发布消息字段的模拟消息流。"""
+
     def __init__(self) -> None:
+        """初始化已发送消息记录列表。"""
         self.sent: list[dict[str, str]] = []
 
     async def publish(self, stream: str, fields: dict[str, str]) -> str:
+        """记录待发布消息并返回模拟条目编号。
+
+        Args: stream, fields。
+        """
         del stream
         self.sent.append(dict(fields))
         return "1-0"
 
 
 def _item(text: str, name: str = "记录") -> DiscoveredItem:
+    """构造带文本内容的模拟发现条目。
+
+    Args: text, name。
+    """
     body = text.encode("utf-8")
     return DiscoveredItem(
         external_ref=name,
@@ -91,6 +122,10 @@ def _item(text: str, name: str = "记录") -> DiscoveredItem:
 
 
 async def _source_row(db_sessions: sync_service.Sessions) -> uuid.UUID:
+    """在测试库中创建知识库与来源记录并返回来源 ID。
+
+    Args: db_sessions。
+    """
     async with db_sessions() as session:  # pyright: ignore[reportCallIssue]
         base = await crud.knowledge_base.insert_base(
             session,
@@ -110,6 +145,10 @@ async def _source_row(db_sessions: sync_service.Sessions) -> uuid.UUID:
 
 
 def _deps(pull: _Pull, store: _Store, stream: _Stream) -> object:
+    """装配同步服务所需的模拟依赖集合。
+
+    Args: pull, store, stream。
+    """
     return sync_service.SyncDeps(
         sources=(pull,),  # pyright: ignore[reportArgumentType]
         store=store,  # pyright: ignore[reportArgumentType]
@@ -122,8 +161,10 @@ def _deps(pull: _Pull, store: _Store, stream: _Stream) -> object:
 async def test_pulled_rows_become_documents(
     db_sessions: sync_service.Sessions,
 ) -> None:
-    """⚠ 内容在同步这一刻就落成**我们自己的原件**，之后走的是与上传完全相同
-    的那条管线——worker 于是永远只读我们自己的存储。"""
+    """验证同步拉取的外部记录被持久化为原件并投递摄取。
+
+    Args: db_sessions。
+    """
     source_id = await _source_row(db_sessions)
     pull = _Pull(pages=[((_item("出口温度：65", "甲"),), None)])
     store, stream = _Store(), _Stream()
@@ -141,8 +182,10 @@ async def test_pulled_rows_become_documents(
 async def test_the_same_row_twice_is_skipped(
     db_sessions: sync_service.Sessions,
 ) -> None:
-    """⚠ 外部系统的同一行被同步两次是常态（游标重叠、有人手按），
-    而重复的表现是同一段话在检索里出现两次。"""
+    """验证重复同步同一外部记录时跳过并清理多余原件。
+
+    Args: db_sessions。
+    """
     source_id = await _source_row(db_sessions)
     same = _item("出口温度：65", "甲")
     store, stream = _Store(), _Stream()
@@ -155,14 +198,16 @@ async def test_the_same_row_twice_is_skipped(
         )
     assert made.registered == 0
     assert made.skipped == 1
-    # ⚠ 重复条目的字节要清掉：留着的话，每同步一次就多一份没人引用的副本
     assert store.deleted
 
 
 async def test_the_cursor_is_remembered(
     db_sessions: sync_service.Sessions,
 ) -> None:
-    """⚠ 丢了游标就是全量重扫，而全量重扫在外部系统那一侧可能是几十万次分页。"""
+    """验证来源同步完成后持久化游标与同步时间。
+
+    Args: db_sessions。
+    """
     source_id = await _source_row(db_sessions)
     pull = _Pull(
         pages=[((_item("甲", "a"),), "2"), ((_item("乙", "b"),), None)]
@@ -182,7 +227,10 @@ async def test_the_cursor_is_remembered(
 async def test_hitting_the_page_ceiling_says_so(
     db_sessions: sync_service.Sessions,
 ) -> None:
-    """⚠ 装作拉完了的话，用户不会再按第二次，而剩下的记录永远进不来。"""
+    """验证触达单次同步分页上限时标记仍有后续记录。
+
+    Args: db_sessions。
+    """
     source_id = await _source_row(db_sessions)
     pull = _Pull(
         pages=[
@@ -202,7 +250,10 @@ async def test_hitting_the_page_ceiling_says_so(
 async def test_syncing_an_upload_source_is_a_no_op(
     db_sessions: sync_service.Sessions,
 ) -> None:
-    """上传那一路的 `discover` 恒空——同步它不报错，只是什么都不做。"""
+    """验证对上传类型来源执行同步时不产生新文档。
+
+    Args: db_sessions。
+    """
     async with db_sessions() as session:  # pyright: ignore[reportCallIssue]
         base = await crud.knowledge_base.insert_base(
             session,
@@ -231,5 +282,9 @@ async def test_syncing_an_upload_source_is_a_no_op(
 async def test_syncing_a_missing_source_is_refused(
     db_client: httpx.AsyncClient,
 ) -> None:
+    """验证同步不存在的来源时接口返回错误状态码。
+
+    Args: db_client。
+    """
     response = await db_client.post(f"{API_PREFIX}/sources/{uuid.uuid4()}:sync")
     assert response.status_code >= httpx.codes.BAD_REQUEST

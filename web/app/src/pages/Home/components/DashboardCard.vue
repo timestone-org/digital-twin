@@ -1,12 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一张大屏的卡片：缩略图 + 悬浮的预览/编辑 + 标题 + 版本与更新时间
- * + 已发布角标 + ⋯ 菜单 + 内联重命名 + 忙碌遮罩。
- *
- * 九个动作分属三个权限码（`cardActions.ts`），组件自己判而不摊成一堆布尔 prop：
- * 摊开就要在页面与卡片两处各维护一张同样的映射表，改一处漏一处的表现是
- * 「⋯ 里点得动，点完被后端弹回」。判定真源仍只有 auth store 一个。
- */
+/** @fileoverview 展示单张大屏的缩略图、状态、元信息及卡片操作菜单。 */
+
 import { computed, ref } from 'vue'
 import type { DtMenuItem } from '@dt/contracts'
 import { DtButton, DtCard, DtDropdownMenu, DtSpinner, DtTag } from '@dt/ui'
@@ -49,7 +43,7 @@ const emit = defineEmits<{
 const auth = useAuthStore()
 const isRenaming = ref(false)
 
-/** ⋯ 菜单里的动作分派表；换 switch 只会把圈复杂度顶到上限。 */
+// 菜单动作与事件分派
 const EMIT_ACTION: Record<Exclude<CardMenuAction, 'rename'>, () => void> = {
   share: () => emit('share'),
   edit: () => emit('edit'),
@@ -60,9 +54,12 @@ const EMIT_ACTION: Record<Exclude<CardMenuAction, 'rename'>, () => void> = {
   delete: () => emit('delete'),
 }
 
+/**
+ * 判断当前用户是否有权执行指定卡片动作。
+ * @param action 卡片动作标识
+ */
 function allows(action: keyof typeof CARD_ACTION_CODES): boolean {
   const codes = CARD_ACTION_CODES[action]
-  // 空码数组是「不设门禁」，与 can() 的空集恒假刻意相反，故显式短路
   return codes.length === 0 || auth.can(codes, 'any')
 }
 
@@ -86,6 +83,10 @@ const aspect = computed(() =>
   aspectLabel(props.dashboard.designWidth, props.dashboard.designHeight),
 )
 
+/**
+ * 处理卡片更多操作菜单的选项选择。
+ * @param item 选中的菜单项
+ */
 function onMenuSelect(item: DtMenuItem): void {
   const action = toCardMenuAction(item.value)
   if (action === null) return
@@ -96,12 +97,19 @@ function onMenuSelect(item: DtMenuItem): void {
   EMIT_ACTION[action]()
 }
 
+/**
+ * 提交内联重命名后的大屏名称。
+ * @param name 新的大屏名称
+ */
 function onRename(name: string): void {
   isRenaming.value = false
   emit('rename', name)
 }
 
-/** 卡片空白处点击 = 预览；落在按钮、输入框、菜单项上的点击不算。 */
+/**
+ * 在点击卡片非交互区域时触发预览。
+ * @param event 鼠标点击事件
+ */
 function onCardClick(event: MouseEvent): void {
   if (props.busy || isRenaming.value) return
   const target = event.target
@@ -133,7 +141,6 @@ function onCardClick(event: MouseEvent): void {
         "
       />
 
-      <!-- ⚠ 一并响应 focus-within：只挂 hover 会让键盘焦点落在完全看不见的按钮上 -->
       <div
         v-if="!isRenaming"
         class="absolute inset-0 flex items-center justify-center gap-2 bg-surface-overlay/70 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
@@ -161,7 +168,6 @@ function onCardClick(event: MouseEvent): void {
         </DtButton>
       </div>
 
-      <!-- 比例角标：缩略图一律 16:9 铺，配半透明主题底板避免浅色缩略图上对比度不足 -->
       <span
         class="pointer-events-none absolute left-2 top-2 inline-flex rounded-full bg-surface-base/85 backdrop-blur-sm"
       >

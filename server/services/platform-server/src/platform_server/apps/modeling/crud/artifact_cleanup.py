@@ -10,11 +10,11 @@ from platform_server.apps.modeling.models.artifact_cleanup import (
     ModelingArtifactCleanup,
 )
 
-_CLAIM_WINDOW = timedelta(minutes=5)
+_CLAIM_WINDOW = timedelta(minutes=5)  # 认领超时窗口
 
 
 async def enqueue(session: AsyncSession, keys: list[str]) -> None:
-    """登记已经删除的建模产物。Args: session, keys。"""
+    """登记待清理的建模产物键。Args: session, keys。"""
     if keys:
         await session.execute(
             insert(ModelingArtifactCleanup),
@@ -25,7 +25,7 @@ async def enqueue(session: AsyncSession, keys: list[str]) -> None:
 async def claim(
     session: AsyncSession, now: datetime, batch_size: int
 ) -> list[tuple[uuid.UUID, str]]:
-    """短事务认领产物，超时后重新可见。Args: session, now, batch_size。"""
+    """认领一批到期可清理的产物记录。Args: session, now, batch_size。"""
     row = ModelingArtifactCleanup
     records = await session.scalars(
         select(row)
@@ -42,7 +42,7 @@ async def claim(
 
 
 async def finish(session: AsyncSession, identities: list[uuid.UUID]) -> None:
-    """确认已清掉的产物。Args: session, identities。"""
+    """确认已完成清理的产物记录。Args: session, identities。"""
     if identities:
         await session.execute(
             delete(ModelingArtifactCleanup).where(

@@ -1,11 +1,4 @@
-/**
- * @fileoverview 数据源表单的校验与请求体组装。纯函数，不认识任何控件。
- *
- * ⚠ 口令三态必须一路带到请求体：不填 = 整个字段都不带（不动）、填了 = 改成新的、
- * 勾「清空」= 显式 `null`。合成两态的话，每次改端点都会顺手把口令抹掉。
- * ⚠ 新建时 `null` 一律省略成 `undefined`：三态只在编辑时才有意义，新建时发一个
- * 显式 null 会被后端当成「明确要求置空」。
- */
+/** @fileoverview 数据源表单校验以及创建与更新请求体的构建。 */
 import { COLLECT_MIN_INTERVAL_MS } from '@dt/contracts'
 import type {
   CollectProtocol,
@@ -27,10 +20,9 @@ import {
 import { validateModbusOptions } from './modbusOptions'
 import { validateS7Endpoint, validateS7Options } from './s7Options'
 
-/** 编码只能用字母数字与 . _ -，且以字母或数字开头。它是数据源的身份。 */
-const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/ // 数据源编码合法格式模式
 
-/** 表单此刻的原始取值，与控件一一对应。 */
+/** 数据源表单当前输入值集合。 */
 export interface SourceFormValues {
   protocol: CollectProtocol
   name: string
@@ -42,12 +34,12 @@ export interface SourceFormValues {
   serverCertificateSha256: string
   certificateDer?: string | undefined
   readMode: 'poll' | 'subscribe'
-  /** 输入框清空时是 NaN，校验当成没填。 */
+  /** 轮询周期（毫秒）。 */
   pollIntervalMs: number
   username: string
-  /** 空串 = 这次不改口令。 */
+  /** 新填写的口令；为空表示不修改。 */
   credential: string
-  /** 勾上表示把已存的口令删掉。 */
+  /** 是否清除已保存的口令。 */
   isCredentialCleared: boolean
   isEnabled: boolean
   extraOptions: Record<string, string>
@@ -55,9 +47,9 @@ export interface SourceFormValues {
 }
 
 /**
- * 校验一遍，返回第一条不合格的原因；都合格给 null。
- * @param values 表单取值
- * @param isEdit 编辑态（编码不可改，因此不校验）
+ * 校验数据源表单并返回首个不合法原因。
+ * @param values 表单当前取值
+ * @param isEdit 是否处于编辑模式
  */
 export function validateSourceForm(
   values: SourceFormValues,
@@ -80,6 +72,11 @@ export function validateSourceForm(
   )
 }
 
+/**
+ * 校验 HTTP 协议数据源选项与鉴权配置。
+ * @param values 表单取值
+ * @param isEdit 是否处于编辑模式
+ */
 function validateHttpForm(
   values: SourceFormValues,
   isEdit: boolean,
@@ -96,6 +93,10 @@ function validateHttpForm(
   )
 }
 
+/**
+ * 校验 OPC UA 安全模式、策略与证书指纹。
+ * @param values 表单取值
+ */
 function validateSecurity(values: SourceFormValues): string | null {
   if (values.protocol !== 'opcua') return null
   if (values.securityMode === 'None' && values.securityPolicy === 'None')
@@ -109,6 +110,10 @@ function validateSecurity(values: SourceFormValues): string | null {
   return null
 }
 
+/**
+ * 判断表单是否配置为加密 OPC UA 连接。
+ * @param values 表单取值
+ */
 function isSecureOpcua(values: SourceFormValues): boolean {
   return (
     values.protocol === 'opcua' &&
@@ -117,10 +122,18 @@ function isSecureOpcua(values: SourceFormValues): boolean {
   )
 }
 
+/**
+ * 判断当前配置是否按轮询模式工作。
+ * @param values 表单取值
+ */
 function isPollingMode(values: SourceFormValues): boolean {
   return values.protocol !== 'opcua' || values.readMode === 'poll'
 }
 
+/**
+ * 校验轮询周期取值是否满足协议下限。
+ * @param values 表单取值
+ */
 function validatePollInterval(values: SourceFormValues): string | null {
   if (!isPollingMode(values)) return null
   if (!Number.isFinite(values.pollIntervalMs)) return '请填写轮询周期'
@@ -138,11 +151,18 @@ function validatePollInterval(values: SourceFormValues): string | null {
   return null
 }
 
-/** 空白当成没填。 */
+/**
+ * 去除字符串首尾空白，空白串返回 null。
+ * @param value 原始文本
+ */
 function trimmed(value: string): string | null {
   return value.trim() === '' ? null : value.trim()
 }
 
+/**
+ * 提取创建与更新共用的数据源请求字段。
+ * @param values 表单取值
+ */
 function shared(values: SourceFormValues) {
   const options =
     values.protocol === 'opcua'
@@ -183,7 +203,7 @@ function shared(values: SourceFormValues) {
 }
 
 /**
- * 新建请求体。
+ * 构建创建数据源的请求体。
  * @param values 表单取值
  */
 export function toCreateInput(
@@ -208,7 +228,7 @@ export function toCreateInput(
 }
 
 /**
- * 更新请求体。口令不动时整个字段都不出现。
+ * 构建更新数据源的请求体，保留口令的三态语义。
  * @param values 表单取值
  */
 export function toUpdateInput(
@@ -227,6 +247,11 @@ export function toUpdateInput(
   return shared(values)
 }
 
+/**
+ * 按协议校验数据源端点地址格式。
+ * @param value 端点地址字符串
+ * @param protocol 采集协议类型
+ */
 function validateEndpoint(
   value: string,
   protocol: CollectProtocol,

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview DtTooltip —— 指针悬停或键盘聚焦时弹出的提示。
- * ⚠ 它只读不点：内容里放按钮或链接，键盘与触屏用户永远够不着（指针一移开就没了）。
+ * @fileoverview DtTooltip 悬停与聚焦提示组件，用于展示只读辅助说明气泡。
  */
 import { computed, ref, useId, watch } from 'vue'
 import { useAnchoredOverlay } from '../../overlay/useAnchoredOverlay'
@@ -30,31 +29,32 @@ const overlay = useAnchoredOverlay({
   panel,
   side: () => props.side,
   align: () => 'center',
-  // 提示靠移开指针收起，点外面不额外做什么
   onOutside: () => undefined,
 })
-// ⚠ 不能直接叫 side：它与同名 prop 撞，模板里取到的会是哪一个说不准
 const { host, style, side: placedSide, arrowOffset } = overlay
 
 const hasContent = computed(
   () => !props.disabled && (props.content ?? '') !== '',
 )
 
-/** ⚠ 没内容时不能挂 describedby：它会指向一个不存在的节点，读屏读出空。 */
+/** 有可展示内容时返回关联的提示节点标识。 */
 const describedby = computed(() => (hasContent.value ? tipId : undefined))
 
+/** 在存在有效提示内容时打开气泡。 */
 function show(): void {
   if (hasContent.value) overlay.open()
 }
 
-/** 仅在提示已展开时消费 Esc；关闭状态继续交给外层快捷键。 */
+/**
+ * 在提示展开状态下响应 Escape 并关闭气泡。
+ * @param event 键盘事件
+ */
 function closeFromEscape(event: KeyboardEvent): void {
   if (!overlay.isOpen.value) return
   event.stopPropagation()
   overlay.close()
 }
 
-// 内容被清空或组件被禁用时立刻收起，否则气泡会挂着一句已经作废的话
 watch(hasContent, (available) => {
   if (!available) overlay.close()
 })
@@ -102,7 +102,6 @@ watch(hasContent, (available) => {
     font-size: var(--ctl-hint-fs-lg);
     line-height: 1.4;
     overflow-wrap: break-word;
-    // 气泡不接收指针事件，否则它会挡住触发器、把 mouseleave 提前触发成闪烁
     pointer-events: none;
 
     @include bubble.bubble-surface;

@@ -1,11 +1,4 @@
-"""接入形态与「这一路配了什么」对不对得上，一处判定。
-
-⚠ 写入面（建一路时的 schema 校验）与更新面（改一路时按库里那一格的形态判）
-共用这一份。各写一份的结果是：建的时候拦住了、改的时候放过去，而放过去的那一行
-在消费方那一侧解不出任何东西，界面上却显示配好了。
-
-⚠ 一律**返回一句话而不是抛**：调用方各自决定这是一条 422 还是一条 400。
-"""
+"""供应商接入形态、配置选项与用途匹配关系的校验规则。"""
 
 import ipaddress
 from collections.abc import Mapping, Sequence
@@ -24,37 +17,28 @@ from ai_server.apps.llm_providers.enums import (
 from llmcore.catalog import OPTION_MRL_SOURCE_DIMENSIONS
 from llmcore.funasr import is_funasr_url
 
-# 推理档位落在这一格里。⚠ 形态之间的键不通用：`options` 的形状由形态说了算
-MAX_PARSE_LANG_LENGTH = 32
-MAX_EMBEDDING_DIMENSIONS = 65_536
-OPTION_DEFAULT_EFFORT = "default_effort"
-# 重排线形落在这一格里。⚠ 与 llmcore 的 `OPTION_RERANK_DIALECT` 逐字一致。
-# ⚠ 配在**供应商**上而不是模型上：方言说的是「打哪个路径、什么请求体」，
-# 它跟着端点走——挂在模型上的话，同一路上配两个重排模型就能配出两套互相
-# 矛盾的线形，而只有一套打得通
-OPTION_RERANK_DIALECT = "rerank_dialect"
+MAX_PARSE_LANG_LENGTH = 32  # OCR 语言标识最大长度
+MAX_EMBEDDING_DIMENSIONS = 65_536  # 嵌入向量维数上限
+OPTION_DEFAULT_EFFORT = "default_effort"  # 默认推理档位配置键
+OPTION_RERANK_DIALECT = "rerank_dialect"  # 重排线形方言配置键
 
-# 每一格配置在报错里叫什么。⚠ 报「配置项 xxx 不对」指不回界面上哪一格
-_OPTION_LABELS = {
+_OPTION_LABELS = {  # 配置键对应的中文名称
     OPTION_DEFAULT_EFFORT: "推理档位",
     OPTION_RERANK_DIALECT: "重排线形",
 }
-_CLOUD_METADATA_ADDRESSES = frozenset(
+_CLOUD_METADATA_ADDRESSES = frozenset(  # 禁止访问的云元数据地址集合
     {
         ipaddress.ip_address("100.100.100.200"),
         ipaddress.ip_address("fd00:ec2::254"),
     }
 )
-_MIN_PRINTABLE_ASCII = 32
+_MIN_PRINTABLE_ASCII = 32  # 不可打印 ASCII 字符上界
 
 
 def is_forbidden_outbound_ip(
     address: ipaddress.IPv4Address | ipaddress.IPv6Address,
 ) -> bool:
-    """判断目标 IP 是否属于云元数据、链路本地、未指定或组播地址（ADR-0057）。
-
-    ⚠ 允许私网与环回地址：现场内网部署常将 Ollama/vLLM/MinerU/FunASR 放在
-    本机或内网网段，只拦截云元数据、链路本地与非单播地址。
+    """判断目标 IP 地址是否属于禁止访问的出站地址。
 
     Args: address。
     """
@@ -69,6 +53,10 @@ def is_forbidden_outbound_ip(
 
 
 def _validate_http_provider_url(kind: str, base_url: str) -> str | None:
+    """校验 HTTP/HTTPS 供应商端点地址是否合法。
+
+    Args: kind, base_url。
+    """
     if any(ord(ch) <= _MIN_PRINTABLE_ASCII for ch in base_url):
         return "端点地址不能包含空白或控制字符"
     try:
@@ -87,14 +75,13 @@ def _validate_http_provider_url(kind: str, base_url: str) -> str | None:
         return "端点地址不能包含凭据、非法端口或片段标识"
     if parsed.scheme not in ("http", "https"):
         return "端点地址须使用 http:// 或 https://"
-    # MinerU 网关允许 ?model=...，OpenAI 兼容端点拼接 /models 禁止查询串
     if kind != PROVIDER_KIND_MINERU and (parsed.query or "?" in base_url):
         return "OpenAI 兼容端点地址不能包含查询参数"
     return None
 
 
 def validate_provider_url(kind: str, base_url: str) -> str | None:
-    """校验供应商端点 URL 形态与静态出站目标安全边界；合法返回 None。
+    """校验供应商端点地址格式与出站安全边界。
 
     Args: kind, base_url。
     """
@@ -120,7 +107,7 @@ def validate_provider_url(kind: str, base_url: str) -> str | None:
 def endpoint_mismatch(
     spec: ProviderKindSpec, *, base_url: str | None, has_api_key: bool
 ) -> str | None:
-    """端点与密钥这两格配得对不对。
+    """校验端点地址与 API 密钥是否符合接入形态要求。
 
     Args: spec, base_url, has_api_key。
     """
@@ -143,9 +130,9 @@ def endpoint_mismatch(
 def model_kinds_mismatch(
     spec: ProviderKindSpec, kinds: Sequence[str]
 ) -> str | None:
-    """登记的模型种类这一形态吃不吃得下。
+    """校验登记的模型种类是否符合接入形态支持范围。
 
-    Args: spec, kinds（逐个模型的种类）。
+    Args: spec, kinds。
     """
     if spec.code == PROVIDER_KIND_FUNASR and len(kinds) != 1:
         return "FunASR 供应商须登记一个 2pass 模型"
@@ -156,10 +143,7 @@ def model_kinds_mismatch(
 
 
 def allowed_options(spec: ProviderKindSpec) -> dict[str, tuple[str, ...]]:
-    """这一形态认得哪几格配置，各格的取值又限在哪几个里。
-
-    ⚠ 一处算出来、写入面与读出面共用：各写一份的结果是界面上摆得出的那一格
-    保存时被拒，而那句话指不回是哪一格多余。
+    """获取指定接入形态允许的配置项及其可选值。
 
     Args: spec。
     """
@@ -176,10 +160,7 @@ def allowed_options(spec: ProviderKindSpec) -> dict[str, tuple[str, ...]]:
 def options_mismatch(
     spec: ProviderKindSpec, options: Mapping[str, Any] | None
 ) -> str | None:
-    """形态自己那几格配置对不对。
-
-    ⚠ 未登记的键一律拒而不是忽略：忽略掉的那一格在界面上填了、存了、
-    读回来还在，唯独没有任何一侧会读它。
+    """校验供应商扩展配置项是否合法。
 
     Args: spec, options。
     """
@@ -240,7 +221,7 @@ def _mineru_options_mismatch(options: Mapping[str, Any]) -> str | None:
 def _value_mismatch(
     options: Mapping[str, Any], key: str, values: tuple[str, ...]
 ) -> str | None:
-    """一格配置的取值在不在闭合集合里；没配这一格就放行。
+    """校验单个配置项的取值是否在允许范围内。
 
     Args: options, key, values。
     """
@@ -248,33 +229,34 @@ def _value_mismatch(
     if found is None:
         return None
     if not isinstance(found, str) or found not in values:
-        # ⚠ 没登记名字的那一格退回键名，不抛：这一条跑在请求路径上，
-        # 一个漏写的标签不该把一次 422 变成一条 500
         return f"{_OPTION_LABELS.get(key, key)}只能是 {'/'.join(values)}"
     return None
 
 
 class ModelDimensionsLike(Protocol):
-    """校验 Matryoshka 原始维数与模型输出维数关系所需字段。"""
+    """模型维数校验所需的只读字段协议。"""
 
     @property
-    def name(self) -> str: ...
+    def name(self) -> str:
+        """模型名称。"""
+        ...
 
     @property
-    def kind(self) -> str: ...
+    def kind(self) -> str:
+        """模型种类。"""
+        ...
 
     @property
-    def dimensions(self) -> int | None: ...
+    def dimensions(self) -> int | None:
+        """模型输出维数。"""
+        ...
 
 
 def mrl_dimensions_mismatch(
     options: Mapping[str, Any] | None,
     models: Sequence[ModelDimensionsLike],
 ) -> str | None:
-    """校验 Matryoshka 原始维数严格大于已登记嵌入模型的目标维数。
-
-    ⚠ 与运行期 `ModelCatalog.embedding_on` 保持同一条口径：原始维数小于等于
-    模型目标维数会在读侧静默返回 None。
+    """校验 Matryoshka 原始维数是否大于嵌入模型的目标维数。
 
     Args: options, models。
     """
@@ -305,7 +287,7 @@ def shape_mismatch(
     options: Mapping[str, Any] | None,
     models: Sequence[ModelDimensionsLike] = (),
 ) -> str | None:
-    """这一路整体配得对不对；第一条不对就返回，给人一次改一格。
+    """校验供应商的整体配置是否符合接入形态要求。
 
     Args: spec, base_url, has_api_key, model_kinds, options, models。
     """
@@ -320,10 +302,7 @@ def shape_mismatch(
 def purpose_mismatch(
     spec: ProviderKindSpec, purpose: PurposeSpec
 ) -> str | None:
-    """这一形态接不接得了这个用途。
-
-    ⚠ 消费方那一侧接不了的形态在这里就拦下：放行的话分配写得进去、那一侧
-    却仍在用环境变量那一档，而两边代码单看都对。
+    """校验供应商接入形态是否支持指定用途。
 
     Args: spec, purpose。
     """
@@ -335,7 +314,7 @@ def purpose_mismatch(
 
 
 def default_effort_of(options: Mapping[str, Any] | None) -> str | None:
-    """这一路配的推理档位；没配给 `None`。
+    """获取供应商配置中的默认推理档位。
 
     Args: options。
     """
@@ -346,10 +325,7 @@ def default_effort_of(options: Mapping[str, Any] | None) -> str | None:
 
 
 def rerank_dialect_of(options: Mapping[str, Any] | None) -> str:
-    """这一路配的重排线形；没配给默认那一路。
-
-    ⚠ 给默认而不是空串：这一格是后加的，存量的每一路都没有它，而它们打的
-    正是默认那一套线形。
+    """获取供应商配置中的重排线形方言，未配置时返回默认值。
 
     Args: options。
     """

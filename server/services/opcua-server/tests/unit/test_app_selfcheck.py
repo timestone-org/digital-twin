@@ -1,8 +1,4 @@
-"""启动自检的两条分支。
-
-⚠ 自检**不阻断启动**——依赖抖一下就拒绝起进程会把一次网络毛刺放大成停服。
-它的职责是把「依赖不通」响亮地写进日志，就绪探针再据实拒绝流量。
-"""
+"""验证服务启动自检、停机钩子顺序及推送参数上限校验契约。"""
 
 from types import SimpleNamespace
 from typing import cast
@@ -18,10 +14,11 @@ from opcua_server.settings import (
     Settings,
 )
 
-SECRET = SecretStr("x" * 32)
+SECRET = SecretStr("x" * 32)  # 测试用签名与服务密钥
 
 
 def _settings() -> Settings:
+    """构造最小有效测试配置。"""
     return Settings(
         postgres_host="h",
         postgres_user="u",
@@ -36,16 +33,18 @@ def _settings() -> Settings:
 def _container(
     *, is_database_ok: bool, is_cache_ok: bool, probed: list[str]
 ) -> Container:
-    """只带自检要用到的三样东西的容器替身。
+    """构造仅包含自检依赖探测方法的容器替身。
 
-    Args: is_database_ok, is_cache_ok, probed（记录被探了哪几项）。
+    Args: is_database_ok, is_cache_ok, probed。
     """
 
     async def _database_ping() -> bool:
+        """记录并模拟数据库连通性探测结果。"""
         probed.append("postgres")
         return is_database_ok
 
     async def _cache_ping() -> bool:
+        """记录并模拟缓存连通性探测结果。"""
         probed.append("redis")
         return is_cache_ok
 
@@ -60,7 +59,7 @@ def _container(
 
 
 async def test_selfcheck_probes_every_dependency() -> None:
-    """自检真的把每个依赖都探了一遍，而不是只看配置。"""
+    """验证启动自检会探测全部关键依赖。"""
     probed: list[str] = []
     await _selfcheck(
         _container(is_database_ok=True, is_cache_ok=True, probed=probed)
@@ -69,10 +68,7 @@ async def test_selfcheck_probes_every_dependency() -> None:
 
 
 async def test_selfcheck_does_not_raise_when_database_is_down() -> None:
-    """数据库不通时不抛异常，只记错误——进程照起，就绪探针负责拒流量。
-
-    ⚠ 依赖抖一下就拒绝起进程，会把一次网络毛刺放大成停服。
-    """
+    """验证数据库不可用时启动自检不抛出异常。"""
     probed: list[str] = []
     await _selfcheck(
         _container(is_database_ok=False, is_cache_ok=True, probed=probed)
@@ -81,7 +77,7 @@ async def test_selfcheck_does_not_raise_when_database_is_down() -> None:
 
 
 async def test_selfcheck_does_not_raise_when_cache_is_down() -> None:
-    """缓存不通时同样不阻断启动。"""
+    """验证缓存不可用时启动自检不抛出异常。"""
     probed: list[str] = []
     await _selfcheck(
         _container(is_database_ok=True, is_cache_ok=False, probed=probed)
@@ -90,10 +86,11 @@ async def test_selfcheck_does_not_raise_when_cache_is_down() -> None:
 
 
 def test_shutdown_order_stops_instances_before_publisher_and_realtime() -> None:
-    """先停实例阻断新写值，再冲刷值发布器，再关 realtime/cache/database。"""
+    """验证停机钩子按实例、发布器、实时通道、缓存、数据库的顺序执行。"""
 
     async def _noop() -> None:
-        return None
+        """提供异步生命周期空操作替身。"""
+        return None  # noqa: RET501
 
     fake = cast(
         Container,
@@ -133,7 +130,7 @@ def test_shutdown_order_stops_instances_before_publisher_and_realtime() -> None:
 def test_settings_reject_publish_values_above_ceilings(
     field: str, value: int
 ) -> None:
-    """环境变量超出运行参数上限与 hub 单帧上限时，启动期必须直接拒收。"""
+    """验证推送参数超出上限时配置校验直接拒绝。Args: field, value。"""
     kwargs: dict[str, object] = {
         "postgres_host": "h",
         "postgres_user": "u",

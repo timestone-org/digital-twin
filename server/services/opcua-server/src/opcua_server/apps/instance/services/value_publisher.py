@@ -1,11 +1,4 @@
-"""值变化的合并窗口与分片推送。
-
-⚠ 节流归推送方，不归 hub（ADR-0007）：hub 一旦知道「哪些载荷可以合并」，
-就又长出业务知识了。所以窗口、合并、分片全在这里。
-
-⚠ 窗口内**同一个节点只留最后一个值**。上位机可以每秒写几十次同一个点，
-逐次推会打爆通道，而中间那些值对看曲线的人没有意义——他要的是「现在多少」。
-"""
+"""提供实例节点值变化的合并窗口与分批推送服务。"""
 
 import asyncio
 import contextlib
@@ -18,11 +11,11 @@ from opcua_server.apps.instance.services.realtime import RealtimeClient
 
 _logger = get_logger("opcua.value_publisher")
 
-_MS_PER_S = 1000
+_MS_PER_S = 1000  # 毫秒转秒换算因子
 
 
 class ValuePublisher:
-    """按实例攒值变化，到点合并成一批推给 hub。"""
+    """按实例聚合节点值变化并定时分批推送给实时中心。"""
 
     def __init__(
         self,
@@ -31,22 +24,19 @@ class ValuePublisher:
         window_ms: int,
         max_items: int,
     ) -> None:
+        """初始化值变化发布器配置。Args: realtime, window_ms, max_items。"""
         self._revision = 0
         self._realtime = realtime
         self._window_s = window_ms / _MS_PER_S
         self._max_items = max_items
-        # 实例 → {节点标识: 最后一次的值}
         self._pending: dict[uuid.UUID, dict[str, object]] = {}
-        # 实例 → 本窗口内第一次值变化的 traceparent。⚠ 写值请求的链路经内部
-        # 订阅够不着，这里是值监听为每次通知另开的那条；必须在记录时捕获——
-        # 冲刷跑在后台任务里，那时已不在通知的上下文中。
         self._trace: dict[uuid.UUID, str] = {}
         self._lock = asyncio.Lock()
         self._stopped = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
 
     def configure(self, revision: int, window_ms: int, max_items: int) -> None:
-        """旧请求晚返回时不能覆盖已生效的新版本。
+        """按新版本号更新合并窗口与单批上限。
 
         Args: revision, window_ms, max_items。
         """
@@ -58,7 +48,7 @@ class ValuePublisher:
     async def record(
         self, instance_id: uuid.UUID, identifier: str, value: object
     ) -> None:
-        """记一次值变化。同窗口内同一个节点后写覆盖先写。
+        """记录一次节点值变化并覆盖同窗口内的旧值。
 
         Args: instance_id, identifier, value。
         """
@@ -67,22 +57,14 @@ class ValuePublisher:
             self._trace.setdefault(instance_id, current_traceparent())
 
     async def start(self) -> None:
-        """起冲刷循环。重复调用是幂等的。
-
-        ⚠ 任务句柄要存强引用：asyncio 只持弱引用，不存的话它可能在运行中被
-        GC 掉，表现是「推送有时候到不了」，而且没有任何报错。
-        """
+        """启动值变化定时推送循环。"""
         if self._task is not None:
             return
         self._stopped.clear()
         self._task = asyncio.create_task(self._run(), name="opcua-value-flush")
 
     async def stop(self) -> None:
-        """停循环，并把攒着的最后一批推出去。
-
-        ⚠ 用事件优雅唤醒睡眠而不硬取消在途 `flush()`：硬取消会把已经从
-        `_pending` 取出的在途批次截断丢弃。
-        """
+        """停止推送循环并冲刷剩余待推送值。"""
         self._stopped.set()
         task = self._task
         self._task = None
@@ -91,13 +73,7 @@ class ValuePublisher:
         await self.flush()
 
     async def flush(self) -> None:
-        """把当前攒下的全部值推出去。
-
-        ⚠ 先整体取走再逐个推：推送是外部 IO，占着锁做它会把这段时间内所有
-        写值都堵在 `record` 上。
-        ⚠ 逐实例兜底：批次已经取走，一台抛错不接住的话，排在它后面的实例当窗
-        的值全丢。
-        """
+        """将当前待推送的节点值按实例发出。"""
         async with self._lock:
             batch = self._pending
             traces = self._trace
@@ -117,11 +93,7 @@ class ValuePublisher:
                 )
 
     async def _run(self) -> None:
-        """按窗口周期冲刷。
-
-        ⚠ 单次失败只记日志、继续下一轮：一次 hub 抖动不该让同进程里的全部
-        实例从此再也不推值。
-        """
+        """按窗口周期持续触发待推送值冲刷。"""
         while not self._stopped.is_set():
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(
@@ -144,7 +116,7 @@ class ValuePublisher:
         values: dict[str, object],
         traceparent: str | None,
     ) -> None:
-        """把一个实例的一批值分片推出去，带上记录时捕获的 traceparent。
+        """将单个实例的一批值分片推送至实时中心。
 
         Args: instance_id, values, traceparent。
         """
@@ -157,8 +129,6 @@ class ValuePublisher:
                 instance_id, shard, traceparent=traceparent
             )
             if not sent:
-                # ⚠ 不重推：一条链路只有一层负责重试，而这一层重试会与
-                # 下一个窗口的推送抢顺序——客户端据 seq 发现丢帧后自己补
                 _logger.warning(
                     "value_batch_dropped",
                     "一批值变化没能推出去，客户端会看到 seq 缺口",
@@ -172,9 +142,5 @@ class ValuePublisher:
 def _shards(
     items: list[dict[str, Any]], size: int
 ) -> list[list[dict[str, Any]]]:
-    """按上限切片。
-
-    ⚠ 分片在这里做而不是让 hub 拆：hub 拒收超限载荷，正是要求推送方自己切。
-    Args: items, size。
-    """
+    """按指定大小将元素列表切分为多个分片。Args: items, size。"""
     return [items[start : start + size] for start in range(0, len(items), size)]

@@ -1,10 +1,4 @@
-/**
- * @fileoverview 值规则表：行比 `shared/thresholds.ts` 的多一个 `color`，求值口径仍是
- * 那一份——逐条调 `evaluateThresholds` 取声明序里的首个命中，再用规则自己的颜色盖掉
- * 语义色（MODULE_INFO_CARD_DESIGN §3）。列表族与卡片族共用这一份。
- * ⚠ 求值器假定规则已规整：认不出的 `op` 在它那里查不到比较器，会掉进区间分支按 `outside`
- * 算（`value2` 缺席时则一律判不中），两种误判都不报错。这道门只能由本文件把住。
- */
+/** @fileoverview 带自定义颜色的值规则表规整、评估与配置字段生成工具。 */
 import type { ConfigField } from '@dt/contracts'
 
 import {
@@ -26,32 +20,30 @@ import {
   type ThresholdRule,
 } from './thresholds'
 
-/** 一条值规则。`color` 空串 = 跟随 `level` 的语义色。 */
+/** 单条值规则配置，颜色为空时使用严重度语义色。 */
 export interface ValueRule {
   op: ThresholdOp
   value: number
-  /** 区间上界，只有 `between` / `outside` 用得上；`null` = 没配。 */
+  /** 区间上界，无上界时为 null。 */
   value2: number | null
-  /** 只管严重度排序与「算不算告警」，不决定颜色。 */
+  /** 规则严重度等级。 */
   level: ThresholdLevel
   color: string
   label: string
   blink: boolean
 }
 
-/** 命中一条规则的结论。 */
+/** 值规则命中结果。 */
 export interface ValueHit {
   level: ThresholdLevel
-  /** 规则自己的颜色，留空时回落该 `level` 的语义色。 */
+  /** 生效颜色，未配置时取严重度语义色。 */
   color: string
   label: string
   blink: boolean
 }
 
 /**
- * 一条值规则摊成求值器认的形状。
- * ⚠ `value2` 只在有值时写键：`exactOptionalPropertyTypes` 下写 `undefined` 与不写键
- * 不是一回事，而求值器判的正是「键在不在」。
+ * 将值规则转换为阈值评估规则。
  * @param rule 已规整的值规则
  */
 function toThresholdRule(rule: ValueRule): ThresholdRule {
@@ -65,10 +57,8 @@ function toThresholdRule(rule: ValueRule): ThresholdRule {
 }
 
 /**
- * 把配置里的一行规整成规则；认不出运算符或阈值就丢掉这一行。
- * ⚠ 阈值走 `readLooseNumber` 而不是 `readNumber`：规则表是手填与 JSON 粘贴的地方，
- * 带引号的 `'80'` 在 `readNumber` 眼里不是数，整条规则会被静默丢掉。
- * @param raw 配置数组里的一行
+ * 将单条原始配置项规整为值规则，无效项返回 null。
+ * @param raw 原始规则配置项
  */
 function toValueRule(raw: unknown): ValueRule | null {
   const row = readRecord(raw)
@@ -88,8 +78,8 @@ function toValueRule(raw: unknown): ValueRule | null {
 }
 
 /**
- * 把 `type: 'array'` 字段的原值规整成强类型规则表，脏行直接丢。
- * @param raw 配置里读出来的原值
+ * 将原始规则数组规整为有效值规则列表，过滤无效项。
+ * @param raw 原始规则数组配置值
  */
 export function normalizeValueRules(raw: unknown): ValueRule[] {
   const rules: ValueRule[] = []
@@ -101,11 +91,9 @@ export function normalizeValueRules(raw: unknown): ValueRule[] {
 }
 
 /**
- * 逐条求值，取声明序里的首个命中。
- * ⚠ 一条一条地调求值器而不是自己重写匹配：区间档缺上界判不中、`normal` 档也算命中、
- * 声明序取首个这三条口径因此只有一份真源。规则数 ≤8，多调几次的代价可以忽略。
- * @param value 实时值；缺值与非数一律不命中
- * @param rules 已经过 `normalizeValueRules` 规整的规则
+ * 按声明顺序评估值规则，返回首个命中结果；缺值或未命中返回 null。
+ * @param value 待评估实时值
+ * @param rules 已规整的值规则列表
  */
 export function evaluateValueRules(
   value: unknown,
@@ -124,7 +112,7 @@ export function evaluateValueRules(
   return null
 }
 
-/** 规则命中的运算符、阈值与区间上界。 */
+// 值规则命中条件配置字段
 const CONDITION_FIELDS: readonly ConfigField[] = [
   {
     key: 'op',
@@ -153,7 +141,7 @@ const CONDITION_FIELDS: readonly ConfigField[] = [
   },
 ]
 
-/** 命中时采用的文案与闪烁效果。 */
+// 值规则命中展示配置字段
 const RULE_PRESENTATION_FIELDS: readonly ConfigField[] = [
   {
     key: 'label',
@@ -174,12 +162,11 @@ const RULE_PRESENTATION_FIELDS: readonly ConfigField[] = [
 ]
 
 /**
- * 生成「值规则」配置字段，模块直接铺进自己的 `configSchema`。
- * ⚠ 颜色只填 `var(--…)` 引用：算出来的色值会原地钉死在一套配色上，换肤时不跟着走。
- * @param key 字段键
- * @param label 字段标签
- * @param help 标签旁的说明
- * @param colorHelp 规则行「颜色」一项的说明，模块按自己的配色场景举例
+ * 生成值规则数组配置字段定义。
+ * @param key 字段键名
+ * @param label 字段标签文本
+ * @param help 字段说明文案
+ * @param colorHelp 规则颜色子项说明文案
  */
 export function valueRulesField(
   key = 'rules',

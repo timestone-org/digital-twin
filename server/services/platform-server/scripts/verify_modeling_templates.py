@@ -13,17 +13,18 @@ from typing import Any
 
 import httpx
 
-PLATFORM = "/api/v1/platform"
-AUTH = "/api/v1/auth"
-CONFIG_NODE_COUNT = 4
-PREDICTION_TOLERANCE = 0.001
-EXPECTED_PREDICTION = 1345
+PLATFORM = "/api/v1/platform"  # 平台服务 API 前缀
+AUTH = "/api/v1/auth"  # 认证服务 API 前缀
+CONFIG_NODE_COUNT = 4  # 预期模板配置节点数
+PREDICTION_TOLERANCE = 0.001  # 预测结果允许误差
+EXPECTED_PREDICTION = 1345  # 线性样本预期预测值
 
 
 class Scenario:
     """显式指定验收环境的 HTTP 驱动。"""
 
     def __init__(self) -> None:
+        """初始化隔离验收环境的 HTTP 客户端与资源记录。"""
         self.client = httpx.Client(
             base_url=os.environ["MODELING_E2E_BASE_URL"],
             timeout=25,
@@ -35,6 +36,10 @@ class Scenario:
     def request(
         self, method: str, path: str, body: object = None, *, status: int = 200
     ) -> Any:
+        """发送 HTTP 请求并校验响应状态码后返回数据。
+
+        Args: method, path, body, status。
+        """
         response = self.client.request(method, path, json=body)
         if response.status_code != status:
             raise RuntimeError(
@@ -44,6 +49,7 @@ class Scenario:
         return response.json()["data"]
 
     def login(self) -> None:
+        """以管理员账号登录并配置认证请求头。"""
         result = self.request(
             "POST",
             f"{AUTH}/sessions",
@@ -58,6 +64,7 @@ class Scenario:
         )
 
     def seed_data(self) -> str:
+        """写入验收用的线性样本数据表并返回表编码。"""
         code = f"e2e-energy-{self.suffix}"
         table = self.request(
             "POST",
@@ -92,6 +99,10 @@ class Scenario:
         return code
 
     def publish_template(self, code: str) -> str:
+        """创建建模流程并发布标准模板，返回模板标识。
+
+        Args: code。
+        """
         graph = make_graph(code)
         design = self.request(
             "POST",
@@ -119,6 +130,7 @@ class Scenario:
         return template["id"]
 
     def partner(self) -> None:
+        """创建受限第三方账号与密钥并校验模板设计权限隔离。"""
         role = self.request(
             "POST",
             f"{AUTH}/roles",
@@ -161,6 +173,10 @@ class Scenario:
             raise RuntimeError("第三方不应获得模板设计权限")
 
     def instantiate(self, template_id: str) -> str:
+        """校验模板配置 schema 并创建、配置模型实例。
+
+        Args: template_id。
+        """
         config = self.request(
             "GET", f"{PLATFORM}/modeling-templates/{template_id}/configuration"
         )
@@ -194,6 +210,10 @@ class Scenario:
         return model["id"]
 
     def train(self, instance_id: str) -> str:
+        """触发模型训练并验证幂等键，等待训练完成并返回运行标识。
+
+        Args: instance_id。
+        """
         path = f"{PLATFORM}/modeling-instances/{instance_id}:train"
         self.client.headers["Idempotency-Key"] = f"e2e-train-{self.suffix}"
         run = self.request("POST", path, {"trigger": "api"}, status=202)
@@ -216,7 +236,10 @@ class Scenario:
         return run["id"]
 
     def publish_version(self, run_id: str) -> dict[str, Any]:
-        """校验模型版本发布的幂等重放和详情地址；Args: run_id。"""
+        """校验模型版本发布的幂等重放和详情地址。
+
+        Args: run_id。
+        """
         path = f"{PLATFORM}/modeling-model-versions"
         payload = {"run_id": run_id, "name": "E2E 训练版本"}
         headers = {"Idempotency-Key": f"e2e-publish-{self.suffix}"}
@@ -237,6 +260,10 @@ class Scenario:
         return version
 
     def deploy(self, instance_id: str, run_id: str) -> None:
+        """发布模型版本并部署服务，校验签名与预测结果。
+
+        Args: instance_id, run_id。
+        """
         version = self.publish_version(run_id)
         code = f"e2e-serving-{self.suffix}"
         deployment = self.request(
@@ -268,7 +295,10 @@ class Scenario:
         )
 
     def restore_configuration(self, instance_id: str, run_id: str) -> None:
-        """校验历史配置冻结与恢复后继续编辑；Args: instance_id, run_id。"""
+        """校验历史配置冻结与恢复后继续编辑。
+
+        Args: instance_id, run_id。
+        """
         path = f"{PLATFORM}/modeling-instances/{instance_id}/configuration"
         historical = self.request("GET", f"{path}?run_id={run_id}")
         original = historical["configuration"]
@@ -321,6 +351,10 @@ class Scenario:
 
 
 def make_graph(code: str) -> dict[str, object]:
+    """构造线性能耗预测验收流程的节点与连线图。
+
+    Args: code。
+    """
     configs = _graph_configs(code)
     edges = [
         ("source", "frame", "split", "frame"),
@@ -354,6 +388,10 @@ def make_graph(code: str) -> dict[str, object]:
 
 
 def _graph_configs(code: str) -> list[tuple[str, str, dict[str, object]]]:
+    """生成验收流程图各节点的配置定义列表。
+
+    Args: code。
+    """
     configs: list[tuple[str, str, dict[str, object]]] = [
         (
             "source",
@@ -382,6 +420,7 @@ def _graph_configs(code: str) -> list[tuple[str, str, dict[str, object]]]:
 
 
 def main() -> None:
+    """执行完整的建模模板隔离验收流程并写出结果文件。"""
     scenario = Scenario()
     try:
         scenario.login()

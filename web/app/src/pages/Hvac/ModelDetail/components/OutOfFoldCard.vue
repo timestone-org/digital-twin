@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 折外总览：散点 + 误差分布 + 按折稳定性 + 误差最大的 5 次。
- *
- * ⚠ 这里画的是**全量**折外预测，与 ⑥ 逐条表分开取：两者共用一页 20 条的话，
- * 一张 20 个点的散点根本不是这个模型的画像，用户会以为折外预测只有 20 条。
- * ⚠ 这个下拉是全页唯一的组合筛选控件：⑤ 表的行点击写回同一个取值，⑥ 表也读它。
- */
+/** @fileoverview 折外预测总览卡片，展示散点对比、误差分布、按折稳定性与最大误差记录。 */
 import { computed, ref } from 'vue'
 import type { DtSegmentedOption, DtSelectOption } from '@dt/contracts'
 import {
@@ -26,10 +20,12 @@ import PredictionScatter from './PredictionScatter.vue'
 import TopErrorList from './TopErrorList.vue'
 import { SCATTER_MAX_ROWS, type OutOfFold } from '../scripts/useOutOfFold'
 
+// 显示上限说明文案
 const CAP_HELP =
   `为保证散点清晰和页面响应速度，图表最多显示 ${SCATTER_MAX_ROWS} 条记录。` +
   '完整记录可在明细表中分页查看。'
 
+// 坐标刻度切换选项
 const SCALE_OPTIONS: readonly DtSegmentedOption[] = [
   { value: 'linear', label: '线性' },
   { value: 'sqrt', label: '压缩' },
@@ -37,9 +33,9 @@ const SCALE_OPTIONS: readonly DtSegmentedOption[] = [
 
 const props = defineProps<{
   outOfFold: OutOfFold
-  /** 模型的服务组合，过滤下拉的选项。 */
+  /** 可选的服务组合列表。 */
   sets: readonly (readonly string[])[]
-  /** 当前过滤的组合键；空串 = 全部。 */
+  /** 当前筛选的组合键，空串表示全部。 */
   filter: string
 }>()
 
@@ -65,6 +61,10 @@ const isBlank = computed(
     loaded.value === 0,
 )
 
+/**
+ * 切换散点图的坐标刻度模式。
+ * @param value 选中的刻度值
+ */
 function onScale(value: string): void {
   if (value === 'linear' || value === 'sqrt') scale.value = value
 }
@@ -99,7 +99,6 @@ function onScale(value: string): void {
       </div>
     </div>
 
-    <!-- ⚠ 图例必须有：四种着色的含义不能只靠悬停 title 猜 -->
     <ul
       class="m-0 mb-2 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-2xs text-text-secondary"
     >

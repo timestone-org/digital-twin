@@ -28,13 +28,15 @@ from platform_server.apps.modeling.models import (
 from platform_server.settings import Settings
 
 pytestmark = pytest.mark.requires_postgres
-PREFIX = "/api/v1/platform"
-STAMP = datetime(2026, 1, 1, tzinfo=UTC)
-RESOURCES = ("modeling-bindings", "modeling-deployments")
+PREFIX = "/api/v1/platform"  # 建模接口路径前缀
+STAMP = datetime(2026, 1, 1, tzinfo=UTC)  # 夹具基准创建时间
+RESOURCES = ("modeling-bindings", "modeling-deployments")  # 待校验的列表资源
 
 
 @dataclass(frozen=True)
 class ListRecords:
+    """汇总列表检索夹具创建的流程、版本与关联记录。"""
+
     pipeline_id: str
     version_ids: list[str]
     bindings: tuple[ModelingBinding, ...]
@@ -45,6 +47,7 @@ class ListRecords:
 async def records(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> ListRecords:
+    """预置用于分页与检索测试的绑定与部署记录。Args: app_client, db_session。"""
     pipeline_id, versions = await seed_versions(app_client, db_session)
     model = await db_session.get(ModelingModelVersion, uuid.UUID(versions[1]))
     assert model is not None
@@ -86,6 +89,10 @@ async def records(
 async def test_legacy_arrays_remain_complete_and_pages_count_all_matches(
     app_client: httpx.AsyncClient, records: ListRecords, resource: str
 ) -> None:
+    """验证兼容数组返回全量且分页返回总命中数。
+
+    Args: app_client, records, resource。
+    """
     del records
     url = f"{PREFIX}/{resource}"
     legacy = data_of(await app_client.get(url))
@@ -117,6 +124,10 @@ async def test_either_paging_parameter_selects_a_bounded_page(
     query: dict[str, int],
     expected: tuple[int, int, int],
 ) -> None:
+    """验证任一分页参数均触发有界分页。
+
+    Args: app_client, records, resource, query, expected。
+    """
     del records
     page, size, count = expected
     payload = data_of(
@@ -144,6 +155,10 @@ async def test_query_finds_matches_outside_the_first_page(
     keyword: str,
     expected: tuple[str, str],
 ) -> None:
+    """验证关键字检索可命中首页之外的记录。
+
+    Args: app_client, records, resource, keyword, expected。
+    """
     del records
     key, value = expected
     url = f"{PREFIX}/{resource}"
@@ -164,6 +179,10 @@ async def test_search_metacharacters_are_literal(
     resource: str,
     symbol: str,
 ) -> None:
+    """验证检索关键字中的通配符按字面匹配。
+
+    Args: app_client, db_session, records, resource, symbol。
+    """
     matching = f"literal{symbol}match"
     if resource == "modeling-bindings":
         records.bindings[0].fx_code = matching
@@ -185,6 +204,7 @@ async def test_search_metacharacters_are_literal(
 async def test_deployment_search_combines_existing_false_and_identity_filters(
     app_client: httpx.AsyncClient, records: ListRecords
 ) -> None:
+    """验证部署检索可叠加启停与标识筛选。Args: app_client, records。"""
     response = await app_client.get(
         f"{PREFIX}/modeling-deployments",
         params={
@@ -206,6 +226,7 @@ async def test_deployment_search_combines_existing_false_and_identity_filters(
 async def test_binding_page_exposes_the_pinned_model_without_another_page(
     app_client: httpx.AsyncClient, records: ListRecords
 ) -> None:
+    """验证绑定分页直接返回所固定模型信息。Args: app_client, records。"""
     response = await app_client.get(
         f"{PREFIX}/modeling-bindings",
         params={
@@ -235,6 +256,10 @@ async def test_empty_search_is_the_unfiltered_collection(
     resource: str,
     keyword: str,
 ) -> None:
+    """验证空或纯空白检索等同未筛选集合。
+
+    Args: app_client, records, resource, keyword。
+    """
     del records
     response = await app_client.get(
         f"{PREFIX}/{resource}", params={"q": keyword, "size": 20}
@@ -250,6 +275,10 @@ async def test_empty_search_is_the_unfiltered_collection(
 async def test_new_list_query_bounds_are_enforced(
     app_client: httpx.AsyncClient, resource: str, query: dict[str, int | str]
 ) -> None:
+    """验证新列表查询的分页与关键字长度限制。
+
+    Args: app_client, resource, query。
+    """
     response = await app_client.get(f"{PREFIX}/{resource}", params=query)
     assert response.status_code == 400, response.text
 
@@ -260,6 +289,7 @@ async def test_new_list_query_bounds_are_enforced(
 async def test_legacy_unbounded_search_length_remains_accepted(
     app_client: httpx.AsyncClient, resource: str
 ) -> None:
+    """验证兼容列表继续接受超长关键字查询。Args: app_client, resource。"""
     response = await app_client.get(
         f"{PREFIX}/{resource}", params={"q": "x" * 256}
     )
@@ -279,6 +309,10 @@ async def test_legacy_unbounded_search_length_remains_accepted(
 async def test_version_query_uses_display_and_workflow_fields(
     app_client: httpx.AsyncClient, records: ListRecords, keyword: str
 ) -> None:
+    """验证模型版本检索覆盖展示信息与流程字段。
+
+    Args: app_client, records, keyword。
+    """
     response = await app_client.get(
         f"{PREFIX}/modeling-model-versions",
         params={"q": keyword.lower(), "size": 20},
@@ -291,6 +325,10 @@ async def test_version_query_uses_display_and_workflow_fields(
 async def test_run_query_and_cursor_keep_workflow_metadata_and_scope(
     app_client: httpx.AsyncClient, records: ListRecords
 ) -> None:
+    """验证运行检索与游标保留流程信息并约束筛选范围。
+
+    Args: app_client, records。
+    """
     response = await app_client.get(
         f"{PREFIX}/modeling-runs",
         params={
@@ -324,6 +362,10 @@ async def test_run_search_finds_identity_creator_and_workflow_code(
     records: ListRecords,
     search_field: str,
 ) -> None:
+    """验证运行检索可按标识、创建人与流程编码命中。
+
+    Args: app_client, db_session, records, search_field。
+    """
     model = await db_session.get(
         ModelingModelVersion, uuid.UUID(records.version_ids[0])
     )
@@ -354,6 +396,10 @@ async def test_run_search_finds_identity_creator_and_workflow_code(
 async def test_related_workflow_names_are_searched_in_the_database(
     app_client: httpx.AsyncClient, records: ListRecords, resource: str
 ) -> None:
+    """验证列表检索可命中关联工作流名称。
+
+    Args: app_client, records, resource。
+    """
     del records
     response = await app_client.get(
         f"{PREFIX}/{resource}", params={"q": " workflowneedle ", "size": 1}
@@ -369,6 +415,10 @@ async def test_deployment_search_includes_its_description_and_rule_model(
     db_session: AsyncSession,
     records: ListRecords,
 ) -> None:
+    """验证部署检索覆盖描述文本与关联规则模型。
+
+    Args: app_client, db_session, records。
+    """
     records.deployments[0].description = "ServiceDescriptionNeedle"
     identities = await seed_rule_versions(db_session, records.pipeline_id)
     rule = await db_session.get(ModelingRuleVersion, uuid.UUID(identities[0]))
@@ -405,6 +455,7 @@ async def test_deployment_search_includes_its_description_and_rule_model(
 async def cancel_blocked_read(
     client: httpx.AsyncClient, url: str, query_started: asyncio.Event
 ) -> None:
+    """发起读取请求并在查询启动后立即取消。Args: client, url, query_started。"""
     pending = asyncio.create_task(client.get(url))
     try:
         await asyncio.wait_for(query_started.wait(), timeout=3)
@@ -417,11 +468,13 @@ async def cancel_blocked_read(
 async def test_cancelling_a_blocked_search_preserves_the_collection(
     settings: Settings, sign: SignHeaders
 ) -> None:
+    """验证取消受阻检索后集合仍可正常读取。Args: settings, sign。"""
     app = build_app(settings)
     database = app.state.container.database
     query_started = asyncio.Event()
 
     def observe(**given: object) -> None:
+        """在目标部署查询开始执行时发出信号。Args: given。"""
         statement = given.get("statement")
         if isinstance(statement, str) and "modeling_deployments" in statement:
             query_started.set()
@@ -466,6 +519,7 @@ async def test_cancelling_a_blocked_search_preserves_the_collection(
 async def test_legacy_binding_clients_can_keep_ignored_query_parameters(
     app_client: httpx.AsyncClient, records: ListRecords
 ) -> None:
+    """验证绑定列表兼容旧版客户端传入的忽略参数。Args: app_client, records。"""
     del records
     response = await app_client.get(
         f"{PREFIX}/modeling-bindings", params={"legacy_option": "unchanged"}

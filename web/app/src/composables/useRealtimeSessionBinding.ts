@@ -1,4 +1,4 @@
-/** @fileoverview 让实时通道跟着登录态走，见 ADR-0014、0049。 */
+/** @fileoverview 将实时通道生命周期与当前登录会话状态绑定。 */
 import { watch } from 'vue'
 
 import {
@@ -8,11 +8,7 @@ import {
 import { hasPublicTicket } from '@/runtime/realtimeCredential'
 import { useAuthStore } from '@/stores/auth'
 
-/**
- * 连接的主人走了就关掉通道，新令牌到达时唤醒因 1008 停摆的通道，应用根调用一次。
- * ⚠ 切账号看用户 id 不看令牌：别的标签把 A 换成 B 时令牌不经过 null，而正常令牌轮换不该断线。
- * ⚠ 连接的主体在握手时定死，hub 拒绝换主体，不关的话下一个账号会沿用这条连接。
- */
+/** 监听登录用户与令牌变化以关闭或恢复实时通道。 */
 export function useRealtimeSessionBinding(): void {
   const auth = useAuthStore()
   watch(

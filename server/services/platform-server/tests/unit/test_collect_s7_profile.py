@@ -33,6 +33,7 @@ from platform_server.apps.collect.services.source_service import (
 
 
 def test_s7_source_profile_accepts_valid_and_rejects_unsafe_configs() -> None:
+    """验证 S7 与 Modbus 数据源配置校验接受合法配置并拒绝不安全项。"""
     _validate_plc_profile(
         "s7",
         "s7://192.168.10.20:102",
@@ -102,6 +103,7 @@ def test_s7_source_profile_accepts_valid_and_rejects_unsafe_configs() -> None:
 
 
 def test_s7_point_profile_derives_type_and_rejects_mismatch() -> None:
+    """验证 S7 点位配置自动推导数据类型并拒绝地址或类型不匹配。"""
     derived = checked_item(
         "s7",
         PointItemIn(code="flag", name="运行", address="DB10:0.3:bool"),
@@ -167,6 +169,10 @@ def test_s7_point_profile_derives_type_and_rejects_mismatch() -> None:
 async def test_s7_field_service_rejects_browse_and_write(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证 S7 数据源与点位拒绝浏览和写入动作。
+
+    Args: monkeypatch。
+    """
     source_id = uuid.uuid4()
     point_id = uuid.uuid4()
     s7_source = SimpleNamespace(id=source_id, protocol="s7")
@@ -175,9 +181,11 @@ async def test_s7_field_service_rejects_browse_and_write(
     async def _require_source(
         _session: object, _source_id: uuid.UUID
     ) -> object:
+        """返回预置的 S7 测试数据源。Args: _session, _source_id。"""
         return s7_source
 
     async def _require_point(_session: object, _point_id: uuid.UUID) -> object:
+        """返回预置的 S7 测试点位。Args: _session, _point_id。"""
         return s7_point
 
     monkeypatch.setattr(source_service, "require_source", _require_source)

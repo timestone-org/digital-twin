@@ -1,8 +1,5 @@
 /**
- * @fileoverview 运行态取数的注入接缝：本包一个 HTTP 请求都不发，也不认识任何
- * 具体来源——「读一条绑定」的能力由应用壳 `provide` 下来（docs/DASHBOARD_DESIGN.md §7）。
- * ⚠ 注入的是**函数不是值**：`ModuleRenderer` 在 computed 里调用它，响应式依赖由那次
- * 调用建立；传一个取好的值进来，值再变也不会重算，而且不报任何错。
+ * @fileoverview 运行态数据源的依赖注入接口与默认值，用于向渲染子树提供绑定读取、实时连接状态与历史序列读取能力。
  */
 import type {
   BindingView,
@@ -13,29 +10,17 @@ import { inject, provide, type InjectionKey } from 'vue'
 
 import type { BindingSlot, BindingValueReader } from './moduleValues'
 
+/** 运行态数据源注入契约。 */
 export interface RuntimeDataSource {
-  /** 取当前的绑定读取器；每次求值都重新调用它。 */
+  /** 获取当前的绑定读取函数。 */
   readBinding: () => BindingValueReader
-  /**
-   * 取实时通道此刻的连接态；每次求值都重新调用它。
-   * ⚠ 不装这一支就是「这里没有实时通道」（设计态画布、独立渲染、用例），
-   * 于是模块永远不会被标成陈旧——而不是被当成断开。
-   */
+  /** 获取当前实时通道连接状态。 */
   connectionState?: () => ModuleConnectionState
-  /**
-   * 一次读一批时序槽的历史序列。
-   * ⚠ 不装这一支就是「这里没有历史取数」（设计态画布、模块库缩略图、公开屏），
-   * 时序槽于是照常走 `readBinding` 那条路，得到的是它对序列来源那句诚实的
-   * 「画不出」——而不是一张看不出问题的空图。
-   */
+  /** 批量读取时序槽的历史序列。 */
   readSeries?: SeriesReader
-  /**
-   * 刷新节拍序号：每 +1 重取一轮序列。
-   * ⚠ 不装即「只在绑定变化时取一次」，挂一天的大屏曲线会停在打开那一刻；
-   * 编辑期刻意不装，编辑一格的时候不该有东西在背后自己刷。
-   */
+  /** 获取用于触发历史序列刷新的递增序号。 */
   seriesEpoch?: () => number
-  /** 发布实际渲染使用的序列槽，返回撤销发布的清理函数。 */
+  /** 发布当前节点渲染使用的序列槽并返回清理函数。 */
   observeSeries?: (
     nodeId: string,
     bindings: readonly BindingView[],
@@ -43,34 +28,32 @@ export interface RuntimeDataSource {
   ) => () => void
 }
 
+// 运行态数据源依赖注入键
 export const RUNTIME_DATA_KEY: InjectionKey<RuntimeDataSource> =
   Symbol('dt-runtime-data')
 
-/** 没装配取数源时每条绑定的结果。取不到就说取不到，不静默留白。 */
+// 未配置数据源时的默认错误绑定结果
 const UNWIRED: BindingSlot = {
   state: 'error',
   message: '未配置数据读取来源',
 }
 
-/**
- * 诚实空源：任何绑定都读不到，且说得出为什么。
- * 未 `provide` 的子树（独立挂载的组件、只测布局的用例）据此照常渲染。
- */
+/** 创建未装配读取能力时的默认空数据源。 */
 export function emptyRuntimeData(): RuntimeDataSource {
   return { readBinding: () => () => UNWIRED }
 }
 
-const EMPTY = emptyRuntimeData()
+const EMPTY = emptyRuntimeData() // 默认空数据源实例
 
 /**
- * 给本子树装上取数源。须在 setup 内调用。
- * @param source 应用壳装配好的取数源
+ * 向当前组件子树注入运行态数据源。
+ * @param source 待注入的数据源实例
  */
 export function provideRuntimeData(source: RuntimeDataSource): void {
   provide(RUNTIME_DATA_KEY, source)
 }
 
-/** 取本子树的取数源；没装过就是诚实空源。须在 setup 内调用。 */
+/** 获取当前组件子树注入的运行态数据源，未注入时返回默认空数据源。 */
 export function useRuntimeData(): RuntimeDataSource {
   return inject(RUNTIME_DATA_KEY, EMPTY)
 }

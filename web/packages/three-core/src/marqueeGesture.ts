@@ -1,25 +1,17 @@
-/**
- * @fileoverview 框选手势：按住 Shift 拖出一个框，松手交出框住的区域。
- * 只管手势与那块提示用的 DOM，框中了谁由 `marqueeSelect` 算。
- *
- * ⚠ 框自己不吃指针事件：吃了的话拖到一半光标进了框内，后续的 pointermove
- * 会打到框上，框就停在那儿不动了。
- */
+/** @fileoverview 框选手势控制器，负责响应 Shift 拖拽并绘制屏幕选择框。 */
 import { rectFromPoints, type ScreenRect } from './marqueeSelect'
 
-/** 拖出这么多像素才算在框选，低于它当成手抖。 */
-const MIN_DRAG_PX = 4
+const MIN_DRAG_PX = 4 // 判定为有效框选的最小拖拽像素阈值
 
+/** 框选手势的配置选项。 */
 export interface MarqueeGestureOptions {
-  /** 框贴在这个元素里，坐标按它的左上角算。 */
+  /** 获取挂载选择框的宿主容器元素。 */
   host: () => HTMLElement | null
-  /** 拖完了，交出屏幕坐标下的框；小于阈值的框不会走到这里。 */
+  /** 拖拽结束且满足最小尺寸时触发的回调。 */
   onFinish: (rect: ScreenRect) => void
 }
 
-/**
- * 框选手势。宿主在指针事件里转交，卸载时 `dispose`。
- */
+/** 框选手势处理器，管理选择框展示与指针交互状态。 */
 export class MarqueeGesture {
   private readonly options: MarqueeGestureOptions
   private element: HTMLDivElement | null = null
@@ -27,19 +19,22 @@ export class MarqueeGesture {
   private startY = 0
   private active = false
 
+  /**
+   * 创建框选手势控制器。
+   * @param options 宿主元素与框选完成回调配置
+   */
   constructor(options: MarqueeGestureOptions) {
     this.options = options
   }
 
-  /** 正在框选——宿主据此让轨道控制器让位。 */
+  /** 当前是否处于框选拖拽状态。 */
   get isActive(): boolean {
     return this.active
   }
 
   /**
-   * 按下。
-   * @param event 指针事件
-   * @returns 接管了这一下就是 true，宿主不要再当成普通点击
+   * 处理指针按下事件，满足条件时接管并开启框选。
+   * @param event 指针按下事件
    */
   down(event: PointerEvent): boolean {
     if (!event.shiftKey || event.button !== 0) return false
@@ -49,7 +44,10 @@ export class MarqueeGesture {
     return true
   }
 
-  /** 拖动中；到了阈值才真的画出框来。 */
+  /**
+   * 处理指针移动事件并更新选择框位置与尺寸。
+   * @param event 指针移动事件
+   */
   move(event: PointerEvent): void {
     if (!this.active) return
     const rect = rectFromPoints(
@@ -63,9 +61,8 @@ export class MarqueeGesture {
   }
 
   /**
-   * 松手。
-   * @param event 指针事件
-   * @returns 这一下是一次框选就是 true
+   * 处理指针抬起事件，结束框选并在满足阈值时通知宿主。
+   * @param event 指针抬起事件
    */
   up(event: PointerEvent): boolean {
     if (!this.active) return false
@@ -77,22 +74,26 @@ export class MarqueeGesture {
       event.clientX,
       event.clientY,
     )
-    // 太小的框当成手抖：不给它去选一片，否则轻轻一动就选中一堆
     if (rect.width < MIN_DRAG_PX || rect.height < MIN_DRAG_PX) return false
     this.options.onFinish(rect)
     return true
   }
 
-  /** 指针被系统收走：把框收掉，别留一个删不掉的方块在画面上。 */
+  /** 取消当前框选并移除选择框。 */
   cancel(): void {
     this.active = false
     this.clear()
   }
 
+  /** 销毁手势控制器并清理选择框元素。 */
   dispose(): void {
     this.cancel()
   }
 
+  /**
+   * 根据屏幕矩形绘制或更新选择框样式。
+   * @param rect 屏幕坐标系下的框选矩形
+   */
   private paint(rect: ScreenRect): void {
     const host = this.options.host()
     if (host === null) return
@@ -105,15 +106,16 @@ export class MarqueeGesture {
     box.style.display = 'block'
   }
 
+  /**
+   * 在宿主容器内创建选择框元素。
+   * @param host 宿主容器元素
+   */
   private create(host: HTMLElement): HTMLDivElement {
     const box = document.createElement('div')
     box.className = 'twin-marquee'
     box.dataset.test = 'twin-marquee'
     box.style.position = 'absolute'
-    // ⚠ 不吃指针事件：吃了之后光标一进框内，后续 pointermove 打在框上，
-    // 框就停住不动了
     box.style.pointerEvents = 'none'
-    // 外观走主题变量而不是写死的色值：这块 DOM 是手势自己造的，进不了样式表
     box.style.border = '1px solid var(--accent-primary)'
     box.style.background =
       'color-mix(in srgb, var(--accent-primary) 12%, transparent)'
@@ -124,6 +126,7 @@ export class MarqueeGesture {
     return box
   }
 
+  /** 移除当前选择框元素并清空引用。 */
   private clear(): void {
     this.element?.remove()
     this.element = null

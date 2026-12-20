@@ -1,20 +1,14 @@
-"""采集数据库的 schema 和迁移配置。部署镜像无需现场协议驱动。"""
+"""提供采集数据库 schema 与迁移连接配置。"""
 
 from pydantic_settings import SettingsConfigDict
 
 from lib.config import PostgresSettings
 
-DB_SCHEMA = "collect"
+DB_SCHEMA = "collect"  # 采集服务数据库 schema 名称
 
 
 class MigrationSettings(PostgresSettings):
-    """迁移只需要连库这一组。
-
-    ⚠ 刻意**不**继承完整 `Settings`：跑一次建表与 Redis、服务级密钥毫无关系，
-    而配置的口径是「缺一个就退出」。让迁移依赖整份配置的后果是——任何只配了
-    数据库的场合（CI 的迁移作业、部署时先建表再起服务）都会以「Field
-    required」失败，而报出来的字段与建表这件事完全对不上号。
-    """
+    """定义仅包含数据库连接参数的服务迁移配置。"""
 
     model_config = SettingsConfigDict(
         env_prefix="COLLECT_",

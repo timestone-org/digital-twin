@@ -10,18 +10,16 @@ from typing import cast
 import yaml
 from _compose_config import interpolations
 
-ROOT: Path = Path(__file__).resolve().parents[3]
-COMPOSE_FILES: tuple[Path, ...] = (
+ROOT: Path = Path(__file__).resolve().parents[3]  # 仓库根目录
+COMPOSE_FILES: tuple[Path, ...] = (  # 待校验的编排文件列表
     ROOT / "docker" / "compose.yml",
     ROOT / "docker" / "compose.without_ai.yml",
 )
-# drain 收完之后还要关连接池、让租约、等 uvicorn 把在途请求送走
-SHUTDOWN_MARGIN_S = 10.0
-# ai-worker 的 drain 上限写死在代码里，不走 APP_DRAIN_TIMEOUT_S
-FIXED_DRAIN_S: dict[str, float] = {"ai-worker": 30.0}
-DRAIN_VARIABLE = re.compile(r"^[A-Z]+_APP_DRAIN_TIMEOUT_S$")
-DEFAULT_VALUE = re.compile(r"^:-([0-9.]+)$")
-DURATION = re.compile(r"^(?:(\d+)m)?(?:(\d+)s)?$")
+SHUTDOWN_MARGIN_S = 10.0  # 关停收尾额外预留秒数
+FIXED_DRAIN_S: dict[str, float] = {"ai-worker": 30.0}  # 固定 drain 上限映射
+DRAIN_VARIABLE = re.compile(r"^[A-Z]+_APP_DRAIN_TIMEOUT_S$")  # drain 变量名模式
+DEFAULT_VALUE = re.compile(r"^:-([0-9.]+)$")  # 默认值语法模式
+DURATION = re.compile(r"^(?:(\d+)m)?(?:(\d+)s)?$")  # 时长文本模式
 
 type Mapping = dict[str, object]
 
@@ -62,6 +60,10 @@ def _drain_s(name: str, service: Mapping) -> float:
 
 
 def _drain_default(name: str, value: object) -> float:
+    """提取服务 drain 环境变量配置中的缺省秒数。
+
+    Args: name, value。
+    """
     for item in interpolations(str(value)):
         if match := DEFAULT_VALUE.fullmatch(item.fallback):
             return float(match[1])
@@ -78,9 +80,10 @@ def _seconds(raw: object) -> float:
 
 
 class StopGracePeriodTests(unittest.TestCase):
-    """缺省 10s 的强杀会抢在 drain 前面，归档缓冲与租约让位都跑不到。"""
+    """校验编排配置的关停宽限期覆盖服务 drain 预算。"""
 
     def test_grace_period_exceeds_drain_budget(self) -> None:
+        """验证各服务进程的关停宽限期大于等于 drain 上限与预留时间之和。"""
         for path in COMPOSE_FILES:
             for name, service in _services(path).items():
                 if name == "database-migrate":

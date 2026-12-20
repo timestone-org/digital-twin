@@ -1,4 +1,4 @@
-"""报告 AST 到 Word 的唯一生成器，运行于 worker 子进程。"""
+"""将报告文档结构与试算结果生成为 Word 文档。"""
 
 import io
 from collections.abc import Callable, Mapping
@@ -61,22 +61,29 @@ from platform_server.apps.report.services.typography import (
     set_font_size,
 )
 
-_NATIVE_CHART_POINT_LIMIT = 366
+_NATIVE_CHART_POINT_LIMIT = 366  # 原生图表数据点上限
 
 
 class BlockParent(Protocol):
-    """文档或单元格的块级写面。"""
+    """文档或单元格的块级写入接口。"""
 
-    def add_paragraph(self, text: str = "") -> Paragraph: ...
-    def add_table(self, rows: int, cols: int) -> Table: ...
+    def add_paragraph(self, text: str = "") -> Paragraph:
+        """追加文本段落。Args: text。"""
+        ...
+
+    def add_table(self, rows: int, cols: int) -> Table:
+        """追加表格。Args: rows, cols。"""
+        ...
 
     @property
-    def paragraphs(self) -> list[Paragraph]: ...
+    def paragraphs(self) -> list[Paragraph]:
+        """返回当前容器中的段落列表。"""
+        ...
 
 
 @dataclass
 class RenderState:
-    """一份文档的生成上下文。"""
+    """单份文档生成过程共享的上下文状态。"""
 
     document: WordDocument
     preview: PreviewOut
@@ -95,7 +102,7 @@ class RenderState:
 
 @dataclass(frozen=True)
 class WordResult:
-    """成品与降级清单。"""
+    """生成的 Word 文档字节与提示清单。"""
 
     payload: bytes
     warnings: tuple[str, ...]
@@ -107,7 +114,7 @@ def build_docx(
     *,
     images: Mapping[str, bytes] | None = None,
 ) -> WordResult:
-    """从模板和冻结的试算结果生成 Word。Args: template, preview, images。"""
+    """根据模板与试算结果生成 Word 文档。Args: template, preview, images。"""
     document = Document()
     apply_page(document, template.page_json, period=preview.period)
     nodes = template.doc_json.content
@@ -155,6 +162,7 @@ def build_docx(
 
 
 def _has_node_type(nodes: list[DocumentNode], target: str) -> bool:
+    """判断节点树中是否包含指定类型节点。Args: nodes, target。"""
     stack = list(nodes)
     while stack:
         current = stack.pop()
@@ -165,6 +173,7 @@ def _has_node_type(nodes: list[DocumentNode], target: str) -> bool:
 
 
 def _heading_text(node: DocumentNode, path: str, preview: PreviewOut) -> str:
+    """提取标题节点的展开显示文本。Args: node, path, preview。"""
     parts: list[str] = []
     for index, child in enumerate(node.content):
         if child.type == "text":
@@ -178,7 +187,7 @@ def _heading_text(node: DocumentNode, path: str, preview: PreviewOut) -> str:
 def _collect_headings(
     nodes: list[DocumentNode], preview: PreviewOut, *, start_index: int = 0
 ) -> list[tuple[int, str]]:
-    """递归收集标题层级与展开后的标题文本，用于目录生成。"""
+    """收集标题层级与显示文本。Args: nodes, preview, start_index。"""
     collected: list[tuple[int, str]] = []
     for offset, node in enumerate(nodes):
         path = f"content.{start_index + offset}"
@@ -191,7 +200,7 @@ def _collect_headings(
     return collected
 
 
-_CONTAINER_BLOCKS = frozenset(
+_CONTAINER_BLOCKS = frozenset(  # 容器型块级节点类型
     (
         "bulletList",
         "orderedList",
@@ -208,6 +217,7 @@ _CONTAINER_BLOCKS = frozenset(
 def _render_toc_block(
     state: RenderState, parent: BlockParent, _node: DocumentNode, _path: str
 ) -> None:
+    """在文档根级别写入目录块。Args: state, parent, _node, _path。"""
     if isinstance(parent, WordDocument):
         add_toc(parent, state.headings)
 
@@ -215,24 +225,28 @@ def _render_toc_block(
 def _render_page_break_block(
     _state: RenderState, parent: BlockParent, _node: DocumentNode, _path: str
 ) -> None:
+    """写入分页符块。Args: _state, parent, _node, _path。"""
     _render_page_break(parent)
 
 
 def _render_rule_block(
     _state: RenderState, parent: BlockParent, _node: DocumentNode, _path: str
 ) -> None:
+    """写入水平分割线块。Args: _state, parent, _node, _path。"""
     add_horizontal_rule(parent.add_paragraph())
 
 
 def _render_code_block(
     _state: RenderState, parent: BlockParent, node: DocumentNode, _path: str
 ) -> None:
+    """写入代码块。Args: _state, parent, node, _path。"""
     write_code_block(parent.add_paragraph(), node)
 
 
 def _block(
     state: RenderState, parent: BlockParent, node: DocumentNode, path: str
 ) -> None:
+    """分发渲染单个块级节点。Args: state, parent, node, path。"""
     handlers: dict[
         str, Callable[[RenderState, BlockParent, DocumentNode, str], None]
     ] = {
@@ -260,6 +274,7 @@ def _block(
 
 
 def _render_page_break(parent: BlockParent) -> None:
+    """向容器追加分页符段落。Args: parent。"""
     paragraph = parent.add_paragraph()
     paragraph.paragraph_format.space_before = Pt(0)
     paragraph.paragraph_format.space_after = Pt(0)
@@ -270,6 +285,7 @@ def _render_page_break(parent: BlockParent) -> None:
 def _render_image_block(
     state: RenderState, parent: BlockParent, node: DocumentNode, path: str
 ) -> None:
+    """渲染图片块并在不可用时记录提示。Args: state, parent, node, path。"""
     paragraph = parent.add_paragraph()
     max_width = state.available_width_emu or content_width_emu(state.document)
     if not add_image_paragraph(paragraph, node, state.images, max_width):
@@ -281,6 +297,7 @@ def _render_image_block(
 def _render_text_block(
     state: RenderState, parent: BlockParent, node: DocumentNode, path: str
 ) -> None:
+    """渲染段落或标题块。Args: state, parent, node, path。"""
     paragraph = parent.add_paragraph()
     if state.list_style and node.type == "paragraph":
         paragraph.style = state.list_style
@@ -297,6 +314,7 @@ def _render_text_block(
 def _container_block(
     state: RenderState, parent: BlockParent, node: DocumentNode, path: str
 ) -> None:
+    """渲染列表、引用或提示容器块。Args: state, parent, node, path。"""
     if node.type == "taskItem":
         _render_task_item(state, parent, node, path)
         return
@@ -344,6 +362,7 @@ def _container_block(
 def _render_numbered_item(
     state: RenderState, parent: BlockParent, node: DocumentNode, path: str
 ) -> None:
+    """渲染带序号的列表项首段。Args: state, parent, node, path。"""
     number = state.ordered_counter or 1
     state.ordered_counter = number + 1
     paragraph = parent.add_paragraph()
@@ -355,6 +374,7 @@ def _render_numbered_item(
 def _render_task_item(
     state: RenderState, parent: BlockParent, node: DocumentNode, path: str
 ) -> None:
+    """渲染任务列表项。Args: state, parent, node, path。"""
     checked = bool(node.attrs.get("checked"))
     prefix = "☑ " if checked else "☐ "
     for index, child in enumerate(node.content):
@@ -371,6 +391,7 @@ def _render_task_item(
 def _render_callout(
     state: RenderState, parent: BlockParent, node: DocumentNode, path: str
 ) -> None:
+    """渲染提示块容器。Args: state, parent, node, path。"""
     prev_quote = state.is_in_blockquote
     state.is_in_blockquote = True
     try:
@@ -386,6 +407,7 @@ def _inline_child(
     child: DocumentNode,
     child_path: str,
 ) -> None:
+    """渲染段落内行内节点。Args: state, paragraph, child, child_path。"""
     if child.type == "text":
         _marks(paragraph.add_run(sanitize_xml_text(child.text or "")), child)
         return
@@ -420,6 +442,7 @@ def _inline_child(
 def _paragraph(
     state: RenderState, paragraph: Paragraph, node: DocumentNode, path: str
 ) -> None:
+    """应用段落排版并渲染行内内容。Args: state, paragraph, node, path。"""
     alignments = {
         "left": WD_ALIGN_PARAGRAPH.LEFT,
         "center": WD_ALIGN_PARAGRAPH.CENTER,
@@ -436,6 +459,7 @@ def _paragraph(
 
 
 def _marks(run: Run, node: DocumentNode) -> None:
+    """将行内格式标记应用到文本片段。Args: run, node。"""
     for mark in node.marks:
         if mark.type in ("bold", "italic", "underline", "strike"):
             target = run.font if mark.type == "strike" else run
@@ -450,6 +474,7 @@ def _marks(run: Run, node: DocumentNode) -> None:
 
 
 def _set_paragraph_style(paragraph: Paragraph, node: DocumentNode) -> None:
+    """按节点类型设置段落样式。Args: paragraph, node。"""
     if node.type == "heading":
         level = node.attrs.get("level", 1)
         heading_level = max(1, min(6, level)) if isinstance(level, int) else 1
@@ -457,6 +482,7 @@ def _set_paragraph_style(paragraph: Paragraph, node: DocumentNode) -> None:
 
 
 def _text_style(run: Run, mark: DocumentMark) -> None:
+    """将字体、字号和颜色样式应用到文本片段。Args: run, mark。"""
     font = mark.attrs.get("fontFamily")
     if isinstance(font, str):
         set_font_family(run.font, font)
@@ -471,6 +497,7 @@ def _text_style(run: Run, mark: DocumentMark) -> None:
 
 
 def _set_color(run: Run, color: str) -> None:
+    """为文本片段设置文字颜色。Args: run, color。"""
     normalized = normalize_text_color(color)
     if normalized is None:
         return
@@ -486,6 +513,7 @@ def _table(
     node: DocumentNode,
     path: str,
 ) -> None:
+    """渲染静态表格及其合并布局与样式。Args: state, parent, node, path。"""
     rows = node.content
     if not rows:
         return
@@ -541,6 +569,7 @@ def _table(
 def _cell_blocks(
     state: RenderState, target: BlockParent, cell: DocumentNode, path: str
 ) -> None:
+    """渲染表格单元格内的块级内容。Args: state, target, cell, path。"""
     for index, child in enumerate(cell.content):
         child_path = f"{path}.content.{index}"
         if index == 0 and child.type in ("paragraph", "heading"):
@@ -557,6 +586,7 @@ def _business_block(
     node: DocumentNode,
     path: str,
 ) -> None:
+    """渲染数据表格或图表业务块。Args: state, parent, node, path。"""
     value = state.preview.nodes.get(path)
     if value is None or value.text:
         parent.add_paragraph(
@@ -581,6 +611,7 @@ def _draw_chart(
     value: NodeValue,
     path: str,
 ) -> None:
+    """向文档渲染图表节点。Args: state, document, node, value, path。"""
     native = text_attr(node, "render", "native") == "native"
     decimals_raw = node.attrs.get("decimals")
     decimals = (
@@ -630,7 +661,7 @@ def _draw_chart(
 def _dense_chart(
     document: WordDocument, value: NodeValue, width_emu: int, width_cm: float
 ) -> bool:
-    """固定密集图表排版。Args: document, value, width_emu, width_cm。"""
+    """渲染高密度图表图像。Args: document, value, width_emu, width_cm。"""
     try:
         payload = render_chart(value, width_cm=width_cm)
     except (ValueError, RuntimeError):
@@ -645,6 +676,7 @@ def _dense_chart(
 def _data_table(
     state: RenderState, parent: BlockParent, value: NodeValue
 ) -> None:
+    """渲染业务数据表格。Args: state, parent, value。"""
     if not value.columns:
         parent.add_paragraph("暂无数据")
         return
@@ -672,6 +704,7 @@ def _data_table(
 
 
 def _repeat_header(row: object) -> None:
+    """标记表格行在跨页时重复表头。Args: row。"""
     append_property(
         row,
         "trPr",

@@ -1,4 +1,4 @@
-"""用户表。口令只存 argon2id 散列，永不存明文也永不出库。"""
+"""定义认证模块的用户账号数据模型。"""
 
 import uuid
 from datetime import datetime
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 
 class User(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一个账号。"""
+    """表示一个用户账号记录。"""
 
     __tablename__ = "auth_users"
 
@@ -47,7 +47,6 @@ class User(UuidPrimaryKeyMixin, TimestampMixin, Base):
     )
     role_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        # RESTRICT：角色上还挂着人时不许删，改派后才能删
         ForeignKey("auth.auth_roles.id", ondelete="RESTRICT"),
         nullable=False,
     )
@@ -60,7 +59,6 @@ class User(UuidPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     __table_args__ = (
-        # 大小写不敏感唯一：`Admin` 与 `admin` 是同一个人
         Index(
             "uq_auth_users_username_lower",
             func.lower(username),

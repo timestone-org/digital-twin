@@ -6,6 +6,7 @@ import {
   metricFields,
 } from '@/pages/Reports/Editor/scripts/metricModes'
 
+/** 验证已保存指标能够正确映射回表单取数方式选项。 */
 it('已存指标折回表单取数方式', () => {
   expect(existingMode({ name: 'a', mode: 'latest' })).toBe('latest')
   expect(existingMode({ name: 'a', mode: 'expr' })).toBe('expr')
@@ -19,12 +20,17 @@ it('已存指标折回表单取数方式', () => {
   )
 })
 
+/** 验证指标检索忽略大小写和首尾空白，空检索词返回全量副本。 */
 it('检索忽略大小写与首尾空白，空词返回全部的副本', () => {
   const metrics = [
     { name: '本期电量', key: 'E_total' },
     { name: '上期电量', key: 'e_last' },
     { name: '水耗' },
   ]
+  /**
+   * 返回指标用于检索的来源描述文本。
+   * @param metric 指标项。
+   */
   const describe = (metric: { name: string }) =>
     metric.name === '水耗' ? '能管 · 水' : ''
   const all = filterMetrics(metrics, '  ', describe)
@@ -35,6 +41,7 @@ it('检索忽略大小写与首尾空白，空词返回全部的副本', () => {
   expect(filterMetrics(metrics, '能管', describe)).toEqual([metrics[2]])
 })
 
+/** 验证指标转换为表单初值，空指标时回退到期内均值与本期。 */
 it('指标转表单初值，空白表单回到期内均值本期', () => {
   expect(metricFields(null)).toEqual({
     name: '',

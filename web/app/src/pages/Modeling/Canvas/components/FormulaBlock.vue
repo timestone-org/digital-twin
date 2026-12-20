@@ -11,14 +11,13 @@ import { formulaLines, inlineParts, mathSymbol } from '../scripts/formulaLatex'
 import type { FormulaSpec } from '../scripts/formulaCatalog'
 
 const props = defineProps<{
-  /** 一条完整的公式。带它才画标题、两态开关、复制键与变量表。 */
+  /** 完整公式规格；提供时展示标题、切换、复制与变量图例。 */
   spec?: FormulaSpec | undefined
-  /** 逐列拟合用：只画这一串节点，不带外壳。 */
+  /** 单独展示的公式节点序列。 */
   nodes?: readonly FormulaNode[] | undefined
 }>()
 
-// 「已复制」这行字停留多久
-const FLASH_MS = 2000
+const FLASH_MS = 2000 // 复制提示停留毫秒数
 
 const title = computed(() => props.spec?.title ?? '')
 const notes = computed(() =>
@@ -35,7 +34,6 @@ const fallback = computed(() => props.spec?.fallback ?? '')
 const hasChrome = computed(() => props.spec !== undefined)
 const filled = computed<FormulaNode[] | null>(() => props.spec?.filled ?? null)
 
-// null = 还没人点过，跟着骨架表说的默认展开走
 const picked = ref<boolean | null>(null)
 watch(
   () => props.spec,
@@ -57,7 +55,7 @@ const shown = computed<readonly FormulaNode[]>(() => {
 
 const lines = computed(() => formulaLines(shown.value))
 
-/** 复制当前这一态的纯 ASCII。⚠ 走 `copyText`：内网纯 HTTP 下没有剪贴板 API。 */
+/** 复制当前展示态的纯文本公式并短暂提示结果。 */
 async function copy(): Promise<void> {
   const done = await copyText(formulaText(shown.value))
   flash.value = done ? '已复制' : '复制失败，请手动选中'

@@ -1,7 +1,4 @@
-"""分析建模的全部 ORM 模型。
-
-alembic 的 `env.py` 通过本文件收集元数据，故须维护 `__all__`：漏一个即迁移漏表。
-"""
+"""分析建模领域的 ORM 模型汇总导出。"""
 
 from platform_server.apps.modeling.models.artifact import (
     ModelingModelArtifact,

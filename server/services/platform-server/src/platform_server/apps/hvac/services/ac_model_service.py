@@ -1,8 +1,4 @@
-"""模型面的写侧应用服务：建、改、删与重训入队。
-
-推理侧（试算/推荐）在 `ac_model_predictor`，读侧组装在 `ac_model_query`。
-首次创建的事务同时保存工作流绑定。需要训练时，调用方提交后再投消息。
-"""
+"""模型管理写侧服务：提供创建、更新、删除与训练入队能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -127,6 +123,7 @@ async def get_model(session: AsyncSession, model_id: uuid.UUID) -> AcModel:
 
 
 async def require_room(session: AsyncSession, room_id: uuid.UUID) -> None:
+    """校验指定房间存在。Args: session, room_id。"""
     if await session.get(Room, room_id) is None:
         raise RoomNotFound("房间不存在")
 
@@ -138,6 +135,10 @@ async def _validate_pipeline(
     mode: PredictionMode | None,
     groups: list[list[str]],
 ) -> None:
+    """校验训练工作流与房间、预测模式及服务组合的兼容性。
+
+    Args: session, pipeline_id, room_id, mode, groups。
+    """
     source = await training_source(session, pipeline_id, room_id)
     if is_shutdown_training(source):
         require_shutdown(mode)
@@ -225,18 +226,12 @@ async def patch_model(
 
 
 def _description(text: str | None) -> str | None:
-    """纯空白的描述存成 NULL，空态只留一种。
-
-    Args: text。
-    """
+    """将纯空白描述规范化为空值。Args: text。"""
     return text if text is not None and text.strip() else None
 
 
 async def _flush_named(session: AsyncSession) -> None:
-    """落库；同房间重名由唯一约束兜底成 409——先查只挡得住不并发的那次。
-
-    Args: session。
-    """
+    """刷新会话并将同房间重名冲突转换为领域错误。Args: session。"""
     try:
         await session.flush()
     except IntegrityError as error:
@@ -283,9 +278,9 @@ async def request_retrain(
     training_pipeline_id: uuid.UUID | None = None,
     precomputed_batch_id: uuid.UUID | None = None,
 ) -> tuple[AcModel, TrainMessage]:
-    """重训入队。**本函数自己提交**（同 create_model）。
+    """提交重训请求并登记待派发训练任务。
 
-    Args: session, model_id, precomputed_batch_id。
+    Args: session, model_id, training_pipeline_id, precomputed_batch_id。
     """
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
@@ -349,6 +344,7 @@ def stage_training(
 async def require_no_active_write(
     session: AsyncSession, model_id: uuid.UUID
 ) -> None:
+    """确认模型当前没有进行中的发布写入。Args: session, model_id。"""
     if await ac_model_set_binding_crud.has_claim(session, model_id):
         raise PublicationNodeTaken("预测结果正在写入，请稍后再修改发布配置")
 
@@ -375,10 +371,8 @@ async def dispatch_training(
     target: StreamGroup,
     message: TrainMessage,
 ) -> None:
-    """把训练任务投进队列。**必须在事务提交之后跑**。
+    """派发训练任务消息并在投递失败时标记模型失败。
 
-    ⚠ 投递失败就把模型判失败：否则它会永远停在 queued，页面看起来在排队，
-    其实没有任何一条消息在路上。
     Args: stream, database, target, message。
     """
     if message.dispatch_id is not None:
@@ -393,7 +387,6 @@ async def dispatch_training(
         await ac_model_queue.publish_training(
             stream, target=target, message=message
         )
-    # 队列不可达时不重试：这条链路上没有任何一层在重试，失败要看得见
     except Exception as error:
         _logger.error(
             "ac_model_dispatch_failed",
@@ -405,10 +398,7 @@ async def dispatch_training(
 
 
 async def _open_and_fail(database: Sessions, model_id: uuid.UUID) -> None:
-    """自开一个会话把模型判失败（投递失败时没有请求会话可用）。
-
-    Args: database, model_id。
-    """
+    """在独立会话中将指定模型标记为投递失败。Args: database, model_id。"""
     try:
         async with database.session() as session:
             model = await ac_model_crud.lock(session, model_id)
@@ -428,11 +418,7 @@ def batch_stale_map(
     models: Sequence[AcModel],
     current_by_room: dict[uuid.UUID, tuple[uuid.UUID, str]],
 ) -> dict[uuid.UUID, bool]:
-    """每个模型的「数据已更新」位，对明确固定的批次校验标识。
-
-    没训过或房间没有当前批次都算不过期——没有可比对象时不该闪提示。
-    Args: models, current_by_room。
-    """
+    """计算各模型相对于当前批次的过期状态。Args: models, current_by_room。"""
     found: dict[uuid.UUID, bool] = {}
     for model in models:
         current = current_by_room.get(model.room_id)

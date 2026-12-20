@@ -1,4 +1,4 @@
-/** @fileoverview 运行状态的一拍一拍轮询：终态不再排、连着失败放慢、4xx 停表标陈旧。 */
+/** @fileoverview 运行状态轮询控制，负责终态停表、退避重试与失效状态标记。 */
 import type { ModelingRun } from '@dt/contracts'
 import type { Ref, ShallowRef } from 'vue'
 import { ref, shallowRef } from 'vue'
@@ -9,16 +9,22 @@ import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import type { RacedFetch } from '@/composables/useRacedFetch'
 
-const POLL_MS = 1000
-/** 连着读不到时放慢到的上限。 */
-const MAX_BACKOFF_MS = 10_000
+const POLL_MS = 1000 // 默认轮询间隔毫秒数
+const MAX_BACKOFF_MS = 10_000 // 连续失败退避上限毫秒数
 
-const SETTLED = new Set(['succeeded', 'failed', 'cancelled'])
+const SETTLED = new Set(['succeeded', 'failed', 'cancelled']) // 已结束的运行状态集合
+/**
+ * 判断运行记录是否已进入终态且发布已完成。
+ * @param run 运行记录对象
+ */
 export function isSettled(run: ModelingRun): boolean {
   return SETTLED.has(run.status) && run.publication_status !== 'pending'
 }
 
-/** 4xx（超时与限流除外）重试也不会好：运行被删了，或权限被收走了。 */
+/**
+ * 判断异常是否属于不可通过重试恢复的终端错误。
+ * @param caught 捕获的异常对象
+ */
 function isTerminalFailure(caught: unknown): boolean {
   if (!(caught instanceof BizError || caught instanceof TransportError))
     return false
@@ -26,11 +32,12 @@ function isTerminalFailure(caught: unknown): boolean {
   return status >= 400 && status < 500 && status !== 408 && status !== 429
 }
 
+/** 运行轮询与节点预览加载的状态容器。 */
 export interface PollState {
   generation: number
-  /** 连着读失败的次数，决定下一拍隔多久。 */
+  /** 连续请求失败次数。 */
   failures: number
-  /** 停在旧状态的原因；null = 读数是新的。 */
+  /** 无法刷新最新状态时的提示原因。 */
   staleReason: Ref<string | null>
   run: ShallowRef<ModelingRun | null>
   timer: ShallowRef<ReturnType<typeof setTimeout> | null>
@@ -39,6 +46,10 @@ export interface PollState {
   isDisposed: boolean
 }
 
+/**
+ * 停止当前轮询并取消全部在途请求与预览加载。
+ * @param state 轮询状态容器
+ */
 export function stopPolling(state: PollState): void {
   state.generation += 1
   state.failures = 0
@@ -50,6 +61,11 @@ export function stopPolling(state: PollState): void {
   state.previewLoads.clear()
 }
 
+/**
+ * 按退避间隔调度下一次运行状态查询。
+ * @param runId 运行记录编号
+ * @param state 轮询状态容器
+ */
 export function schedule(runId: string, state: PollState): void {
   const delay = Math.min(
     POLL_MS * 2 ** Math.max(state.failures - 1, 0),
@@ -59,10 +75,9 @@ export function schedule(runId: string, state: PollState): void {
 }
 
 /**
- * 问一拍运行状态。
- *
- * ⚠ 跑到终态时不走 `stopPolling`：那会推进代号，把在飞的「再训练一次」与节点
- * 结果读取一并作废；终态只是不再排下一拍。
+ * 拉取一次运行状态并在未达终态且未失效时继续调度轮询。
+ * @param runId 运行记录编号
+ * @param state 轮询状态容器
  */
 export async function tick(runId: string, state: PollState): Promise<void> {
   await state.polling.run((signal) => modeling.getModelingRun(runId, signal), {
@@ -76,7 +91,6 @@ export async function tick(runId: string, state: PollState): Promise<void> {
       if (isTerminalFailure(caught))
         state.staleReason.value = describeError(caught)
     },
-    // cancel作废回调后不会再排一拍，包括忽略signal而迟到的成功回包。
     settled: () => {
       if (
         state.run.value?.id === runId &&
@@ -88,7 +102,7 @@ export async function tick(runId: string, state: PollState): Promise<void> {
   })
 }
 
-/** 各节点预览独立读取，停表统一释放。 */
+/** 创建初始运行轮询状态容器。 */
 export function createPollState(): PollState {
   return {
     generation: 0,

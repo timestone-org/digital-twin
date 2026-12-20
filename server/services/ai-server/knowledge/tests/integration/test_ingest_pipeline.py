@@ -1,9 +1,4 @@
-"""摄取管线，打真库。
-
-⚠ 打真库而不是假件：这条链的每一段都落在库上（状态、块、向量），而假件测出来
-的是「我调了哪几个方法」。向量那一路更是只有真库能验——`vector` 列与 HNSW 都在
-数据库那一侧。
-"""
+"""验证文档摄取管线在数据库侧的状态流转、分块与向量索引契约。"""
 
 import uuid
 from collections.abc import Sequence
@@ -33,10 +28,7 @@ from knowledge_server.apps.knowledge.services.sources import UPLOAD_KIND
 
 pytestmark = pytest.mark.requires_postgres
 
-# 一份小 markdown，够切出两块
-# ⚠ 两节都要比切块下限长：太短的两节会被合成一块（那是刻意的，见
-# `chunking/structural.py`），于是这一摞验「多块」的用例会全部退化成一块
-BODY = (
+BODY = (  # 可切分为多块的测试文档正文
     "# 冷却水\n"
     "出口温度不得高于 65 ℃。运行中每班巡检一次进出口压差，"
     "压差超过 0.15 MPa 时先清洗板式换热器再复查。补水电导率长期"
@@ -57,15 +49,18 @@ class _Source:
     kind: str = UPLOAD_KIND
 
     def config_schema(self) -> dict[str, object]:
+        """返回来源配置结构。"""
         return {}
 
     async def discover(
         self, config: dict[str, object], cursor: str | None
     ) -> object:
+        """发现待摄取条目（测试桩未实现）。Args: config, cursor。"""
         del config, cursor
         raise NotImplementedError
 
     async def fetch(self, config: dict[str, object], ref: str) -> RawItem:
+        """返回固定的文档原件。Args: config, ref。"""
         del config
         return RawItem(
             filename=ref, media_type="text/markdown", content=self.content
@@ -79,27 +74,25 @@ class _Missing:
     kind: str = UPLOAD_KIND
 
     def config_schema(self) -> dict[str, object]:
+        """返回来源配置结构。"""
         return {}
 
     async def discover(
         self, config: dict[str, object], cursor: str | None
     ) -> object:
+        """发现待摄取条目（测试桩未实现）。Args: config, cursor。"""
         del config, cursor
         raise NotImplementedError
 
     async def fetch(self, config: dict[str, object], ref: str) -> RawItem:
+        """模拟原件缺失并抛出未找到错误。Args: config, ref。"""
         del config
         raise FileNotFoundError(ref)
 
 
 @dataclass(frozen=True)
 class _Embedder(CertifiedTestEmbedder):
-    """按块正文长度造一条稳定的假向量。
-
-    ⚠ 造出来的维数必须**真的等于** `dimensions`：`vector(N)` 的 N 是建表时
-    定死的，对不上时 pgvector 回的是一条「expected N dimensions」——而那条错
-    不会提到「你的嵌入档换过维数」。
-    """
+    """生成与目标维度一致的稳定测试向量。"""
 
     dimensions: int
     id: str = "fake"
@@ -108,6 +101,7 @@ class _Embedder(CertifiedTestEmbedder):
     can_embed: bool = True
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """为给定文本列表生成测试向量。Args: texts。"""
         made: list[list[float]] = []
         for one in texts:
             head = [float(len(one) % 7), 1.0, 0.5, float(len(one) % 3)]
@@ -117,6 +111,8 @@ class _Embedder(CertifiedTestEmbedder):
 
 @dataclass(frozen=True)
 class _NoEmbedder:
+    """表示未配置嵌入能力的测试嵌入器。"""
+
     dimensions: int = 0
     id: str = "none"
     model: str | None = None
@@ -124,6 +120,7 @@ class _NoEmbedder:
     can_embed: bool = False
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """断言未被调用。Args: texts。"""
         del texts
         raise AssertionError("不该被调到")
 
@@ -135,6 +132,7 @@ class _LateEmbedder(CertifiedTestEmbedder):
     model = "late-model"
 
     def __init__(self, dimensions: int) -> None:
+        """初始化延迟就绪的测试嵌入器。Args: dimensions。"""
         self.dimensions = dimensions
         self.max_input_tokens = 512
         self.refreshes = 0
@@ -159,8 +157,7 @@ class _LateEmbedder(CertifiedTestEmbedder):
 
 
 def _deps(source: object, embedder: object, pair: IndexPair) -> IngestDeps:
-    # ⚠ 用线程池而不是进程池：解析函数与假件都定义在用例模块里，进程池要
-    # pickle 它们，而 pickle 不动本地类。生产那一侧是进程池（`worker.py`）
+    """构造测试用摄取管线依赖集合。Args: source, embedder, pair。"""
     return IngestDeps(
         sources=(source,),  # pyright: ignore[reportArgumentType]
         embedder=embedder,  # pyright: ignore[reportArgumentType]
@@ -173,12 +170,7 @@ def _deps(source: object, embedder: object, pair: IndexPair) -> IngestDeps:
 
 
 async def _seeded(sessions: object) -> tuple[uuid.UUID, uuid.UUID]:
-    """建一个库、一路来源、一份 pending 文档，**自己一个事务**。
-
-    ⚠ 种完就出块提交：被测的管线每一段都自己开事务，而同一条连接上不能同时
-    开着两个会话——种子还没出块就调管线的话，第二个会话拿到的是一条正在用的
-    连接。
-    """
+    """创建测试知识库、来源与待摄取文档。Args: sessions。"""
     document_id = uuid.uuid4()
     async with sessions() as session:  # pyright: ignore[reportCallIssue]
         base = await crud.knowledge_base.insert_base(
@@ -214,16 +206,19 @@ async def _seeded(sessions: object) -> tuple[uuid.UUID, uuid.UUID]:
 
 
 def _pair(dimensions: int) -> IndexPair:
+    """按目标维数构造索引对。Args: dimensions。"""
     return build_indexes(dimensions)
 
 
 async def _status(sessions: object, document_id: uuid.UUID) -> str:
+    """读取文档当前摄取状态。Args: sessions, document_id。"""
     async with sessions() as session:  # pyright: ignore[reportCallIssue]
         row = await crud.document.get_document(session, document_id)
         return "" if row is None else row.status
 
 
 async def _chunks(sessions: object, base_id: uuid.UUID) -> int:
+    """统计知识库当前文档块数量。Args: sessions, base_id。"""
     async with sessions() as session:  # pyright: ignore[reportCallIssue]
         return await crud.chunk.count_chunks(session, base_id)
 
@@ -231,6 +226,10 @@ async def _chunks(sessions: object, base_id: uuid.UUID) -> int:
 async def test_a_document_walks_all_the_way_to_ready(
     db_sessions: object, db_dimensions: int
 ) -> None:
+    """验证文档摄取全流程完成并进入就绪状态。
+
+    Args: db_sessions, db_dimensions。
+    """
     base_id, document_id = await _seeded(db_sessions)
     made = await ingest(
         db_sessions,  # pyright: ignore[reportArgumentType]
@@ -249,8 +248,10 @@ async def test_a_document_walks_all_the_way_to_ready(
 async def test_running_twice_changes_nothing(
     db_sessions: object, db_dimensions: int
 ) -> None:
-    """⚠ 队列是 at-least-once，重复投递是常态：判据是**那一行的状态**，
-    已经 ready 的直接跳过。"""
+    """验证重复摄取已就绪文档时会跳过且不改变结果。
+
+    Args: db_sessions, db_dimensions。
+    """
     base_id, document_id = await _seeded(db_sessions)
     deps = _deps(
         _Source(BODY.encode("utf-8")),
@@ -270,9 +271,10 @@ async def test_running_twice_changes_nothing(
 async def test_no_embedder_fails_the_document_and_says_what_is_missing(
     db_sessions: object, db_dimensions: int
 ) -> None:
-    """⚠ 算不出向量就别放它到 ready（ADR-0045）：一个只有块没有向量的库，
-    在界面上与建好的库长得一模一样，只是永远召不回意思相近的那几段。
-    理由要点得出名字——用户据它去配模型，而不是去怀疑这份文档。"""
+    """验证缺少嵌入器时文档摄取失败并指明缺失配置。
+
+    Args: db_sessions, db_dimensions。
+    """
     _base_id, document_id = await _seeded(db_sessions)
     with pytest.raises(IngestFailed, match="知识库嵌入"):
         await ingest(
@@ -289,8 +291,10 @@ async def test_no_embedder_fails_the_document_and_says_what_is_missing(
 async def test_the_catalog_is_refreshed_before_asking_if_it_can_embed(
     db_sessions: object, db_dimensions: int
 ) -> None:
-    """⚠ worker 进程里没有别的地方刷模型目录：不刷的话 `can_embed` 问的是
-    一份空快照，恒假——而那正是「界面说已接、库里一条向量都没有」的成因。"""
+    """验证检查嵌入能力前会先刷新模型目录。
+
+    Args: db_sessions, db_dimensions。
+    """
     _base_id, document_id = await _seeded(db_sessions)
     late = _LateEmbedder(db_dimensions)
     deps = replace(
@@ -309,9 +313,10 @@ async def test_the_catalog_is_refreshed_before_asking_if_it_can_embed(
 async def test_the_status_is_visible_between_stages(
     db_sessions: object, db_dimensions: int
 ) -> None:
-    """⚠ 每一段自己一个事务，所以中途失败时**外面看得见它停在哪**。
-    整条一个事务的话，这一步会读到 pending——而那句「界面上看得见它停在哪」
-    就是假的。"""
+    """验证摄取各阶段之间的中间状态对外可见。
+
+    Args: db_sessions, db_dimensions。
+    """
     _base_id, document_id = await _seeded(db_sessions)
     with pytest.raises(IngestFailed):
         await ingest(
@@ -325,7 +330,10 @@ async def test_the_status_is_visible_between_stages(
 async def test_a_missing_original_fails_without_retrying(
     db_sessions: object, db_dimensions: int
 ) -> None:
-    """⚠ 与「此刻拿不到」分开：原件没了重试一万次也一样。"""
+    """验证原件缺失时摄取直接失败且不触发重试。
+
+    Args: db_sessions, db_dimensions。
+    """
     _base_id, document_id = await _seeded(db_sessions)
     with pytest.raises(IngestFailed, match="不在对象存储里"):
         await ingest(
@@ -338,8 +346,7 @@ async def test_a_missing_original_fails_without_retrying(
 async def test_a_failure_reason_lands_on_the_row(
     db_sessions: Sessions,
 ) -> None:
-    """⚠ 状态落在行上而不是内存里：worker 重启一次就把「卡在哪一步」全丢了，
-    而界面上表现为「一直在处理中」。"""
+    """验证摄取失败原因会持久化到文档记录中。Args: db_sessions。"""
     _base_id, document_id = await _seeded(db_sessions)
     async with db_sessions() as session:
         assert await crud.document.claim_ingest(session, document_id, None)
@@ -358,7 +365,10 @@ async def test_a_failure_reason_lands_on_the_row(
 async def test_a_missing_document_is_not_an_error(
     db_sessions: object, db_dimensions: int
 ) -> None:
-    """文档在消息还在路上的时候被删了：不是错误，安静收工。"""
+    """验证摄取已删除文档时安静跳过且不报错。
+
+    Args: db_sessions, db_dimensions。
+    """
     made = await ingest(
         db_sessions,  # pyright: ignore[reportArgumentType]
         _deps(
@@ -374,10 +384,9 @@ async def test_a_missing_document_is_not_an_error(
 async def test_the_indexed_chunk_comes_back_from_pgvector(
     db_sessions: object, db_dimensions: int
 ) -> None:
-    """摄取跑完，块的向量必须真的在向量表里查得到。
+    """验证摄取完成后文档块向量可被检索召回。
 
-    ⚠ 这一条守的是「嵌入那一段真的落了库」：只断言状态到了 ready 的话，
-    一个跳过嵌入、一条向量都不写的实现照样全绿。
+    Args: db_sessions, db_dimensions。
     """
     base_id, document_id = await _seeded(db_sessions)
     embedder = _Embedder(db_dimensions)
@@ -404,8 +413,10 @@ async def test_the_indexed_chunk_comes_back_from_pgvector(
 async def test_a_reingest_replaces_the_old_vectors(
     db_sessions: object, db_dimensions: int
 ) -> None:
-    """⚠ 重新解析会整体换掉块，向量随外键级联删——补不回来的话，那份文档
-    在检索里就此消失，而它的状态是 ready。"""
+    """验证重新摄取会替换旧向量并保持数量一致。
+
+    Args: db_sessions, db_dimensions。
+    """
     base_id, document_id = await _seeded(db_sessions)
     embedder = _Embedder(db_dimensions)
     deps = _deps(_Source(BODY.encode("utf-8")), embedder, _pair(db_dimensions))
@@ -437,8 +448,10 @@ async def test_a_reingest_replaces_the_old_vectors(
 async def test_a_document_with_no_text_fails_instead_of_going_ready(
     db_sessions: object, db_dimensions: int
 ) -> None:
-    """⚠ 解不出一个字时判 failed：放到 ready 的话，界面上是一份绿色的文档，
-    检索却永远查不到它，而没有任何一处说为什么。"""
+    """验证无法提取文字的文档摄取失败而非进入就绪态。
+
+    Args: db_sessions, db_dimensions。
+    """
     base_id, document_id = await _seeded(db_sessions)
     with pytest.raises(IngestFailed, match="没有从这份原件里解出任何文字"):
         await ingest(
@@ -456,8 +469,10 @@ async def test_a_document_with_no_text_fails_instead_of_going_ready(
 async def test_a_base_made_before_the_embedder_is_pinned_once_indexed(
     db_sessions: object, db_dimensions: int
 ) -> None:
-    """⚠ 建库那一刻还没接嵌入档时，库上那一格是空的；文档入了向量之后不补上
-    的话，它永远报「还没建过索引」，助手据此只肯拿关键词去查它。"""
+    """验证早先未绑定嵌入档的知识库在首次摄取后补齐绑定信息。
+
+    Args: db_sessions, db_dimensions。
+    """
     base_id, document_id = await _seeded(db_sessions)
     await ingest(
         db_sessions,  # pyright: ignore[reportArgumentType]

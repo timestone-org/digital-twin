@@ -1,15 +1,4 @@
-/**
- * @fileoverview 2D 孪生工作面绑点那一半：读绑定规格书、照抄绑定、读实时读数、
- * 落库（docs/AI_ASSISTANT_DESIGN.md §4.2）。算法共用 `features/ai` 那份
- * 与大屏、3D 孪生同源的实现，这一页只负责把自己的行表喂进去。
- *
- * ⚠ 落库不另写一套：走页面现有的整树替换，漏一个节点就是把它删了。
- * ⚠ 读数走画中画同一份快照缓存，不另订一份：另订一份会出现「助手说有值、
- * 画面上是占位符」。
- * ⚠ 取值的四档与 `Twin2dLiveState` 是同一套说法：订上了没来第一帧是
- * `waiting`（几乎总是绑定还没保存），取数失败才是 `unavailable`。合成一档的话，
- * 模型会把「刚绑上还没保存」读成「这个点位是坏的」，然后去把绑定改掉。
- */
+/** @fileoverview 2D 孪生编辑器的绑定工具处理器，负责读取绑定规格、复制绑定、读取实时值与保存文档。 */
 import type { AssistantToolCall, BindingPayload } from '@dt/contracts'
 import {
   TWIN_2D_VIEW_BINDINGS,
@@ -46,7 +35,7 @@ import {
 
 import type { Twin2dSurfaceDeps } from './aiSurfaceTypes'
 
-/** 当前工作面的绑定工具声明，契约见 docs/AI_ASSISTANT_DESIGN.md §4.2。 */
+// 当前工作面支持的绑定工具名称列表
 export const TWIN_2D_BINDING_TOOLS = [
   'dashboard.read_bindings',
   'dashboard.copy_bindings',
@@ -54,12 +43,16 @@ export const TWIN_2D_BINDING_TOOLS = [
   'dashboard.save',
 ] as const
 
-/** 三个数组槽的槽名，规格书里 `slots[].label` 那一格用它。 */
+// 绑定槽位键到展示名称的映射
 const SLOT_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
   TWIN_2D_VIEW_BINDINGS.map((spec) => [spec.key, spec.label]),
 )
 
-/** 跑一个绑点工具；认不出名字给 null，由调用方接着往下问。 */
+/**
+ * 执行 2D 孪生绑定相关工具，非本组工具时返回 null。
+ * @param deps 工作面依赖句柄
+ * @param call 工具调用描述
+ */
 export function runTwin2dBindingTool(
   deps: Twin2dSurfaceDeps,
   call: AssistantToolCall,
@@ -76,12 +69,9 @@ export function runTwin2dBindingTool(
 }
 
 /**
- * 入参里的 `node_id` 认不认。
- * ⚠ 子编辑器一次只编**一段**孪生，而工具契约里 `node_id` 是必填的。收下一个别的
- * 节点却照样按本段动手，模型会拿这一次的结果当另一块屏的证据——静默动错对象是
- * 这套东西最难查的一类故障。给的是本段那个、或者干脆没给，才往下走。
- * @param deps 工作面句柄
- * @param call 模型下发的调用
+ * 校验工具调用指定的节点标识是否属于当前编辑的图。
+ * @param deps 工作面依赖句柄
+ * @param call 工具调用描述
  */
 export function twin2dSameNodeOrThrow(
   deps: Twin2dSurfaceDeps,
@@ -93,13 +83,21 @@ export function twin2dSameNodeOrThrow(
   }
 }
 
-/** 当前配置；还没读出来就如实抛，模型下一轮会重读一次工作面。 */
+/**
+ * 获取当前已加载的 2D 孪生配置，未就绪时抛出错误。
+ * @param deps 工作面依赖句柄
+ */
 export function twin2dConfigOf(deps: Twin2dSurfaceDeps): Twin2dConfig {
   const config = deps.config()
   if (config === null) throw new Error('2D 孪生配置还没读出来')
   return config
 }
 
+/**
+ * 读取当前 2D 孪生图的绑定规格与状态报告。
+ * @param deps 工作面依赖句柄
+ * @param call 工具调用描述
+ */
 function readBindings(
   deps: Twin2dSurfaceDeps,
   call: AssistantToolCall,
@@ -119,7 +117,11 @@ function readBindings(
   })
 }
 
-/** 读此刻画面上的实时读数；不给 `node_id` 就是整张图。 */
+/**
+ * 读取绑定槽位当前的实时数值报告。
+ * @param deps 工作面依赖句柄
+ * @param call 工具调用描述
+ */
 function readValues(
   deps: Twin2dSurfaceDeps,
   call: AssistantToolCall,
@@ -142,22 +144,17 @@ function readValues(
 }
 
 /**
- * 一行拿来**对齐**的那半个名字。
- * ⚠ 行名是「节点名 · 槽名」这种整名，直接拿它对齐的话两个节点之间永远对不上。
- * 节点读数行记着自己喂的是哪个**槽位键**，那才是「同一个实体内第几件事」的稳定
- * 身份；状态行与连线行一个实体只占一行，没有这一截，退回槽键——那时「这个槽的
- * 那一行」就是它的全部身份。
+ * 提取绑定行用于跨实体对齐的局部键名。
+ * @param row 绑定行信息
  */
 function alignLabelOf(row: Twin2dBindingRow): string {
   return row.entitySlot === '' ? row.slotKey : row.entitySlot
 }
 
 /**
- * 某个实体占的那些行，`label` 换成对齐用的那半个名字。
- * ⚠ 行上带的是**行号**，过滤之后绝不许重新编号：数组绑定的 fieldKey 是
- * `槽[行号].子键`，按过滤后的位置重编会让每一条绑定改喂另一个实体。
- * @param config 归一化后的 2D 孪生配置
- * @param entityId 节点 id 或连线 id
+ * 获取指定实体对应的绑定行并替换为用于对齐的标签。
+ * @param config 当前 2D 孪生配置
+ * @param entityId 实体标识
  */
 function alignRowsOf(
   config: Twin2dConfig,
@@ -172,7 +169,11 @@ function alignRowsOf(
   }))
 }
 
-/** 把一处接好的整套取数来源照抄到另一处实体上。 */
+/**
+ * 将源实体的绑定配置复制到目标实体。
+ * @param deps 工作面依赖句柄
+ * @param call 工具调用描述
+ */
 function copyBindings(
   deps: Twin2dSurfaceDeps,
   call: AssistantToolCall,
@@ -199,7 +200,11 @@ function copyBindings(
   return plan
 }
 
-/** 认不出的实体一律抛：静默交一份空计划会被模型读成「那边本来就没接过」。 */
+/**
+ * 获取指定实体的可绑定行列表，不存在时抛出错误。
+ * @param config 当前 2D 孪生配置
+ * @param entityId 实体标识
+ */
 function rowsOrThrow(
   config: Twin2dConfig,
   entityId: string,
@@ -212,12 +217,11 @@ function rowsOrThrow(
 }
 
 /**
- * 把算好的那批照抄真写进目标实体。
- * ⚠ 整批一次走 `writeMany`：照抄出来的每一行 fieldKey 都不同，逐条走 `write` 会各落
- * 一帧——「助手的一步 = 用户的一次撤销」是这套东西的基本承诺（ADR-0023）。
- * @param deps 工作面句柄
- * @param bindings 动手之前的那一份绑定
- * @param copied 算好的那批
+ * 将复制计划生成的绑定批量写入工作面。
+ * @param deps 工作面依赖句柄
+ * @param bindings 复制前的绑定列表
+ * @param copied 待复制的绑定项列表
+ * @param keyMap 源键到目标键的映射
  */
 function applyCopy(
   deps: Twin2dSurfaceDeps,
@@ -237,6 +241,11 @@ function applyCopy(
   if (written.length > 0) deps.writeMany(written)
 }
 
+/**
+ * 读取必填的非空文本参数。
+ * @param call 工具调用描述
+ * @param name 参数名称
+ */
 function textArg(call: AssistantToolCall, name: string): string {
   const given = call.arguments[name]
   if (typeof given !== 'string' || given === '') {

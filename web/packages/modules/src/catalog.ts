@@ -1,16 +1,5 @@
 /**
- * @fileoverview 模块清单 → 服务端目录（`module_types.json`）的构建期序列化。
- * 清单的唯一真源在前端（渲染组件与它同处一地才不会漂），服务端那份是本文件的
- * 产物：Agent 生成大屏读它、服务端校验 `field_key` 也读它（ADR-0012 五）。
- * ⚠ 只序列化与渲染无关的那部分：`component` 与 `preview` 是画布的事，
- * `unsupportedChromeKeys` / `interactionEvents` 是属性面板的适配声明——
- * 服务端与模型都没有消费点，序列化它们只会平添一段要跨仓同步的 diff。
- * ⚠ `configPresets` / `defaultConfig` / `subEditor` 反过来**必须**导出：
- * 它们回答的是「这个模块该怎么配」，而模型只有这一份目录可读。少了预设，
- * 模型只能逐个字段去凑一套观感（十几个键，漏一个也看不出漏在哪）；少了
- * `subEditor`，它会照着猜往子编辑器那一段里写，而写进去既不报错也不渲染。
- * ⚠ `contentKeys` 与 `CHROME_KEYS` 同理**必须**导出：模型改观感时要按它们分出
- * 「哪些键是观感、哪些键是这张屏自己的内容」，改样子不该碰到内容。
+ * @fileoverview 模块清单序列化工具，将前端模块定义导出为服务端目录 JSON 结构。
  */
 import type {
   BindingSpec,
@@ -26,18 +15,19 @@ import {
   CONFIG_FIELD_TYPE_DOCS,
 } from '@dt/contracts'
 
-/** 服务端目录的格式版本，与 `ModuleCatalogOut.catalog_version` 同源。 */
-export const MODULE_CATALOG_VERSION = 1
+export const MODULE_CATALOG_VERSION = 1 // 服务端目录格式版本号
 
-/** 序列化后的一层 JSON；键是 snake_case，与服务端 pydantic 模型逐字对应。 */
+/** 序列化后的 JSON 对象结构。 */
 export type CatalogJson = { [key: string]: CatalogValue }
+/** 序列化后的任意 JSON 值。 */
 type CatalogValue =
   string | number | boolean | null | CatalogValue[] | CatalogJson
 
 /**
- * 只放进有值的键。
- * ⚠ 不许把缺席写成 `null`：服务端的可选字段缺省就是「没有」，
- * 显式 null 与缺席在 pydantic 里是同一结果，但会让两份 JSON 的 diff 全是噪声。
+ * 仅在值非未定义时写入目标对象字段。
+ * @param into 目标 JSON 对象
+ * @param key 字段键名
+ * @param value 待写入的值
  */
 function put(
   into: CatalogJson,
@@ -47,6 +37,10 @@ function put(
   if (value !== undefined) into[key] = value
 }
 
+/**
+ * 序列化模块默认尺寸配置。
+ * @param value 默认尺寸定义
+ */
 function size(value: ModuleDefaultSize): CatalogJson {
   const out: CatalogJson = { width: value.width, height: value.height }
   put(out, 'min_width', value.minWidth)
@@ -54,18 +48,24 @@ function size(value: ModuleDefaultSize): CatalogJson {
   return out
 }
 
+/**
+ * 序列化配置字段的可选项列表。
+ * @param field 配置字段定义
+ */
 function options(field: ConfigField): CatalogValue[] | undefined {
   return field.options?.map((option) => ({
-    // ⚠ 选项值是任意 JSON：布尔与数字都出现过，不许在这里 String() 掉
     value: (option.value ?? null) as CatalogValue,
     label: option.label,
   }))
 }
 
+/**
+ * 序列化配置字段的显示条件。
+ * @param field 配置字段定义
+ */
 function when(field: ConfigField): CatalogJson | undefined {
   const condition = field.when
   if (condition === undefined) return undefined
-  // ⚠ 条件取值是任意 JSON：布尔与数字都出现过，不许在这里 String() 掉
   const result: CatalogJson = {
     key: condition.key,
     in: condition.in as CatalogValue[],
@@ -74,13 +74,16 @@ function when(field: ConfigField): CatalogJson | undefined {
   return result
 }
 
+/**
+ * 序列化单个配置字段定义。
+ * @param field 配置字段定义
+ */
 function configField(field: ConfigField): CatalogJson {
   const out: CatalogJson = {
     key: field.key,
     label: field.label,
     type: field.type,
   }
-  // ⚠ 缺省值是任意 JSON：布尔与数字都出现过，不许在这里 String() 掉
   put(out, 'default', field.default as CatalogValue | undefined)
   put(out, 'options', options(field))
   put(out, 'placeholder', field.placeholder)
@@ -99,6 +102,10 @@ function configField(field: ConfigField): CatalogJson {
   return out
 }
 
+/**
+ * 序列化数据绑定槽位规范。
+ * @param spec 绑定槽位定义
+ */
 function bindingSpec(spec: BindingSpec): CatalogJson {
   const out: CatalogJson = {
     key: spec.key,
@@ -108,8 +115,6 @@ function bindingSpec(spec: BindingSpec): CatalogJson {
   put(out, 'is_required', spec.isRequired)
   put(out, 'enum_map', spec.enumMap)
   put(out, 'is_array', spec.isArray)
-  // ⚠ 这一项必须导出：服务端据它决定要不要对这个槽套「索引连续且从 0 起」，
-  // 漏了的话行钉在实体上的槽会被当成列表式，只绑第 2 个实体就存不下去
   put(out, 'is_entity_pinned', spec.isEntityPinned)
   put(out, 'array_fields', spec.arrayFields?.map(bindingSpec))
   put(out, 'is_time_series', spec.isTimeSeries)
@@ -117,15 +122,17 @@ function bindingSpec(spec: BindingSpec): CatalogJson {
 }
 
 /**
- * 预设里那一袋任意 JSON。
- * ⚠ 不做任何收窄：预设可以写 schema 之外的段（`__cardStyle` 就是），
- * 按 `ConfigField` 的形状去过滤会把它们整段吃掉，而吃掉之后模型套上预设
- * 得到的是半套观感，且两侧都不报错。
+ * 原样转换任意 JSON 值供目录输出。
+ * @param value 待转换的值
  */
 function freeJson(value: unknown): CatalogValue {
   return value as CatalogValue
 }
 
+/**
+ * 序列化模块配置预设项。
+ * @param preset 配置预设定义
+ */
 function configPreset(preset: ConfigPreset): CatalogJson {
   const out: CatalogJson = { id: preset.id, label: preset.label }
   put(out, 'hint', preset.hint)
@@ -133,6 +140,10 @@ function configPreset(preset: ConfigPreset): CatalogJson {
   return out
 }
 
+/**
+ * 序列化模块子编辑器元数据。
+ * @param editor 子编辑器定义
+ */
 function subEditor(editor: ModuleSubEditor): CatalogJson {
   const out: CatalogJson = {
     config_key: editor.configKey,
@@ -143,13 +154,16 @@ function subEditor(editor: ModuleSubEditor): CatalogJson {
   return out
 }
 
+/**
+ * 序列化单个模块清单为目录条目。
+ * @param manifest 模块清单定义
+ */
 function moduleType(manifest: ModuleManifest): CatalogJson {
   const out: CatalogJson = {
     type: manifest.type,
     display_name: manifest.displayName,
     category: manifest.category,
   }
-  // 模型据它选模块、配字段；缺席只有第三方清单才允许（ModuleManifest.description）
   put(out, 'description', manifest.description)
   put(out, 'icon', manifest.icon)
   put(out, 'keywords', manifest.keywords)
@@ -160,9 +174,7 @@ function moduleType(manifest: ModuleManifest): CatalogJson {
   out.version = manifest.version ?? 1
   out.config_schema = manifest.configSchema.map(configField)
   out.bindings = manifest.bindings.map(bindingSpec)
-  // 一次写入一整套配置的预设；是否覆盖内容可与 content_keys 对照判断
   put(out, 'config_presets', manifest.configPresets?.map(configPreset))
-  // 新建节点时**显式落库**的出厂配置，与 `ConfigField.default` 的不落库兜底不是一回事
   put(
     out,
     'default_config',
@@ -170,9 +182,7 @@ function moduleType(manifest: ModuleManifest): CatalogJson {
       ? undefined
       : freeJson(manifest.defaultConfig),
   )
-  // 顶层键里属于内容的那几个；其余即观感键，一整套样式写的就是那一批
   put(out, 'content_keys', manifest.contentKeys?.map(String))
-  // 这一段配置由整页子编辑器接管：模型照猜着往里写，既不报错也不渲染
   put(
     out,
     'sub_editor',
@@ -184,9 +194,8 @@ function moduleType(manifest: ModuleManifest): CatalogJson {
 }
 
 /**
- * 把注册表里的模块清单序列化成服务端目录。
- * ⚠ 按 `type` 排序：注册顺序变了不该让产物跟着变，否则每次都是一份假 diff。
- * @param modules 已注册的全部模块清单
+ * 将模块清单列表序列化为服务端模块目录对象。
+ * @param modules 已注册的模块清单列表
  */
 export function buildModuleCatalog(
   modules: readonly ModuleManifest[],
@@ -194,8 +203,6 @@ export function buildModuleCatalog(
   const sorted = [...modules].sort((a, b) => (a.type < b.type ? -1 : 1))
   return {
     catalog_version: MODULE_CATALOG_VERSION,
-    // ⚠ 摆在模块表**之前**：这两张表是读下面那些 `type` / `data_type` 的图例，
-    //   放在末尾的话，被上下文截断时先没的正是图例
     field_types: docTable(CONFIG_FIELD_TYPE_DOCS),
     binding_data_types: docTable(BINDING_DATA_TYPE_DOCS),
     chrome_keys: CHROME_KEYS.map(chromeKey),
@@ -204,11 +211,8 @@ export function buildModuleCatalog(
 }
 
 /**
- * 卡片外壳的一个键。这批键**不在任何模块的 `configSchema` 里**——它们住在
- * `config_json.__cardStyle` 与大屏级 `chrome_json.card` 两处，对所有模块通用。
- * ⚠ 不导出就没人校得动一条卡片样式的外壳段：服务端没有别的地方能知道
- * `borderStyle` 有哪几档，而写错的档位存得下去、渲染时静默回落。
- * @param spec 词汇表里的一条
+ * 序列化卡片外壳通用键定义。
+ * @param spec 外壳键规范项
  */
 function chromeKey(spec: (typeof CHROME_KEYS)[number]): CatalogJson {
   const out: CatalogJson = { key: spec.key, type: spec.type }
@@ -217,10 +221,8 @@ function chromeKey(spec: (typeof CHROME_KEYS)[number]): CatalogJson {
 }
 
 /**
- * 把「档位 → 一句话」的说明表摊成有序数组。
- * ⚠ 用数组不用对象：JSON 对象的键序在跨语言往返里没有保证，而这份产物是
- * 逐字比对的快照——键序一漂，每次生成都是一份假 diff。
- * @param docs 契约里逐档铺满的说明表
+ * 将类型说明字典转换为有序条目数组。
+ * @param docs 类型到说明文本的映射表
  */
 function docTable(docs: Readonly<Record<string, string>>): CatalogValue[] {
   return Object.entries(docs)

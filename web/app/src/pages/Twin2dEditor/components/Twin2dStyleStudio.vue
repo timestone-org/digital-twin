@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 页内全宽节点样式工作台：顶栏上下文与视图开关 + 左栏结构 + 中央可视化
- * 直操画布 + 右栏上下文属性检查器，改动一律沿页面的撤销栈上抛。
- *
- * ⚠ 本层自己不持有第二份配置草稿：一切写入走 `change` / `merge` / `endMerge`
- *   交由页面同一条 `Twin2dDoc` 撤销栈管理，退出工作台后画布与大纲即时同步。
- * ⚠ 工作台键盘手势独立绑定（`grid: 1` 像素精调），只作用于当前样式的选中图元/引脚，
- *   外层主画布快捷键在工作台打开时整体让位。
- */
+/** @fileoverview 页内节点样式工作台，提供图元、引脚、槽位与变体的可视化编辑与快捷键交互。 */
 import type {
   Pt,
   Twin2dConfig,
@@ -76,6 +68,7 @@ import StyleStudioLeftRail from './StyleStudioLeftRail.vue'
 import StyleStudioShortcutHelp from './StyleStudioShortcutHelp.vue'
 import StyleStudioVariantBar from './StyleStudioVariantBar.vue'
 
+// 默认新建变体的触发条件
 const NEW_VARIANT: Twin2dVariantSeed = {
   when: { kind: 'status', in: ['alarm'] },
 }
@@ -99,6 +92,7 @@ const emit = defineEmits<{
   save: []
 }>()
 
+/** 样式工作台画布暴露的视图与几何查询句柄。 */
 interface StudioCanvasHandle {
   zoomIn: () => void
   zoomOut: () => void
@@ -121,7 +115,6 @@ const pickingTarget = ref<'poly' | 'path' | null>(null)
 const nodeStyle = computed<Twin2dNodeStyle | null>(() =>
   twin2dNodeStyleOf(props.config, props.styleId),
 )
-
 const recordingVariant = computed<Twin2dVariant | null>(() => {
   const style = nodeStyle.value
   if (style === null || recordingVariantId.value === '') return null
@@ -129,7 +122,6 @@ const recordingVariant = computed<Twin2dVariant | null>(() => {
     style.variants.find((item) => item.id === recordingVariantId.value) ?? null
   )
 })
-
 const canvasNodeStyle = computed<Twin2dNodeStyle | null>(() => {
   const style = nodeStyle.value
   if (style === null) return null
@@ -137,34 +129,27 @@ const canvasNodeStyle = computed<Twin2dNodeStyle | null>(() => {
     ? style
     : recordingCanvasStyle(style, recordingVariant.value)
 })
-
 const recordingPreview = computed(() =>
   recordingVariant.value === null
     ? null
     : previewForVariant(recordingVariant.value),
 )
-
 const recordingLabel = computed(() =>
   recordingVariant.value === null
     ? ''
     : variantDisplayLabel(recordingVariant.value),
 )
-
 const patchedPrims = computed(() => patchedPrimIds(recordingVariant.value))
-
 const origin = computed(() =>
   twin2dNodeStyleOrigin(props.config, props.styleId),
 )
-
 const usedBy = computed(
   () => twin2dNodeStyleUsage(props.config, props.styleId).length,
 )
-
 const selectedPort = computed(() =>
   target.value.kind === 'port' ? target.value.id : '',
 )
 
-/** 同步外部图元选中（如粘贴副本后）到工作台目标。 */
 watch(
   () => props.selectedPrim,
   (id) => {
@@ -175,7 +160,6 @@ watch(
   { immediate: true },
 )
 
-/** 换一份样式时复位聚焦、工具与变体录制态。 */
 watch(
   () => props.styleId,
   () => {
@@ -186,7 +170,6 @@ watch(
   },
 )
 
-/** 选中项或录制变体在撤销/删除后不存在时退回安全态。 */
 watch(nodeStyle, (style) => {
   if (style === null) return
   if (
@@ -217,37 +200,38 @@ watch(nodeStyle, (style) => {
   }
 })
 
+/** 切换工作台当前编辑目标。 @param next 新目标 */
 function pickTarget(next: Twin2dStudioTarget): void {
   endVecPick()
   target.value = next
   emit('pickPrim', next.kind === 'prim' ? next.id : '')
 }
-
+/** 选中指定图元。 @param primId 图元 id */
 function onPickPrim(primId: string): void {
   endVecPick()
   emit('pickPrim', primId)
   target.value = primId === '' ? { kind: 'root' } : { kind: 'prim', id: primId }
 }
-
+/** 选中指定引脚。 @param portId 引脚 id */
 function onPickPort(portId: string): void {
   endVecPick()
   emit('pickPrim', '')
   target.value = { kind: 'port', id: portId }
 }
-
+/** 选中样式根节点。 */
 function onSelectRoot(): void {
   endVecPick()
   emit('pickPrim', '')
   target.value = { kind: 'root' }
 }
-
+/** 切换当前录制的变体。 @param variantId 变体 id */
 function onRecordVariant(variantId: string): void {
   recordingVariantId.value = variantId
   if (variantId !== '' && target.value.kind === 'variant') {
     target.value = { kind: 'root' }
   }
 }
-
+/** 按预设新建变体并进入录制。 @param presetKey 预设标识 */
 function onAddVariantPreset(presetKey: string): void {
   const style = nodeStyle.value
   if (style === null) return
@@ -260,6 +244,7 @@ function onAddVariantPreset(presetKey: string): void {
   target.value = { kind: 'root' }
 }
 
+/** 提交样式或录制变体的改动。 @param style 新样式 */
 function onCommitStyle(style: Twin2dNodeStyle): void {
   const base = nodeStyle.value
   const rec = recordingVariant.value
@@ -283,11 +268,13 @@ function onCommitStyle(style: Twin2dNodeStyle): void {
   if (nextConfig !== props.config) emit('change', nextConfig)
 }
 
+/** 恢复内置节点样式。 */
 function onRestore(): void {
   const next = restoreBuiltinNodeStyle(props.config, props.styleId)
   if (next !== props.config) emit('change', next)
 }
 
+/** 新增图元并选中。 @param kind 图元类型 */
 function onAddPrim(kind: Twin2dPrimKind): void {
   const style = nodeStyle.value
   if (style === null) return
@@ -310,13 +297,14 @@ function onAddPrim(kind: Twin2dPrimKind): void {
   leftRail.value?.setTab('layers')
 }
 
+/** 调整图元层级顺序。 @param primId 图元 id @param move 移动方向 */
 function onOrderPrim(primId: string, move: Twin2dOrderMove): void {
   const style = nodeStyle.value
   if (style === null) return
   const next = orderPrims(props.config, style, primId, move)
   if (next !== props.config) emit('change', next)
 }
-
+/** 删除指定图元。 @param primId 图元 id */
 function onRemovePrim(primId: string): void {
   const style = nodeStyle.value
   if (style === null) return
@@ -325,7 +313,7 @@ function onRemovePrim(primId: string): void {
   emit('change', next)
   onSelectRoot()
 }
-
+/** 新增引脚并选中。 */
 function onAddPort(): void {
   const style = nodeStyle.value
   if (style === null) return
@@ -337,14 +325,14 @@ function onAddPort(): void {
   emit('change', added.config)
   onPickPort(added.id)
 }
-
+/** 删除指定引脚。 @param portId 引脚 id */
 function onRemovePort(portId: string): void {
   const style = nodeStyle.value
   if (style === null) return
   const next = removePort(props.config, style, portId)
   if (next !== props.config) emit('change', next)
 }
-
+/** 新增读数槽位并选中。 */
 function onAddSlot(): void {
   const style = nodeStyle.value
   if (style === null) return
@@ -353,14 +341,14 @@ function onAddSlot(): void {
   emit('change', added.config)
   pickTarget({ kind: 'slot', key: added.id })
 }
-
+/** 删除指定槽位。 @param slotKey 槽位键 */
 function onRemoveSlot(slotKey: string): void {
   const style = nodeStyle.value
   if (style === null) return
   const next = removeSlot(props.config, style, slotKey)
   if (next !== props.config) emit('change', next)
 }
-
+/** 新增默认变体并选中。 */
 function onAddVariant(): void {
   const style = nodeStyle.value
   if (style === null) return
@@ -369,14 +357,14 @@ function onAddVariant(): void {
   emit('change', added.config)
   pickTarget({ kind: 'variant', id: added.id })
 }
-
+/** 删除指定变体。 @param variantId 变体 id */
 function onRemoveVariant(variantId: string): void {
   const style = nodeStyle.value
   if (style === null) return
   const next = removeVariant(props.config, style, variantId)
   if (next !== props.config) emit('change', next)
 }
-
+/** 调整变体顺序。 @param variantId 变体 id @param move 移动方向 */
 function onMoveVariant(variantId: string, move: Twin2dOrderMove): void {
   const style = nodeStyle.value
   if (style === null) return
@@ -384,6 +372,7 @@ function onMoveVariant(variantId: string, move: Twin2dOrderMove): void {
   if (next !== props.config) emit('change', next)
 }
 
+/** 按增量微调当前选中图元。 @param delta 偏移 @param repeat 是否连发 */
 function onStudioNudge(delta: Pt, repeat: boolean): void {
   const style = nodeStyle.value
   if (style === null || target.value.kind !== 'prim') return
@@ -420,25 +409,27 @@ function onStudioNudge(delta: Pt, repeat: boolean): void {
   )
 }
 
+/** 删除当前选中的图元或引脚。 */
 function onStudioRemove(): void {
   if (recordingVariant.value !== null) return
   if (target.value.kind === 'prim') onRemovePrim(target.value.id)
   else if (target.value.kind === 'port') onRemovePort(target.value.id)
 }
 
+/** 开始矢量点拾取模式。 @param kind 拾取图形类别 */
 function startVecPick(kind: 'poly' | 'path'): void {
   pickingTarget.value = kind
   pickedPoints.value = []
   tool.value = 'pick-vec'
 }
-
+/** 结束矢量点拾取模式。 */
 function endVecPick(): void {
   if (pickingTarget.value === null && pickedPoints.value === null) return
   pickingTarget.value = null
   pickedPoints.value = null
   if (tool.value === 'pick-vec') tool.value = 'select'
 }
-
+/** 记录画布上拾取的矢量点。 @param local 局部坐标 @param snap 是否吸附 */
 function onPickVecPoint(local: Pt, snap: boolean): void {
   const style = canvasNodeStyle.value
   const current = pickedPoints.value
@@ -454,14 +445,14 @@ function onPickVecPoint(local: Pt, snap: boolean): void {
   const pt = nodeLocalToVecPoint(local, found.prim.coord, rect, snap)
   pickedPoints.value = [...current, pt]
 }
-
+/** 撤销最后一个已拾取矢量点。 */
 function onUndoVecPoint(): void {
   const current = pickedPoints.value
   if (current !== null && current.length > 0) {
     pickedPoints.value = current.slice(0, -1)
   }
 }
-
+/** 切换当前选中图元的显隐状态。 */
 function toggleSelectedPrimHidden(): void {
   const style = nodeStyle.value
   if (style === null || target.value.kind !== 'prim') return
@@ -488,6 +479,7 @@ function toggleSelectedPrimHidden(): void {
   )
 }
 
+/** 响应工作台内 Escape 按键退出当前层级。 */
 function onStudioEscape(): void {
   if (showShortcuts.value) showShortcuts.value = false
   else if (tool.value === 'pick-vec') endVecPick()

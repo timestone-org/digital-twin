@@ -1,8 +1,5 @@
-// ⚠ 这个桶文件的第一行就静态依赖整个 three。启动期代码（app 的 main.ts /
-// bootstrap/ / stores/）**禁止**从这里进——首屏 chunk 会被 three 撑破预算
-// （闸门 check_bundle_budget.py）。注入接缝走深路径 `@dt/three-core/host`，
-// 渲染组件由模块清单异步 import。守这条的用例在
-// app/tests/contract/startup-graph.contract.spec.ts。
+// ⚠ 启动期代码请使用 `@dt/three-core/host` 入口，避免通过本桶文件引入渲染依赖。
+/** @fileoverview `@dt/three-core` 包公共导出入口，聚合场景渲染、模型加载与特效运行时能力。 */
 export { default as TwinScene } from './TwinScene.vue'
 export { MAX_FRAME_S } from './frameClock'
 export type { SceneLayerValues } from './sceneLayers'

@@ -1,9 +1,4 @@
-/**
- * @fileoverview 重算任务：起任务 → 轮询到终态 → 报回执；迟到结果不得覆盖当前台账。
- *
- * 重算是后台任务（docs/DATASET_DESIGN.md §14.10）：受理回执永远是 `running`
- * 且一行都还没算，数要读到终态才有。轮询口径见 §7.12。
- */
+/** @fileoverview 台账公式重算任务的启动、进度跟踪与终态回执处理。 */
 
 import { onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import type { DatasetRecomputeJob } from '@dt/contracts'
@@ -15,22 +10,24 @@ import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 import { recomputeReceipt } from './recordView'
 import type { RecordsView } from './useRecords'
 
-/** 轮询间隔（毫秒）。 */
-export const RECOMPUTE_POLL_MS = 1500
+export const RECOMPUTE_POLL_MS = 1500 // 重算进度查询间隔（毫秒）
 
+/** 重算任务状态与启动控制接口。 */
 export interface RecomputeTask {
-  /** 有一个重算在跑（含刚受理、含刷新之前起的那一个）。 */
+  /** 当前是否存在运行中的重算任务。 */
   running: Ref<boolean>
   start: () => Promise<void>
 }
 
+/** 重算任务生命周期回调集合。 */
 export interface RecomputeHooks {
-  /** 起任务失败（权限、撞锁、网络）。 */
+  /** 启动重算失败时的回调。 */
   onStartFailed: (message: string) => void
-  /** 读到终态（done / failed）。 */
+  /** 重算任务进入终态时的回调。 */
   onFinished: (job: DatasetRecomputeJob) => Promise<void>
 }
 
+/** 重算任务控制器内部上下文。 */
 interface Ctx {
   tableId: () => string
   hooks: RecomputeHooks
@@ -41,8 +38,8 @@ interface Ctx {
 }
 
 /**
- * 停掉轮询定时器。
- * @param ctx 上下文
+ * 停止重算进度定时查询。
+ * @param ctx 任务上下文
  */
 function stopPolling(ctx: Ctx): void {
   if (ctx.timer !== null) clearTimeout(ctx.timer)
@@ -50,8 +47,8 @@ function stopPolling(ctx: Ctx): void {
 }
 
 /**
- * 只在仍在跑且没卸载时排下一次读。
- * @param ctx 上下文
+ * 在任务仍在运行时安排下一次进度查询。
+ * @param ctx 任务上下文
  */
 function schedule(ctx: Ctx): void {
   stopPolling(ctx)
@@ -62,14 +59,11 @@ function schedule(ctx: Ctx): void {
 }
 
 /**
- * 读一次进度。
- * ⚠ 读失败**静默**重排：每 1.5 秒一个吐司会糊满屏幕；按钮保持「重算中」直到
- * 读到终态——读不到不等于没在跑，放开按钮会让人再发一次，撞上的是那把锁。
- * @param ctx 上下文
+ * 查询一次重算任务进度并在终态时触发回调。
+ * @param ctx 任务上下文
  */
 async function poll(ctx: Ctx): Promise<void> {
   stopPolling(ctx)
-  // 回调里写、回调外读：用持有对象而不是 let，免得被控制流收窄成常量
   const seen: { job: DatasetRecomputeJob | null; isOver: boolean } = {
     job: null,
     isOver: false,
@@ -91,13 +85,12 @@ async function poll(ctx: Ctx): Promise<void> {
     return
   }
   ctx.running.value = false
-  // 任务态已过期（null）时什么都说不出来，只放开按钮
   if (seen.job !== null) await ctx.hooks.onFinished(seen.job)
 }
 
 /**
- * 挂载 / 换表时读一次：接上刷新页面之前起的那一个，但不为旧任务报回执。
- * @param ctx 上下文
+ * 恢复跟踪当前台账已有的运行中重算任务。
+ * @param ctx 任务上下文
  */
 async function resume(ctx: Ctx): Promise<void> {
   await ctx.raced.run(
@@ -113,8 +106,8 @@ async function resume(ctx: Ctx): Promise<void> {
 }
 
 /**
- * 起一次重算。
- * @param ctx 上下文
+ * 发起新的台账重算任务并开始进度跟踪。
+ * @param ctx 任务上下文
  */
 async function start(ctx: Ctx): Promise<void> {
   if (ctx.running.value) return
@@ -132,11 +125,9 @@ async function start(ctx: Ctx): Promise<void> {
 }
 
 /**
- * 读到终态之后：报回执、放横幅、原地重取当前页。
- * ⚠ 只有**算完且一行没错**才放下「下游过期」的横幅：触顶的那一次没算完，
- * 收起横幅等于告诉用户已经算好了。
- * @param job 终态任务
- * @param deps 吐司与数据分区的状态
+ * 展示重算任务终态提示、更新过期状态并刷新当前页数据。
+ * @param job 终态重算任务
+ * @param deps 消息提示与数据视图依赖
  */
 export async function reportRecompute(
   job: DatasetRecomputeJob,
@@ -155,9 +146,9 @@ export async function reportRecompute(
 }
 
 /**
- * 装上一张台账的重算任务。
- * @param tableId 取台账 id；随路由换人，故是个函数
- * @param hooks 起不来 / 算完时的回调
+ * 创建指定台账的公式重算任务控制器。
+ * @param tableId 获取目标台账 ID 的函数
+ * @param hooks 启动失败与终态回调
  */
 export function useRecompute(
   tableId: () => string,

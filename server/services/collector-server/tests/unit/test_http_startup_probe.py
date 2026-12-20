@@ -14,16 +14,21 @@ from collectwire import CollectPlan, PlanSource
 
 @dataclass(frozen=True)
 class ProbePlan:
+    """提供当前采集计划的测试替身。"""
+
     current: CollectPlan | None
 
 
 @dataclass(frozen=True)
 class ProbeContainer:
+    """仅携带计划与配置的自检容器替身。"""
+
     plan: ProbePlan
     settings: Settings
 
 
 def _source(protocol: str) -> PlanSource:
+    """按协议构造测试数据源配置。Args: protocol。"""
     endpoint = {
         "http": "http://127.0.0.1:18080/data",
         "modbus_tcp": "modbus.tcp://127.0.0.1:502",
@@ -41,7 +46,7 @@ def _source(protocol: str) -> PlanSource:
 def _container(
     settings: Settings, sources: tuple[PlanSource, ...]
 ) -> Container:
-    # 自检只消费计划和配置，替身不创建真实数据库或 Redis 连接。
+    """构造仅包含计划与配置的容器替身。Args: settings, sources。"""
     return cast(
         Container,
         ProbeContainer(
@@ -58,9 +63,14 @@ async def test_http_and_plc_startup_do_not_bypass_driver_network_policy(
     settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证 HTTP 与 PLC 启动自检不绕过驱动出站策略。
+
+    Args: protocol, is_enabled, settings, monkeypatch。
+    """
     calls: list[tuple[str, int]] = []
 
     async def connect(host: str, port: int) -> None:
+        """记录被触发的连接目标并抛出受控异常。Args: host, port。"""
         calls.append((host, port))
         raise OSError("受控探针")
 
@@ -75,9 +85,11 @@ async def test_http_and_plc_startup_do_not_bypass_driver_network_policy(
 async def test_startup_tcp_probe_is_only_used_for_the_existing_opcua_source(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证启动 TCP 自检仅探测 OPC UA 数据源。Args: settings, monkeypatch。"""
     calls: list[tuple[str, int]] = []
 
     async def connect(host: str, port: int) -> None:
+        """记录被触发的连接目标并抛出受控异常。Args: host, port。"""
         calls.append((host, port))
         raise OSError("受控探针")
 

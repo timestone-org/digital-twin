@@ -1,11 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview 导入大屏整包的确认：包已由父页面解析好，这里只挑「新建大屏」
- * 还是「覆盖已有屏」，再给个名字。
- *
- * ⚠ 覆盖是就地换配置：目标屏的 id 与名字都不变，原有节点与绑定被整树换掉，
- * 且不可撤销——这句话必须写在界面上，不然用户会以为覆盖只是「再导一份」。
- */
+/** @fileoverview 大屏导出包导入确认弹窗，支持新建或覆盖已有大屏。 */
+
 import { computed, ref, watch } from 'vue'
 import {
   DtHelpTip,
@@ -32,10 +27,10 @@ const props = withDefaults(
     open: boolean
     payload: DashboardExportPayload | null
     projectName?: string | undefined
-    /** 目标项目下已有同名屏。 */
+    /** 目标项目下是否存在同名大屏。 */
     conflict: boolean
     loading?: boolean
-    /** 目标项目里可被覆盖的屏。 */
+    /** 目标项目中允许覆盖的大屏列表。 */
     targets: readonly { id: string; name: string }[]
   }>(),
   { projectName: '', loading: false },
@@ -47,6 +42,7 @@ const emit = defineEmits<{
   submit: [payload: ImportChoice]
 }>()
 
+// 导入方式选项
 const MODES: readonly DtSegmentedOption[] = [
   { value: 'new', label: '新建大屏', icon: 'plus' },
   { value: 'overwrite', label: '覆盖已有大屏', icon: 'upload' },
@@ -88,11 +84,15 @@ watch(
   { immediate: true },
 )
 
-/** 分段器只认字符串，这里收窄回两档之一。 */
+/**
+ * 切换导入方式。
+ * @param value 选中的模式标识
+ */
 function onMode(value: string): void {
   if (value === 'new' || value === 'overwrite') mode.value = value
 }
 
+/** 提交当前导入配置。 */
 function submit(): void {
   if (!canSubmit.value) return
   emit('submit', {

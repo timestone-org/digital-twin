@@ -1,4 +1,7 @@
-"""数据库装配件。命名/类型/事务口径见 docs/agents/database-standard.md。"""
+"""导出数据库基础设施组件与通用数据访问接口。
+
+规范见 docs/agents/database-standard.md。
+"""
 
 from lib.db.base import NAMING_CONVENTION, make_declarative_base
 from lib.db.commit import commit_before_receipt

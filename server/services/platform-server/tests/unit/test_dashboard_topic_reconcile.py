@@ -1,8 +1,4 @@
-"""主题对账：大屏表是权威，hub 那份清单是投影。
-
-⚠ 取不到 hub 的清单时**一个都不注销**：输入为空意味着「我没看见任何主题」，
-按它去清就会把全量主题清光，而那会让每一张大屏都收不到实时值。
-"""
+"""校验大屏主题对账器的声明、注销、容错跳过与计数契约。"""
 
 import uuid
 from collections.abc import Sequence
@@ -16,24 +12,25 @@ from platform_server.apps.dashboard.services.topics import (
 )
 from unit.publish_fakes import FakeRealtime
 
-FIRST = uuid.UUID("0198f0c0-0000-7000-8000-0000000000a1")
-SECOND = uuid.UUID("0198f0c0-0000-7000-8000-0000000000a2")
+FIRST = uuid.UUID("0198f0c0-0000-7000-8000-0000000000a1")  # 第一张测试大屏 ID
+SECOND = uuid.UUID("0198f0c0-0000-7000-8000-0000000000a2")  # 第二张测试大屏 ID
 
 
 @dataclass
 class FakeDashboardIndex:
-    """只回答「库里有哪些大屏」的假件。"""
+    """提供预设大屏 ID 列表的测试替身。"""
 
     ids: list[uuid.UUID] = field(default_factory=list[uuid.UUID])
 
     async def live_ids(self) -> list[uuid.UUID]:
+        """返回当前存在的大屏 ID 列表。"""
         return list(self.ids)
 
 
 def build_reconciler(
     dashboards: Sequence[uuid.UUID], realtime: FakeRealtime
 ) -> TopicReconciler:
-    """装一个对账器，库那一侧换成固定名单。
+    """装配大屏主题对账器。
 
     Args: dashboards, realtime。
     """
@@ -43,6 +40,7 @@ def build_reconciler(
 
 
 async def test_a_dashboard_without_a_topic_gets_one_declared() -> None:
+    """验证缺失主题的大屏会被声明注册。"""
     realtime = FakeRealtime()
     declared, revoked = await build_reconciler([FIRST], realtime).reconcile()
     assert realtime.declared == [
@@ -52,6 +50,7 @@ async def test_a_dashboard_without_a_topic_gets_one_declared() -> None:
 
 
 async def test_a_topic_whose_dashboard_is_gone_is_revoked() -> None:
+    """验证对应大屏已不存在的主题会被注销。"""
     realtime = FakeRealtime(known_topics=[topic_of(FIRST), topic_of(SECOND)])
     declared, revoked = await build_reconciler([FIRST], realtime).reconcile()
     assert realtime.revoked == [topic_of(SECOND)]
@@ -59,6 +58,7 @@ async def test_a_topic_whose_dashboard_is_gone_is_revoked() -> None:
 
 
 async def test_an_already_declared_topic_is_left_alone() -> None:
+    """验证已存在且有效的主题不会被重复声明或注销。"""
     realtime = FakeRealtime(known_topics=[topic_of(FIRST)])
     declared, revoked = await build_reconciler([FIRST], realtime).reconcile()
     assert realtime.declared == []
@@ -66,6 +66,7 @@ async def test_an_already_declared_topic_is_left_alone() -> None:
 
 
 async def test_an_unreachable_hub_revokes_nothing() -> None:
+    """验证实时中心不可达时不注销任何已有主题。"""
     realtime = FakeRealtime(known_topics=[topic_of(SECOND)], is_reachable=False)
     declared, revoked = await build_reconciler([FIRST], realtime).reconcile()
     assert realtime.revoked == []
@@ -75,14 +76,14 @@ async def test_an_unreachable_hub_revokes_nothing() -> None:
 async def test_an_unanswered_list_skips_the_round_instead_of_declaring() -> (
     None
 ):
-    # ⚠ hub 卡死时每条登记都要等满超时，串行补全量会把一拍拖过租约 TTL
+    """验证无法获取主题列表时跳过本轮对账且不发起声明。"""
     realtime = FakeRealtime(is_reachable=False)
     assert await build_reconciler([FIRST], realtime).reconcile() == (0, 0)
     assert realtime.declared == []
 
 
 async def test_a_skipped_round_is_made_up_once_the_list_answers_again() -> None:
-    # 跳过是安全的前提：不动 hub 上已有的主题，缺的下一轮补齐
+    """验证实时中心恢复可达后下一轮会补齐差异。"""
     realtime = FakeRealtime(known_topics=[topic_of(SECOND)], is_reachable=False)
     reconciler = build_reconciler([FIRST], realtime)
     await reconciler.reconcile()
@@ -92,7 +93,7 @@ async def test_a_skipped_round_is_made_up_once_the_list_answers_again() -> None:
 
 
 async def test_a_failed_declare_is_not_counted_as_declared() -> None:
-    # 计数是对账的唯一可观测量，多算一次就等于把失败记成成功
+    """验证声明失败的主题不计入已声明计数。"""
     realtime = FakeRealtime(is_reachable=False, is_listable_when_down=True)
     declared, _revoked = await build_reconciler([FIRST], realtime).reconcile()
     assert realtime.declared == [

@@ -1,11 +1,4 @@
-/**
- * @fileoverview 画布的指针手势状态机：平移、拖节点、框选、拉连线。
- *
- * ⚠ 自绘画布的四条自负责任全在这里（ADR-0036 的后果一节）：
- * 一次手势只在 `pointerup` 提交**一步**撤销（逐帧提交的话撤销键再也按不回上
- * 一步）；拖拽中卸载要补提交一次；把手与选框按当前倍率反着缩回屏幕上的固定
- * 尺寸；挂在 `window` 上的 `pointermove` / `pointerup` **卸载时必须摘掉**。
- */
+/** @fileoverview 管理画布平移、节点拖拽、框选与连线指针手势。 */
 import {
   onBeforeUnmount,
   onDeactivated,
@@ -19,10 +12,9 @@ import { useWorkspacePage } from '@/features/workspace/context'
 import type { WireEnd } from './portHits'
 import type { CanvasPoint } from './useCanvasViewport'
 
-/** 分辨「点了一下」与「拖了一段」的阈值（屏幕像素）。 */
-const DRAG_THRESHOLD = 3
+const DRAG_THRESHOLD = 3 // 区分点击与拖动的屏幕像素阈值
 
-/** 正在进行的手势。 */
+/** 当前进行中的画布指针手势。 */
 export type Gesture =
   | { kind: 'idle' }
   | { kind: 'panning' }
@@ -30,21 +22,21 @@ export type Gesture =
   | { kind: 'marquee'; from: CanvasPoint; to: CanvasPoint }
   | { kind: 'wiring'; from: WireEnd; to: CanvasPoint }
 
-/** 手势各阶段要回调给页面的那几件事。 */
+/** 画布指针手势各阶段的回调集合。 */
 export interface PointerHandlers {
-  /** 平移了一段屏幕距离。 */
   onPan: (deltaLeft: number, deltaTop: number) => void
-  /** 拖动中：把这批节点相对起点挪这么远（画布坐标）。 */
   onDragMove: (nodeIds: readonly string[], delta: CanvasPoint) => void
-  /** 一次拖动结束。**这里才提交一步撤销。** */
   onDragEnd: (nodeIds: readonly string[]) => void
-  /** 框选结束：这个矩形里的节点。 */
   onMarquee: (from: CanvasPoint, to: CanvasPoint) => void
-  /** 连线结束：松手时指针底下是哪个元素（可能什么都没有）。 */
   onWire: (from: WireEnd, to: HTMLElement | null) => void
 }
 
-/** 手势在移动一步之后的样子。平移不经这里——它改的是视口不是手势。 */
+/**
+ * 推进当前手势到新的画布位置并触发相应拖动回调。
+ * @param current 当前手势状态
+ * @param at 当前画布坐标
+ * @param handlers 手势回调集合
+ */
 function advanced(
   current: Gesture,
   at: CanvasPoint,
@@ -63,10 +55,11 @@ function advanced(
 }
 
 /**
- * 一次手势结束时该提交什么。
- *
- * ⚠ 只在这里提交一步撤销：逐帧提交的话，撤销键再也按不回上一步——按一次只退
- * 一帧，用户要按几十次才回得到起点。
+ * 在手势结束时触发对应的提交回调。
+ * @param current 结束时的手势状态
+ * @param hasMoved 本次手势是否超过拖动阈值
+ * @param dropped 指针抬起时命中的元素
+ * @param handlers 手势回调集合
  */
 function commit(
   current: Gesture,
@@ -86,10 +79,9 @@ function commit(
 }
 
 /**
- * 画布的指针手势。
- *
- * @param toCanvas 屏幕坐标 → 画布坐标
- * @param handlers 各阶段的回调
+ * 管理画布指针手势的启动、推进、收尾与生命周期清理。
+ * @param toCanvas 屏幕坐标转画布坐标函数
+ * @param handlers 手势回调集合
  */
 export function useCanvasPointer(
   toCanvas: (left: number, top: number) => CanvasPoint,
@@ -101,6 +93,7 @@ export function useCanvasPointer(
   const moved = ref(false)
   let isListening = false
 
+  /** 解除全局指针与失焦事件监听。 */
   function detach(): void {
     if (!isListening) return
     isListening = false
@@ -110,6 +103,11 @@ export function useCanvasPointer(
     window.removeEventListener('blur', onCancel)
   }
 
+  /**
+   * 启动新的手势并开始监听后续指针事件。
+   * @param next 待启动的手势状态
+   * @param event 触发手势的指针事件
+   */
   function begin(next: Gesture, event: PointerEvent): void {
     detach()
     gesture.value = next
@@ -122,6 +120,10 @@ export function useCanvasPointer(
     window.addEventListener('blur', onCancel)
   }
 
+  /**
+   * 响应指针移动并更新当前手势或视口平移。
+   * @param event 指针移动事件
+   */
   function onMove(event: PointerEvent): void {
     const deltaLeft = event.clientX - origin.value.left
     const deltaTop = event.clientY - origin.value.top
@@ -135,19 +137,22 @@ export function useCanvasPointer(
     gesture.value = advanced(gesture.value, at, handlers)
   }
 
+  /**
+   * 响应指针抬起并结束当前手势。
+   * @param event 指针抬起事件
+   */
   function onUp(event: PointerEvent): void {
     settle(event.target instanceof HTMLElement ? event.target : null)
   }
 
+  /** 响应手势取消或窗口失焦并结束当前手势。 */
   function onCancel(): void {
     settle(null)
   }
 
   /**
-   * 收尾：按当前手势提交一次，然后回到空闲。
-   *
-   * ⚠ 卸载与 KeepAlive 失活时也要走它：拖到一半切走页面而不收尾，不仅窗口监听会
-   * 泄漏到其他页签，拖动也会停在半途既没落库也不在撤销栈里。
+   * 结束当前手势、解除监听并提交最终动作。
+   * @param dropped 指针抬起时命中的元素
    */
   function settle(dropped: HTMLElement | null): void {
     if (gesture.value.kind === 'idle' && !isListening) return
@@ -169,24 +174,26 @@ export function useCanvasPointer(
 
   return {
     gesture: readonly(gesture),
-    /** 是否已经越过「算拖动」的阈值。点一下与拖一段靠它分。 */
     hasMoved: readonly(moved),
-    /** 开始平移画布。 */
     startPan: (event: PointerEvent) => begin({ kind: 'panning' }, event),
-    /** 开始拖一批节点。 */
     startDrag: (event: PointerEvent, nodeIds: readonly string[]) =>
       begin(dragFrom(event, nodeIds, toCanvas), event),
-    /** 开始框选。 */
     startMarquee: (event: PointerEvent) =>
       begin(marqueeFrom(event, toCanvas), event),
-    /** 从一个接点开始拉线。出口与入口两侧都能起手。 */
     startWiring: (event: PointerEvent, from: WireEnd) =>
       begin(wiringFrom(event, from, toCanvas), event),
   }
 }
 
+/** 屏幕坐标到画布坐标的换算函数。 */
 type ToCanvas = (left: number, top: number) => CanvasPoint
 
+/**
+ * 构造节点拖拽手势的初始状态。
+ * @param event 触发拖拽的指针事件
+ * @param nodeIds 参与拖拽的节点标识列表
+ * @param toCanvas 屏幕坐标转画布坐标函数
+ */
 function dragFrom(
   event: PointerEvent,
   nodeIds: readonly string[],
@@ -199,11 +206,22 @@ function dragFrom(
   }
 }
 
+/**
+ * 构造框选手势的初始状态。
+ * @param event 触发框选的指针事件
+ * @param toCanvas 屏幕坐标转画布坐标函数
+ */
 function marqueeFrom(event: PointerEvent, toCanvas: ToCanvas): Gesture {
   const at = toCanvas(event.clientX, event.clientY)
   return { kind: 'marquee', from: at, to: at }
 }
 
+/**
+ * 构造连线手势的初始状态。
+ * @param event 触发连线的指针事件
+ * @param from 起始端口端点
+ * @param toCanvas 屏幕坐标转画布坐标函数
+ */
 function wiringFrom(
   event: PointerEvent,
   from: WireEnd,

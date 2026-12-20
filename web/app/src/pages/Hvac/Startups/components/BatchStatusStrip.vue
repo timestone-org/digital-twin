@@ -1,16 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 抽取批次的状态条：当前批次、进度、时间窗与两条提醒。
- *
- * ⚠ 指纹不符（`is_stale`）说明屏幕上这份数据是按**另一套规则**算出来的，
- * 必须显式提醒重算；没算过是另一回事，要人做的事不同。
- * ⚠ `unmatched_exclusion_count` 非零要说出来：那些人工排除在重算后对不上任何
- * 事件了，人的判断正在悄悄流失。
- * ⚠ 重算键要 ac:manage：页面是 ac:view 进得来的，但后端三个写端点挂的是
- * ManageDep，不挡的话只读账号会点出一串 403。
- * ⚠ `logic_version` 是判定规则本身的版本，不是这一批的序号：它挨着事件数与
- * 时间窗摆着，写成「逻辑版本」会被读成每抽一次就 +1 的计数器。
- */
+/** @fileoverview 展示开机事件抽取批次状态、进度、时间范围与重算入口。 */
 import { computed } from 'vue'
 import type {
   SourceRange,
@@ -40,14 +29,14 @@ import {
 
 const props = defineProps<{
   batch: StartupBatch | null
-  /** 批次还在取；取回来之前不下「没抽取过」「没数据源」的结论。 */
+  /** 批次是否正在加载中。 */
   loading?: boolean
   isStale: boolean
   rebuilding: boolean
-  /** 要抽哪一段，UTC RFC3339；两端都是空串表示全部可用历史。 */
+  /** 抽取时间范围，两端为空表示全部可用历史。 */
   from: string
   to: string
-  /** 整房可用历史并集；为空时由逐台诊断说明原因。 */
+  /** 房间可用历史范围并集。 */
   sourceRange: SourceRange | null
   sourceChecks?: StartupSourceCheck[] | null
 }>()
@@ -139,11 +128,6 @@ const unmatched = computed(() => props.batch?.unmatched_exclusion_count ?? 0)
             </span>
           </div>
         </template>
-        <!-- ⚠ 触发重算要 ac:manage（后端挂的是 ManageDep），页面本身只要
-         ac:view——只读账号不该看见一颗点了就 403 的键 -->
-        <!-- ⚠ 这颗键在「还没抽取过」时也必须在：把它放进 v-else 分支里，
-         第一次抽取就没有入口，而没抽过恰恰是最需要这颗键的时候 -->
-
         <DtButton
           class="ml-auto self-end"
           size="sm"
@@ -161,7 +145,6 @@ const unmatched = computed(() => props.batch?.unmatched_exclusion_count ?? 0)
     </PermGuard>
 
     <template v-if="batch !== null">
-      <!-- 重算期间照常显示上一批次的完整数据，这里只多一条进度 -->
       <div v-if="isRunning" class="flex items-center gap-2">
         <DtProgress class="flex-1" :value="progress" />
         <span class="text-xs text-text-secondary">

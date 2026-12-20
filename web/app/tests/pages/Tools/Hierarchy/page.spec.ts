@@ -29,6 +29,10 @@ const effects = {
   createObjectUrl: vi.fn<typeof URL.createObjectURL>(),
 }
 const time = '2026-10-19T00:00:00.000Z'
+/**
+ * 构造具有读写或只读层级图权限的测试用户。
+ * @param write 是否赋予管理权限。
+ */
 function user(write: boolean): AuthUser {
   const permissions = write
     ? ['hierarchy:view', 'hierarchy:manage']
@@ -117,6 +121,11 @@ afterEach(() => {
   vi.resetAllMocks()
   localStorage.clear()
 })
+/**
+ * 挂载层级图页面及配套路由、Pinia 与反馈宿主。
+ * @param write 是否赋予管理权限。
+ * @param url 初始路由地址。
+ */
 async function setup(write = true, url = '/tools/hierarchy') {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -144,6 +153,11 @@ async function setup(write = true, url = '/tools/hierarchy') {
   await flushPromises()
   return wrapper
 }
+/**
+ * 在页面中查找匹配文案或无障碍标签的按钮。
+ * @param wrapper 已挂载的组件包装器。
+ * @param text 按钮文本或 aria-label。
+ */
 function button(wrapper: ReturnType<typeof mount>, text: string) {
   const found = wrapper
     .findAll('button')
@@ -154,6 +168,7 @@ function button(wrapper: ReturnType<typeof mount>, text: string) {
   return found
 }
 
+/** 验证切换项目后将目标项目 ID 同步写入路由查询参数。 */
 it('打开第二个层级图项目成功后把其 ID 写入地址', async () => {
   stored.push({ ...project('project-2'), title: '第二个项目' })
   const wrapper = await setup(true, '/tools/hierarchy?theme=light#canvas')
@@ -169,6 +184,7 @@ it('打开第二个层级图项目成功后把其 ID 写入地址', async () => 
   wrapper.unmount()
 })
 
+/** 验证通过带项目 ID 的书签地址可直接打开非首屏项目。 */
 it('按书签直接打开不在首屏列表里的层级图项目', async () => {
   const second = project('project-2')
   second.document.title = '书签中的项目'
@@ -190,6 +206,7 @@ it('按书签直接打开不在首屏列表里的层级图项目', async () => {
   wrapper.unmount()
 })
 
+/** 验证书签项目不存在或无权访问时可返回项目列表。 */
 it.each([
   [42501, 404],
   [40106, 403],
@@ -211,6 +228,7 @@ it.each([
   wrapper.unmount()
 })
 
+/** 验证临时读取失败时可通过书签重试打开项目。 */
 it('临时读取失败可以用书签重试', async () => {
   vi.mocked(api.getProject).mockRejectedValueOnce(
     new BizError(50001, '服务忙', 503, 'temporarily-unavailable'),
@@ -223,6 +241,7 @@ it('临时读取失败可以用书签重试', async () => {
   wrapper.unmount()
 })
 
+/** 验证空的 project 查询参数展示提示且不自动打开首个项目。 */
 it('空的项目地址有可恢复提示，且不会打开列表第一项', async () => {
   const wrapper = await setup(false, '/tools/hierarchy?project=')
   expect(wrapper.text()).toContain('层级图项目地址无效。')
@@ -230,6 +249,7 @@ it('空的项目地址有可恢复提示，且不会打开列表第一项', asyn
   wrapper.unmount()
 })
 
+/** 验证快速切换项目时较早响应不会覆盖当前项目视图。 */
 it('快速切换项目地址时，较早的结果不会覆盖当前画布', async () => {
   const second = project('project-2')
   second.document.title = '当前项目'
@@ -258,6 +278,7 @@ it('快速切换项目地址时，较早的结果不会覆盖当前画布', asyn
   wrapper.unmount()
 })
 
+/** 验证切换项目前先保存且失败后支持保留草稿或确认切换。 */
 it('修改项目地址时先保存，保存失败可保留草稿或确认切换', async () => {
   stored.push({ ...project('project-2'), title: '第二个项目' })
   const wrapper = await setup()
@@ -293,6 +314,7 @@ it('修改项目地址时先保存，保存失败可保留草稿或确认切换'
   wrapper.unmount()
 })
 
+/** 验证等待保存期间页面卸载后迟到失败不弹出旧草稿确认。 */
 it('关闭守卫等待保存时页面已销毁，迟到的失败不会弹出旧草稿确认', async () => {
   const wrapper = await setup()
   await wrapper.get('.hierarchy-node').trigger('keydown', { key: 'Enter' })
@@ -301,6 +323,10 @@ it('关闭守卫等待保存时页面已销毁，迟到的失败不会弹出旧�
     .get('textarea')
     .setValue('新名称')
   await button(wrapper, '应用修改').trigger('click')
+  /**
+   * 触发模拟保存请求的失败回调。
+   * @param error 保存失败错误对象。
+   */
   let failSave: (error: Error) => void = () => undefined
   vi.mocked(api.saveProject).mockImplementationOnce(
     () =>
@@ -318,6 +344,7 @@ it('关闭守卫等待保存时页面已销毁，迟到的失败不会弹出旧�
   await leaving
 })
 
+/** 验证页面可完成编辑保存、出图、导出、版本恢复与复制流程。 */
 it('编辑保存、生成、导出、版本恢复和复制可从页面完成', async () => {
   const wrapper = await setup()
   expect(wrapper.text()).toContain('蒸汽计量系统')
@@ -374,6 +401,7 @@ it('编辑保存、生成、导出、版本恢复和复制可从页面完成', a
   )
   wrapper.unmount()
 })
+/** 验证新建示例、导入、删除、搜索及编辑器工具动作接线。 */
 it('新建示例、导入、删除、搜索和编辑器动作正确接线', async () => {
   const wrapper = await setup()
   await button(wrapper, '新建项目').trigger('click')
@@ -424,6 +452,7 @@ it('新建示例、导入、删除、搜索和编辑器动作正确接线', asyn
   expect(api.deleteProject).toHaveBeenCalled()
   wrapper.unmount()
 })
+/** 验证只读账号隐藏管理入口以及服务不可用时的状态展示。 */
 it('只读账号不出现管理入口，服务缺席有明确状态', async () => {
   const wrapper = await setup(false)
   expect(
@@ -441,6 +470,7 @@ it('只读账号不出现管理入口，服务缺席有明确状态', async () =
   absent.unmount()
 })
 
+/** 验证未选项目时可下载空 Excel 模板并导入创建新项目。 */
 it('未选择项目时可以下载空 Excel 模板并导入为新项目', async () => {
   stored = []
   const wrapper = await setup()
@@ -468,6 +498,7 @@ it('未选择项目时可以下载空 Excel 模板并导入为新项目', async 
   wrapper.unmount()
 })
 
+/** 验证预览时修改纸宽会提示过期并在重新生成后刷新。 */
 it('预览中修改图纸宽度标记过期，重新生成后更新预览', async () => {
   const wrapper = await setup()
   await button(wrapper, '生成层级图').trigger('click')
@@ -487,6 +518,7 @@ it('预览中修改图纸宽度标记过期，重新生成后更新预览', asyn
   wrapper.unmount()
 })
 
+/** 验证批量出图错误列表可展开并定位至对应节点。 */
 it('批量出图错误可展开并定位到对应节点', async () => {
   const invalid = project()
   invalid.document.nodes.forEach((node) => {
@@ -509,6 +541,7 @@ it('批量出图错误可展开并定位到对应节点', async () => {
   wrapper.unmount()
 })
 
+/** 验证预览时删除当前项目后自动切换至剩余项目的编辑视图。 */
 it('预览中删除当前项目后打开剩余项目的编辑画布', async () => {
   stored.push(project('second'))
   const wrapper = await setup()
@@ -528,6 +561,7 @@ it('预览中删除当前项目后打开剩余项目的编辑画布', async () =
   wrapper.unmount()
 })
 
+/** 验证窄屏单面板切换模式仅展示一个面板入口并保留草稿。 */
 it('三栏最小宽度不足时只显示一套面板入口，切换后保留草稿', async () => {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(823)
   const wrapper = await setup()
@@ -551,6 +585,7 @@ it('三栏最小宽度不足时只显示一套面板入口，切换后保留草�
   wrapper.unmount()
 })
 
+/** 验证空项目列表提供空白和示例创建入口且取消不产生项目。 */
 it('无项目时提供空白和示例入口，取消新建不产生项目', async () => {
   stored = []
   const wrapper = await setup()
@@ -571,6 +606,7 @@ it('无项目时提供空白和示例入口，取消新建不产生项目', asyn
   wrapper.unmount()
 })
 
+/** 验证窄屏从配置面板添加节点后可立即编辑并生成预览。 */
 it('窄屏从配置面板添加节点后可立即编辑并生成预览', async () => {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(640)
   const wrapper = await setup()
@@ -588,6 +624,7 @@ it('窄屏从配置面板添加节点后可立即编辑并生成预览', async (
   expect(wrapper.get('[data-pane]').attributes('data-pane')).toBe('canvas')
   wrapper.unmount()
 })
+/** 验证整理画布期间调整视口不会作废整理结果或触发保存。 */
 it('整理期间平移缩放视口不作废整理结果，也不触发保存', async () => {
   const wrapper = await setup()
   await flushPromises()

@@ -1,5 +1,5 @@
 /**
- * @fileoverview DtCheckbox 的展示：勾选态、禁用、label 与默认插槽两种写法。
+ * @fileoverview 勾选框组件（DtCheckbox）的展示场景，涵盖勾选与禁用状态、插槽文案及多选组联动。
  */
 import { ref } from 'vue'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
@@ -28,11 +28,13 @@ const meta = {
 } satisfies Meta<typeof DtCheckbox>
 
 export default meta
+/** 勾选框组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtCheckbox },
+    /** 初始化演练场勾选状态。 */
     setup() {
       const checked = ref(true)
       return { args, checked }
@@ -61,6 +63,7 @@ export const 状态: Story = {
 export const 插槽文案: Story = {
   render: (args) => ({
     components: { DtCheckbox },
+    /** 初始化插槽文案勾选状态。 */
     setup() {
       const agreed = ref(false)
       return { args, agreed }
@@ -78,14 +81,24 @@ export const 插槽文案: Story = {
 export const 多选组: Story = {
   render: (args) => ({
     components: { DtCheckbox },
+    /** 初始化多选组选项与勾选联动逻辑。 */
     setup() {
       const options = ['温度', '压力', '流量', '转速']
       const picked = ref<string[]>(['温度', '流量'])
+      /**
+       * 更新指定选项的勾选状态。
+       * @param name 选项名称
+       * @param on 是否勾选
+       */
       function toggle(name: string, on: boolean): void {
         picked.value = on
           ? [...picked.value, name]
           : picked.value.filter((item) => item !== name)
       }
+      /**
+       * 全选或取消全选全部选项。
+       * @param on 是否全选
+       */
       function toggleAll(on: boolean): void {
         picked.value = on ? [...options] : []
       }

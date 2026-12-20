@@ -1,10 +1,4 @@
-"""点位绑定面的读写口径，打真实 Postgres。
-
-⚠ 这一组守的核心是**绑定时就把错挡住**：类型不对、节点不存在、点位被别人
-绑走了——三样都必须在保存那一刻拒绝。放行的后果不是「保存失败」，
-而是每分钟往现场写一次错，且没有任何人会看见。
-公共件在 `ac_model_helpers`。
-"""
+"""验证空调模型发布点位绑定的读写、校验与权限契约。"""
 
 import uuid
 from typing import Any, Protocol
@@ -27,11 +21,7 @@ from platform_server.opcua import OpcuaCallFailed
 
 
 class FakeNodes(Protocol):
-    """conftest 里那个假下发面的形状。
-
-    ⚠ 不从 tests.conftest 导入：`tests` 这个包名在 workspace 里被每个服务各占
-    一份，跨服务解析到谁全看 sys.path 顺序。
-    """
+    """定义测试用节点写入替身协议。"""
 
     failure: Exception | None
 
@@ -42,30 +32,40 @@ class FakeNodes(Protocol):
         *,
         data_type: str,
         is_writable: bool = True,
-    ) -> None: ...
+    ) -> None:
+        """注册可校验的测试节点元数据。
+
+        Args: instance_id, node_id, data_type, is_writable。
+        """
+        ...
 
 
 pytestmark = pytest.mark.requires_postgres
 
-OK = 200
-NO_CONTENT = 204
-FORBIDDEN = 403
-NOT_FOUND = 404
-CONFLICT = 409
-UNPROCESSABLE = 422
-SERVICE_UNAVAILABLE = 503
+OK = 200  # 成功响应状态码
+NO_CONTENT = 204  # 无内容响应状态码
+FORBIDDEN = 403  # 禁止访问状态码
+NOT_FOUND = 404  # 未找到状态码
+CONFLICT = 409  # 冲突状态码
+UNPROCESSABLE = 422  # 校验失败状态码
+SERVICE_UNAVAILABLE = 503  # 依赖不可用状态码
 
+# 测试用 OPC UA 实例编号
 INSTANCE = uuid.UUID("0192f0c0-1111-7000-8000-000000000001")
 
 
 def _path(model_id: str) -> str:
+    """构造模型发布配置接口路径。Args: model_id。"""
     return f"{PREFIX}/ac-models/{model_id}/publication"
 
 
 async def _seeded_model(
     client: httpx.AsyncClient, session: AsyncSession, sign: SignHeaders
 ) -> tuple[dict[str, Any], list[str]]:
-    """建一个带两个服务组合的模型，返回它与两个组合的 set_key。"""
+    """创建包含两个服务组合的测试模型并返回组合键列表。
+
+    Args: client, session, sign。
+    """
     seeded = await seed_room(session)
     model = await create_model(
         client,
@@ -77,6 +77,7 @@ async def _seeded_model(
 
 
 def _body(**over: Any) -> dict[str, Any]:
+    """构造发布配置请求体并应用覆盖字段。Args: over。"""
     body: dict[str, Any] = {
         "opcua_instance_id": str(INSTANCE),
         "set_bindings": [],
@@ -89,10 +90,7 @@ def _body(**over: Any) -> dict[str, Any]:
 async def test_reading_an_unconfigured_model_says_so(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
-    """还没配过下发就是 404，不是一份空配置。
-
-    ⚠ 回一份空配置会让页面显示「已绑定实例：无」，看起来像配过又被清空了。
-    """
+    """验证查询未配置发布的模型返回 404。Args: app_client, db_session, sign。"""
     model, _ = await _seeded_model(app_client, db_session, sign)
     response = await app_client.get(_path(model["id"]), headers=sign([AC_VIEW]))
     assert response.status_code == NOT_FOUND
@@ -104,7 +102,10 @@ async def test_saving_binds_every_point_and_reports_full_binding(
     sign: SignHeaders,
     node_writer: FakeNodes,
 ) -> None:
-    """区域点位 + 每个组合都绑上之后，才算绑齐。"""
+    """验证绑定全部推荐与组合点位后报告已绑齐。
+
+    Args: app_client, db_session, sign, node_writer。
+    """
     model, keys = await _seeded_model(app_client, db_session, sign)
     region, first, second = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     node_writer.add(INSTANCE, region, data_type="string")
@@ -127,7 +128,6 @@ async def test_saving_binds_every_point_and_reports_full_binding(
     assert data["is_fully_bound"] is True
     assert data["unbound_set_keys"] == []
     assert [item["set_key"] for item in data["set_bindings"]] == keys
-    # 标识是保存时问回来的真名，不是调用方传的
     assert data["recommendation_identifier"] == f"N-{region.hex[:8]}"
 
 
@@ -137,7 +137,10 @@ async def test_a_partly_bound_model_lists_what_is_missing(
     sign: SignHeaders,
     node_writer: FakeNodes,
 ) -> None:
-    """没绑齐时必须说出差哪几个组合，不能只说「没绑齐」。"""
+    """验证部分绑定时列出缺失的服务组合键。
+
+    Args: app_client, db_session, sign, node_writer。
+    """
     model, keys = await _seeded_model(app_client, db_session, sign)
     region, first = uuid.uuid4(), uuid.uuid4()
     node_writer.add(INSTANCE, region, data_type="string")
@@ -162,7 +165,10 @@ async def test_a_model_without_the_region_point_is_not_fully_bound(
     sign: SignHeaders,
     node_writer: FakeNodes,
 ) -> None:
-    """组合全绑上但区域点位空着，同样不算绑齐。"""
+    """验证缺少推荐点位时不算绑齐。
+
+    Args: app_client, db_session, sign, node_writer。
+    """
     model, keys = await _seeded_model(app_client, db_session, sign)
     nodes = [uuid.uuid4(), uuid.uuid4()]
     for node in nodes:
@@ -187,9 +193,9 @@ async def test_saving_rejects_a_wrong_data_type_on_the_region_point(
     sign: SignHeaders,
     node_writer: FakeNodes,
 ) -> None:
-    """区域点位只能绑字符串。
+    """验证推荐点位数据类型错误时拒绝保存。
 
-    ⚠ 放行的后果是每分钟往一个 double 点位写一串组合名，失败一次、再来一次。
+    Args: app_client, db_session, sign, node_writer。
     """
     model, _ = await _seeded_model(app_client, db_session, sign)
     region = uuid.uuid4()
@@ -209,7 +215,10 @@ async def test_saving_rejects_a_wrong_data_type_on_a_set_point(
     sign: SignHeaders,
     node_writer: FakeNodes,
 ) -> None:
-    """组合点位只能绑浮点：整数型放不下 12.4，也放不下 -1 的哨兵语义。"""
+    """验证组合点位数据类型错误时拒绝保存。
+
+    Args: app_client, db_session, sign, node_writer。
+    """
     model, keys = await _seeded_model(app_client, db_session, sign)
     node = uuid.uuid4()
     node_writer.add(INSTANCE, node, data_type="int32")
@@ -227,7 +236,10 @@ async def test_saving_rejects_a_node_that_is_not_writable(
     sign: SignHeaders,
     node_writer: FakeNodes,
 ) -> None:
-    """访问级别不允许写入的节点绑上去就是每分钟失败一次。"""
+    """验证不可写节点在保存时被拒绝。
+
+    Args: app_client, db_session, sign, node_writer。
+    """
     model, _ = await _seeded_model(app_client, db_session, sign)
     region = uuid.uuid4()
     node_writer.add(INSTANCE, region, data_type="string", is_writable=False)
@@ -242,7 +254,7 @@ async def test_saving_rejects_a_node_that_is_not_writable(
 async def test_saving_rejects_a_node_that_no_longer_exists(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
-    """节点已经不在这台实例上，当场拒绝。"""
+    """验证不存在的节点在保存时被拒绝。Args: app_client, db_session, sign。"""
     model, _ = await _seeded_model(app_client, db_session, sign)
     response = await app_client.put(
         _path(model["id"]),
@@ -258,7 +270,10 @@ async def test_saving_rejects_a_set_that_is_not_a_serving_set(
     sign: SignHeaders,
     node_writer: FakeNodes,
 ) -> None:
-    """绑一个不在服务组合里的键永远不会被写，必须当场拒绝。"""
+    """验证非服务组合的绑定键被拒绝。
+
+    Args: app_client, db_session, sign, node_writer。
+    """
     model, _ = await _seeded_model(app_client, db_session, sign)
     node = uuid.uuid4()
     node_writer.add(INSTANCE, node, data_type="double")
@@ -276,7 +291,10 @@ async def test_saving_rejects_the_same_point_twice_in_one_payload(
     sign: SignHeaders,
     node_writer: FakeNodes,
 ) -> None:
-    """一份配置里同一个点位不许出现两次。"""
+    """验证同一请求内重复绑定相同点位被拒绝。
+
+    Args: app_client, db_session, sign, node_writer。
+    """
     model, keys = await _seeded_model(app_client, db_session, sign)
     node = uuid.uuid4()
     node_writer.add(INSTANCE, node, data_type="double")
@@ -299,10 +317,9 @@ async def test_saving_rejects_a_point_another_model_already_writes(
     sign: SignHeaders,
     node_writer: FakeNodes,
 ) -> None:
-    """一个点位只能有一个来源。
+    """验证已被其他模型占用的点位被拒绝。
 
-    ⚠ 两个模型同时往一个点位写，上位机读到的值会在两者之间反复横跳，
-    而两边的日志都报成功。
+    Args: app_client, db_session, sign, node_writer。
     """
     seeded = await seed_room(db_session)
     manager = sign(TRAIN_PERMISSIONS)
@@ -326,9 +343,9 @@ async def test_saving_fails_loudly_when_opcua_is_unreachable(
     sign: SignHeaders,
     node_writer: FakeNodes,
 ) -> None:
-    """问不到节点就不许保存。
+    """验证 OPC UA 不可达时拒绝保存并返回 503。
 
-    ⚠ 放行等于存下一份没校验过的配置，而它看起来与校验过的一模一样。
+    Args: app_client, db_session, sign, node_writer。
     """
     model, _ = await _seeded_model(app_client, db_session, sign)
     node_writer.failure = OpcuaCallFailed("opcua-server 不可达")
@@ -346,9 +363,9 @@ async def test_switching_instance_replaces_every_binding(
     sign: SignHeaders,
     node_writer: FakeNodes,
 ) -> None:
-    """换实例之后，旧实例上的绑定一条都不许留下。
+    """验证切换实例时替换原有全部点位绑定。
 
-    ⚠ 留下的话，那些 node_id 属于旧实例，每分钟往一台不相干的服务器写一次。
+    Args: app_client, db_session, sign, node_writer。
     """
     model, keys = await _seeded_model(app_client, db_session, sign)
     other = uuid.UUID("0192f0c0-2222-7000-8000-000000000002")
@@ -383,9 +400,9 @@ async def test_a_binding_whose_set_left_the_model_is_kept_but_flagged(
     sign: SignHeaders,
     node_writer: FakeNodes,
 ) -> None:
-    """模型改了服务组合，落空的绑定留着但标出来。
+    """验证移出服务组合的绑定予以保留并标记失活。
 
-    ⚠ 悄悄删掉的话，用户把组合改回去时会发现绑定没了，还以为自己没配过。
+    Args: app_client, db_session, sign, node_writer。
     """
     seeded = await seed_room(db_session)
     manager = sign(TRAIN_PERMISSIONS)
@@ -417,7 +434,10 @@ async def test_delete_is_idempotent(
     sign: SignHeaders,
     node_writer: FakeNodes,
 ) -> None:
-    """解绑两次都算成功——DELETE 必须幂等。"""
+    """验证重复删除发布配置保持幂等。
+
+    Args: app_client, db_session, sign, node_writer。
+    """
     model, _ = await _seeded_model(app_client, db_session, sign)
     region = uuid.uuid4()
     node_writer.add(INSTANCE, region, data_type="string")
@@ -439,7 +459,10 @@ async def test_deleting_the_model_takes_the_publication_with_it(
     sign: SignHeaders,
     node_writer: FakeNodes,
 ) -> None:
-    """模型删掉，发布配置与组合绑定跟着走——否则点位被永久占着。"""
+    """验证删除模型时一并清理发布配置并释放点位。
+
+    Args: app_client, db_session, sign, node_writer。
+    """
     model, keys = await _seeded_model(app_client, db_session, sign)
     node = uuid.uuid4()
     node_writer.add(INSTANCE, node, data_type="double")
@@ -453,7 +476,6 @@ async def test_deleting_the_model_takes_the_publication_with_it(
         f"{PREFIX}/ac-models/{model['id']}", headers=manager
     )
     assert removed.status_code == NO_CONTENT, removed.text
-    # 同一个点位现在能被别的模型绑走，说明旧绑定确实没了
     seeded = await seed_room(db_session)
     other = await create_model(app_client, manager, seeded, name="接班模型")
     reused = await app_client.put(
@@ -474,7 +496,10 @@ async def test_deleting_the_model_takes_the_publication_with_it(
 async def test_reading_requires_view_and_saving_requires_manage(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
-    """只读权限改不了绑定：改的是上位机读到的现场数据。"""
+    """验证保存发布配置需要管理权限而非仅查看权限。
+
+    Args: app_client, db_session, sign。
+    """
     model, _ = await _seeded_model(app_client, db_session, sign)
     denied = await app_client.put(
         _path(model["id"]), json=_body(), headers=sign([AC_VIEW])
@@ -485,7 +510,7 @@ async def test_reading_requires_view_and_saving_requires_manage(
 async def test_an_unknown_model_is_not_found(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
-    """模型不存在时报模型不存在，不是「没配过下发」。"""
+    """验证查询不存在模型的发布配置返回 404。Args: app_client, sign。"""
     response = await app_client.get(_path(MISSING_ID), headers=sign([AC_VIEW]))
     assert response.status_code == NOT_FOUND
 
@@ -496,7 +521,10 @@ async def test_shutdown_only_binding_survives_a_legacy_save(
     sign: SignHeaders,
     node_writer: FakeNodes,
 ) -> None:
-    """失标点可独立使用，旧客户端保存不会解绑，显式 null 解绑。"""
+    """验证仅停机点位绑定在旧格式保存时保留并支持显式清空。
+
+    Args: app_client, db_session, sign, node_writer。
+    """
     model = await create_model(
         app_client,
         sign(),
@@ -542,7 +570,10 @@ async def test_shutdown_node_shares_numeric_node_ownership(
     sign: SignHeaders,
     node_writer: FakeNodes,
 ) -> None:
-    """全停点位与组合点位互斥，换实例的旧客户端不会沿用旧节点。"""
+    """验证停机点位与组合点位互斥并在换实例时清空。
+
+    Args: app_client, db_session, sign, node_writer。
+    """
     first = await create_model(
         app_client,
         sign(),

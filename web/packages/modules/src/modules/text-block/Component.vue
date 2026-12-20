@@ -1,9 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview text-block 的渲染：逐行输出文字，排版旋钮全部收敛后写成内联样式。
- * ⚠ 数值一律夹取到清单声明的范围：`min` / `max` 只约束属性面板，脏配置里的
- * `-5` 会让整条声明被浏览器丢掉，而 `0` 会让文字彻底看不见。
- */
+/** @fileoverview 文本块模块渲染组件，逐行展示静态文本并应用排版与外观配置。 */
 import type { ModuleMeta } from '@dt/contracts'
 import { computed, type CSSProperties } from 'vue'
 
@@ -22,36 +18,42 @@ const props = defineProps<{
   meta?: ModuleMeta
 }>()
 
-/** 空行的占位字符：空 `<span>` 会塌成 0 高，段落间距当场消失。 */
-const BLANK_LINE = '\u00a0'
+const BLANK_LINE = '\u00a0' // 空行占位字符
 
+// 垂直对齐选项到 flex 对齐值的映射
 const V_ALIGNS = {
   top: 'flex-start',
   center: 'center',
   bottom: 'flex-end',
 } as const
 
-const FONT_FAMILY_KINDS = ['sans', 'display', 'mono', 'custom'] as const
+const FONT_FAMILY_KINDS = ['sans', 'display', 'mono', 'custom'] as const // 支持的字体档位列表
+/** 字体档位联合类型。 */
 type FontFamilyKind = (typeof FONT_FAMILY_KINDS)[number]
 
-// 'sans' 与 'custom' 都不在表里：前者的语义是「不注入 font-family、继承外层正文
-// 字体」，后者的字体名由 fontFamilyCustom 直接给
+// 主题内置字体变量映射
 const FONT_FAMILIES = {
   display: 'var(--font-display)',
   mono: 'var(--font-mono)',
 } as const
 
-/** 辉光的颜色与形状写在样式表里，只有半径这一个数值由配置给。 */
+/** 文本块内联样式类型，包含辉光半径自定义属性。 */
 type TextBlockStyle = CSSProperties & { '--dt-text-glow-radius'?: string }
 
+/**
+ * 将数值限制在闭区间内。
+ * @param value 待限制的数值
+ * @param low 区间下限
+ * @param high 区间上限
+ */
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
 }
 
 /**
- * 要注入的 font-family；空串 = 不注入，继承外层正文字体。
- * @param kind 字体档
- * @param custom 自定义档填的字体名，留空即回到「继承」
+ * 解析最终应用的 font-family，空串表示继承外层字体。
+ * @param kind 字体档位
+ * @param custom 自定义字体名称
  */
 function fontFamilyOf(kind: FontFamilyKind, custom: string): string {
   if (kind === 'sans') return ''
@@ -61,12 +63,10 @@ function fontFamilyOf(kind: FontFamilyKind, custom: string): string {
 
 const title = computed(() => readText(props.config.title))
 
-// 缺省与清单里的 default 同值：脱开运行时单独挂载时也该看到示例文本而不是空白
 const lines = computed(() =>
   readText(props.config.text, '示例文本')
     .split(/\r?\n/)
     .map((text, index) => ({
-      // ⚠ 键带上行文本：纯序号做键时删掉中间一行会让其余行整体错位
       key: `${index}:${text}`,
       text: text === '' ? BLANK_LINE : text,
     })),
@@ -98,7 +98,6 @@ const style = computed<TextBlockStyle>(() => {
   const value: TextBlockStyle = {
     ...(softness > 0 ? { filter: `blur(${softness}px)` } : {}),
     padding: `${clamp(readNumber(props.config.padding, 8), 0, 48)}px`,
-    // 兜底与清单里的 default 必须逐字同值：先看画布的正文字色，画布也没配才走主题色
     color: readText(
       props.config.color,
       'var(--card-text, var(--text-primary))',
@@ -119,13 +118,9 @@ const style = computed<TextBlockStyle>(() => {
           'center',
         )
       ],
-    // 滚动档才给滚动条；省略号的横向截断落在每一行自己身上
     overflow: overflow.value === 'scroll' ? 'auto' : 'hidden',
   }
-  // 以下四项一律「没配 = 不注入」：注入了就再也继承不到外层的排版
   if (background !== '') value.background = background
-  // ⚠ 字距的 0 是「沿用样式表里的 0.02em」，不是真的 0：改成真 0 会让所有没配过
-  //   字距的存量大屏一起变窄，故哨兵语义只增不改（理由见清单里这一项的 help）
   if (letterSpacing > 0) value.letterSpacing = `${letterSpacing}px`
   if (opacity < 1) value.opacity = opacity
   if (family !== '') value.fontFamily = family
@@ -162,18 +157,15 @@ const style = computed<TextBlockStyle>(() => {
 
 .dt-text-block__line {
   display: block;
-  // 用空格/制表排版的行内连续空白原样保留，否则会被 HTML 折成一个空格
   white-space: pre-wrap;
 }
 
-// 逐行省略号：行内不换行，横向截断；纵向由容器的 overflow 裁
 .dt-text-block--ellipsis .dt-text-block__line {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-// 辉光取文字自己的颜色，换肤时跟着一起走；半径的兜底与清单里的 default 同值
 .dt-text-block--glow {
   text-shadow: 0 0 var(--dt-text-glow-radius, 10px) currentcolor;
 }

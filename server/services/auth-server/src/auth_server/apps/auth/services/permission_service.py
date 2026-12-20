@@ -1,4 +1,4 @@
-"""权限目录（只读）。目录由种子驱动，运行时新建的码没有任何消费方。"""
+"""提供权限目录的只读查询与分组能力。"""
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,7 +13,7 @@ from auth_server.apps.auth.services.presenters import to_permission_out
 
 
 async def get_catalog(session: AsyncSession) -> PermissionCatalogOut:
-    """全量权限目录，同时给扁平表与分组视图。
+    """查询全量权限目录及分组视图。
 
     Args: session。
     """
@@ -23,6 +23,10 @@ async def get_catalog(session: AsyncSession) -> PermissionCatalogOut:
 
 
 def _group(rows: list[Permission]) -> list[PermissionGroupOut]:
+    """按分组编码整理权限输出列表。
+
+    Args: rows。
+    """
     order: list[str] = []
     buckets: dict[str, list[PermissionOut]] = {}
     labels: dict[str, str] = {}

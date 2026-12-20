@@ -1,13 +1,5 @@
 /**
- * @fileoverview 整屏卡片外观缺省那两个工具：读大屏级 `chromeJson.card`、整袋写它。
- *
- * ⚠ 这一段是**全屏的底**，每个画布节点自己的 `__cardStyle` 盖在它上面。用户说
- * 「整屏都换成这个样子」时改的就是它——逐个节点套一遍是 N×40 次调用，而且新加的
- * 模块不会跟着变。
- *
- * ⚠ 它与联动同住元数据轴，那条轴没有撤销栈：写回执必须如实说这一句。
- * ⚠ 写完还要报「哪几个节点自己盖了这批键」——不报的话，用户看到的是
- * 「整屏改了，偏偏那三块没变」，而两边都不报错。
+ * @fileoverview 大屏编辑器助手工作面的整屏外观工具，支持读取与替换大屏级卡片外观默认值。
  */
 import { isChromeKey } from '@dt/contracts'
 import type { AssistantToolCall, CardChrome } from '@dt/contracts'
@@ -16,16 +8,19 @@ import { nodeLabelOf } from '@/features/dashboard/nodeLabel'
 import type { SurfaceSnapshot } from '@/features/ai/surfaces'
 import type { MetaSurfaceDeps } from './aiSurfaceTypes'
 
-/** 这一半实现了哪些工具。⚠ 与技能清单里声明的名字逐字相同。 */
+// 整屏外观工具名清单
 export const PAGE_STYLE_TOOLS = [
   'dashboard.read_page_style',
   'dashboard.set_page_style',
 ] as const
 
-/** 模块级卡片外观住在配置袋子的这一段。 */
-const CARD_STYLE = '__cardStyle'
+const CARD_STYLE = '__cardStyle' // 模块级卡片外观配置键
 
-/** 跑一个整屏外观工具；认不出名字给 null，由调用方接着往下问。 */
+/**
+ * 执行整屏外观相关工具调用，未识别工具名时返回 null。
+ * @param deps 元数据面工具依赖
+ * @param call 工具调用请求
+ */
 export function runPageStyle(
   deps: MetaSurfaceDeps,
   call: AssistantToolCall,
@@ -35,13 +30,15 @@ export function runPageStyle(
   return null
 }
 
-/** 整屏外观缺省此刻是什么样，以及谁在盖它。 */
+/**
+ * 读取当前整屏卡片外观默认值及覆盖这些键的节点列表。
+ * @param deps 元数据面工具依赖
+ */
 function readPageStyle(deps: MetaSurfaceDeps): SurfaceSnapshot {
   const card = deps.chrome.card.value
   const keys = Object.keys(card)
   return {
     page_card_style: card,
-    // 落库是自由 JSON，词汇表外的键存得下去、渲染时一个变量都不注入
     stray_keys: keys.filter((key) => !isChromeKey(key)),
     overridden_by: shadowsOf(deps, keys),
     note:
@@ -51,9 +48,9 @@ function readPageStyle(deps: MetaSurfaceDeps): SurfaceSnapshot {
 }
 
 /**
- * 整袋替换整屏外观缺省。
- * ⚠ 整袋而不是逐键合并：合并会把上一套的残留留在屏上（换了样子但没换干净）。
- * 空袋子 = 删掉这一段 = 整屏回落平台默认。
+ * 整袋替换大屏级卡片外观默认值并报告被覆盖的节点。
+ * @param deps 元数据面工具依赖
+ * @param call 工具调用请求
  */
 function setPageStyle(
   deps: MetaSurfaceDeps,
@@ -72,7 +69,11 @@ function setPageStyle(
   }
 }
 
-/** 哪些画布节点自己盖了这批键里的某几个。 */
+/**
+ * 查找自身覆盖了指定外观键集合的画布节点列表。
+ * @param deps 元数据面工具依赖
+ * @param keys 待检查的外观键列表
+ */
 function shadowsOf(
   deps: MetaSurfaceDeps,
   keys: readonly string[],
@@ -93,6 +94,10 @@ function shadowsOf(
   return found
 }
 
+/**
+ * 将未知值安全规范化为浅拷贝普通对象，非对象返回空对象。
+ * @param given 待转换的原始值
+ */
 function objectAt(given: unknown): Record<string, unknown> {
   if (typeof given !== 'object' || given === null || Array.isArray(given)) {
     return {}
@@ -100,7 +105,10 @@ function objectAt(given: unknown): Record<string, unknown> {
   return { ...given }
 }
 
-/** 收下那只外观袋子；词汇表外的键当场拒收——写进去存得下、渲染时看不见。 */
+/**
+ * 解析并校验整屏卡片外观参数对象。
+ * @param call 工具调用请求
+ */
 function cardArg(call: AssistantToolCall): CardChrome {
   const given = objectAt(call.arguments.chrome)
   const stray = Object.keys(given).filter((key) => !isChromeKey(key))

@@ -1,9 +1,4 @@
-/**
- * @fileoverview 「发一句话」这个动作：掐上一个回合、开新的、跑循环、收摊。
- *
- * 与助手那份（`features/ai/conversationSender.ts`）同构，少了工作面与计划。
- * ⚠ 这几步的顺序错一步，就是「两个回合的步骤交替写进同一个列表」。
- */
+/** @fileoverview 知识库对话发送动作的创建与回合生命周期管理。 */
 import type { Ref } from 'vue'
 
 import {
@@ -24,6 +19,7 @@ import {
   type KnowledgeRunnerSink,
 } from './turnRunner'
 
+/** 创建知识库发送动作所需的依赖集合。 */
 export interface KnowledgeSenderParts {
   sessionId: () => string | null
   advance: KnowledgeAdvanceStream
@@ -31,14 +27,15 @@ export interface KnowledgeSenderParts {
   isRunning: Ref<boolean>
   failedQuestion: Ref<ChatEntry | null>
   edit: (next: (given: ConversationLog) => ConversationLog) => void
-  /** 掐掉上一个回合，但**不往时间线上写字**。 */
   abort: () => void
-  /** 服务端给这个会话自动起了标题。 */
   onTitled?: ((title: string, rowVersion: number) => void) | undefined
   onCompleted?: (() => void) | undefined
 }
 
-/** 造出「发一句话」这个动作。 */
+/**
+ * 创建用于发起知识库对话回合的发送函数。
+ * @param parts 发送流程所需的上下文依赖
+ */
 export function createKnowledgeSender(
   parts: KnowledgeSenderParts,
 ): (text: string, effort?: KnowledgeReasoningEffort) => Promise<void> {
@@ -51,7 +48,6 @@ export function createKnowledgeSender(
       parts.edit((log) => withSaid(log, 'error', '请选择现有对话或新建对话。'))
       return
     }
-    // 连着发两句时先掐掉上一个，否则两条流的步骤会交替写进同一个列表
     parts.abort()
     const controller = new AbortController()
     parts.state.running = controller
@@ -84,7 +80,11 @@ export function createKnowledgeSender(
   }
 }
 
-/** 开始一次提问，精确重试时复用回放的气泡。 */
+/**
+ * 记录本轮提问条目，重试同一失败问题时复用原提问气泡。
+ * @param parts 发送流程所需的上下文依赖
+ * @param text 用户提问文本
+ */
 function prepareQuestion(parts: KnowledgeSenderParts, text: string): void {
   const failed = parts.failedQuestion.value
   if (failed?.text !== text) {
@@ -103,6 +103,10 @@ function prepareQuestion(parts: KnowledgeSenderParts, text: string): void {
   })
 }
 
+/**
+ * 构造接收回合事件并写入对话日志的回调对象。
+ * @param parts 发送流程所需的上下文依赖
+ */
 function sinkOf(parts: KnowledgeSenderParts): KnowledgeRunnerSink {
   return {
     onDelta: (channel, text) =>
@@ -121,16 +125,25 @@ function sinkOf(parts: KnowledgeSenderParts): KnowledgeRunnerSink {
   }
 }
 
+/**
+ * 将异常对象转换为用户可读的错误说明。
+ * @param error 捕获的异常值
+ */
 function reason(error: unknown): string {
   if (error instanceof Error) return error.message
   return '知识库未能生成回答'
 }
 
-/** 清屏或切会话后，旧回合的迟到事件不能写入新时间线。 */
+/**
+ * 包装上下文回调，忽略已过期或已取消回合产生的事件。
+ * @param parts 原始发送上下文依赖
+ * @param controller 当前回合对应的中止控制器
+ */
 function guardedParts(
   parts: KnowledgeSenderParts,
   controller: AbortController,
 ): KnowledgeSenderParts {
+  /** 判断当前回合是否仍处于活动且未取消状态。 */
   const isCurrent = () =>
     parts.state.running === controller && !controller.signal.aborted
   return {

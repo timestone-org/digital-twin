@@ -34,6 +34,10 @@ const mse = computed(() => {
   const value = metricNumber('mse', mse ?? (rmse == null ? null : rmse ** 2))
   return value === '—' ? value : value + ' 分钟²'
 })
+/**
+ * 将样本次数格式化为展示文案。
+ * @param value 样本次数
+ */
 function events(value: number | null) {
   return value === null ? '—' : value + ' 次'
 }

@@ -1,19 +1,6 @@
-/**
- * @fileoverview 把算子的 JSON Schema 摊成一张扁平的字段表，参数面板照着它渲染。
- *
- * ⚠ 枚举必须**解引用**：Pydantic 把枚举提到 `$defs` 里、字段上只留一个 `$ref`，
- * 不跟着跳一层的话所有枚举字段都会退化成一个自由文本框，用户能填进去任何词，
- * 而错误要等到运行那一刻才由后端报出来。
- */
+/** @fileoverview 将算子参数 schema 转换为表单字段定义，并提供默认值、可见性与必填判定。 */
 
-/**
- * 一个字段该用哪种控件。`table`/`column`/`moment` 来自 `x-dt-widget`。
- *
- * ⚠ `column` 与 `columns` 是两种控件而不是一种：`x-dt-widget:"column"` 同时挂在
- * 单值字段（切分的「目标列」是一个 `string`）与多值字段（「处理哪些列」是一个
- * 数组）上，一律当多选渲染的话，单值字段会被存成数组——typecheck 与 lint 都不
- * 拦，要到后端才报「要填一段文字」。
- */
+/** 参数字段对应的输入控件类型。 */
 export type FieldWidget =
   | 'text'
   | 'number'
@@ -32,7 +19,7 @@ export type FieldWidget =
   | 'text-list'
   | 'bdm-identifiers'
 
-/** 参数面板里的一行。 */
+/** 参数表单中的单个字段定义。 */
 export interface FormField {
   key: string
   label: string
@@ -61,26 +48,43 @@ export interface FormField {
   isNullable?: boolean | undefined
 }
 
+/** 算子原始 JSON Schema 结构子集。 */
 interface RawSchema {
   properties?: Record<string, unknown>
   required?: unknown
   $defs?: Record<string, unknown>
 }
 
+/**
+ * 将未知值安全收窄为普通对象记录。
+ * @param value 待转换值
+ */
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {}
 }
 
+/**
+ * 将未知值安全收窄为字符串。
+ * @param value 待转换值
+ */
 function asText(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
+/**
+ * 将未知值安全收窄为数值或 null。
+ * @param value 待转换值
+ */
 function asNumber(value: unknown): number | null {
   return typeof value === 'number' ? value : null
 }
 
+/**
+ * 从 `值=说明` 片段中提取选项值与展示文本。
+ * @param part 单条说明片段
+ */
 function choiceOf(part: string): [string, string] | null {
   const separator = part.indexOf('=')
   return separator > 0
@@ -88,7 +92,11 @@ function choiceOf(part: string): [string, string] | null {
     : null
 }
 
-/** 跟着 `$ref` 跳进 `$defs`，把两层合成一层。 */
+/**
+ * 解析字段引用并合并其定义属性。
+ * @param field 字段定义
+ * @param defs 共享定义表
+ */
 function deref(
   field: Record<string, unknown>,
   defs: Record<string, unknown>,
@@ -107,10 +115,9 @@ function deref(
 }
 
 /**
- * 从描述里认出 `值=说明` 这样的成对写法，给枚举当选项文案。
- *
- * ⚠ 必须**每个枚举值都对得上**才用，否则宁可显示原始值：只覆盖一半时用户会以为
- * 剩下那几个选项坏了。
+ * 仅当说明覆盖全部枚举值时提取选项显示标签映射。
+ * @param hint 字段说明文本
+ * @param values 枚举值列表
  */
 function labelsFrom(
   hint: string,
@@ -126,6 +133,10 @@ function labelsFrom(
   return pairs
 }
 
+/**
+ * 提取枚举字段的下拉选项列表。
+ * @param field 字段定义
+ */
 function optionsOf(field: Record<string, unknown>): FormField['options'] {
   const raw = field['enum']
   if (!Array.isArray(raw)) return []
@@ -134,7 +145,12 @@ function optionsOf(field: Record<string, unknown>): FormField['options'] {
   return values.map((value) => ({ value, label: labels.get(value) ?? value }))
 }
 
-/** 保留字段说明中仍需单独展示的部分。 */
+/**
+ * 保留字段说明中未转化为选项标签的部分。
+ * @param key 字段键名
+ * @param description 原始说明文本
+ * @param options 已生成的选项列表
+ */
 function hintOf(
   key: string,
   description: string,
@@ -158,6 +174,7 @@ function hintOf(
         .join('；')
 }
 
+// 自定义控件标识到表单控件类型的直接映射
 const DIRECT_WIDGETS: Readonly<Record<string, FieldWidget | undefined>> = {
   'bdm-identifiers': 'bdm-identifiers',
   table: 'table',
@@ -166,6 +183,12 @@ const DIRECT_WIDGETS: Readonly<Record<string, FieldWidget | undefined>> = {
   'energy-rules-json': 'json',
 }
 
+/**
+ * 根据字段定义与选项推断对应控件类型。
+ * @param field 字段定义
+ * @param options 枚举选项列表
+ * @param item 数组元素定义
+ */
 function widgetOf(
   field: Record<string, unknown>,
   options: FormField['options'],
@@ -184,6 +207,11 @@ function widgetOf(
   return 'text'
 }
 
+/**
+ * 推断数组字段对应的控件类型。
+ * @param item 数组元素定义
+ * @param options 枚举选项列表
+ */
 function arrayWidget(
   item: Record<string, unknown>,
   options: FormField['options'],
@@ -193,7 +221,7 @@ function arrayWidget(
   return item['type'] === 'number' ? 'number-list' : 'text-list'
 }
 
-/** 跨算子含义一致的参数，按配置键补充释义。 */
+// 跨算子通用参数的补充帮助说明
 const PARAMETER_HELP = new Map([
   [
     'target_column',
@@ -260,6 +288,11 @@ const PARAMETER_HELP = new Map([
   ],
 ])
 
+/**
+ * 判断字段定义是否允许取 null。
+ * @param field 字段定义
+ * @param defs 共享定义表
+ */
 function isNullableSchema(
   field: Record<string, unknown>,
   defs: Record<string, unknown>,
@@ -274,6 +307,13 @@ function isNullableSchema(
   )
 }
 
+/**
+ * 将单个 schema 属性转换为表单字段定义。
+ * @param key 字段键名
+ * @param value 原始属性定义
+ * @param defs 共享定义表
+ * @param required 必填字段键集合
+ */
 function fieldOf(
   key: string,
   value: unknown,
@@ -316,6 +356,10 @@ function fieldOf(
   }
 }
 
+/**
+ * 提取字段的条件显示规则。
+ * @param field 字段定义
+ */
 function visibilityOf(
   field: Record<string, unknown>,
 ): FormField['visibleWhen'] {
@@ -329,6 +373,11 @@ function visibilityOf(
   )
 }
 
+/**
+ * 筛选当前配置下应当显示的字段。
+ * @param fields 全部字段定义
+ * @param config 当前配置对象
+ */
 export function visibleFields(
   fields: readonly FormField[],
   config: Record<string, unknown>,
@@ -344,11 +393,20 @@ export function visibleFields(
   )
 }
 
+/**
+ * 识别结构化字段的 JSON 根类型。
+ * @param field 字段定义
+ */
 function structureType(field: Record<string, unknown>): FormField['jsonType'] {
   if (field['type'] === 'array') return 'array'
   return field['type'] === 'object' ? 'object' : undefined
 }
 
+/**
+ * 提取数值、文本与列表相关的校验约束。
+ * @param field 字段定义
+ * @param item 数组元素定义
+ */
 function constraintsOf(
   field: Record<string, unknown>,
   item: Record<string, unknown>,
@@ -370,7 +428,10 @@ function constraintsOf(
   }
 }
 
-/** 把一份算子 schema 摊成字段表。认不出来的键一律跳过。 */
+/**
+ * 将算子 schema 转换为表单字段定义列表。
+ * @param schema 算子原始 schema
+ */
 export function fieldsOf(schema: Record<string, unknown>): FormField[] {
   const raw = schema as RawSchema
   const defs = asRecord(raw.$defs)
@@ -384,7 +445,10 @@ export function fieldsOf(schema: Record<string, unknown>): FormField[] {
   )
 }
 
-/** 一份参数的初值：schema 里写了默认就用它，没写按控件给空值。 */
+/**
+ * 生成字段列表对应的初始配置对象。
+ * @param fields 表单字段定义列表
+ */
 export function defaultsOf(
   fields: readonly FormField[],
 ): Record<string, unknown> {
@@ -408,24 +472,25 @@ export function defaultsOf(
   return config
 }
 
-/**
- * 台账清单现在处于哪一步。`denied` 退回手填、`failed` 给重试——两者的处置
- * 完全不同，不能合成一句提示。
- */
+/** 台账列表的加载状态。 */
 export type TableListState = 'loading' | 'ready' | 'empty' | 'denied' | 'failed'
 
-/** 参数面板要的两份下拉数据，以及拿不到时的那句人话。 */
+/** 参数表单所需的外部候选数据与空态提示。 */
 export interface FormOptions {
   tables: readonly { code: string; name: string }[]
   tablesState: TableListState
-  /** 台账下拉列不出东西时的原因。 */
+  /** 台账列表为空或不可用时的提示文案。 */
   tablesNote: string
   columns: readonly { key: string; name: string }[]
-  /** 列选择器列不出东西时的原因。 */
+  /** 候选列为空时的提示文案。 */
   columnsNote: string
 }
 
-/** 这个字段现在的值是不是就是 schema 给的默认值。 */
+/**
+ * 判断字段当前值是否与默认值一致。
+ * @param field 字段定义
+ * @param value 当前值
+ */
 export function isDefault(field: FormField, value: unknown): boolean {
   if (value === undefined) return true
   if (field.fallback === undefined) return value === undefined
@@ -433,9 +498,9 @@ export function isDefault(field: FormField, value: unknown): boolean {
 }
 
 /**
- * 必填却空着时的那句话；不该报的时候给空串。
- *
- * ⚠ 只挡**必填且没有默认值**的：有默认值的字段留空是合法的，运行时按默认走。
+ * 返回必填且无默认值字段为空时的提示文案。
+ * @param field 字段定义
+ * @param value 当前值
  */
 export function missingHint(field: FormField, value: unknown): string {
   if (!field.isRequired || field.fallback !== undefined) return ''

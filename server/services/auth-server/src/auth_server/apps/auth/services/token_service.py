@@ -1,9 +1,4 @@
-"""令牌签发、轮换与吊销。
-
-刷新一次即轮换两枚令牌，旧刷新令牌进吊销名单；名单命中视为**重放**并整体拒绝。
-⚠ 名单在 Redis 上：Redis 不可达时刷新一律失败（fail-closed）。放行等于让被盗的
-刷新令牌在缓存故障期间恢复效力。
-"""
+"""提供访问令牌与刷新令牌的签发、校验、一次性消费与吊销能力。"""
 
 import uuid
 from dataclasses import dataclass
@@ -17,19 +12,19 @@ from lib.auth import JwtCodec, TokenClaims, TokenError
 from lib.cache import CacheLike
 from lib.utils.timeutils import utcnow
 
-ACCESS_TYPE = "access"
-REFRESH_TYPE = "refresh"
-SESSION_KIND_CLAIM = "session_kind"
-EMBED_SESSION_KIND = "embed"
-EMBED_ACCESS_TTL_S = 300
-_REFRESH_GENERATION_CLAIM = "refresh_generation"
-_REVOKED_PREFIX = "auth:refresh:revoked:"
-_REVOKED_MARK = "true"
-_BEARER_PREFIX = "bearer "
+ACCESS_TYPE = "access"  # 访问令牌类型
+REFRESH_TYPE = "refresh"  # 刷新令牌类型
+SESSION_KIND_CLAIM = "session_kind"  # 会话类别声明键
+EMBED_SESSION_KIND = "embed"  # 嵌入会话类别标识
+EMBED_ACCESS_TTL_S = 300  # 嵌入访问令牌有效期秒数
+_REFRESH_GENERATION_CLAIM = "refresh_generation"  # 刷新代次声明键
+_REVOKED_PREFIX = "auth:refresh:revoked:"  # 刷新令牌吊销键前缀
+_REVOKED_MARK = "true"  # 刷新令牌吊销占位值
+_BEARER_PREFIX = "bearer "  # Bearer 认证头前缀
 
 
 def parse_bearer(authorization: str | None) -> str | None:
-    """从 `Authorization` 头取出 Bearer 令牌；不是 Bearer 或为空返回 None。
+    """从认证请求头提取 Bearer 令牌，缺失或格式不符时返回空值。
 
     Args: authorization。
     """
@@ -42,7 +37,7 @@ def parse_bearer(authorization: str | None) -> str | None:
 
 @dataclass(frozen=True)
 class TokenPair:
-    """一对令牌与 access 的有效期。"""
+    """表示成对签发的访问令牌、刷新令牌及有效期。"""
 
     access_token: str
     refresh_token: str
@@ -51,20 +46,23 @@ class TokenPair:
 
 @dataclass(frozen=True)
 class RefreshGrant:
-    """刷新令牌代表的账号与改密代次。"""
+    """表示刷新令牌对应的账号标识与代次信息。"""
 
     user_id: uuid.UUID
     generation: str | None
 
     def require_generation(self, current: uuid.UUID | None) -> None:
-        """核对账号当前的刷新代次。Args: current。"""
+        """校验刷新代次与账号当前代次是否一致。
+
+        Args: current。
+        """
         if self.generation != (str(current) if current is not None else None):
             raise TokenInvalid("密码已变更，请重新登录")
 
 
 @dataclass(frozen=True)
 class AccessToken:
-    """一枚访问令牌与它的有效期。"""
+    """表示单枚访问令牌及其有效期。"""
 
     access_token: str
     expires_in_s: int
@@ -72,7 +70,7 @@ class AccessToken:
 
 @dataclass(frozen=True)
 class TokenService:
-    """令牌的全部生命周期。时钟可注入，测试不依赖真实时间。"""
+    """管理访问令牌与刷新令牌的完整生命周期。"""
 
     codec: JwtCodec
     cache: CacheLike
@@ -86,7 +84,7 @@ class TokenService:
         generation: uuid.UUID | None = None,
         now: datetime | None = None,
     ) -> TokenPair:
-        """为一个用户签发一对新令牌。
+        """为指定用户签发一对新的访问令牌与刷新令牌。
 
         Args: user_id, generation, now。
         """
@@ -120,7 +118,7 @@ class TokenService:
         *,
         now: datetime | None = None,
     ) -> AccessToken:
-        """签发一枚无刷新能力的嵌入访问令牌。
+        """为指定用户签发无刷新能力的嵌入访问令牌。
 
         Args: user_id, now。
         """
@@ -134,7 +132,7 @@ class TokenService:
         return AccessToken(access_token=token, expires_in_s=EMBED_ACCESS_TTL_S)
 
     def decode_access(self, token: str) -> TokenClaims:
-        """校验 access token；不合法抛 TokenInvalid。
+        """校验并解析访问令牌。
 
         Args: token。
         """
@@ -146,7 +144,7 @@ class TokenService:
     async def consume_refresh(
         self, token: str, *, now: datetime | None = None
     ) -> uuid.UUID:
-        """校验并**一次性消费**刷新令牌，返回它代表的用户 id。
+        """校验并一次性消费刷新令牌，返回所属用户 ID。
 
         Args: token, now。
         """
@@ -155,7 +153,10 @@ class TokenService:
     async def consume_refresh_grant(
         self, token: str, *, now: datetime | None = None
     ) -> RefreshGrant:
-        """一次性消费令牌并返回已签名的刷新凭据。Args: token, now。"""
+        """校验并一次性消费刷新令牌，返回刷新凭据。
+
+        Args: token, now。
+        """
         try:
             claims = self.codec.decode(token, expected_type=REFRESH_TYPE)
         except TokenError as error:
@@ -163,7 +164,6 @@ class TokenService:
         remaining = _remaining_s(claims, now=now or utcnow())
         if remaining <= 0:
             raise TokenInvalid("刷新令牌无效或已过期")
-        # 查重与占位必须是同一条 SET NX：先查再写会让并发重放两边都过
         if not await self.cache.set_if_absent(
             _key(claims.token_id), _REVOKED_MARK, ttl_s=remaining
         ):
@@ -179,18 +179,21 @@ class TokenService:
     async def revoke_refresh(
         self, token: str, *, now: datetime | None = None
     ) -> None:
-        """登出：把刷新令牌放进吊销名单。重复调用无副作用。
+        """吊销指定刷新令牌，重复或无效调用视为成功。
 
         Args: token, now。
         """
         try:
             claims = self.codec.decode(token, expected_type=REFRESH_TYPE)
         except TokenError:
-            # 已过期或本就不合法的令牌无需吊销，登出照样算成功
             return
         await self._revoke(claims, now=now or utcnow())
 
     async def _revoke(self, claims: TokenClaims, *, now: datetime) -> None:
+        """按剩余有效期将刷新令牌写入吊销名单。
+
+        Args: claims, now。
+        """
         remaining = _remaining_s(claims, now=now)
         if remaining <= 0:
             return
@@ -198,14 +201,26 @@ class TokenService:
 
 
 def _remaining_s(claims: TokenClaims, *, now: datetime) -> int:
+    """计算令牌距过期时刻的剩余秒数。
+
+    Args: claims, now。
+    """
     return int((claims.expires_at - now).total_seconds())
 
 
 def _key(token_id: str) -> str:
+    """构造刷新令牌吊销记录的缓存键。
+
+    Args: token_id。
+    """
     return f"{_REVOKED_PREFIX}{token_id}"
 
 
 def _subject_uuid(claims: TokenClaims) -> uuid.UUID:
+    """将令牌主体声明解析为用户 UUID。
+
+    Args: claims。
+    """
     try:
         return uuid.UUID(claims.subject)
     except ValueError as error:
@@ -213,7 +228,7 @@ def _subject_uuid(claims: TokenClaims) -> uuid.UUID:
 
 
 def is_embed_session(claims: TokenClaims) -> bool:
-    """这枚 access token 是否来自 API 密钥嵌入交换。
+    """判断访问令牌是否属于嵌入会话。
 
     Args: claims。
     """

@@ -18,17 +18,20 @@ import {
 import { useDashboardRoamNavigation } from './dashboardRoamNavigation'
 import { loadInteractions } from './loadInteractions'
 
+/** 可用于运行页展示的大屏文档结构。 */
 interface DisplayDocument {
   nodes: readonly DashboardNodeView[]
   chromeJson: Record<string, unknown>
 }
 
+/** 运行页文档加载状态。 */
 interface PlaybackDocument<T extends DisplayDocument> {
   dashboard: Readonly<Ref<T | null>>
   loading: Readonly<Ref<boolean>>
   error: Readonly<Ref<string | null>>
 }
 
+/** 运行页导航与文档标识适配接口。 */
 interface PlaybackNavigation<T extends DisplayDocument> {
   requested: () => string
   handleOf: (document: T) => string
@@ -36,6 +39,7 @@ interface PlaybackNavigation<T extends DisplayDocument> {
   replace: (target: string) => Promise<unknown>
 }
 
+/** 运行页数据来源端口配置。 */
 interface PlaybackSources extends Omit<DashboardRuntimePorts, 'subscribe'> {
   channel: PointChannel & {
     connectionState: Readonly<Ref<ModuleConnectionState>>
@@ -44,7 +48,12 @@ interface PlaybackSources extends Omit<DashboardRuntimePorts, 'subscribe'> {
   readLatest?: typeof readPublicDatasetLatest
 }
 
-/** 下级 provider 的订阅跟随创建它的文档；返回该文档时恢复，退订或卸载时终止。 */
+/**
+ * 包装点位订阅函数，使其仅在创建时所属文档处于就绪状态时保持活跃。
+ * @param displayed 当前展示文档标识读取器
+ * @param ready 当前就绪文档标识读取器
+ * @param subscribe 点位订阅函数
+ */
 function useDocumentProvider(
   displayed: () => string,
   ready: () => string,
@@ -68,7 +77,13 @@ function useDocumentProvider(
   }
 }
 
-/** 即时点位与台账标量使用同一份已就绪的文档身份。 */
+/**
+ * 为运行页装配实时点位与历史数据读取能力。
+ * @param nodes 当前文档节点列表
+ * @param displayedHandle 当前展示文档标识
+ * @param readyHandle 当前就绪文档标识
+ * @param sources 数据来源端口配置
+ */
 function usePlaybackValues(
   nodes: Readonly<Ref<readonly DashboardNodeView[]>>,
   displayedHandle: Readonly<Ref<string>>,
@@ -103,7 +118,12 @@ function usePlaybackValues(
   )
 }
 
-/** 绑定一个运行页；登录态以大屏 id 定位，公开态以取得文档的票据定位。 */
+/**
+ * 绑定运行页的联动、漫游导航与实时读数上下文。
+ * @param doc 文档加载状态
+ * @param navigation 导航与文档标识适配
+ * @param sources 数据来源端口配置
+ */
 export function useDashboardPlayback<T extends DisplayDocument>(
   doc: PlaybackDocument<T>,
   navigation: PlaybackNavigation<T>,
@@ -134,6 +154,7 @@ export function useDashboardPlayback<T extends DisplayDocument>(
   })
   provide(INTERACTION_KEY, {
     ...interaction,
+    /** 获取当前是否需要保持激活值（换屏未就绪期间为 true）。 */
     get holdActiveValue() {
       return readyHandle.value === ''
     },

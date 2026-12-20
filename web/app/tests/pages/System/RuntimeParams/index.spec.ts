@@ -15,6 +15,14 @@ vi.mock('vue-router', () => ({
   RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
 }))
 
+/**
+ * 构造运行参数测试项。
+ *
+ * @param section 参数所属分组标识。
+ * @param key 参数键名。
+ * @param label 参数展示名称。
+ * @param envName 对应的环境变量名。
+ */
 function param(
   section: RuntimeParamSection,
   key: string,
@@ -65,7 +73,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 运行参数页跨模块全局搜索测试。 */
 describe('RuntimeParams 跨模块全局搜索', () => {
+  /** 验证全局搜索跨模块命中并支持点击切换模块与定位参数。 */
   it('按关键词检索全部业务模块参数，点击结果后直接切换模块并定位到该参数', async () => {
     const first = runtimeGroups[0]
     const second = runtimeGroups[1]
@@ -107,7 +117,6 @@ describe('RuntimeParams 跨模块全局搜索', () => {
     expect(hits[0]?.text()).toContain('跨模块令牌有效期')
     expect(hits[0]?.text()).toContain(second.label)
 
-    // 点击命中项：清空全局搜索、切换到目标模块并带入该模块内检索词
     await hits[0]?.trigger('click')
     await flushPromises()
     expect(
@@ -115,14 +124,12 @@ describe('RuntimeParams 跨模块全局搜索', () => {
     ).toBe(false)
     expect(wrapper.text()).toContain('跨模块令牌有效期')
 
-    // 同模块再次检索并点击命中项
     await input.setValue('CROSS_TOKEN_TTL')
     await flushPromises()
     await wrapper.get('[data-test="runtime-global-hit"]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('跨模块令牌有效期')
 
-    // 无命中结果
     await input.setValue('NO_SUCH_RUNTIME_PARAM')
     await flushPromises()
     expect(wrapper.text()).toContain('均未找到')

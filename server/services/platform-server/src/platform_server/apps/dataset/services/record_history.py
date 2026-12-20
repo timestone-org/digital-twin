@@ -1,9 +1,4 @@
-"""公式求值要用到的外部值：跨行 / 时间窗 / 整列 / 跨表四类历史，外加模型定义。
-
-取数（异步，这一层）与求值（纯同步，`formula` 包）分成两段。⚠ 五类**一次装齐**：
-少装一类不会报错，只会让那一类引用悄悄读到空值，而界面上它与「数据本身就是空」
-分不开（docs/DATASET_DESIGN.md §5.6）。
-"""
+"""提供公式求值所需的历史数据、跨表引用与模型上下文加载能力。"""
 
 import uuid
 from collections.abc import Iterable, Sequence
@@ -34,18 +29,15 @@ from platform_server.apps.dataset.services import analysis_provider
 from platform_server.apps.dataset.services.effective import to_snapshot
 from platform_server.apps.dataset.services.sessions import Sessions
 
-MAX_FORMULA_HISTORY_ROWS = 200_000
+MAX_FORMULA_HISTORY_ROWS = 200_000  # 公式历史预取最大行数上限
 
 
 @dataclass(frozen=True)
 class ComputeScope:
-    """一次算数的全部静态输入：算什么、跨表编码怎么解析、按哪个时区回推日历。"""
+    """公式求值所需的静态计划、台账映射、时区与模型作用域。"""
 
     plan: ComputePlan
-    #: 全部台账的 `{编码: id}`。公式里写的是编码，取数要的是 id
     table_ids: dict[str, uuid.UUID]
-    #: 业务时区。⚠ 月/年窗口按它的日历回推，换成 UTC 会让东八区凌晨那几个
-    #: 小时的行静默落进上一个月
     timezone: tzinfo
     models: dict[str, AnalysisModel | AnalysisUnavailable] = field(
         default_factory=dict[str, AnalysisModel | AnalysisUnavailable]
@@ -53,7 +45,7 @@ class ComputeScope:
 
     @property
     def max_prev(self) -> int:
-        """最远要回看几行。"""
+        """获取公式引用的最大前置回溯行数。"""
         return max(
             (ref.steps for ref in self.plan.prev_refs),
             default=0,
@@ -61,14 +53,14 @@ class ComputeScope:
 
     @property
     def local_windows(self) -> set[WindowSpec]:
-        """本表的时间窗规范。"""
+        """获取本表引用的时间窗口集合。"""
         return {
             ref.spec for ref in self.plan.window_refs if ref.table_code is None
         }
 
     @property
     def external_windows(self) -> list[WindowRef]:
-        """跨表的时间窗引用。"""
+        """获取跨表引用的时间窗口列表。"""
         return [
             ref for ref in self.plan.window_refs if ref.table_code is not None
         ]
@@ -76,19 +68,17 @@ class ComputeScope:
 
 @dataclass(frozen=True)
 class RowTarget:
-    """要算的那一行的定位。"""
+    """待求值数据行的定位与可选当前行覆盖信息。"""
 
     table_id: uuid.UUID
     ts: datetime
-    #: 编辑既有行时排除库里那份旧值——不排就是拿旧值和新值各算一遍
     exclude_row_id: uuid.UUID | None = None
-    #: 尚未入库的当前行值，折进整列聚合底数用
     current_values: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
 class WholeRefKey:
-    """一处整列引用：出参键（可能带表前缀）与它在对方表里的列 key。"""
+    """整列聚合引用的输出键与目标列名映射。"""
 
     reference: str
     column: str
@@ -96,12 +86,11 @@ class WholeRefKey:
 
 @dataclass(frozen=True)
 class RowSpan:
-    """一批要算的行覆盖的时刻区间。单行时首末相同。"""
+    """待求值批次覆盖的时间区间与时间戳集合。"""
 
     table_id: uuid.UUID
     start: datetime
     end: datetime
-    # ⚠ 日历窗口（mo/y）下界在月末非单调，必须按整批目标时刻求最小下界
     timestamps: tuple[datetime, ...] = ()
 
 
@@ -112,7 +101,7 @@ def earliest_window_lower_bound(
     *,
     fallback: datetime,
 ) -> datetime:
-    """求整批目标时刻在给定窗口集下的最早下界，避免月末回退丢历史。
+    """计算整批目标时刻在指定窗口集合下的最早下界。
 
     Args: timestamps, specs, tz, fallback。
     """
@@ -128,7 +117,10 @@ def earliest_window_lower_bound(
 async def load_formula_rows(
     session: AsyncSession, window: RecordWindow
 ) -> list[DatasetRecord]:
-    """有界预取公式历史，触顶时拒绝部分计算。Args: session, window。"""
+    """在行数上限内预取公式计算所需的历史记录。
+
+    Args: session, window。
+    """
     rows = await record_crud.scan_oldest(
         session, window=window, limit=MAX_FORMULA_HISTORY_ROWS
     )
@@ -143,10 +135,8 @@ async def load_formula_rows(
 async def load_history(
     session: AsyncSession, scope: ComputeScope, target: RowTarget
 ) -> HistoryCache:
-    """为「算某一行」把四类历史与模型定义一次取齐。
+    """加载单行公式求值所需的全部历史数据与模型定义。
 
-    ⚠ 模型定义在 `needs_history` 的早退**之前**装：一张表可以只有模型引用、
-    一条历史引用都没有，早退之后再装就是「单行试算永远算不出模型列」。
     Args: session, scope, target。
     """
     cache = HistoryCache(tz=scope.timezone)
@@ -166,7 +156,10 @@ async def load_history(
 async def prepare_models(
     sessions: Sessions, scope: ComputeScope
 ) -> ComputeScope:
-    """在写事务开始前加载已冻结公式所需的模型。Args: sessions, scope。"""
+    """加载公式作用域所需的分析模型并返回更新后的作用域。
+
+    Args: sessions, scope。
+    """
     models = await analysis_provider.load_models(
         sessions, frozenset(scope.plan.model_refs)
     )
@@ -176,7 +169,7 @@ async def prepare_models(
 async def load_whole_stats(
     session: AsyncSession, scope: ComputeScope, target: RowTarget
 ) -> dict[str, WholeStats]:
-    """全部 `*_ALL` 引用的整列底数，键用引用原文（跨表的形如 `表code.列key`）。
+    """加载作用域内全部整列聚合引用对应的统计底数。
 
     Args: session, scope, target。
     """
@@ -191,8 +184,6 @@ async def load_whole_stats(
             target.table_id if code is None else scope.table_ids.get(code)
         )
         if table_id is None:
-            # 编码解析不出来在保存公式时就报过了；走到这里说明取数上下文没带上
-            # 映射，给空统计好过打断整批重算
             stats.update({item.reference: WholeStats() for item in refs})
             continue
         stats.update(
@@ -209,11 +200,8 @@ async def load_whole_stats(
 def fold_current(
     stats: dict[str, WholeStats], values: dict[str, Any] | None
 ) -> dict[str, WholeStats]:
-    """把当前行的值折进整列底数。
+    """将当前行数值并入本表的整列统计底数。
 
-    ⚠ 新建或编辑的这一行还不在库里。不折进来的话，当它正好是新的极值时，
-    `({值}-MIN_ALL)/(MAX_ALL-MIN_ALL)` 会算出越界的数（§5.6）。
-    ⚠ 只折本表的键：带表前缀的那些属于另一张表，当前行不在其中。
     Args: stats, values。
     """
     if values is None:
@@ -229,7 +217,7 @@ def fold_current(
 async def load_external_rows(
     session: AsyncSession, scope: ComputeScope, span: RowSpan
 ) -> dict[str, list[RowSnapshot]]:
-    """跨表引用要读的对方表行，按 ts 升序（as-of 二分与窗口切片共用一份）。
+    """加载跨表公式引用所需的外部台账历史快照。
 
     Args: session, scope, span。
     """
@@ -252,10 +240,8 @@ async def _stats_of(
     refs: list[WholeRefKey],
     exclude_row_id: uuid.UUID | None,
 ) -> dict[str, WholeStats]:
-    """一张表上若干列的整列底数。
+    """查询指定台账若干列的整列聚合统计。
 
-    ⚠ 查不到的列先按空统计铺底再覆盖：空表上的 `*_ALL` 该算作「没有数据」，
-    而不是「这个键不在场」——后者会被求值器判成漏装取数相位。
     Args: session, table_id, refs, exclude_row_id。
     """
     found = await record_crud.whole_stats(
@@ -271,7 +257,7 @@ async def _stats_of(
 async def _load_prev(
     session: AsyncSession, scope: ComputeScope, target: RowTarget
 ) -> list[RowSnapshot]:
-    """`PREV` 要的那几行，按 ts 降序（[0] 即上一行）。
+    """加载目标行之前指定数量的前置行快照。
 
     Args: session, scope, target。
     """
@@ -292,10 +278,8 @@ async def _load_prev(
 async def _load_windows(
     session: AsyncSession, scope: ComputeScope, target: RowTarget
 ) -> dict[str, list[RowSnapshot]]:
-    """本表的时间窗行：只查最宽的那一个，各窗自己再切。
+    """加载本表各时间窗口引用所需的历史快照映射。
 
-    ⚠ 每个窗口各发一条区间查询是在重复扫同一段数据；而求值层本来就会按各自的
-    下界再切一次，多给几行不会算错。
     Args: session, scope, target。
     """
     specs = scope.local_windows
@@ -324,10 +308,8 @@ async def _external_series(
     table_id: uuid.UUID,
     code: str,
 ) -> list[RowSnapshot]:
-    """一张外部台账在这一批行的算数期间要用到的全部行。
+    """加载单张外部台账在目标区间内所需的历史快照序列。
 
-    ⚠ 锚点行单独取一条：直接引用走 as-of（取 ts ≤ 当前行的最后一行），而它
-    可能比任何一个窗口的下界都早。少了它，跨表引用在整段区间上一路算空。
     Args: session, scope, span, table_id, code。
     """
     specs = [

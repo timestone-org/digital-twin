@@ -1,4 +1,4 @@
-"""有总超时与响应体积上限的异步 HTTP JSON 请求。"""
+"""提供受超时与响应体积限制的异步 HTTP JSON 请求能力。"""
 
 import math
 from collections.abc import AsyncIterator
@@ -16,18 +16,23 @@ from collector_server.apps.collect.drivers.http.errors import (
 from collector_server.apps.collect.drivers.http.target import HttpTarget
 from collectwire.http import MAX_JSON_DEPTH
 
-TOKEN_RESPONSE_MAX_BYTES = 65_536
-RESPONSE_LIMIT_KEY = "collect_response_max_bytes"
+TOKEN_RESPONSE_MAX_BYTES = 65_536  # 令牌响应最大字节数
+RESPONSE_LIMIT_KEY = "collect_response_max_bytes"  # 响应体预算扩展键
 
 
 class BoundedStream(httpx.AsyncByteStream):
-    """所有 HTTP 响应共有的流大小上限，包括 Digest 中间挑战响应。"""
+    """限制异步响应字节流的最大读取体积。"""
 
     def __init__(self, stream: httpx.AsyncByteStream, max_bytes: int) -> None:
+        """初始化受限异步字节流包装器。
+
+        Args: stream, max_bytes。
+        """
         self._stream = stream
         self._max_bytes = max_bytes
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
+        """按字节上限逐块迭代异步响应流。"""
         size_bytes = 0
         async for chunk in self._stream:
             size_bytes += len(chunk)
@@ -36,15 +41,15 @@ class BoundedStream(httpx.AsyncByteStream):
             yield chunk
 
     async def aclose(self) -> None:
+        """关闭底层异步响应字节流。"""
         await self._stream.aclose()
 
 
 async def bound_response(response: httpx.Response) -> None:
-    """在认证处理前约束每条响应流。
+    """在读取响应前应用大小与编码约束。
 
     Args: response。
     """
-    # ⚠ Digest 会复制挑战响应的 Cookie；固定 IP 后不能按原域名隔离。
     response.headers.pop("Set-Cookie", None)
     response.headers.pop("Set-Cookie2", None)
     response.cookies.clear()
@@ -73,9 +78,9 @@ async def fetch_json(
     request: httpx.Request,
     auth: httpx.Auth | None = None,
 ) -> JsonValue:
-    """读取受限 JSON 流，不将上游异常文本透出。
+    """发送请求并读取受限 JSON 响应文档。
 
-    Args: client, target, max_bytes, request。
+    Args: client, target, max_bytes, request, auth。
     """
     request.headers["Host"] = target.host
     request.extensions["sni_hostname"] = target.hostname
@@ -104,6 +109,10 @@ async def fetch_json(
 
 
 def _validate_document(document: JsonValue) -> None:
+    """校验 JSON 文档的嵌套深度与数值有限性。
+
+    Args: document。
+    """
     pending: list[tuple[JsonValue, int]] = [(document, 0)]
     while pending:
         value, depth = pending.pop()
@@ -118,6 +127,10 @@ def _validate_document(document: JsonValue) -> None:
 
 
 def _is_identity_encoding(response: httpx.Response) -> bool:
+    """判断响应是否采用未压缩传输编码。
+
+    Args: response。
+    """
     return (
         response.headers.get("Content-Encoding", "identity").strip().casefold()
         == "identity"
@@ -125,6 +138,10 @@ def _is_identity_encoding(response: httpx.Response) -> bool:
 
 
 def _check_status(status: int) -> None:
+    """按 HTTP 状态码映射并抛出对应驱动异常。
+
+    Args: status。
+    """
     if status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
         raise HttpAuthenticationRejected("HTTP 认证或上游权限被拒绝")
     if (

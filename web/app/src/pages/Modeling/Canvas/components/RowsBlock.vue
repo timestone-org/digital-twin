@@ -1,11 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 行数的账：这一步动了多少行、谁的锅（规格 §4.3 的 `rows` 块）。
- *
- * ⚠ 漏斗按单位分组画：`ledger_source` 的六级里前三级数的是列、后三级数的是行，
- * 3 与 50,000 挤在一条轴上时前三级会缩成看不见的一丝。
- * ⚠ 配的比例与实际达成的比例一律两个都印：切分算子上两者不等是常事，只印一个
- * 就把「配了 5% 实际给了 10%」这件事整个藏了起来。
+ * @fileoverview 行数变化说明块，展示步骤处理前后的行数、各阶段统计、按列归因与比例对比。
  */
 import { DtNotice } from '@dt/ui'
 import { computed } from 'vue'
@@ -38,16 +33,23 @@ const blame = computed(() => blameOf(counts.value.byColumn))
 const ratios = computed(() => ratioPairOf(counts.value))
 const summary = computed(() => rowsSummary(counts.value, blame.value))
 
-/** 没有漏斗时至少画出前后两根条：那是这一块最起码要回答的问题。 */
+/** 无阶段明细时用于对比处理前后行数的条目。 */
 const pairItems = computed<BarListItem[]>(() => [
   { name: '行数', before: counts.value.before, after: counts.value.after },
 ])
 
+/**
+ * 将阶段分组转换为柱状列表条目。
+ * @param group 按单位分组的阶段集合
+ */
 function stageItems(group: FunnelGroup): BarListItem[] {
   return group.stages.map((stage) => ({ name: stage.name, value: stage.value }))
 }
 
-/** 单位缺席时不编一个出来，只说这是逐级的账。 */
+/**
+ * 获取阶段分组的展示标题。
+ * @param group 按单位分组的阶段集合
+ */
 function groupLabel(group: FunnelGroup): string {
   return group.unit === '' ? '逐级' : `按${group.unit}数`
 }
@@ -56,7 +58,7 @@ const blameItems = computed<BarListItem[]>(() =>
   blame.value.map((item) => ({ name: item.key, value: item.count })),
 )
 
-/** 拿不到的那几级各自说清为什么，不只印一个「—」（规格 §2-P4）。 */
+/** 带有附加说明的阶段提示列表。 */
 const hints = computed(() =>
   stages.value
     .filter((stage) => stage.note !== '')
@@ -66,16 +68,9 @@ const hints = computed(() =>
     })),
 )
 
-/**
- * 截了才说，并说清一共几级。
- *
- * ⚠ 判据是后端带回的截断前级数，不是「摆满了六级」：漏斗按构造恰好六级的算子
- * 一抓一把，按条数判的话那句话在它们身上是**假话**。老运行没有这个数，读成 0，
- * 那时一句都不说。
- */
+/** 阶段数量被截断时的提示文案。 */
 const funnelCut = computed(() => {
   const total = counts.value.funnelTotal
-  // ⚠ 比的是带回来的那几条，不是画出来的：名字读不出来的那一级不画，但它带回来了
   const listed = counts.value.funnel.length
   if (total <= listed) return ''
   return `共 ${total} 个阶段，当前仅显示前 ${listed} 个阶段。`
@@ -161,7 +156,6 @@ const blameCut = computed(() =>
     font-size: var(--ctl-hint-fs-sm);
   }
 
-  // 两个比例并排摆：读者要比的正是这两个数，隔开一段就比不出来了
   &__ratios {
     display: grid;
     grid-template-columns: max-content max-content;
@@ -193,7 +187,6 @@ const blameCut = computed(() =>
     font-size: var(--ctl-hint-fs-sm);
   }
 
-  // 图下那一行结论是给所有人的，不是 sr-only（规格 §2-P6）
   &__read {
     margin: 0;
     color: var(--text-primary);

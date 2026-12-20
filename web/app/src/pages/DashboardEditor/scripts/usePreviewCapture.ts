@@ -1,4 +1,4 @@
-/** @fileoverview 缩略图预览在可见模块、历史序列、图表、模型和图片首帧就绪后交出舞台。 */
+/** @fileoverview 控制缩略图预览在可见内容与首帧资源就绪后通知外部执行截图。 */
 import {
   provideRuntimeData,
   useRuntimeData,
@@ -6,7 +6,10 @@ import {
 } from '@dt/runtime'
 import { nextTick, onBeforeUnmount, type Ref } from 'vue'
 
-/** 图表的画布、空态或错误态，以及三维模型加载进度，都由对应模块在挂载后更新。 */
+/**
+ * 判断预览舞台内是否仍有图表或三维模型尚未完成首帧渲染。
+ * @param stage 预览舞台根元素
+ */
 function waitingForPaint(stage: HTMLElement): boolean {
   if (stage.querySelector('.twin-overlay__progress')) return true
   return Array.from(stage.querySelectorAll('.dt-chart__body')).some(
@@ -14,7 +17,10 @@ function waitingForPaint(stage: HTMLElement): boolean {
   )
 }
 
-/** 离屏预览也要加载首屏内的懒加载图片；坏图沿用模块自身的错误态。 */
+/**
+ * 等待预览舞台中的字体与图片资源解码完成。
+ * @param stage 预览舞台根元素
+ */
 function decodeAssets(stage: HTMLElement): Promise<unknown> {
   const images = Array.from(stage.querySelectorAll('img'))
   return Promise.allSettled([
@@ -26,9 +32,12 @@ function decodeAssets(stage: HTMLElement): Promise<unknown> {
   ])
 }
 
-const INITIAL_DATA_WAIT_MS = 10_000
+const INITIAL_DATA_WAIT_MS = 10_000 // 等待首屏数据就绪的最大毫秒数
 
-/** 报告经历取原件、载入渲染组件、绘制文档与内嵌图表四个阶段；空态和错误态都可直接截图。 */
+/**
+ * 判断预览舞台中的报告及内嵌图表是否仍在等待绘制。
+ * @param stage 预览舞台根元素
+ */
 function waitingForReport(stage: HTMLElement): boolean {
   if (
     stage.querySelector(
@@ -45,7 +54,10 @@ function waitingForReport(stage: HTMLElement): boolean {
   )
 }
 
-/** 等可见绑定的首值和报告；离线点位或缓慢文档在等待期结束后按预览现状取图。 */
+/**
+ * 跟踪首屏可见绑定数据与报告的加载状态，并在超时后结束等待。
+ * @param schedule 状态变化时触发重检的回调
+ */
 function useInitialData(schedule: () => void) {
   const source = useRuntimeData()
   const pendingScalars = new Set<string>()
@@ -54,6 +66,12 @@ function useInitialData(schedule: () => void) {
   let timer: ReturnType<typeof setTimeout> | undefined
   onBeforeUnmount(() => clearTimeout(timer))
 
+  /**
+   * 登记单个节点的序列与标量绑定等待状态并返回清理函数。
+   * @param id 节点标识
+   * @param bindings 节点数据绑定列表
+   * @param series 节点时序槽位映射
+   */
   const observe: NonNullable<RuntimeDataSource['observeSeries']> = (
     id,
     bindings,
@@ -79,7 +97,6 @@ function useInitialData(schedule: () => void) {
       schedule()
     }
   }
-  // 截图树独立跟踪同名节点的加载状态，编辑器发布给助手的序列快照由原树维护。
   provideRuntimeData({ ...source, observeSeries: observe })
 
   return (stage: HTMLElement): boolean => {
@@ -94,7 +111,12 @@ function useInitialData(schedule: () => void) {
   }
 }
 
-/** 只由独立截图预览安装；返回 Suspense 解析完可见模块树后的入口。 */
+/**
+ * 在缩略图预览模式下监听舞台内容就绪状态并在完成首帧绘制后触发截图回调。
+ * @param forThumbnail 判断当前是否处于缩略图预览模式
+ * @param stage 预览舞台根元素引用
+ * @param ready 舞台就绪后的截图回调
+ */
 export function usePreviewCapture(
   forThumbnail: () => boolean,
   stage: Ref<HTMLElement | null>,
@@ -106,6 +128,7 @@ export function usePreviewCapture(
   let frame = 0
   let disposed = false
 
+  /** 调度一次就绪检查并在满足条件后触发截图回调。 */
   function schedule(): void {
     if (observer === undefined || frame !== 0) return
     frame = requestAnimationFrame(() => {
@@ -129,7 +152,6 @@ export function usePreviewCapture(
   })
 
   return async () => {
-    // Suspense 的 resolve 先于内部组件的 mounted，图表与模型在 mounted 才开始建。
     await nextTick()
     if (disposed || stage.value === null) return
     observer = new MutationObserver(schedule)

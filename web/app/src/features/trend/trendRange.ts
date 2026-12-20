@@ -1,23 +1,19 @@
 /**
- * @fileoverview 趋势图的时间范围：几档相对窗 + 自定义起止。
- *
- * ⚠ 时钟只在这一层读：组件里出现 `new Date(` 会被风格闸拦下，也让用例没法把
- * 时间钉死。两个数据源共用同一份档位——同一段「最近 24 小时」在两张图上必须
- * 指同一段时间，各写一份迟早会差出一个档。
+ * @fileoverview 趋势图相对时间窗口档位定义、自定义范围校验与 ISO 时间窗口转换工具。
  */
 
-const HOUR_MS = 3_600_000
+const HOUR_MS = 3_600_000 // 一小时毫秒数
 
-/** 一档相对窗。`hours` 为 0 即「自定义」。 */
+/** 相对时间窗口档位定义。 */
 export interface TrendRangePreset {
   value: string
   label: string
   hours: number
 }
 
-/** 自定义档的取值。 */
-export const TREND_RANGE_CUSTOM = 'custom'
+export const TREND_RANGE_CUSTOM = 'custom' // 自定义时间范围档位标识
 
+// 可选相对时间窗口档位
 export const TREND_RANGE_PRESETS: readonly TrendRangePreset[] = [
   { value: '1h', label: '最近 1 小时', hours: 1 },
   { value: '6h', label: '最近 6 小时', hours: 6 },
@@ -27,33 +23,30 @@ export const TREND_RANGE_PRESETS: readonly TrendRangePreset[] = [
   { value: TREND_RANGE_CUSTOM, label: '自定义', hours: 0 },
 ]
 
-/** 进页面默认看哪一档。一天够看出一班的走势，又不至于一进来就拉一个月。 */
-export const TREND_RANGE_DEFAULT = '24h'
+export const TREND_RANGE_DEFAULT = '24h' // 默认时间范围档位
 
-/** 一段落到具体毫秒的窗口。 */
+/** 具体毫秒起止时间窗口。 */
 export interface TrendWindow {
   fromMs: number
   toMs: number
 }
 
-/** 界面上的范围取值：档位 + 自定义的两端（UTC RFC3339，空串表示没选）。 */
+/** 界面选中的时间范围取值。 */
 export interface TrendRangeValue {
   preset: string
   from: string
   to: string
 }
 
-/** 初始范围：默认档，自定义两端留空。 */
+/** 返回初始默认时间范围取值。 */
 export function defaultTrendRange(): TrendRangeValue {
   return { preset: TREND_RANGE_DEFAULT, from: '', to: '' }
 }
 
 /**
- * 把界面取值落成一段窗口；落不成时给一句能显示的原因。
- * ⚠ 只挡「填不全」与「倒置」这两条本地就看得出的：跨度上限由后端定，在前端
- * 再抄一份必然与后端漂开。
- * @param range 界面上的范围取值
- * @param nowMs 当前时刻，测试注入
+ * 将界面时间范围取值解析为毫秒窗口；无效时返回原因提示。
+ * @param range 界面时间范围取值
+ * @param nowMs 当前时刻（毫秒），用于相对窗口计算
  */
 export function resolveTrendRange(
   range: TrendRangeValue,
@@ -84,8 +77,8 @@ export function resolveTrendRange(
 }
 
 /**
- * 窗口的两端换成 UTC RFC3339，直接喂给接口。
- * @param window 一段窗口
+ * 将毫秒窗口转换为 UTC ISO 时间范围。
+ * @param window 毫秒时间窗口
  */
 export function toIsoWindow(window: TrendWindow): {
   since: string
@@ -97,8 +90,9 @@ export function toIsoWindow(window: TrendWindow): {
   }
 }
 
-/** 最近一条记录所在的 24 小时窗口，右端向上对齐到下一分钟以包含末条。
- * @param timestamp 末条记录的 UTC 时刻
+/**
+ * 生成以指定记录所在时刻收尾的 24 小时自定义窗口。
+ * @param timestamp 目标记录的 UTC 时间字符串
  */
 export function rangeEndingAtRecord(timestamp: string): TrendRangeValue {
   const minute = 60_000

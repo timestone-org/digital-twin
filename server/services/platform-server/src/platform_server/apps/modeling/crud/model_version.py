@@ -1,4 +1,4 @@
-"""训练与规则版本的统一读取，分页与排序在数据库完成。"""
+"""训练与规则版本的统一数据访问。"""
 
 import uuid
 
@@ -15,6 +15,7 @@ from platform_server.apps.modeling.models import (
 
 
 def identities_statement() -> Subquery:
+    """获取跨版本存储的统一基础字段查询。"""
     return union_all(
         select(
             ModelingModelVersion.id,
@@ -48,7 +49,7 @@ def identities_statement() -> Subquery:
 
 
 class ModelVersionCrud:
-    """两个版本存储的统一数据访问；旧版本表任务集合保持不变。"""
+    """训练模型与规则版本的统一数据访问。"""
 
     async def get(
         self, session: AsyncSession, entity_id: uuid.UUID
@@ -58,16 +59,18 @@ class ModelVersionCrud:
         return trained or await session.get(ModelingRuleVersion, entity_id)
 
     def add(self, session: AsyncSession, entity: ModelVersion) -> ModelVersion:
+        """新增版本记录。Args: session, entity。"""
         session.add(entity)
         return entity
 
     async def delete(self, session: AsyncSession, entity: ModelVersion) -> None:
+        """删除版本记录。Args: session, entity。"""
         await session.delete(entity)
 
     async def next_version(
         self, session: AsyncSession, pipeline_id: uuid.UUID
     ) -> int:
-        """按流水线取跨存储的下一版本号。Args: session, pipeline_id。"""
+        """获取流水线的下一版本号。Args: session, pipeline_id。"""
         await session.execute(
             select(ModelingPipeline.id)
             .where(ModelingPipeline.id == pipeline_id)
@@ -84,7 +87,7 @@ class ModelVersionCrud:
     async def get_by_run(
         self, session: AsyncSession, run_id: uuid.UUID
     ) -> ModelVersion | None:
-        """查一次运行发布的版本。Args: session, run_id。"""
+        """查询指定运行发布的版本。Args: session, run_id。"""
         trained = await session.scalar(
             select(ModelingModelVersion).where(
                 ModelingModelVersion.run_id == run_id
@@ -106,7 +109,10 @@ class ModelVersionCrud:
         offset: int,
         limit: int,
     ) -> tuple[list[ModelVersion], int]:
-        """数据库统一分页。Args: session, pipeline_id, offset, limit。"""
+        """分页查询版本列表与总数。
+
+        Args: session, pipeline_id, offset, limit。
+        """
         versions = identities_statement()
         selected = select(versions.c.id)
         if pipeline_id is not None:
@@ -142,7 +148,7 @@ class ModelVersionCrud:
     async def published_run_ids(
         self, session: AsyncSession, pipeline_id: uuid.UUID | None
     ) -> frozenset[uuid.UUID]:
-        """保留期清理必须保护两个存储的来源运行。Args: session, pipeline_id。"""
+        """获取已发布版本的来源运行标识集合。Args: session, pipeline_id。"""
         versions = identities_statement()
         selected = select(versions.c.run_id)
         if pipeline_id is not None:
@@ -153,7 +159,7 @@ class ModelVersionCrud:
     async def deployed_run_ids(
         self, session: AsyncSession, pipeline_id: uuid.UUID | None
     ) -> frozenset[uuid.UUID]:
-        """当前正被部署引用的来源运行 id，过程明细收敛时予以保留。"""
+        """获取正被部署引用的来源运行标识集合。Args: session, pipeline_id。"""
         versions = identities_statement()
         selected = select(versions.c.run_id).join(
             ModelingDeployment,
@@ -170,7 +176,7 @@ class ModelVersionCrud:
     async def count_of_pipeline(
         self, session: AsyncSession, pipeline_id: uuid.UUID
     ) -> int:
-        """删除流水线前计数全部版本。Args: session, pipeline_id。"""
+        """统计流水线下的全部版本数量。Args: session, pipeline_id。"""
         versions = identities_statement()
         found = await session.scalar(
             select(func.count())

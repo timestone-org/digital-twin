@@ -1,4 +1,4 @@
-"""用户数据访问。只做查询与挂载，不提交——事务边界归 service 层。"""
+"""提供用户账号及有效权限的数据访问能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -19,31 +19,31 @@ from auth_server.apps.auth.models import (
 from lib.db import LIKE_ESCAPE, CrudBase, escape_like
 from lib.utils.ids import uuid7
 
-SORTABLE = {
+SORTABLE = {  # 可排序字段
     "username": User.username,
     "created_at": User.created_at,
     "last_login_at": User.last_login_at,
 }
-DEFAULT_ORDER = (User.created_at.desc(), User.id.desc())
+DEFAULT_ORDER = (User.created_at.desc(), User.id.desc())  # 默认排序规则
 
 
 @dataclass(frozen=True)
 class EffectivePermissions:
-    """一个用户的权限来源拆分，外加全权判定的基准码集。"""
+    """表示用户的有效权限来源拆分及内置权限基准集合。"""
 
     role_codes: frozenset[str]
     direct_codes: frozenset[str]
-    # 内置码全集。全权判定以它为基准，与前两列同一条语句取回
-    builtin_codes: frozenset[str]
+    builtin_codes: frozenset[str]  # 全权判定基准码集
 
     @property
     def all_codes(self) -> frozenset[str]:
+        """返回角色权限与直授权限的合并码集。"""
         return self.role_codes | self.direct_codes
 
 
 @dataclass(frozen=True)
 class LoginCredentials:
-    """事务外口令核验所需的账号凭据快照。"""
+    """表示口令核验所需的账号凭据快照。"""
 
     user_id: uuid.UUID
     hashed_password: str
@@ -52,7 +52,7 @@ class LoginCredentials:
 
     @classmethod
     def from_user(cls, user: User) -> "LoginCredentials":
-        """复制账号当前凭据。Args: user。"""
+        """从用户记录提取当前凭据快照。Args: user。"""
         return cls(
             user.id,
             user.hashed_password,
@@ -62,9 +62,10 @@ class LoginCredentials:
 
 
 class UserCrud(CrudBase[User]):
-    """`auth_users` 的数据访问。"""
+    """管理用户账号数据访问。"""
 
     def __init__(self) -> None:
+        """初始化用户账号数据访问对象。"""
         super().__init__(User)
 
     async def get_with_role(
@@ -74,12 +75,7 @@ class UserCrud(CrudBase[User]):
         *,
         should_refresh: bool = False,
     ) -> User | None:
-        """按主键取用户并预加载角色，避免序列化时触发惰性加载。
-
-        ⚠ 单行的多对一用 `joinedload` 而不是 `selectinload`：后者是**另发一条
-        语句**去捞角色，而本方法在 `/verify` 里被每一个请求各走一次——省下的
-        那一次往返乘的是全站请求量。列表面仍用 selectinload（见
-        `build_query`）：那里一条 IN 查询就带回整页的角色。
+        """按主键查询用户记录并加载其关联角色。
 
         Args: session, user_id, should_refresh。
         """
@@ -94,7 +90,10 @@ class UserCrud(CrudBase[User]):
     async def rotate_password(
         self, session: AsyncSession, user: User, replacement: str
     ) -> bool:
-        """更新密码并终止旧刷新会话。Args: session, user, replacement。"""
+        """更新用户密码并使既有刷新会话失效。
+
+        Args: session, user, replacement。
+        """
         statement = (
             update(User)
             .where(
@@ -112,7 +111,7 @@ class UserCrud(CrudBase[User]):
         at: datetime,
         upgraded_hash: str | None,
     ) -> User | None:
-        """登记已核验且仍有效的凭据。
+        """记录通过核验的登录时间并按需更新口令摘要。
 
         Args: session, credentials, at, upgraded_hash。
         """
@@ -137,7 +136,7 @@ class UserCrud(CrudBase[User]):
     async def get_by_login(
         self, session: AsyncSession, login: str
     ) -> User | None:
-        """按用户名或邮箱取用户（大小写不敏感）。
+        """按用户名或邮箱忽略大小写查询用户。
 
         Args: session, login。
         """
@@ -157,14 +156,14 @@ class UserCrud(CrudBase[User]):
     async def exists_username(
         self, session: AsyncSession, username: str
     ) -> bool:
-        """用户名是否已被占用（大小写不敏感）。
+        """判断用户名是否已被占用（忽略大小写）。
 
         Args: session, username。
         """
         return await self._exists(session, User.username, username)
 
     async def exists_email(self, session: AsyncSession, email: str) -> bool:
-        """邮箱是否已被占用（大小写不敏感）。
+        """判断邮箱是否已被占用（忽略大小写）。
 
         Args: session, email。
         """
@@ -173,7 +172,7 @@ class UserCrud(CrudBase[User]):
     async def count_by_role(
         self, session: AsyncSession, role_id: uuid.UUID
     ) -> int:
-        """某个角色下的用户数。
+        """统计指定角色下的用户数量。
 
         Args: session, role_id。
         """
@@ -187,11 +186,7 @@ class UserCrud(CrudBase[User]):
     async def load_authorization(
         self, session: AsyncSession, user: User
     ) -> EffectivePermissions:
-        """一条语句取回角色码、直权码与内置码基准。
-
-        ⚠ 三者合成一条而不是各查一遍：这三次查询原本挂在 `/verify` 上，而
-        `/verify` 是边缘对**每一个**请求都要打的子请求——省下的两次往返乘的
-        是全站请求量。合并不改语义：三列各自独立判定，互不影响。
+        """查询用户的角色权限码、直授权限码及内置权限码基准。
 
         Args: session, user。
         """
@@ -207,7 +202,7 @@ class UserCrud(CrudBase[User]):
         user_id: uuid.UUID,
         permission_ids: frozenset[uuid.UUID],
     ) -> None:
-        """覆盖式重写直权表：先清后写，不做增量合并。
+        """全量替换指定用户的直授权限集合。
 
         Args: session, user_id, permission_ids。
         """
@@ -226,10 +221,7 @@ class UserCrud(CrudBase[User]):
     async def count_direct_permissions(
         session: AsyncSession, user_ids: list[uuid.UUID]
     ) -> dict[uuid.UUID, int]:
-        """一次查出这批用户各自的直权条数。没有直权的用户不在返回里。
-
-        ⚠ 一次 GROUP BY 而不是逐行 count：逐行就是 N+1，
-        页大小 200 时是 200 次往返。
+        """批量统计指定用户的直授权限条数。
 
         Args: session, user_ids。
         """
@@ -249,7 +241,7 @@ class UserCrud(CrudBase[User]):
         is_active: bool | None,
         role_id: uuid.UUID | None,
     ) -> Select[tuple[User]]:
-        """按白名单条件构造列表查询。
+        """按筛选条件构造用户列表查询。
 
         Args: keyword, is_active, role_id。
         """
@@ -278,6 +270,10 @@ class UserCrud(CrudBase[User]):
         column: InstrumentedAttribute[str],
         value: str,
     ) -> bool:
+        """判断指定文本列是否存在忽略大小写匹配的用户记录。
+
+        Args: session, column, value。
+        """
         result = await session.execute(
             select(func.count())
             .select_from(User)
@@ -289,10 +285,7 @@ class UserCrud(CrudBase[User]):
 def _authorization_query(
     *, role_id: uuid.UUID, user_id: uuid.UUID
 ) -> Select[tuple[str, bool, bool, bool]]:
-    """选出「该角色的 ∪ 该用户直授的 ∪ 内置的」权限码，并标出各自的来源。
-
-    ⚠ 两条关联表走 `LEFT JOIN` 且把身份条件写进 ON 而不是 WHERE：写进 WHERE
-    会把没被这个人持有的内置码一起筛掉，于是全权判定的基准凭空缩水。
+    """构造查询角色权限、直授权限及内置权限来源的语句。
 
     Args: role_id, user_id。
     """
@@ -324,7 +317,7 @@ def _authorization_query(
 def _split_codes(
     rows: Sequence[tuple[str, bool, bool, bool]],
 ) -> EffectivePermissions:
-    """把带来源标记的行摊成三个码集。
+    """将带来源标记的权限查询结果拆分为有效权限集合。
 
     Args: rows。
     """

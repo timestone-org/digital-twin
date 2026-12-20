@@ -1,12 +1,19 @@
-/** @fileoverview 批量替换前核对目标点位，最多四路并发，只读采集目录。 */
+/** @fileoverview 批量替换前对目标点位有效性的并发校验。 */
 import { listPoints } from '@/api/collect'
+/** 单个点位的有效性校验结果。 */
 export interface PointValidation {
   key: string
   valid: boolean
   message: string
 }
+// 采集源标识 UUID 匹配正则
 const SOURCE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/**
+ * 校验单个目标点位是否存在于采集目录中。
+ * @param key 目标点位键
+ * @param signal 取消信号
+ */
 async function validatePoint(
   key: string,
   signal: AbortSignal,
@@ -30,6 +37,11 @@ async function validatePoint(
   }
   return { key, valid: false, message: '匹配结果过多，无法确认目标点位' }
 }
+/**
+ * 批量校验待替换的目标点位是否有效。
+ * @param keys 目标点位键列表
+ * @param signal 取消信号
+ */
 export async function validateReplacementPoints(
   keys: readonly string[],
   signal: AbortSignal,

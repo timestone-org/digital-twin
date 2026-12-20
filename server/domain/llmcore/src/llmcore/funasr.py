@@ -1,4 +1,4 @@
-"""FunASR 的 WebSocket 地址校验与握手。"""
+"""提供 FunASR WebSocket 地址校验与连接创建能力。"""
 
 import logging
 from typing import override
@@ -8,11 +8,14 @@ from pydantic import SecretStr
 from websockets.asyncio.client import connect
 from websockets.typing import Subprotocol
 
-FUNASR_SUBPROTOCOL = Subprotocol("binary")
+FUNASR_SUBPROTOCOL = Subprotocol("binary")  # FunASR 二进制子协议
 
 
 def is_funasr_url(value: str) -> bool:
-    """检查目录地址，凭据由单独字段提供。Args: value。"""
+    """校验 FunASR WebSocket 地址格式是否合法。
+
+    Args: value。
+    """
     try:
         url = urlsplit(value)
         port = url.port
@@ -29,27 +32,36 @@ def is_funasr_url(value: str) -> bool:
 
 
 class _DirectConnect(connect):
-    """仅连接配置的地址。"""
+    """禁止重定向的 WebSocket 连接器。"""
 
     @override
     def process_redirect(self, exc: Exception) -> Exception:
-        """保留握手失败，避免凭据随跳转发送。Args: exc。"""
+        """直接返回重定向异常以拒绝跳转。
+
+        Args: exc。
+        """
         return exc
 
 
 class _HandshakeLogger(logging.LoggerAdapter[logging.Logger]):
-    """屏蔽带请求头与语音帧的传输层调试日志。"""
+    """抑制调试级别输出的握手日志适配器。"""
 
     @override
     def isEnabledFor(self, level: int) -> bool:
-        """过滤 DEBUG 日志。Args: level。"""
+        """判断指定日志级别是否允许输出。
+
+        Args: level。
+        """
         return level >= logging.INFO and super().isEnabledFor(level)
 
 
 def funasr_connection(
     url: str, api_key: SecretStr | None, *, timeout_s: float
 ) -> connect:
-    """创建一次 FunASR 握手。Args: url, api_key, timeout_s。"""
+    """创建携带可选鉴权头的 FunASR WebSocket 连接。
+
+    Args: url, api_key, timeout_s。
+    """
     secret = api_key.get_secret_value() if api_key is not None else ""
     return _DirectConnect(
         url,

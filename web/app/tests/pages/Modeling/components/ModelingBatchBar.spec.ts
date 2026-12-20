@@ -1,10 +1,14 @@
-/** @fileoverview 建模批量工具条的可访问反馈、停止边界和长名单结果。 */
+/** @fileoverview 建模批量工具条的可访问反馈、停止边界与长名单结果测试。 */
 import { mount } from '@vue/test-utils'
 import { afterEach, expect, it } from 'vitest'
 import ModelingBatchBar from '@/pages/Modeling/components/ModelingBatchBar.vue'
 import type { ModelingBatchState } from '@/pages/Modeling/scripts/modelingBatch'
 
 const wrappers: { unmount: () => void }[] = []
+/**
+ * 构造批量操作状态。
+ * @param overrides 需要覆盖的状态字段
+ */
 function state(
   overrides: Partial<ModelingBatchState> = {},
 ): ModelingBatchState {
@@ -17,6 +21,11 @@ function state(
     ...overrides,
   }
 }
+/**
+ * 挂载批量操作工具条组件。
+ * @param props 组件属性
+ * @param slot 默认插槽内容
+ */
 function render(
   props: {
     selectedCount?: number
@@ -36,12 +45,14 @@ afterEach(() => {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount()
 })
 
+/** 验证无选择项和结果时隐藏工具条且不显示进度。 */
 it('无选择和结果时隐藏，不显示伪进度', () => {
   const wrapper = render()
   expect(wrapper.find('section').exists()).toBe(false)
   expect(wrapper.find('[role="status"]').exists()).toBe(false)
 })
 
+/** 验证选中项时显示作用范围提示和业务操作插槽。 */
 it('选中项显示范围提示和业务操作插槽，未开始时没有进度', () => {
   const wrapper = render(
     { selectedCount: 3 },
@@ -55,6 +66,7 @@ it('选中项显示范围提示和业务操作插槽，未开始时没有进度'
   expect(wrapper.find('[role="status"]').exists()).toBe(false)
 })
 
+/** 验证自定义选择范围文案覆盖默认提示。 */
 it('自定义选择范围明确说明实际作用集合', () => {
   const wrapper = render({
     selectedCount: 2,
@@ -64,6 +76,7 @@ it('自定义选择范围明确说明实际作用集合', () => {
   expect(wrapper.text()).not.toContain('仅对当前页选中项执行')
 })
 
+/** 验证执行中提供读屏进度并限制停止与清除操作。 */
 it('执行时提供读屏进度，停止只发出后续停止事件且不能清除状态', async () => {
   const running = state({
     label: '批量删除',
@@ -97,6 +110,7 @@ it('执行时提供读屏进度，停止只发出后续停止事件且不能清�
   expect(wrapper.emitted('clear')).toBeUndefined()
 })
 
+/** 验证完成且选择已移除时仍展示结果并交由调用方清除。 */
 it('执行完成且选择已移除仍显示结果，清除交给调用方处理', async () => {
   const wrapper = render({
     state: state({
@@ -122,6 +136,7 @@ it('执行完成且选择已移除仍显示结果，清除交给调用方处理'
   expect(wrapper.find('section').exists()).toBe(false)
 })
 
+/** 验证存在未知结果时提示停止后续提交且不自动重试。 */
 it('未知结果明确说明停止剩余项、先核查状态和不自动重试', () => {
   const wrapper = render({
     selectedCount: 3,
@@ -158,6 +173,7 @@ it('未知结果明确说明停止剩余项、先核查状态和不自动重试'
   expect(wrapper.text()).toContain('未执行：此项未提交')
 })
 
+/** 验证长名单保留全部原因并按纯文本安全渲染。 */
 it('长名单保留全部失败原因并提供有界滚动区域，标签和消息只按文本渲染', () => {
   const outcomes = Array.from({ length: 120 }, (_, index) => ({
     id: `id-${index}`,
@@ -178,6 +194,7 @@ it('长名单保留全部失败原因并提供有界滚动区域，标签和消�
   expect(wrapper.find('img').exists()).toBe(false)
 })
 
+/** 验证范围切换后仍保留待核查结果提示且不伪造进度。 */
 it('scope已切换但旧写入待核查时仍显示提示，不编造新scope进度', () => {
   const wrapper = render({
     state: state({
@@ -198,6 +215,7 @@ it('scope已切换但旧写入待核查时仍显示提示，不编造新scope进
   expect(wrapper.find('p[aria-live="polite"]').exists()).toBe(false)
 })
 
+/** 验证结果先展示汇总且异常明细默认折叠。 */
 it('结果先显示汇总且明细默认折叠，避免长名单挤占模型列表', () => {
   const wrapper = render({
     state: state({

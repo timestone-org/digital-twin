@@ -10,7 +10,7 @@ import { statCardsMore, statCardsOf } from '../scripts/statCards'
 const props = withDefaults(
   defineProps<{
     items: readonly StatItem[]
-    /** 键是后端定死的指标名还是列名。列名按原样显示。 */
+    /** 指标键所属的命名空间，用于决定名称映射方式。 */
     space?: MetricSpace
   }>(),
   { space: 'metric' },
@@ -93,7 +93,6 @@ const moreText = computed(() => statCardsMore(props.items))
     font-size: 1.375rem;
     font-weight: 600;
 
-    // 无定义不是一个读数：它跟旁边那些真数字用同一号字会被当成算出来了
     &--none {
       color: var(--text-secondary);
       font-size: 1rem;

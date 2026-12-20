@@ -1,28 +1,26 @@
-/**
- * @fileoverview 相机飞行：把切视点与聚焦从瞬移换成一段插值飞行，复用漫游的
- * 曲线（绕注视点球面插值 + 缓入缓出）。自己不持计时器，时间由宿主的渲染循环
- * 逐帧喂进来；用户接管镜头时由宿主调 `cancel`，镜头停在当前位置。
- */
+/** @fileoverview 相机平滑飞行控制器，负责视点切换与目标聚焦的过渡动画。 */
 import { applyRoamEasing, interpTwinPose, type TwinPose } from '@dt/twin-config'
 import type * as THREE from 'three'
 
 import { applyCameraPose, frameBoxPose, type SceneCore } from './sceneCore'
 
-/** 一段飞行的时长。 */
-export const CAMERA_FLIGHT_MS = 700
+export const CAMERA_FLIGHT_MS = 700 // 单次飞行动画时长（毫秒）
 
+/** 相机飞行控制器接口。 */
 export interface CameraFlight {
-  /** 从当前机位飞过去；系统偏好减少动态时直接落位。 */
+  /** 从当前机位飞行至目标位姿；偏好减少动态时直接落位。 */
   flyTo: (core: SceneCore, to: TwinPose, span: number) => void
-  /** 飞到能框住包围盒的机位；空盒不动镜头。 */
+  /** 飞行至能完整框住指定包围盒的机位。 */
   flyToBox: (core: SceneCore, box: THREE.Box3) => void
-  /** 每帧推进；没在飞就是空操作。 */
+  /** 按帧间隔推进飞行进度。 */
   advance: (deltaMs: number) => void
-  /** 停在当前位置。用户接管镜头与宿主卸载时都必须调。 */
+  /** 取消当前飞行并停留在当前位置。 */
   cancel: () => void
+  /** 当前是否处于飞行过程中。 */
   isFlying: () => boolean
 }
 
+/** 单次飞行的内部状态快照。 */
 interface FlightState {
   core: SceneCore
   from: TwinPose
@@ -31,7 +29,7 @@ interface FlightState {
   elapsedMs: number
 }
 
-/** 系统级「减少动态」偏好：开着就不飞，直接落位。 */
+/** 判断系统是否偏好减少动态效果。 */
 function prefersInstant(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -40,7 +38,7 @@ function prefersInstant(): boolean {
 }
 
 /**
- * 相机此刻的机位、注视点与视野。
+ * 读取场景内核当前的相机位姿。
  * @param core 场景内核
  */
 export function cameraPoseOf(core: SceneCore): TwinPose {
@@ -53,18 +51,27 @@ export function cameraPoseOf(core: SceneCore): TwinPose {
   }
 }
 
-/** 落位并立刻生效；与瞬移路径同款的那一次 `controls.update()`。 */
+/**
+ * 将相机直接落位到目标位姿。
+ * @param core 场景内核
+ * @param pose 目标相机位姿
+ * @param span 场景跨度参考值
+ */
 function land(core: SceneCore, pose: TwinPose, span: number): void {
   applyCameraPose(core, pose, span)
   core.controls.update()
 }
 
-/**
- * 造一段可复用的飞行；一个场景一份，新的一段起飞会顶掉半路的上一段。
- */
+/** 创建可复用的相机飞行控制器实例。 */
 export function createCameraFlight(): CameraFlight {
   let state: FlightState | null = null
 
+  /**
+   * 发起从当前机位到目标位姿的飞行。
+   * @param core 场景内核
+   * @param to 目标位姿
+   * @param span 场景跨度参考值
+   */
   function flyTo(core: SceneCore, to: TwinPose, span: number): void {
     core.releaseAutoFrame()
     if (prefersInstant()) {
@@ -72,7 +79,6 @@ export function createCameraFlight(): CameraFlight {
       land(core, to, span)
       return
     }
-    // 半路换目标就从当前位置重新起飞，衔接处不跳变
     state = { core, from: cameraPoseOf(core), to, span, elapsedMs: 0 }
   }
 
@@ -96,7 +102,6 @@ export function createCameraFlight(): CameraFlight {
         return
       }
       const progress = applyRoamEasing(state.elapsedMs / CAMERA_FLIGHT_MS)
-      // 逐帧落位姿不调 controls.update()：渲染循环每帧已经调过一次
       applyCameraPose(
         state.core,
         interpTwinPose(state.from, state.to, progress),

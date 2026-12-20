@@ -1,8 +1,4 @@
-"""报告内嵌图片的安全上传与只读读取。
-
-图片存入对象存储 `reports/images/`，编辑器正文只保存轻量 URL/键，避免 base64
-撑爆模板 1 MB 体积上限；Word 生成时由 worker 从对象存储安全读取并嵌入。
-"""
+"""报告内嵌图片的安全上传与只读读取。"""
 
 import io
 import re
@@ -16,21 +12,21 @@ from platform_server.apps.report.errors import ReportInvalid, ReportNotFound
 from platform_server.apps.report.schemas.jobs import ReportAssetUploadOut
 from platform_server.settings import API_PREFIX
 
-MAX_IMAGE_BYTES = 5 * 1024 * 1024
-MAX_IMAGE_DIMENSION = 8192
-MAX_IMAGE_PIXELS = 25_000_000
-ASSET_PREFIX = "reports/images/"
-_KEY_PATTERN = re.compile(
+MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 单张图片最大字节数
+MAX_IMAGE_DIMENSION = 8192  # 图片单边最大像素
+MAX_IMAGE_PIXELS = 25_000_000  # 图片总像素上限
+ASSET_PREFIX = "reports/images/"  # 对象存储键前缀
+_KEY_PATTERN = re.compile(  # 合法图片资源键匹配式
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
     r"\.(png|jpg|jpeg|gif|webp)$"
 )
-_FORMAT_MAP: dict[str, tuple[str, str]] = {
+_FORMAT_MAP: dict[str, tuple[str, str]] = {  # 图片格式到扩展名与媒体类型映射
     "PNG": ("png", "image/png"),
     "JPEG": ("jpg", "image/jpeg"),
     "GIF": ("gif", "image/gif"),
     "WEBP": ("webp", "image/webp"),
 }
-_EXT_MEDIA: dict[str, str] = {
+_EXT_MEDIA: dict[str, str] = {  # 扩展名到媒体类型映射
     "png": "image/png",
     "jpg": "image/jpeg",
     "jpeg": "image/jpeg",
@@ -63,10 +59,7 @@ def extract_asset_key(src: str) -> str | None:
 
 
 def validate_image_bytes(payload: bytes) -> tuple[str, str, int, int]:
-    """校验图片大小、格式与像素边界，返回 (ext, content_type, width, height)。
-
-    Args: payload。
-    """
+    """校验图片大小、格式与像素边界。Args: payload。"""
     if not payload:
         raise ReportInvalid("图片文件不能为空")
     if len(payload) > MAX_IMAGE_BYTES:

@@ -72,6 +72,8 @@ MIN_SAMPLES = 30
 
 @dataclass
 class _Forecast:
+    """单轮额外组合预测的结果与错误状态。"""
+
     minutes: dict[str, float] = field(default_factory=dict[str, float])
     as_of: str | None = None
     error: str | None = None
@@ -79,6 +81,8 @@ class _Forecast:
 
 @dataclass
 class ObservedPublisher:
+    """按房间模型发布有观测证据的额外组合预测点位。"""
+
     database: Sessions
     reader: AcSourceReader
     nodes: NodeWriter
@@ -124,6 +128,10 @@ class ObservedPublisher:
         targets: tuple[ObservedNode, ...],
         forecast: _Forecast,
     ) -> ObservedReceipt:
+        """占用目标点位并写入本轮可发布的预测结果。
+
+        Args: spec, targets, forecast。
+        """
         claims: dict[UUID, UUID] = {}
         should_release = False
         try:
@@ -155,7 +163,7 @@ class ObservedPublisher:
     async def _claim(
         self, spec: ObservedRoom, targets: tuple[ObservedNode, ...]
     ) -> dict[UUID, UUID]:
-        """预测期间可能发生改绑，写前重新核对并短时占用数字点位。"""
+        """核对并占用本轮允许写入的额外点位。Args: spec, targets。"""
         async with self.database.session() as session:
             if await ac_model_crud.lock(session, spec.model) is None:
                 return {}
@@ -213,6 +221,10 @@ class ObservedPublisher:
         counts: Counter[str],
         forecast: _Forecast,
     ) -> None:
+        """基于实时读数计算各额外目标组合的预测时长。
+
+        Args: spec, targets, counts, forecast。
+        """
         live = await read_live(self.database, self.reader, room_id=spec.room)
         conditions = live_conditions(live)
         if conditions is None or any(

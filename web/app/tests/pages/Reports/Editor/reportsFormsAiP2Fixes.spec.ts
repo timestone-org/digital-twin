@@ -1,7 +1,6 @@
 /**
- * @fileoverview 回归测试：MetricFormDialog 表达式偏移归零与重开重载列（BUG-299/306）、
- * NodeDialog 保留空精度与条件文本免校验（BUG-300/302）、混源与陈旧 table 图表口径（BUG-304）、
- * 外部来源 at_bucket 免填窗口（BUG-305）及报告 AI 快照体积硬上限（BUG-312）。
+ * @fileoverview 验证指标弹窗的表达式归零、外部来源免窗口与重开刷新列，
+ * 节点表单的空精度与混源规则，以及报告助手快照体积上限与字段校验。
  */
 import type {
   AssistantToolCall,
@@ -26,8 +25,13 @@ import {
   usesOwnPeriodSource,
 } from '@/pages/Reports/Editor/scripts/nodeForm'
 
-const STAMP = '2026-09-01T00:00:00Z'
+const STAMP = '2026-09-01T00:00:00Z' // 测试数据固定时间戳。
 
+/**
+ * 构造测试用台账表摘要对象。
+ * @param id 台账表标识。
+ * @param code 台账表编码。
+ */
 function makeTable(id: string, code: string): DatasetTableSummary {
   return {
     id,
@@ -45,6 +49,11 @@ function makeTable(id: string, code: string): DatasetTableSummary {
   }
 }
 
+/**
+ * 构造测试用台账字段定义对象。
+ * @param key 字段编码。
+ * @param name 字段名称。
+ */
 function makeColumn(key: string, name: string): DatasetColumn {
   return {
     id: key,
@@ -67,6 +76,11 @@ function makeColumn(key: string, name: string): DatasetColumn {
   }
 }
 
+/**
+ * 构造测试用报告助手工具调用对象。
+ * @param name 工具名称。
+ * @param args 工具调用参数。
+ */
 function makeCall(
   name: string,
   args: Record<string, unknown>,
@@ -78,7 +92,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证指标表单弹窗在表达式模式归零、外部来源免窗口及重开刷新列上的行为。 */
 describe('BUG-299 & BUG-305 & BUG-306: MetricFormDialog 表达式归零、外部来源 at_bucket 与同源重开重载', () => {
+  /** 验证切换到表达式模式保存时会归零残余非法偏移与窗口。 */
   it('切到 expr 模式保存时归零残余非法偏移与窗口，不发出 NaN', async () => {
     vi.spyOn(datasetApi, 'listDatasetColumns').mockResolvedValue([
       makeColumn('kwh', '用电量'),
@@ -95,10 +111,18 @@ describe('BUG-299 & BUG-305 & BUG-306: MetricFormDialog 表达式归零、外部
       global: { stubs: { teleport: true } },
     })
 
+    /**
+     * 按标签文本查找对应的输入框组件。
+     * @param label 输入框标签。
+     */
     const inputBy = (label: string) =>
       wrapper
         .findAllComponents(DtInput)
         .find((item) => item.props('label') === label)
+    /**
+     * 按标签文本查找对应的下拉框组件。
+     * @param label 下拉框标签。
+     */
     const selectBy = (label: string) =>
       wrapper
         .findAllComponents(DtSelect)
@@ -129,6 +153,7 @@ describe('BUG-299 & BUG-305 & BUG-306: MetricFormDialog 表达式归零、外部
     wrapper.unmount()
   })
 
+  /** 验证同源重开弹窗时刷新接口字段列表并在台账加载失败后支持重试恢复。 */
   it('同源重开时重新加载更新后的 API 列并可在台账加载失败后重试恢复', async () => {
     const colSpy = vi
       .spyOn(datasetApi, 'listDatasetColumns')
@@ -187,7 +212,6 @@ describe('BUG-299 & BUG-305 & BUG-306: MetricFormDialog 表达式归零、外部
     })
     await flushPromises()
 
-    // BUG-305: api:* 来源在 at_bucket 模式下不再卡在隐藏的 window 必填校验上
     await wrapper
       .findAllComponents(DtButton)
       .find((btn) => btn.text() === '保存指标修改')
@@ -202,7 +226,6 @@ describe('BUG-299 & BUG-305 & BUG-306: MetricFormDialog 表达式归零、外部
       }),
     ])
 
-    // BUG-306: API 列更新后以同一 tableId 重开弹窗必须刷新字段列表
     await wrapper.setProps({ modelValue: false })
     await wrapper.setProps({
       modelValue: true,
@@ -220,7 +243,6 @@ describe('BUG-299 & BUG-305 & BUG-306: MetricFormDialog 表达式归零、外部
       .find((item) => item.props('label') === '数据字段')
     expect(fieldSelect?.props('modelValue')).toBe('new_k')
 
-    // BUG-306: 台账首次拉列失败后关闭再重开同台账必须重新请求并恢复
     await wrapper.setProps({ modelValue: false })
     await wrapper.setProps({
       modelValue: true,
@@ -244,9 +266,12 @@ describe('BUG-299 & BUG-305 & BUG-306: MetricFormDialog 表达式归零、外部
   })
 })
 
+/** 验证节点配置弹窗与表单转换对空精度、条件文本及混源图表的处理规则。 */
 describe('BUG-300 & BUG-302 & BUG-304: NodeDialog/nodeForm 精度、条件文本与混源图表口径', () => {
+  /** 验证指标引用保留空精度且条件文本不受隐藏精度校验影响。 */
   it('metricRef 保留 precision=null 为空串，condText 不被隐藏 precision 阻塞', () => {
     let seq = 0
+    /** 生成递增的序列行标识。 */
     const makeId = () => `s-${++seq}`
     const refNode: ReportDocument = {
       type: 'metricRef',
@@ -265,6 +290,7 @@ describe('BUG-300 & BUG-302 & BUG-304: NodeDialog/nodeForm 精度、条件文本
     expect(formError(condForm)).toBe('')
   })
 
+  /** 验证混源图表或含陈旧来源属性的图表按实际序列判定并处理周期字段。 */
   it('混源图表或陈旧 attrs.table 按实际序列判定外部来源并正确保护 anchor/window', async () => {
     vi.spyOn(datasetApi, 'listDatasetTables').mockResolvedValue({
       items: [],
@@ -273,9 +299,9 @@ describe('BUG-300 & BUG-302 & BUG-304: NodeDialog/nodeForm 精度、条件文本
       total: 0,
     })
     let seq = 0
+    /** 生成递增的图表序列标识。 */
     const makeId = () => `c-${++seq}`
 
-    // 陈旧 attrs.table='api:old' 但实际序列均为台账：保留 window 与 anchor='latest'
     const staleApiNode: ReportDocument = {
       type: 'dsChart',
       attrs: {
@@ -295,7 +321,6 @@ describe('BUG-300 & BUG-302 & BUG-304: NodeDialog/nodeForm 精度、条件文本
       anchor: 'latest',
     })
 
-    // 混源图表（台账 + api:*）：任一序列为外部来源则清空节点级 window/anchor 以匹配后端校验
     const mixedNode: ReportDocument = {
       type: 'dsChart',
       attrs: {
@@ -321,7 +346,6 @@ describe('BUG-300 & BUG-302 & BUG-304: NodeDialog/nodeForm 精度、条件文本
       ],
     })
 
-    // NodeDialog 在混源图表时隐藏取数窗口并提示外部来源说明
     const wrapper = mount(NodeDialog, {
       props: { modelValue: true, metrics: [], node: mixedNode },
       global: { stubs: { teleport: true } },
@@ -332,7 +356,9 @@ describe('BUG-300 & BUG-302 & BUG-304: NodeDialog/nodeForm 精度、条件文本
   })
 })
 
+/** 验证报告助手工作面对外部来源桶值指标的处理与快照体积上限。 */
 describe('BUG-305 & BUG-312: Report AI Surface 外部 at_bucket 与快照体积硬上限', () => {
+  /** 验证写入外部来源桶值指标时可省略窗口并归零周期字段。 */
   it('report.upsert_metric 允许 api:/collect: 来源在 at_bucket 下不传 window 并归零周期字段', async () => {
     let draft: ReportBody = {
       name: '月报',
@@ -375,6 +401,7 @@ describe('BUG-305 & BUG-312: Report AI Surface 外部 at_bucket 与快照体积�
     })
   })
 
+  /** 验证在大量指标和超长属性数组下快照体积始终不超过上限。 */
   it('海量指标与超长属性数组下 snapshot() 始终严格受限于预算内', () => {
     const metrics: ReportMetric[] = Array.from({ length: 300 }, (_, i) => ({
       name: `指标_${i}`,
@@ -477,7 +504,9 @@ describe('BUG-305 & BUG-312: Report AI Surface 外部 at_bucket 与快照体积�
   })
 })
 
+/** 验证指标表单弹窗对名称、单位与表达式的格式及长度限制。 */
 describe('BUG-321: MetricFormDialog 拒绝超长名称/单位/表达式及含花括号名称', () => {
+  /** 验证名称长度与花括号、单位长度及表达式长度上限校验生效。 */
   it('校验名称长度、花括号、单位长度与表达式 2000 字符上限', async () => {
     const wrapper = mount(MetricFormDialog, {
       props: {
@@ -488,14 +517,23 @@ describe('BUG-321: MetricFormDialog 拒绝超长名称/单位/表达式及含花
       },
       global: { stubs: { teleport: true } },
     })
+    /**
+     * 按标签文本查找对应的输入框组件。
+     * @param label 输入框标签。
+     */
     const inputBy = (label: string) =>
       wrapper
         .findAllComponents(DtInput)
         .find((item) => item.props('label') === label)
+    /**
+     * 按标签文本查找对应的下拉框组件。
+     * @param label 下拉框标签。
+     */
     const selectBy = (label: string) =>
       wrapper
         .findAllComponents(DtSelect)
         .find((item) => item.props('label') === label)
+    /** 触发弹窗确认添加按钮点击。 */
     const submit = () =>
       wrapper
         .findAllComponents(DtButton)

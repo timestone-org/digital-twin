@@ -1,4 +1,4 @@
-"""无 AI 部署和用户指定的关键词检索不读模型、向量或索引状态。"""
+"""验证无 AI 部署及关键词检索模式不访问模型、向量与索引状态。"""
 
 from collections.abc import AsyncIterator
 from dataclasses import replace
@@ -16,20 +16,23 @@ from platform_server.apps.collect.crud import point_semantic
 from platform_server.apps.collect.services.point_search import PointSearch
 
 pytestmark = pytest.mark.requires_postgres
-URL = "/api/v1/platform/collect-point-matches"
+URL = "/api/v1/platform/collect-point-matches"  # 点位检索接口路径
 
 
 @pytest.fixture
 async def no_vectors(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[list[str]]:
+    """监听并记录请求期间执行的查询语句。Args: app_context, monkeypatch。"""
     queries: list[str] = []
     connection = await app_context.session.connection()
 
     def observe(*args: object) -> None:
+        """记录单条待执行查询语句。Args: args。"""
         queries.append(str(args[2]))
 
     def build(_db: object, ai: AiClient | None) -> PointSearch:
+        """构造使用当前测试会话的点位检索服务。Args: _db, ai。"""
         return PointSearch(app_context.sessions, ai)
 
     monkeypatch.setattr(point_matches, "PointSearch", build)
@@ -45,6 +48,10 @@ async def no_vectors(
 async def test_no_ai_preserves_rank_scope_and_description_without_index(
     app_context: AppContext, no_vectors: list[str]
 ) -> None:
+    """验证无 AI 模式下检索排序、作用域与描述匹配不依赖索引。
+
+    Args: app_context, no_vectors。
+    """
     api = app_context.client
     source = await create_source(api)
     other = await create_source(api, code="other")
@@ -80,9 +87,14 @@ async def test_no_ai_preserves_rank_scope_and_description_without_index(
 async def test_keyword_request_skips_configured_ai(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证显式关键词检索跳过已配置的模型服务。
+
+    Args: app_context, monkeypatch。
+    """
     requests: list[httpx.Request] = []
 
     def reached(request: httpx.Request) -> httpx.Response:
+        """记录外部模型请求并返回不可用响应。Args: request。"""
         requests.append(request)
         return httpx.Response(503)
 
@@ -113,6 +125,10 @@ async def test_keyword_request_skips_configured_ai(
 async def test_late_old_model_cannot_overwrite_new_success(
     app_context: AppContext, late: list[float] | None
 ) -> None:
+    """验证迟到的旧模型写入不会覆盖新模型成功结果。
+
+    Args: app_context, late。
+    """
     source = await create_source(app_context.client)
     await create_points(app_context.client, source["id"])
     db = app_context.session
@@ -126,6 +142,7 @@ async def test_late_old_model_cannot_overwrite_new_success(
 async def test_failed_refresh_does_not_erase_other_space(
     app_context: AppContext,
 ) -> None:
+    """验证单模型空间刷新失败不会清除其他空间索引。Args: app_context。"""
     source = await create_source(app_context.client)
     await create_points(app_context.client, source["id"])
     db = app_context.session

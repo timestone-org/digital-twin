@@ -3,8 +3,10 @@ import type { OpenModelDetectRequest } from '@dt/contracts'
 import type { ModelingServingAction } from '@/api/modelingServing'
 import { servingAction } from '../../scripts/taskPresentation'
 
+/** 试算请求中的单行输入数据。 */
 type InputRow = OpenModelDetectRequest['rows'][number]
 
+/** 供试算界面展示和校验使用的模型签名摘要。 */
 export interface TrialModel {
   action: ModelingServingAction
   inputs: {
@@ -17,12 +19,20 @@ export interface TrialModel {
   requiresTimestamp: boolean
 }
 
+/**
+ * 将未知值安全收窄为键值对象。
+ * @param value 待检查的值
+ */
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value))
     : null
 }
 
+/**
+ * 解析模型签名中的单个输入字段定义。
+ * @param raw 原始字段定义
+ */
 function inputOf(raw: unknown): TrialModel['inputs'][number] {
   const input = record(raw) ?? {}
   const key = input['key']
@@ -37,6 +47,10 @@ function inputOf(raw: unknown): TrialModel['inputs'][number] {
   }
 }
 
+/**
+ * 从公开模型签名中读取试算所需的模型信息。
+ * @param raw 原始模型签名
+ */
 export function readTrialModel(raw: unknown): TrialModel {
   const signature = record(raw)
   const inputs = signature?.['inputs']
@@ -49,12 +63,21 @@ export function readTrialModel(raw: unknown): TrialModel {
   }
 }
 
+/**
+ * 根据模型签名生成试算输入 JSON 示例。
+ * @param model 解析后的试算模型签名
+ */
 export function trialExample(model: TrialModel): string {
   const row = Object.fromEntries(model.inputs.map((input) => [input.key, null]))
   if (model.requiresTimestamp) row['__ts__'] = null
   return JSON.stringify({ rows: [row] }, null, 2)
 }
 
+/**
+ * 校验并解析试算请求中的 rows 数组。
+ * @param raw 解析后的 JSON 对象
+ * @param maxRows 单次允许的最大行数
+ */
 function readRows(raw: unknown, maxRows: number): InputRow[] {
   const body = record(raw)
   const rows = body?.['rows']
@@ -68,6 +91,10 @@ function readRows(raw: unknown, maxRows: number): InputRow[] {
   return rows.map(readRow)
 }
 
+/**
+ * 校验并解析试算输入的单行数据。
+ * @param raw 单行原始值
+ */
 function readRow(raw: unknown): InputRow {
   const row = record(raw)
   if (!row) throw new Error('rows 中的每一行都必须是对象')
@@ -85,6 +112,11 @@ function readRow(raw: unknown): InputRow {
   return Object.fromEntries(entries)
 }
 
+/**
+ * 解析并校验用户输入的试算 JSON 文本。
+ * @param text JSON 文本
+ * @param maxRows 单次允许的最大行数
+ */
 export function parseTrialRows(
   text: string,
   maxRows: number,

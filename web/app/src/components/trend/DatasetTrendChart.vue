@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一张台账的趋势曲线：勾数值列、挑一段时间、画出来。
- * 台账详情的「趋势」分区与趋势分析页的台账源共用它。
- *
- * ⚠ 换台账时调用方必须按 `tableId` 给它挂 `:key` 整体重建：勾选与已取序列
- * 都是这一层的内部状态，逐项复位漏掉任何一份，新表的图上都会留着旧表的曲线
- * （而那条曲线看不出是旧的）。
- * ⚠ `filters` 插槽原样转给 `TrendSurface`：调用方自己那些「挑什么」的控件
- * （趋势分析页的选表下拉）要与勾选清单同处一栏，别再另起一行占掉图的高度。
- */
+/** @fileoverview 展示单张台账的趋势曲线，支持选择数值列与时间范围查询，并透传外部筛选插槽。 */
 import { computed, onMounted, onUnmounted } from 'vue'
 
 import type { DatasetColumn } from '@dt/contracts'
@@ -23,7 +14,7 @@ const props = withDefaults(
   defineProps<{
     tableId: string
     columns: readonly DatasetColumn[]
-    /** 调用方那边还有一次写操作在飞：列马上就要变，这段时间不接受查询。 */
+    /** 是否存在外部写操作正在进行。 */
     busy?: boolean | undefined
   }>(),
   { busy: false },
@@ -34,12 +25,10 @@ const trend = useDatasetTrend(
   () => props.columns,
 )
 
-// 进来就画：默认已经勾上前几列，空图会让人以为这张台账没有数据
 onMounted(() => {
   void trend.query()
 })
 
-// ⚠ 在途那次回来会写一个已经没人看的状态，也白占一条连接
 onUnmounted(trend.dispose)
 
 const completedAt = useTrendRefresh(trend, () => trend.range.value)
@@ -52,6 +41,10 @@ const empty = computed(
     !trend.failure.value &&
     trend.pointCount.value === 0,
 )
+/**
+ * 更新时间范围并触发查询。
+ * @param range 新的时间范围
+ */
 function changeRange(range: TrendRangeValue): void {
   trend.range.value = range
   void trend.query()

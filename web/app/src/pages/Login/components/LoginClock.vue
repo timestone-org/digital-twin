@@ -1,17 +1,15 @@
 <script setup lang="ts">
-/**
- * @fileoverview 登录页品牌面板底部的本地时钟。
- */
+/** @fileoverview 登录页品牌面板底部的本地时间展示组件。 */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { DtIcon } from '@dt/ui'
 
 import { formatDate, formatTimeOfDay } from '@/utils/datetime'
 
+/** 读取当前本地时间与日期文本。 */
 function readClock(): { time: string; date: string } {
   return { time: formatTimeOfDay(), date: formatDate() }
 }
 
-// 初值在 setup 时就算好：只在 onMounted 里赋值会让首帧的时钟位置是空的
 const clock = ref(readClock())
 let timer: ReturnType<typeof setInterval> | null = null
 

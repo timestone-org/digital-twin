@@ -1,4 +1,4 @@
-"""绑定的建、换、停、删都留操作审计：它们改的是每一张用这条公式的台账的数。"""
+"""公式模型绑定的创建、换绑、停用与删除审计集成测试。"""
 
 import uuid
 
@@ -27,10 +27,7 @@ pytestmark = pytest.mark.requires_postgres
 async def _audits_of(
     session: AsyncSession, target: str
 ) -> list[ModelingConfigurationAudit]:
-    """这条绑定上的审计，按写入先后。
-
-    Args: session, target。
-    """
+    """按写入顺序查询目标绑定的审计记录。Args: session, target。"""
     return list(
         await session.scalars(
             select(ModelingConfigurationAudit)
@@ -48,6 +45,10 @@ async def test_every_binding_change_leaves_an_audit_row(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证每次绑定变更均写入对应操作审计。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     await _seed_ledger(app_client, db_session, "energy_bindaudit")
     pipeline = await create_pipeline(
         app_client, "bindaudit", linear_graph("energy_bindaudit")

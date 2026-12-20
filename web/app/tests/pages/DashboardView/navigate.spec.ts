@@ -1,11 +1,5 @@
 /**
- * @fileoverview 契约：跨屏跳转的「怎么跳」只有宿主页面这一份实现——
- * 联动引擎只算出目标句柄，路由由这一页拼；跳到当前这张屏一律不跳。
- * 这一页还要告诉每个控件**当前是哪张屏**，页签栏据此高亮自己那一格。
- * ⚠ 自跳不挡的话，`router.push` 到同一路由既不重载也不报错，
- * 表现正好是这套里最不想要的那种「点了没反应」；而不给当前句柄的话，
- * 一条摆在几张屏上的页签栏高亮永远停在配置里那个静态下标上，用户按着
- * 高亮去点，点的正是自己那一格，同样是「点了没反应」。
+ * @fileoverview 校验大屏运行页返回导航、跨屏跳转拦截、页签当前屏高亮与互斥显隐重放行为。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -56,7 +50,11 @@ vi.mock('@/composables/useDashboardDoc', () => ({
   }),
 }))
 
-/** 一张只摆了一块可点文字的屏，文字上挂一条跳转规则。 */
+/**
+ * 构造包含单条跳转规则的大屏测试载荷。
+ *
+ * @param target 跳转目标大屏标识
+ */
 function payloadJumpingTo(target: string): DashboardPayload {
   return {
     id: 'd-1',
@@ -114,7 +112,9 @@ beforeEach(() => {
   __resetDashboardBootstrap()
 })
 
+/** 运行页返回按钮行为。 */
 describe('运行页返回', () => {
+  /** 验证存在站内上一页历史时返回按钮执行后退。 */
   it('从上一张大屏进入时，返回按钮后退一条历史', async () => {
     historyState.back = '/dashboards/d-0'
     const wrapper = mount(DashboardView)
@@ -128,6 +128,7 @@ describe('运行页返回', () => {
     }
   })
 
+  /** 验证无站内来路时返回按钮跳转回工作台。 */
   it('没有站内来路时回到工作台', async () => {
     const wrapper = mount(DashboardView)
     try {
@@ -140,7 +141,11 @@ describe('运行页返回', () => {
   })
 })
 
-/** 挂上页面并点那块可点的模块。 */
+/**
+ * 挂载运行页并点击可交互测试模块。
+ *
+ * @param target 跳转目标大屏标识
+ */
 async function clickTheModule(target: string) {
   dashboard.value = payloadJumpingTo(target)
   const wrapper = mount(DashboardView)
@@ -152,7 +157,9 @@ async function clickTheModule(target: string) {
   return wrapper
 }
 
+/** 跨屏跳转路由行为。 */
 describe('跨屏跳转', () => {
+  /** 验证点击跳转模块时导航至目标大屏路由。 */
   it('点配了跳转规则的模块，跳到目标大屏的运行态路由', async () => {
     const wrapper = await clickTheModule('d-2')
 
@@ -163,6 +170,7 @@ describe('跨屏跳转', () => {
     wrapper.unmount()
   })
 
+  /** 验证跳转目标为当前大屏时不触发路由跳转。 */
   it('目标就是当前这张屏时一次都不跳', async () => {
     const wrapper = await clickTheModule('d-1')
 
@@ -171,7 +179,7 @@ describe('跨屏跳转', () => {
   })
 })
 
-/** 一张摆了页签栏的屏：两格各指一张屏，「默认选中」故意配成指向**别的**屏那一格。 */
+/** 构造包含跨屏页签栏的大屏测试载荷。 */
 function payloadWithTabs(): DashboardPayload {
   return {
     ...payloadJumpingTo('d-2'),
@@ -218,7 +226,7 @@ function payloadWithTabs(): DashboardPayload {
   }
 }
 
-/** 挂上页面，等页签栏那两格出来。 */
+/** 挂载运行页并等待页签栏渲染完成。 */
 async function openTabs() {
   dashboard.value = payloadWithTabs()
   const wrapper = mount(DashboardView)
@@ -229,6 +237,11 @@ async function openTabs() {
   return wrapper
 }
 
+/**
+ * 提取当前处于激活状态的页签文案列表。
+ *
+ * @param wrapper 已挂载的运行页包装器
+ */
 function activeLabels(wrapper: Awaited<ReturnType<typeof openTabs>>): string[] {
   return wrapper
     .findAll('.dt-tabs__item')
@@ -236,7 +249,9 @@ function activeLabels(wrapper: Awaited<ReturnType<typeof openTabs>>): string[] {
     .map((item) => item.text())
 }
 
+/** 页签栏当前屏高亮与切换行为。 */
 describe('页签栏认出自己在哪张屏', () => {
+  /** 验证页签栏优先高亮指向当前大屏的选项。 */
   it('高亮落在指向当前这张屏的那一格，压过配置里的「默认选中」', async () => {
     const wrapper = await openTabs()
 
@@ -244,6 +259,7 @@ describe('页签栏认出自己在哪张屏', () => {
     wrapper.unmount()
   })
 
+  /** 验证点击其他页签可正常跳转至对应大屏。 */
   it('点另一格照旧跳过去', async () => {
     const wrapper = await openTabs()
 
@@ -257,6 +273,7 @@ describe('页签栏认出自己在哪张屏', () => {
   })
 })
 
+/** 验证互斥显隐规则基于页签初选重放且共享节点在命中组中保持可见。 */
 it('历史互斥规则从真实页签初选重放，共享图元在任一命中组都可见', async () => {
   const board = payloadWithTabs()
   const tab = board.nodes[0]
@@ -294,6 +311,11 @@ it('历史互斥规则从真实页签初选重放，共享图元在任一命中�
     await vi.waitFor(() =>
       expect(wrapper.findAll('.dt-tabs__item')).toHaveLength(2),
     )
+    /**
+     * 判断包含指定文本的节点当前是否可见。
+     *
+     * @param label 节点文本关键字
+     */
     const visible = (label: string) =>
       wrapper
         .findAll('.dt-node')

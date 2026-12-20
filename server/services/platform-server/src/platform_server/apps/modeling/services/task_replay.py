@@ -1,4 +1,4 @@
-"""建模幂等回执的任务与服务地址兼容，保留首次结果与原缓存身份。"""
+"""提供建模幂等创建回执的任务字段与服务地址补齐能力。"""
 
 import uuid
 from collections.abc import Awaitable, Callable
@@ -33,17 +33,17 @@ type TaskResult = (
 
 
 class TaskReceipt(RootModel[dict[str, JsonValue]]):
-    """原样保存首次响应对象，允许升级前的回执缺少新增任务字段。"""
+    """原样保存首次响应载荷的对象模型。"""
 
     @property
     def id(self) -> uuid.UUID:
-        """为持久命令审计透传已验证的资源身份。"""
+        """返回响应载荷中的资源标识。"""
         return uuid.UUID(str(self.root["id"]))
 
 
 @dataclass(frozen=True)
 class TaskCommand[ResultT: TaskResult]:
-    """一条使用稳定幂等端点和输出形状的建模创建命令。"""
+    """封装带幂等端点与目标输出模型的创建命令。"""
 
     endpoint: str
     model: type[ResultT]
@@ -55,9 +55,13 @@ async def run_task_once[ResultT: TaskResult](
     gate: "WriteGate",
     command: TaskCommand[ResultT],
 ) -> ResultT:
-    """为首次回执补齐真实模型任务；Args: session, gate, command。"""
+    """幂等执行命令并补齐回执中的任务及地址字段。
+
+    Args: session, gate, command。
+    """
 
     async def action() -> TaskReceipt:
+        """执行目标命令并封装首次响应载荷。"""
         result = await command.action()
         return TaskReceipt.model_validate(
             result.model_dump(mode="json", by_alias=True)
@@ -71,7 +75,7 @@ async def run_task_once[ResultT: TaskResult](
 
 
 def requires_task(model: type[BaseModel]) -> bool:
-    """识别新增任务字段的既有输出形状；Args: model。"""
+    """判断输出模型是否需要补齐任务字段。Args: model。"""
     return model in (
         ModelDeploymentOut,
         ModelingInstanceOut,
@@ -84,7 +88,10 @@ async def payload_with_task(
     model: type[BaseModel],
     payload: dict[str, JsonValue],
 ) -> dict[str, JsonValue]:
-    """补齐旧回执的任务和部署地址；Args: session, model, payload。"""
+    """补齐回执载荷中缺失的任务与调用地址字段。
+
+    Args: session, model, payload。
+    """
     if not requires_task(model):
         return payload
     result = dict(payload)
@@ -103,7 +110,10 @@ async def _task_of_receipt(
     model: type[BaseModel],
     payload: dict[str, JsonValue],
 ) -> ModelTask:
-    """按回执中的不可变来源读取类型；Args: session, model, payload。"""
+    """根据回执关联资源查询对应的模型任务类型。
+
+    Args: session, model, payload。
+    """
     if model is ModelDeploymentOut:
         version_id = uuid.UUID(str(payload["model_version_id"]))
         return (await model_service.get_version(session, version_id)).task

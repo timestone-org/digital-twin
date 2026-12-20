@@ -1,9 +1,4 @@
-/**
- * @fileoverview 外部库里可绑定对象的取数。
- *
- * ⚠ 自己持一个竞态序号，不与弹窗别的取数共用：换数据集是点得很快的动作，
- * 共用序号会让两条路径互相顶掉，表现是「有时候下拉框是空的」。
- */
+/** @fileoverview 数据集可绑定外部数据源对象的加载与选项转换逻辑。 */
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import type { AcSourceObject, DtSelectOption } from '@dt/contracts'
 
@@ -11,15 +6,17 @@ import * as hvac from '@/api/hvac'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 
+/** 可绑定数据源对象的状态与加载接口。 */
 export interface SourceObjects {
   items: Ref<AcSourceObject[]>
   options: ComputedRef<DtSelectOption[]>
   loading: Ref<boolean>
   error: Ref<string | null>
-  /** 拉某个数据集可绑定的对象；空串表示还没选出数据集。 */
+  /** 加载指定数据集的可绑定对象列表，空串表示未选择数据集。 */
   load: (dataset: string) => Promise<void>
 }
 
+/** 可绑定对象加载的内部状态。 */
 interface ObjectsState {
   items: Ref<AcSourceObject[]>
   loading: Ref<boolean>
@@ -27,6 +24,7 @@ interface ObjectsState {
   raced: RacedFetch
 }
 
+/** 创建可绑定数据源对象的状态与加载器。 */
 export function useSourceObjects(): SourceObjects {
   const state: ObjectsState = {
     items: ref<AcSourceObject[]>([]),
@@ -43,15 +41,23 @@ export function useSourceObjects(): SourceObjects {
   }
 }
 
+/**
+ * 将外部数据源对象列表转换为下拉选项。
+ * @param items 外部数据源对象列表
+ */
 function toOptions(items: readonly AcSourceObject[]): DtSelectOption[] {
   return items.map((item) => ({
     value: item.name,
-    // caption 是厂商给的中文别名，取不到就只显示对象名
     label:
       item.caption === null ? item.name : `${item.name}（${item.caption}）`,
   }))
 }
 
+/**
+ * 加载指定数据集的可绑定外部数据源对象列表。
+ * @param state 对象加载状态
+ * @param dataset 数据集标识
+ */
 async function load(state: ObjectsState, dataset: string): Promise<void> {
   if (dataset === '') {
     state.items.value = []

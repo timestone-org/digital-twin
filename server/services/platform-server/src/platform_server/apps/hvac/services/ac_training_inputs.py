@@ -1,4 +1,4 @@
-"""供内置训练和开机工作流共用的房间事件与训练输入。"""
+"""提供内置训练与开机工作流共用的房间事件与训练输入读取能力。"""
 
 import uuid
 from dataclasses import dataclass
@@ -35,12 +35,12 @@ from platform_server.apps.hvac.startups import (
 
 
 class TrainingRejected(Exception):
-    """训练没法开始（缺数据）。异常信息就是给人看的原因。"""
+    """训练前置数据不足时抛出的异常。"""
 
 
 @dataclass(frozen=True)
 class TrainingInputs:
-    """训练要用的全部数据，一次读出。"""
+    """单次训练所需的全部输入数据集合。"""
 
     samples: list[EpisodeSample]
     units: list[RoomUnit]
@@ -56,7 +56,7 @@ async def load_training_inputs(
     timezone: str,
     precomputed_batch_id: uuid.UUID | None = None,
 ) -> TrainingInputs:
-    """读出当前批次或明确指定批次的可用事件与房间机组。
+    """读取房间训练所需的可用事件与机组配置。
 
     Args: session, room_id, timezone, precomputed_batch_id。
     """
@@ -101,6 +101,7 @@ async def load_training_inputs(
 async def resolve_training_batch(
     session: AsyncSession, room_id: uuid.UUID, batch_id: uuid.UUID | None
 ) -> AcStartupBatch:
+    """解析训练使用的当前批次或指定批次。Args: session, room_id, batch_id。"""
     if batch_id is not None:
         return await require_precomputed_batch(session, room_id, batch_id)
     batch = await ac_startup_batch_crud.find_current(session, room_id)
@@ -112,7 +113,10 @@ async def resolve_training_batch(
 async def require_precomputed_batch(
     session: AsyncSession, room_id: uuid.UUID, batch_id: uuid.UUID
 ) -> AcStartupBatch:
-    """校验选中的已计算批次完整并属于房间。Args: session, room_id, batch_id。"""
+    """校验所选已完成批次存在且归属指定房间。
+
+    Args: session, room_id, batch_id。
+    """
     batch = await ac_startup_batch_crud.get(session, batch_id)
     if (
         batch is None
@@ -126,6 +130,10 @@ async def require_precomputed_batch(
 def _screen_precomputed(
     samples: list[EpisodeSample], units: list[RoomUnit], timezone: str
 ) -> list[EpisodeSample]:
+    """筛选预计算批次中符合房间机组与工况规则的样本。
+
+    Args: samples, units, timezone。
+    """
     serials = frozenset(unit.serial for unit in units)
     assessment = cold_start_assessment(units, timezone)
     kept: list[EpisodeSample] = []
@@ -149,11 +157,7 @@ def _screen_precomputed(
 
 
 def _to_sample(row: AcStartupEpisode) -> EpisodeSample:
-    """事件行 → 训练样本。
-
-    Args: row。
-    """
-    # usable 的事件由表上的 CHECK 保证有时长；这里的 0 只为类型收敛
+    """将开机事件行转换为训练样本。Args: row。"""
     duration = row.duration_minutes if row.duration_minutes is not None else 0
     return EpisodeSample(
         conditions=StartConditions(

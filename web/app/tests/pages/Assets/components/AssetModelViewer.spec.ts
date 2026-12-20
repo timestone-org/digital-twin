@@ -1,10 +1,5 @@
 /**
- * @fileoverview 契约：三维预览的三条不报错的错——环境没有 WebGL 时要说清是
- * 环境的事、下载失败要留一个重试的入口、卸载必须把 GPU 资源还回去。
- *
- * ⚠ 最后一条是这里最要紧的：WebGL 上下文的数量有硬上限（多数浏览器 8～16 个），
- * 卸载只丢引用不 dispose 的话，连开十几个模型之后新的一个再也拿不到上下文，
- * 表现是「预览突然全白」，而控制台只有一句无关痛痒的警告。
+ * @fileoverview 三维模型预览组件测试用例，覆盖模型加载、环境不可用提示、错误重试、资源释放与特效热更新。
  */
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,7 +15,6 @@ const seam = vi.hoisted(() => ({
   loadTwinModel: vi.fn(),
 }))
 
-// 只换这两处：场景装配、取景与释放都跑真的，否则这份用例证明不了释放确实发生
 vi.mock('@dt/three-core', async (importOriginal) => {
   const actual = await importOriginal<typeof ThreeCore>()
   return {
@@ -30,11 +24,11 @@ vi.mock('@dt/three-core', async (importOriginal) => {
   }
 })
 
-const URL = '/oss/models/0192f0aa-0000-7000-8000-000000000001/original'
+const URL = '/oss/models/0192f0aa-0000-7000-8000-000000000001/original' // 测试模型地址
 
 let renderer: HeadlessRenderer
 
-/** 造一个真 `Object3D` 当装载结果，免得为它把 three 列进应用壳的依赖。 */
+/** 构造测试用模型根节点与动画片段 stub。 */
 async function modelStub(): Promise<{ root: unknown; clips: never[] }> {
   const core = await import('@dt/three-core')
   const host = document.createElement('div')
@@ -55,13 +49,16 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 挂载三维模型预览组件并等待异步加载稳定。 */
 async function render() {
   const wrapper = mount(AssetModelViewer, { props: { url: URL } })
   await flushPromises()
   return wrapper
 }
 
+/** 验证三维模型预览组件的加载、容错与资源回收契约。 */
 describe('三维模型预览', () => {
+  /** 验证组件按传入地址请求下载模型。 */
   it('按给的地址去下载模型', async () => {
     seam.loadTwinModel.mockResolvedValue(await modelStub())
 
@@ -70,17 +67,17 @@ describe('三维模型预览', () => {
     expect(seam.loadTwinModel).toHaveBeenCalledWith(URL, expect.anything())
   })
 
+  /** 验证缺少 WebGL 环境时提示环境原因且不发起下载。 */
   it('环境没有 WebGL 时说清是环境的事，且一个字节都不下载', async () => {
     seam.createWebGLRenderer.mockReturnValue(null)
 
     const wrapper = await render()
 
-    // ⚠ 不许说成「模型加载失败」：那会让用户以为自己传的文件坏了，
-    // 而真实处置是换一台机器 / 换个浏览器
     expect(wrapper.text()).toContain('WebGL')
     expect(seam.loadTwinModel).not.toHaveBeenCalled()
   })
 
+  /** 验证模型下载失败时展示原因并提供重试入口。 */
   it('下载失败时说出原因并留一个重试的入口', async () => {
     seam.loadTwinModel.mockRejectedValue(new Error('取不到这个模型'))
 
@@ -97,6 +94,7 @@ describe('三维模型预览', () => {
     expect(seam.loadTwinModel).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证模型文件解析失败时给出友好提示且不提供重试按钮。 */
   it('文件解析不了时说人话且不给重试——再下一遍还是同一份坏字节', async () => {
     seam.loadTwinModel.mockRejectedValue(
       new RangeError('Offset is outside the bounds of the DataView'),
@@ -111,6 +109,7 @@ describe('三维模型预览', () => {
     )
   })
 
+  /** 验证组件卸载时释放渲染器资源并归还上下文。 */
   it('卸载时把渲染器还回去，不留一个占着上下文的空壳', async () => {
     seam.loadTwinModel.mockResolvedValue(await modelStub())
     const wrapper = await render()
@@ -121,7 +120,9 @@ describe('三维模型预览', () => {
     expect(renderer.forceContextLossCount).toBeGreaterThan(0)
   })
 
+  /** 验证加载完成前卸载组件仍释放资源且不更新界面。 */
   it('还没画完就被卸载时，那次下载不再往界面上写任何东西', async () => {
+    /** 结束挂起的模型加载请求。 */
     let settle: (value: unknown) => void = () => undefined
     seam.loadTwinModel.mockReturnValue(
       new Promise((resolve) => {
@@ -134,10 +135,10 @@ describe('三维模型预览', () => {
     settle(await modelStub())
     await flushPromises()
 
-    // 装载器没有中止能力，取消只能在解析完之后把成果丢掉——丢而不释放就是纯泄漏
     expect(renderer.disposeCount).toBeGreaterThan(0)
   })
 
+  /** 验证内联模型特效定义更新与实时模拟变量同步。 */
   it('支持内联模型特效定义热更新与实时模拟变量同步', async () => {
     vi.useFakeTimers()
     try {

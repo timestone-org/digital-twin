@@ -1,4 +1,4 @@
-"""MCP 部署声明不是调用者授权；未知业务映射失败关闭。"""
+"""验证 MCP 写工具策略校验、授权判定与目标资源身份透传契约。"""
 
 import json
 import uuid
@@ -14,8 +14,8 @@ from ai_assistant.mcp_settings import parse_write_policies
 from ai_assistant.settings import Settings
 from ai_assistant.upstream import PlatformClient
 
-NAME = "mcp.synthetic.update_label"
-POLICY: dict[str, object] = {
+NAME = "mcp.synthetic.update_label"  # 示例写工具规范名
+POLICY: dict[str, object] = {  # 示例写工具授权策略
     "required_codes": ["dashboard:view", "dashboard:edit"],
     "target_parameter": "dashboard_id",
     "impact": "更新指定大屏标签",
@@ -23,6 +23,10 @@ POLICY: dict[str, object] = {
 
 
 def test_missing_policy_stays_closed(settings: Settings) -> None:
+    """验证缺少授权策略的写工具默认保持拒绝状态。
+
+    Args: settings。
+    """
     allowed = settings.model_copy(
         update={"mcp_write_allowed": json.dumps([NAME])}
     )
@@ -45,6 +49,10 @@ def test_missing_policy_stays_closed(settings: Settings) -> None:
     ],
 )
 def test_unknown_or_device_permissions_are_rejected(codes: list[str]) -> None:
+    """验证非法的业务权限或设备权限配置会被拒绝。
+
+    Args: codes。
+    """
     body = {NAME: {**POLICY, "required_codes": codes}}
     with pytest.raises(ValueError, match="业务查看与写权限对"):
         parse_write_policies(json.dumps(body))
@@ -60,6 +68,10 @@ def test_unknown_or_device_permissions_are_rejected(codes: list[str]) -> None:
     ],
 )
 def test_invalid_tool_policy_names_are_rejected(name: str) -> None:
+    """验证不符合规范的工具策略名称会被拒绝。
+
+    Args: name。
+    """
     with pytest.raises(ValueError, match="规范工具名"):
         parse_write_policies(json.dumps({name: POLICY}))
 
@@ -67,6 +79,10 @@ def test_invalid_tool_policy_names_are_rejected(name: str) -> None:
 def test_current_policy_requires_real_business_codes(
     settings: Settings,
 ) -> None:
+    """验证授权判定要求调用方具备策略声明的真实业务权限。
+
+    Args: settings。
+    """
     configured = Settings.model_validate(
         {
             **settings.model_dump(),
@@ -89,6 +105,10 @@ def test_current_policy_requires_real_business_codes(
 def test_invalid_policy_refuses_startup_and_bypassed_validation_denies(
     settings: Settings,
 ) -> None:
+    """验证无效策略阻止配置校验通过且运行时按未授权处理。
+
+    Args: settings。
+    """
     with pytest.raises(ValueError, match="Invalid JSON"):
         Settings.model_validate(
             {**settings.model_dump(), "mcp_write_policies": "not-json"}
@@ -113,9 +133,17 @@ def test_invalid_policy_refuses_startup_and_bypassed_validation_denies(
 async def test_resource_validator_forwards_actual_user_identity(
     kind: str, path: str
 ) -> None:
+    """验证目标资源校验请求会透传实际调用用户身份。
+
+    Args: kind, path。
+    """
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        """记录收到的请求并返回模拟成功响应。
+
+        Args: request。
+        """
         seen.append(request)
         return httpx.Response(200, json={"data": {"name": "测试资源"}})
 
@@ -134,6 +162,7 @@ async def test_resource_validator_forwards_actual_user_identity(
 
 
 async def test_malformed_target_never_reaches_platform() -> None:
+    """验证非法格式的目标标识不会向平台发起请求。"""
     client = PlatformClient(base_url="http://platform.test", timeout_s=1)
     client.use_transport(
         httpx.MockTransport(lambda _request: pytest.fail("must not dispatch"))

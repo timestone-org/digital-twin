@@ -1,8 +1,4 @@
-/**
- * @fileoverview twin-view —— 数字孪生查看器。一期最复杂的模块：带 3D 重资源与数组绑定。
- * 绑定槽直接摊开 `TWIN_VIEW_BINDINGS`，不在这里抄一份键名——槽键写两遍时，
- * 拼错的那一份既不报错也永远取不到值（twin-config/constants.ts）。
- */
+/** @fileoverview 3D 数字孪生模块清单，声明配置项、绑定槽、交互事件、子编辑器入口与摘要。 */
 import type { BindingView, ModuleSubEditorSummaryItem } from '@dt/contracts'
 import {
   TWIN_CONFIG_KEY,
@@ -16,6 +12,11 @@ import {
 
 import { defineModule } from '../../registry'
 
+/**
+ * 生成孪生子编辑器的模型与特效配置摘要项。
+ * @param config 模块配置
+ * @param bindings 当前模块的绑定列表
+ */
 function buildTwinSubEditorSummary(
   config: Record<string, unknown>,
   bindings: readonly BindingView[],
@@ -57,6 +58,7 @@ function buildTwinSubEditorSummary(
   return items
 }
 
+// 孪生子编辑器说明文案
 const SCENE_EDITOR_HELP =
   '打开孪生编辑器选择模型、摆放部件、布置信息牌与视点，并绑定读数。保存场景后回到大屏查看效果。'
 
@@ -78,10 +80,7 @@ export default defineModule({
     '特效',
     '模型特效',
   ],
-  // 3D 画布自己就是整块内容，套一层卡片框只会在四周切掉一圈可视范围
   chrome: 'bare',
-  // 标题自绘且样式写死（Component.vue 的 .dt-twin__title），整组标题键都无消费点；
-  // 正文字体/字色靠继承，但 3D 画布与详情卡片全都自定色，同样落不到任何地方
   unsupportedChromeKeys: [
     'showTitle',
     'titleColor',
@@ -124,9 +123,6 @@ export default defineModule({
       type: 'object',
       span: 'full',
       group: '模型',
-      // ⚠ 刻意不给 fields：TwinConfig 里有 Vec3 这种两列通用表单表达不了的形状。
-      //   属性面板对「object 且无 fields」的字段渲染成只读摘要 + 子编辑器入口，
-      //   绝不许静默画成空白
       help: SCENE_EDITOR_HELP,
     },
     {
@@ -135,8 +131,6 @@ export default defineModule({
       type: 'string',
       help: '留空可隐藏标题；输入文字后，位置与字号用于画面上的这行标题。',
       group: '标题',
-      // ⚠ 刻意不给 default：default 会 materialize 进每一次渲染，改它等于改存量
-      //   大屏的渲染结果。缺省即空串 = 画布上不叠标题
       span: 'full',
       placeholder: '留空则不显示画布标题',
     },
@@ -146,7 +140,6 @@ export default defineModule({
       type: 'enum',
       help: '在所选角显示标题，同侧工具给标题预留空间。',
       group: '标题',
-      // 缺省这一档等于组件里的兜底位置，materialize 进存量渲染是同一个结果
       default: 'top-left',
       span: 'half',
       options: [
@@ -172,7 +165,6 @@ export default defineModule({
       label: '场景工具条',
       type: 'boolean',
       group: '运行态',
-      // ⚠ 同样刻意不给 default：缺省即 false = 不显示，存量大屏零回归
       span: 'half',
       help: '提供部件或节点搜索、初始视角、两点测量、剖切与 PNG 导出。配置了能量流或部件染色后还可查看图例。',
     },
@@ -209,7 +201,6 @@ export default defineModule({
       label: '结构树',
       type: 'boolean',
       group: '运行态',
-      // ⚠ 同样刻意不给 default：缺省即 false = 不显示，存量大屏零回归
       span: 'half',
       help: '在运行态左下角提供只读模型结构树，支持层级浏览、临时显隐和定位；不写回配置。',
     },
@@ -218,7 +209,6 @@ export default defineModule({
       label: '特效控制条',
       type: 'boolean',
       group: '运行态',
-      // ⚠ 同样刻意不给 default：未设置时跟随孪生场景内特效配置，存量大屏零回归
       span: 'half',
       help: '在运行态右下角显示模型特效切换控制条；未设置时沿用孪生编辑器内的特效设置，切换后以此处为准。',
     },
@@ -237,14 +227,9 @@ export default defineModule({
       help: '决定运行态预览与发布后的 3D 画面如何操作；与孪生编辑器顶栏当前选择相互独立。游戏操作用 WASD 前后左右、空格上升、Shift 下降，按 Esc 释放鼠标。',
     },
   ],
-  // 部件点击与漫游自然完播都上抛联动事件。
   emitsInteractions: true,
   interactionEvents: ['click', 'roamComplete'],
-  // 八个实体钉定槽允许局部失败，不得遮住其余可用场景。
   ownsStatusDisplay: true,
-  // ⚠ `hostClickable` 刻意不开：3D 视口内部有拖拽手势，整块可点会让每次
-  //   转完镜头松手都派发一次 click（清单里 `hostClickable` 的注释写了这条）
-  // 属性面板只读这份声明来决定出不出入口，故这里的路由名写错 = 入口点了没反应
   subEditor: {
     configKey: TWIN_CONFIG_KEY,
     routeName: 'twin-editor',
@@ -254,15 +239,9 @@ export default defineModule({
   subEditorSummary: (config, bindings) =>
     buildTwinSubEditorSummary(config, bindings),
   bindings: [...TWIN_VIEW_BINDINGS],
-  // 绑点面板按它把「第 3 行」显示成「3 号机组温度」——行号与实体的对应关系
-  // 只有归一化后的配置知道，所以由清单自己算
   bindingRowLabels: (config) =>
     twinRowLabels(normalizeTwinConfig(config[TWIN_CONFIG_KEY])),
-  // ⚠ 孪生的行**不是**用户随手加的：行号就是实体的文档序。不声明行数的话，
-  //   绑点面板会摆出「新增一行」，而加出来的那一行没有对应实体、永远喂不到
-  //   任何东西——绑完看着是配好了，画面上一点反应都没有
   bindingRowCounts: (config) =>
     twinRowCounts(normalizeTwinConfig(config[TWIN_CONFIG_KEY])),
-  // 刻意不给 preview：3D 演示要有模型素材才看得见，编造一份只会在画布上留一块空白
   component: () => import('./Component.vue'),
 })

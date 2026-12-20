@@ -1,8 +1,4 @@
-"""权限码目录与两张关联表。
-
-目录是只读面：码由种子驱动，运行时新建的码不会被任何 `require_perm`
-或路由规则消费。分组五列落 DB，前端只读不再维护映射表。
-"""
+"""定义权限码目录及角色、用户权限关联数据模型。"""
 
 import uuid
 from datetime import datetime
@@ -29,11 +25,11 @@ if TYPE_CHECKING:
     from auth_server.apps.auth.models.role import Role
     from auth_server.apps.auth.models.user import User
 
-PERMISSION_KINDS = ("view", "manage", "operate", "admin")
+PERMISSION_KINDS = ("view", "manage", "operate", "admin")  # 权限类型取值
 
 
 class Permission(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一个权限码。`code` 是对外契约，一经发布不许改语义。"""
+    """表示一个权限码定义记录。"""
 
     __tablename__ = "auth_permissions"
 
@@ -45,7 +41,6 @@ class Permission(UuidPrimaryKeyMixin, TimestampMixin, Base):
     sort_order: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("0")
     )
-    # view 查看 / manage 管理 / operate 操作 / admin 高危
     kind: Mapped[str] = mapped_column(Text, nullable=False)
     is_builtin: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
@@ -73,7 +68,7 @@ class Permission(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class RolePermission(Base):
-    """角色 → 权限码。"""
+    """表示角色与权限码的关联记录。"""
 
     __tablename__ = "auth_role_permissions"
 
@@ -93,7 +88,7 @@ class RolePermission(Base):
 
 
 class UserPermission(Base):
-    """用户直权：叠加在角色权限之上，不做减法。"""
+    """表示用户直授权限码的关联记录。"""
 
     __tablename__ = "auth_user_permissions"
 

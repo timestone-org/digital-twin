@@ -1,5 +1,5 @@
 /**
- * @fileoverview 工作流画布助手入口：权限门控、图草稿应用/恢复基准、分析失败与成功运行及弹窗事件接线。
+ * @fileoverview 工作流画布助手入口测试，覆盖权限门控、图草稿应用与基准恢复、分析运行及弹窗事件转发。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, ref } from 'vue'
@@ -113,6 +113,7 @@ const DialogStub = defineComponent({
   template: '<div data-test="copilot-dialog" />',
 })
 
+// 拥有建模查看、管理与运行权限的测试用户
 const USER: AuthUser = {
   id: 'u-1',
   username: 'admin',
@@ -134,6 +135,10 @@ const USER: AuthUser = {
   updated_at: '2026-01-01T00:00:00Z',
 }
 
+/**
+ * 创建工作流助手宿主桩对象及其响应式图状态与动作间谍。
+ * @param overrides 宿主只读或草稿状态覆盖项
+ */
 function makeHost(
   overrides: { isReadonly?: boolean; hasDraft?: boolean } = {},
 ) {
@@ -176,7 +181,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 工作流画布助手入口交互与状态联动测试。 */
 describe('CanvasWorkflowCopilot', () => {
+  /** 验证弹窗事件转发、步骤跳转与权限收回后的自动关闭重置。 */
   it('转发弹窗事件、选中步骤跳转并支持权限收回时自动重置', async () => {
     const { host, openNodeResult } = makeHost()
     const wrapper = mount(CanvasWorkflowCopilot, {
@@ -209,7 +216,6 @@ describe('CanvasWorkflowCopilot', () => {
     expect(openNodeResult).toHaveBeenCalledTimes(1)
     expect(openNodeResult).toHaveBeenCalledWith('n1')
 
-    // 收回权限时应自动关闭并重置
     useAuthStore().user = { ...USER, permissions: [] }
     await flushPromises()
     expect(copilotFns.reset).toHaveBeenCalled()
@@ -217,6 +223,7 @@ describe('CanvasWorkflowCopilot', () => {
     wrapper.unmount()
   })
 
+  /** 验证草稿应用、基准恢复、编辑阻断原因及运行分析提示词构建。 */
   it('覆盖草稿应用、恢复基准（含/不含 observations）、阻断原因与运行分析提示词', async () => {
     const wReadonly = mount(CanvasWorkflowCopilot, {
       props: { host: makeHost({ isReadonly: true }).host },

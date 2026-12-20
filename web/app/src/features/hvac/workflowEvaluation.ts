@@ -6,11 +6,17 @@ import {
   type RunSamples,
 } from '@/pages/Modeling/scripts/runSamples'
 
+/** 工作流绑定版本及其关联训练运行与样本统计。 */
 export interface WorkflowEvaluation extends RunSamples {
   run: ModelingRun
   version: ModelingVersion
 }
 
+/**
+ * 读取指定工作流版本关联的评估指标与样本统计。
+ * @param versionId 工作流版本标识
+ * @param signal 请求取消信号
+ */
 export async function readWorkflowEvaluation(
   versionId: string,
   signal: AbortSignal,

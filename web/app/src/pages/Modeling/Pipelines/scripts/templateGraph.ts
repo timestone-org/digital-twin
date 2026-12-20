@@ -5,12 +5,10 @@ import type {
   ModelingGraphNode,
 } from '@dt/contracts'
 
-/** 节点在画布上的横向间距与起点。⚠ 坐标是 `left`/`top` 不是 `x`/`y`——
-写成后者时对象字面量整个变成错误类型，而 typecheck 只报一处、lint 报在
-**用到它的地方**，两边都指不到这里。 */
-const STEP_X = 320
-const ORIGIN = { left: 80, top: 200 }
+const STEP_X = 320 // 画布节点横向间距
+const ORIGIN = { left: 80, top: 200 } // 画布节点起始坐标
 
+/** 工作流内置模板定义。 */
 export interface PipelineTemplate {
   key: string
   label: string
@@ -18,6 +16,10 @@ export interface PipelineTemplate {
   build: () => ModelingGraph
 }
 
+/**
+ * 构造能管数据源节点的默认配置。
+ * @param since 默认查询起始时间范围
+ */
 export function bdmSourceConfig(since = '-30d'): Record<string, unknown> {
   return {
     kind: 'point',
@@ -27,6 +29,13 @@ export function bdmSourceConfig(since = '-30d'): Record<string, unknown> {
   }
 }
 
+/**
+ * 创建按横向序号定位的画布节点。
+ * @param id 节点标识
+ * @param operator 算子编码
+ * @param at 横向排列序号
+ * @param config 节点配置对象
+ */
 export function node(
   id: string,
   operator: string,
@@ -42,6 +51,14 @@ export function node(
   }
 }
 
+/**
+ * 创建两个节点端口之间的连线。
+ * @param id 连线标识
+ * @param from 源节点标识
+ * @param fromPort 源端口名称
+ * @param to 目标节点标识
+ * @param toPort 目标端口名称
+ */
 export function edge(
   id: string,
   from: string,
@@ -58,7 +75,12 @@ export function edge(
   }
 }
 
-/** 一条「取数 → 预处理 → 切分 → 建模 → 评估」的直链。 */
+/**
+ * 构建“取数 → 预处理 → 切分 → 建模 → 评估”直链工作流图。
+ * @param steps 依次连接的前置步骤节点定义
+ * @param model 建模算子编码
+ * @param evaluator 评估算子编码
+ */
 export function chain(
   steps: readonly (readonly [string, string])[],
   model: string,

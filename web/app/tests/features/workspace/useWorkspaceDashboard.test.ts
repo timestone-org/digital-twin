@@ -1,6 +1,4 @@
-/**
- * @fileoverview 工作区大屏页签标题与版本联动契约。
- */
+/** @fileoverview 验证工作区大屏页签标题与版本号登记的联动契约。 */
 import { mount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
@@ -16,6 +14,10 @@ import {
 } from '@/features/workspace/context'
 import { useWorkspaceDashboard } from '@/features/workspace/useWorkspaceDashboard'
 
+/**
+ * 构造测试用的大屏详情对象。
+ * @param overrides 需要覆盖的大屏字段。
+ */
 function makeDashboard(
   overrides: Partial<DashboardPayload> = {},
 ): DashboardPayload {
@@ -73,6 +75,10 @@ function makeDashboard(
   }
 }
 
+/**
+ * 构造测试用的工作区上下文与监听桩。
+ * @param tab 当前工作区页签或空值。
+ */
 function makeWorkspace(tab: WorkspaceTab | null) {
   const update = vi.fn()
   const recordDashboard = vi.fn()
@@ -95,6 +101,12 @@ function makeWorkspace(tab: WorkspaceTab | null) {
   return { workspace, update, recordDashboard }
 }
 
+/**
+ * 构造测试用的工作区页签对象。
+ * @param name 路由名称。
+ * @param params 路由参数映射。
+ * @param title 可选路由标题。
+ */
 function makeTab(
   name: string,
   params: Record<string, string>,
@@ -115,12 +127,19 @@ function makeTab(
   }
 }
 
+/**
+ * 挂载注入了工作区上下文的宿主组件。
+ * @param dashboardRef 响应式大屏对象引用。
+ * @param workspace 工作区上下文实例。
+ * @param page 当前页签上下文实例。
+ */
 function mountHost(
   dashboardRef: { value: DashboardPayload | null },
   workspace: Workspace | null,
   page: WorkspacePage | null,
 ) {
   const Host = defineComponent({
+    /** 绑定被测组合式函数并返回空渲染函数。 */
     setup() {
       useWorkspaceDashboard(() => dashboardRef.value)
       return () => null
@@ -132,7 +151,9 @@ function mountHost(
   return mount(Host, { global: { provide } })
 }
 
+/** 验证工作区大屏页签标题与版本联动行为。 */
 describe('useWorkspaceDashboard', () => {
+  /** 验证缺少工作区上下文、大屏或页签时不做更新。 */
   it('不在工作区上下文或无大屏/页签时静默跳过', () => {
     const dash = ref<DashboardPayload | null>(null)
     mountHost(dash, null, null)
@@ -147,6 +168,7 @@ describe('useWorkspaceDashboard', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
+  /** 验证大屏主编辑页设置标题格式并登记版本号。 */
   it('大屏编辑器使用“名称 · 编辑”并登记版本号', () => {
     const dash = ref<DashboardPayload | null>(makeDashboard())
     const { workspace, update, recordDashboard } = makeWorkspace(
@@ -162,6 +184,7 @@ describe('useWorkspaceDashboard', () => {
     expect(recordDashboard).toHaveBeenCalledWith('dash-1', 7, 'tab-1')
   })
 
+  /** 验证子编辑器按节点标签、路由标题和默认名称的顺序确定页签标题。 */
   it('子编辑器优先取节点 __label，空白或缺失时回退路由标题与默认“页面”', () => {
     const dash = ref<DashboardPayload | null>(makeDashboard())
     const page: WorkspacePage = {

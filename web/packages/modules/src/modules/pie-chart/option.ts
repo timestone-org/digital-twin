@@ -1,24 +1,4 @@
-/**
- * @fileoverview pie-chart 的 option：把 `SliceView[]` 铺成一组扇区、一条图例、
- * 一个提示框，以及环心那一个派生读数。颜色只从主题与已解析的 `var(--…)` 来，
- * 取不到就省掉那个键、交回 echarts 默认。
- *
- * ⚠ 逐片状态只有**图例**这一个承载面：`graphic` 组件没有注册（写了静默不渲染），
- * 而模块标题条走 `ModulePanel`。没进扇区的那几片因此只在图例上列名字 + 后缀。
- * ⚠ 没读数的那几片**也要进 `series.data`**（值给 `null`、逐项关掉标签与引线）：
- * echarts 只认「名字是系列名」或「名字在饼的原始数据里」这两条，两条都不中的图例项
- * 连图元都不建，dev 下只打一句 warn——图例上那几条状态会整片消失且零报错。
- * ⚠ `stillShowZeroSum: false`：读数全是 0 时 echarts 默认把圆等分成 N 份，
- * 画出来的「各占 1/N」是凭空造的——取值层那边算不出占比时给的是 null。
- * ⚠ 图例不许点：默认可点切换会让 echarts 按剩下的几片重新归一圆心角，而标签与
- * 提示框里的占比是取值层一次算死的，两个数当场对不上。
- * ⚠ 环心读数走 `title` 组件：它是已注册的组件里唯一能在画布正中摆一段文本的。
- * 它随实时值变，所以壳的 `partialMerge` 必须把 `title` 一起纳入替换范围，
- * 否则值刷新时环心那个数字停在第一帧上，而扇区跟着变——两个数当场对不上。
- * ⚠ 提示框的函数 formatter 返回值被 echarts 原样 `innerHTML`，拼进去的名字与单位
- * 全是编辑器里的自由输入，一律过 `escapeHtml()`；反过来 series 的标签走 canvas，
- * 不解析 HTML 实体，转义了只会把 `&` 显示成 `&amp;`。
- */
+/** @fileoverview pie-chart 图表配置生成，输出扇区、图例、提示框及中心读数。 */
 import {
   animationOpts,
   escapeHtml,
@@ -64,18 +44,17 @@ import {
 } from './options'
 import { readPieFormat, type SliceView } from './slices'
 
-/** 默认圆心与图例留白。 */
-const CENTER_X = '50%'
-const CENTER_Y = '50%'
-const CENTER_Y_WITH_LEGEND = '45%'
-const SIDE_LEGEND_START = 56
-const SIDE_LEGEND_CENTER_X = `${SIDE_LEGEND_START / 2}%`
-const SIDE_LEGEND_DIAGRAM_RIGHT = `${100 - SIDE_LEGEND_START}%`
+const CENTER_X = '50%' // 默认圆心横坐标
+const CENTER_Y = '50%' // 默认圆心纵坐标
+const CENTER_Y_WITH_LEGEND = '45%' // 带底部图例时的圆心纵坐标
+const SIDE_LEGEND_START = 56 // 右侧图例起始百分比位置
+const SIDE_LEGEND_CENTER_X = `${SIDE_LEGEND_START / 2}%` // 带右侧图例时的圆心横坐标
+const SIDE_LEGEND_DIAGRAM_RIGHT = `${100 - SIDE_LEGEND_START}%` // 带右侧图例时的图形右侧留白
 
-const MIN_CANVAS_WIDTH = 148
-/** 窄幅画布给下方图例预留的高度比例。 */
-const NARROW_LEGEND_HEIGHT = 42
+const MIN_CANVAS_WIDTH = 148 // 窄画布布局下的参考图例宽度
+const NARROW_LEGEND_HEIGHT = 42 // 窄画布下方图例高度百分比
 
+// 右侧图例的响应式布局配置
 const SIDE_LEGEND_LAYOUT = {
   legend: {
     left: `${SIDE_LEGEND_START}%`,
@@ -90,6 +69,7 @@ const SIDE_LEGEND_LAYOUT = {
   title: { left: SIDE_LEGEND_CENTER_X, top: CENTER_Y },
 }
 
+// 窄画布下方图例的响应式布局配置
 const NARROW_LEGEND_LAYOUT = {
   legend: {
     left: '2%',
@@ -104,29 +84,34 @@ const NARROW_LEGEND_LAYOUT = {
   title: { left: CENTER_X, top: `${(100 - NARROW_LEGEND_HEIGHT) / 2}%` },
 }
 
-/** 扇区标签与图例的字号，与 chartKit 各处缺省同值。 */
-const LABEL_FONT_SIZE = 11
-const CENTER_FONT_SIZE = 22
+const LABEL_FONT_SIZE = 11 // 扇区标签字号
+const CENTER_FONT_SIZE = 22 // 环心主读数字号
 
-/** 提示框里读数与占比之间那个分隔。 */
-const JOIN = ' · '
+const JOIN = ' · ' // 读数与占比间的分隔符
 
+/**
+ * 将数值限制在指定闭区间内。
+ * @param value 待限制的数值
+ * @param low 下界
+ * @param high 上界
+ */
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
 }
 
-/** echarts 回调参数里我们只用这一个下标，收窄成它免得把整包 params 摊进类型。 */
+/**
+ * 提取图表回调参数中的数据项下标。
+ * @param params 图表回调参数
+ */
 function indexOf(params: unknown): number {
   return readNumber(readRecord(params).dataIndex, -1)
 }
 
 /**
- * 这一片画什么颜色：逐片固定色优先，其次按**文档序**取色板。
- * ⚠ 按文档序而不是按「第几片画得出来」取色：否则前面一片一断线，后面每一片的
- * 颜色都跟着挪一格，屏上看着像换了一套配色。
- * @param view 这一片
- * @param palette 已解析的色板
- * @param resolve 变量名 → 实际色值
+ * 解析扇区颜色，优先使用固定色，否则按文档序取色板。
+ * @param view 扇区视图数据
+ * @param palette 已解析的主题色板
+ * @param resolve 主题变量解析函数
  */
 function colorOf(
   view: SliceView,
@@ -137,11 +122,9 @@ function colorOf(
 }
 
 /**
- * 内外半径。
- * ⚠ 内半径填得不小于外半径时环带宽度为 0，整块空白且零报错，所以压到留得下
- * `PIE_MIN_RING` 的位置——画得窄比画不出来诚实。
- * @param config 该节点落库的配置
- * @param style 几何档
+ * 计算扇区的内外半径百分比配置。
+ * @param config 模块配置对象
+ * @param style 图表几何样式
  */
 function radiusOf(
   config: Record<string, unknown>,
@@ -163,9 +146,8 @@ function radiusOf(
 }
 
 /**
- * 扇区上那两行字：名字一行，读数与占比一行。canvas 不解析实体，不转义。
- * ⚠ 下标按**文档序**取：没读数的那几片也占着 data 的位置，跳过它们会让
- * 每一片的标签串到相邻那一片上去。
+ * 创建扇区外部标签格式化函数。
+ * @param views 扇区视图列表
  */
 function labelFormatter(
   views: readonly SliceView[],
@@ -178,7 +160,10 @@ function labelFormatter(
   }
 }
 
-/** 提示框那一行。⚠ 返回值被原样 innerHTML，逐段转义。 */
+/**
+ * 创建提示框内容格式化函数并对自由文本做转义。
+ * @param views 扇区视图列表
+ */
 function tooltipFormatter(
   views: readonly SliceView[],
 ): (params: unknown) => string {
@@ -193,11 +178,9 @@ function tooltipFormatter(
 }
 
 /**
- * 点某一片时上抛的联动值：这一片配置里写的名称，没起名就不上抛。
- * ⚠ 不上抛图例名：重名的那几片图例名带 `#1` 后缀、没起名的是「第 N 片」，
- * 前者没人猜得到，后者在上面插一片就整体挪位——配好的联动规则会静默失配。
- * @param views 这一块的全部扇区
- * @param params echarts 的图元点击回调参数
+ * 获取被点击扇区对应的联动值。
+ * @param views 扇区视图列表
+ * @param params 图元点击回调参数
  */
 export function pickedSliceValue(
   views: readonly SliceView[],
@@ -207,15 +190,11 @@ export function pickedSliceValue(
 }
 
 /**
- * 图例逐条的名字与配色。
- * ⚠ 没进扇区的那几片仍列在这里：它们是「配了但现在没有数」，而完全没配来源的
- * 那几片在取值层就整片剔掉了，两者在图例上必须长得不一样。
- * ⚠ 这一份的每个名字都得在 `series.data` 里找得到同名项，否则那一条图例不会被创建。
- * ⚠ `error` 那一档的文字取 `textMuted` 置灰——图例是这一档唯一能说话的地方。
- * @param views 这一块的全部扇区
- * @param theme 当前主题色
- * @param palette 已解析的色板
- * @param resolve 变量名 → 实际色值
+ * 生成图例条目名称与配色配置。
+ * @param views 扇区视图列表
+ * @param theme 当前主题配色
+ * @param palette 已解析的主题色板
+ * @param resolve 主题变量解析函数
  */
 function legendData(
   views: readonly SliceView[],
@@ -236,18 +215,17 @@ function legendData(
   }))
 }
 
-/** 环心读数：一个数与一行小字；`none` 档或一片都画不出来时不画。 */
+/** 环心派生读数的文本与说明标签。 */
 interface CenterReadout {
   text: string
   label: string
 }
 
 /**
- * 环心那个派生读数。
- * ⚠ 只有环形与玫瑰有心可写：实心饼上压一段文字会盖在扇区上，两边都读不清。
- * @param config 该节点落库的配置
- * @param style 几何档
- * @param numbers 画得出来的那几片的读数
+ * 计算环心派生读数，无有效值或实心饼样式时返回 null。
+ * @param config 模块配置对象
+ * @param style 图表几何样式
+ * @param numbers 有效扇区数值列表
  */
 function centerReadout(
   config: Record<string, unknown>,
@@ -261,7 +239,6 @@ function centerReadout(
   )
   if (mode === 'none' || style === 'pie' || numbers.length === 0) return null
   const sum = numbers.reduce((total, item) => total + item, 0)
-  // 读数合计为 0 时画不出扇区且整块落空态，不挂一个 0 与空态提示叠在圆心
   if (sum <= 0) return null
   const format = readPieFormat(config)
   const unit = readTrimmedText(config.centerUnit)
@@ -278,7 +255,14 @@ function centerReadout(
   }
 }
 
-/** 环心那一段的排版：整体锚在圆心上，不随文字长度左右漂。 */
+/**
+ * 生成环心读数标题组件配置。
+ * @param readout 环心读数内容
+ * @param theme 当前主题配色
+ * @param centerY 圆心纵坐标
+ * @param centerX 圆心横坐标
+ * @param config 模块配置对象
+ */
 function centerTitle(
   readout: CenterReadout,
   theme: ChartTheme,
@@ -308,20 +292,21 @@ function centerTitle(
   }
 }
 
-/** 这一帧的几何与取色，`pieSeries` 与 `buildPieOption` 共用一份。 */
+/** 当前帧共享的几何布局与取色上下文。 */
 interface PieLayout {
   style: PieStyle
   centerX: string
-  /** 圆心的纵向位置，有图例时上提。 */
   centerY: string
   flatSideLegend: boolean
   colorOf: (view: SliceView) => string
 }
 
 /**
- * 扇区本体。
- * ⚠ 没读数的那几片以 `value: null` 占着自己的位置：名字进了原始数据，图例那一条
- * 才建得起来；`null` 不进分母、不画弧，逐项再把标签与引线关掉。
+ * 生成主扇区系列配置。
+ * @param config 模块配置对象
+ * @param theme 当前主题配色
+ * @param views 扇区视图列表
+ * @param layout 几何布局与取色上下文
  */
 function pieSeries(
   config: Record<string, unknown>,
@@ -342,9 +327,7 @@ function pieSeries(
     },
     ...(layout.style === 'rose' ? { roseType: 'radius' } : {}),
     avoidLabelOverlap: true,
-    // 读数全是 0 时不等分圆：那是凭空造出来的「各占 1/N」
     stillShowZeroSum: false,
-    // ⚠ 一片读数都没有时 echarts 画自带的浅灰空环，深色主题下是全屏最亮的一块
     emptyCircleStyle: { ...withColor(theme.splitLine) },
     label: showLabel
       ? {
@@ -374,7 +357,12 @@ function pieSeries(
   }
 }
 
-/** 厚环侧壁沿用同一组绑定值，只有地表扇区响应指针。 */
+/**
+ * 生成倾斜厚环的多层叠加系列配置。
+ * @param face 顶层交互扇区系列配置
+ * @param views 扇区视图列表
+ * @param layout 几何布局与取色上下文
+ */
 function raisedLayers(
   face: OptionFragment,
   views: readonly SliceView[],
@@ -401,7 +389,11 @@ function raisedLayers(
   ]
 }
 
-/** 右侧图例的读数和状态优先于可截断的名称。 */
+/**
+ * 创建右侧图例的文本格式化函数。
+ * @param views 扇区视图列表
+ * @param flat 是否为平面右侧图例模式
+ */
 function sideLegendFormatter(
   views: readonly SliceView[],
   flat: boolean,
@@ -417,7 +409,12 @@ function sideLegendFormatter(
   }
 }
 
-/** 右侧图例列出每片的绑定读数与状态。 */
+/**
+ * 生成右侧图例布局与文本样式配置。
+ * @param views 扇区视图列表
+ * @param theme 当前主题配色
+ * @param flat 是否为平面右侧图例模式
+ */
 function sideLegend(
   views: readonly SliceView[],
   theme: ChartTheme,
@@ -438,7 +435,11 @@ function sideLegend(
   }
 }
 
-/** 图例、圆心与绘图区随画布宽度一起调整。 */
+/**
+ * 生成随容器宽度切换的图例与圆心响应式规则。
+ * @param theme 当前主题配色
+ * @param hasCenter 是否显示环心读数
+ */
 function sideLegendMedia(theme: ChartTheme, hasCenter: boolean) {
   return [
     { minWidth: 0, fontSize: 11 },
@@ -470,7 +471,12 @@ function sideLegendMedia(theme: ChartTheme, hasCenter: boolean) {
   })
 }
 
-/** 图例位置对应的圆心与绘图区。 */
+/**
+ * 计算图表样式与图例位置对应的圆心坐标和侧栏模式。
+ * @param style 图表几何样式
+ * @param showLegend 是否显示图例
+ * @param configuredPosition 配置的图例位置
+ */
 function piePosition(
   style: PieStyle,
   showLegend: boolean,
@@ -496,7 +502,14 @@ function piePosition(
   }
 }
 
-/** 保留逐片状态，由图例在启用时展示。 */
+/**
+ * 生成完整图例组件配置并禁用交互切换。
+ * @param views 扇区视图列表
+ * @param theme 当前主题配色
+ * @param palette 已解析的主题色板
+ * @param resolve 主题变量解析函数
+ * @param layout 几何布局与取色上下文
+ */
 function pieLegend(
   views: readonly SliceView[],
   theme: ChartTheme,
@@ -507,7 +520,6 @@ function pieLegend(
   return {
     ...legendStyle(theme, {
       data: legendData(views, theme, palette, resolve),
-      // 不切换图例，避免 ECharts 重算扇区占比。
       selectedMode: false,
     }),
     ...(layout.style === 'raised' || layout.flatSideLegend
@@ -518,11 +530,11 @@ function pieLegend(
 }
 
 /**
- * 一整块的 option。
- * @param config 该节点落库的配置
- * @param views 这一块的全部扇区
- * @param theme 当前主题色
- * @param resolve 变量名 → 实际色值
+ * 构建构成环图的完整图表配置对象。
+ * @param config 模块配置对象
+ * @param views 扇区视图列表
+ * @param theme 当前主题配色
+ * @param resolve 主题变量解析函数
  */
 export function buildPieOption(
   config: Record<string, unknown>,
@@ -532,7 +544,6 @@ export function buildPieOption(
 ): ECOption {
   const style: PieStyle = readEnum(config.chartStyle, PIE_STYLE_VALUES, 'donut')
   const palette = resolvePalette(config, theme, resolve)
-  // ⚠ 缺省开着：图例是逐片四档唯一的承载面，关着等于「取不到的那几片一声不吭」
   const showLegend = readBoolean(config.showLegend, true)
   const shelf = style === 'raised'
   const numbers = views

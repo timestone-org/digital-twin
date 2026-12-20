@@ -7,9 +7,10 @@ from pathlib import Path
 
 import pytest
 
-_REPOSITORY = Path(__file__).resolve().parents[3]
+_REPOSITORY = Path(__file__).resolve().parents[3]  # 仓库根目录
+# MinIO 暂存生命周期合并脚本路径
 _MERGE_SCRIPT = _REPOSITORY / "docker/minio/merge_staging_lifecycle.py"
-_ARCHIVE = {
+_ARCHIVE = {  # 预置归档生命周期规则
     "ID": "separate-archive",
     "Filter": {"Prefix": "archive/"},
     "Status": "Enabled",
@@ -18,6 +19,10 @@ _ARCHIVE = {
 
 
 def test_merge_preserves_other_rules_and_is_idempotent(tmp_path: Path) -> None:
+    """验证合并操作保留既有规则且重复执行保持幂等。
+
+    Args: tmp_path。
+    """
     exported = tmp_path / "lifecycle.json"
     exported.write_text(json.dumps({"Rules": [_ARCHIVE]}))
     command = [sys.executable, str(_MERGE_SCRIPT), str(exported)]
@@ -50,6 +55,10 @@ def test_merge_preserves_other_rules_and_is_idempotent(tmp_path: Path) -> None:
 def test_merge_refuses_conflicting_existing_rules(
     tmp_path: Path, rule: dict[str, object]
 ) -> None:
+    """验证存在冲突规则时拒绝合并并保持原文件不变。
+
+    Args: tmp_path, rule。
+    """
     exported = tmp_path / "lifecycle.json"
     original = json.dumps({"Rules": [rule]})
     exported.write_text(original)

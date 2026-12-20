@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 特效插件试演配置台入口：保持目录边界契约并异步委托至统一特效工作台。
- */
+/** @fileoverview 特效插件试演配置台对话框入口。 */
 import { DtSpinner } from '@dt/ui'
 import { defineAsyncComponent } from 'vue'
 

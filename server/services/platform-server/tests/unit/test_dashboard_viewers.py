@@ -1,9 +1,4 @@
-"""活跃大屏由 hub 的订阅关系推导，且只按前缀取本域的主题。
-
-⚠ 集合的元素是**订阅行 id**而不是连接 id 或计数：退订即删行、重订即插新行，
-同一条连接在 SPA 里切页面回来（本地快照已清空）只有行 id 认得出来；按连接
-比对的话，全量帧永远欠着，页面停在「加载中」（DASHBOARD_DESIGN §6.1）。
-"""
+"""校验活跃大屏观看者集合从订阅表按主题前缀推导与过滤契约。"""
 
 import uuid
 
@@ -15,15 +10,22 @@ from platform_server.apps.dashboard.services.viewers import (
 )
 from unit.publish_fakes import FakeViewerSource, subscription_row
 
+# 第一张测试大屏 ID
 FIRST_DASHBOARD = uuid.UUID("0198f0c0-0000-7000-8000-0000000000a1")
+# 第二张测试大屏 ID
 SECOND_DASHBOARD = uuid.UUID("0198f0c0-0000-7000-8000-0000000000a2")
+# 第一条测试订阅 ID
 FIRST_SUBSCRIPTION = uuid.UUID("0198f0c0-0000-7000-8000-0000000000b1")
+# 第二条测试订阅 ID
 SECOND_SUBSCRIPTION = uuid.UUID("0198f0c0-0000-7000-8000-0000000000b2")
+# 第三条测试订阅 ID
 THIRD_SUBSCRIPTION = uuid.UUID("0198f0c0-0000-7000-8000-0000000000b3")
+# 测试连接 ID
 CONNECTION = uuid.UUID("0198f0c0-0000-7000-8000-0000000000c1")
 
 
 async def test_the_active_set_lists_every_subscription_on_a_dashboard() -> None:
+    """验证活跃集合按大屏聚合所有订阅行 ID。"""
     source = FakeViewerSource(
         rows=[
             subscription_row(topic_of(FIRST_DASHBOARD), FIRST_SUBSCRIPTION),
@@ -39,11 +41,13 @@ async def test_the_active_set_lists_every_subscription_on_a_dashboard() -> None:
 
 
 async def test_nobody_watching_gives_an_empty_active_set() -> None:
+    """验证无订阅记录时返回空活跃集合。"""
     active = await SubscriptionViewers(source=FakeViewerSource()).active()
     assert active == {}
 
 
 async def test_the_query_reads_only_the_hub_table_with_a_bound_prefix() -> None:
+    """验证订阅查询仅访问订阅表并绑定主题前缀参数。"""
     source = FakeViewerSource()
     await SubscriptionViewers(source=source).active()
     sql, params = source.queries[0]
@@ -53,9 +57,7 @@ async def test_the_query_reads_only_the_hub_table_with_a_bound_prefix() -> None:
 
 
 def test_a_resubscribe_on_the_same_connection_is_a_new_audience() -> None:
-    # SPA 里从编辑器回到大屏页：同一条连接退订又重订，行是删了再插的，
-    # 主键必然换新，而连接 id 一个字都没变。集合必须跟着变，发布循环才
-    # 认得出「这是一位刚清空了本地快照的观看者」，否则那一格永远「加载中」
+    """验证同一连接更换订阅行 ID 时会生成不同的观看者集合。"""
     before = group_by_dashboard(
         [
             {
@@ -78,6 +80,7 @@ def test_a_resubscribe_on_the_same_connection_is_a_new_audience() -> None:
 
 
 def test_another_publishers_topics_are_not_counted_as_viewers() -> None:
+    """验证非大屏域主题记录不会被计入活跃观看者。"""
     rows = [
         subscription_row(f"opcua:{uuid.uuid4()}", FIRST_SUBSCRIPTION),
         subscription_row(topic_of(FIRST_DASHBOARD), SECOND_SUBSCRIPTION),
@@ -88,7 +91,7 @@ def test_another_publishers_topics_are_not_counted_as_viewers() -> None:
 
 
 def test_a_subscription_identifier_given_as_text_is_still_a_viewer() -> None:
-    # 驱动按列类型回 UUID，但只读查询走的是 text()，两种形态都要认
+    """验证字符串形式的订阅 ID 也能被正确解析。"""
     rows = [
         {
             "topic": topic_of(FIRST_DASHBOARD),
@@ -101,6 +104,7 @@ def test_a_subscription_identifier_given_as_text_is_still_a_viewer() -> None:
 
 
 def test_a_row_whose_identifier_is_not_a_uuid_is_dropped() -> None:
+    """验证订阅 ID 非法或缺失的记录会被忽略。"""
     rows = [
         {"topic": topic_of(FIRST_DASHBOARD), "id": "not-a-uuid"},
         {"topic": topic_of(FIRST_DASHBOARD), "id": None},
@@ -109,4 +113,5 @@ def test_a_row_whose_identifier_is_not_a_uuid_is_dropped() -> None:
 
 
 def test_a_row_without_a_topic_is_dropped() -> None:
+    """验证缺少主题字段的记录会被忽略。"""
     assert group_by_dashboard([{"id": FIRST_SUBSCRIPTION}]) == {}

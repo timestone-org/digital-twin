@@ -24,8 +24,7 @@ onBeforeUnmount(() => {
 })
 onBeforeRouteLeave(() => !busy.value)
 onBeforeRouteUpdate(() => !busy.value)
-/** 服务编码的写法；进稳定调用地址，故比别处的编码更窄（不收下划线与大写）。 */
-const CODE_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}$/
+const CODE_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}$/ // 服务编码格式校验规则
 const codeError = computed(() =>
   code.value !== '' && !CODE_PATTERN.test(code.value)
     ? '请输入 2 至 63 个小写字母、数字或连字符，首字符不能为连字符。'
@@ -48,6 +47,10 @@ watch(
   },
   { immediate: true },
 )
+/**
+ * 构造部署模型版本的请求参数。
+ * @param versionId 待部署的模型版本 ID
+ */
 function deploymentInput(versionId: string) {
   return {
     code: code.value,
@@ -57,10 +60,12 @@ function deploymentInput(versionId: string) {
     rate_limit_per_minute: rate.value ?? 60,
   }
 }
+/** 提交当前模型版本的部署请求并更新结果状态。 */
 async function deploy(): Promise<void> {
   if (!props.version || !valid.value || busy.value) return
   const versionId = props.version.id
   const instanceId = props.instanceId
+  /** 判断当前异步部署结果是否仍对应当前实例与版本。 */
   const isCurrent = () =>
     !isDisposed &&
     props.version?.id === versionId &&

@@ -1,8 +1,4 @@
-"""Redis 封装：统一超时、统一异常包裹、JSON 编解码。
-
-基础设施异常不裸露给上层——`redis.RedisError` 一律包成 `DependencyUnavailable`，
-业务层不必认识第三方库的异常类型。
-"""
+"""提供带统一超时与异常转换的异步键值缓存客户端。"""
 
 import json
 from typing import Any
@@ -15,7 +11,7 @@ from lib.logging.logger import get_logger
 
 _logger = get_logger("lib.cache")
 
-# 值等于自己才续期。否则会续到别人的键上，两个持有者同时以为自己独占
+# 仅持有者匹配时续期并可选替换值
 _RENEW_SCRIPT = """
 if redis.call('get', KEYS[1]) == ARGV[1] then
     if ARGV[3] then
@@ -26,7 +22,7 @@ if redis.call('get', KEYS[1]) == ARGV[1] then
 end
 return 0
 """
-# 值等于自己才删。否则会删掉接任者的那一份，而它正以为自己独占着
+# 仅持有者匹配时删除键及关联键
 _DELETE_SCRIPT = """
 if redis.call('get', KEYS[1]) == ARGV[1] then
     return redis.call('del', unpack(KEYS))
@@ -36,12 +32,15 @@ return 0
 
 
 class Cache:
-    """一个 Redis 连接池的句柄。"""
+    """封装单个缓存连接池的异步访问接口。"""
 
     def __init__(self, *, url: str, timeout_s: float = 1.0) -> None:
-        # pyright: ignore 的理由 —— redis-py 的 from_url 形参标成 Unknown
+        """初始化缓存客户端连接配置。
+
+        Args: url, timeout_s。
+        """
         self._client: Redis = (
-            Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
+            Redis.from_url(  # pyright: ignore[reportUnknownMemberType]  # 未标注
                 url,
                 decode_responses=True,
                 socket_timeout=timeout_s,
@@ -50,7 +49,7 @@ class Cache:
         )
 
     async def ping(self) -> bool:
-        """连通性自检。不抛，供探针复用。"""
+        """检测缓存服务连通性并返回是否可达。"""
         try:
             await self._client.ping()  # pyright: ignore[reportUnknownMemberType]
         except RedisError as error:
@@ -59,7 +58,7 @@ class Cache:
         return True
 
     async def get_json(self, key: str) -> Any | None:
-        """读一个 JSON 值；键不存在或内容损坏返回 None。
+        """读取并解析指定键对应的对象值。
 
         Args: key。
         """
@@ -73,7 +72,7 @@ class Cache:
             return None
 
     async def set_json(self, key: str, value: Any, *, ttl_s: int) -> None:
-        """写一个带 TTL 的 JSON 值。
+        """写入带过期时间的序列化对象值。
 
         Args: key, value, ttl_s。
         """
@@ -81,7 +80,7 @@ class Cache:
         await self._run(self._client.set(key, payload, ex=ttl_s))
 
     async def set_if_absent(self, key: str, value: str, *, ttl_s: int) -> bool:
-        """`SET NX PX`：抢到返回 True。幂等键与互斥都靠它，不靠「先查再插」。
+        """仅当键不存在时写入值并设置过期时间。
 
         Args: key, value, ttl_s。
         """
@@ -98,11 +97,8 @@ class Cache:
         ttl_s: int,
         replacement: str | None = None,
     ) -> bool:
-        """值等于 `value` 才续期，可同时原子替换。
+        """仅在当前值匹配持有者时续期并可选替换值。
 
-        ⚠ 必须是 CAS 而不是「先读再写」：读到自己、写回去之间键可能已经过期
-        并被别人抢走，那一写就把别人的锁改成了自己的，两个持有者同时以为自己
-        独占——而两边都不会报错。
         Args: key, value, ttl_s, replacement。
         """
         args = (
@@ -121,11 +117,9 @@ class Cache:
     async def delete_if_owner(
         self, key: str, value: str, *, related_key: str | None = None
     ) -> bool:
-        """值还等于 `value` 才删，删掉返回 True。
+        """仅在当前值匹配持有者时删除键及其关联键。
 
-        ⚠ 放锁必须是 CAS：自己那把锁可能早已过期并被别人抢走，无条件删就是
-        把接任者的锁一起删掉——而它正以为自己独占着，两边同时在写。
-        Args: key, value, related_key（随 owner 键原子清理的关联键）。
+        Args: key, value, related_key（随持有者键一同清理的关联键）。
         """
         keys = (key,) if related_key is None else (key, related_key)
         return bool(
@@ -137,21 +131,21 @@ class Cache:
         )
 
     async def get(self, key: str) -> str | None:
-        """读一个字符串值。
+        """读取指定键对应的字符串值。
 
         Args: key。
         """
         return await self._run(self._client.get(key))
 
     async def delete(self, key: str) -> None:
-        """删一个键。
+        """删除指定键。
 
         Args: key。
         """
         await self._run(self._client.delete(key))
 
     async def add_to_set(self, key: str, *members: str) -> None:
-        """把成员加进一个集合。同一个成员加两次只留一份。
+        """向指定集合键添加一个或多个不重复成员。
 
         Args: key, members。
         """
@@ -160,14 +154,14 @@ class Cache:
         await self._run(self._client.sadd(key, *members))
 
     async def exists(self, key: str) -> bool:
-        """键是否存在。
+        """判断指定键是否存在。
 
         Args: key。
         """
         return bool(await self._run(self._client.exists(key)))
 
     async def incr_in_window(self, key: str, *, window_s: int) -> int:
-        """窗口内自增并返回当前计数；首次自增时设 TTL。
+        """在指定时间窗口内对键执行自增并返回当前计数。
 
         Args: key, window_s。
         """
@@ -178,11 +172,15 @@ class Cache:
         return int(results[0])
 
     async def close(self) -> None:
-        """关闭连接池。"""
+        """关闭缓存客户端并释放连接资源。"""
         await self._client.aclose()
 
     @staticmethod
     async def _run(awaitable: Any) -> Any:
+        """执行底层缓存操作并统一转换基础设施异常。
+
+        Args: awaitable。
+        """
         try:
             return await awaitable
         except RedisError as error:

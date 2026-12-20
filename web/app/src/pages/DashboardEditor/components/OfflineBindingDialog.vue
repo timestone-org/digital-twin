@@ -1,5 +1,7 @@
 <script setup lang="ts">
-/** @fileoverview 点位绑定模板的出入、校验结果与保存确认。 */
+/**
+ * @fileoverview 离线点位绑定对话框，提供模板导出、文件导入、校验预览与保存确认。
+ */
 import type { DtTableColumn } from '@dt/contracts'
 import {
   DtButton,
@@ -60,6 +62,10 @@ watch(
   },
 )
 
+/**
+ * 选择待导入的绑定表文件并触发预览。
+ * @param files 用户选中的文件列表
+ */
 function select(files: File[]): void {
   const file = files[0]
   if (file !== undefined) emit('preview', file)

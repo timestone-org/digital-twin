@@ -1,4 +1,4 @@
-"""助手模型故障的等待、恢复与失败次数上限。"""
+"""验证助手模型故障重试等待、恢复、中断取消与流式输出标记契约。"""
 
 from asyncio import CancelledError
 from collections.abc import AsyncIterator
@@ -37,9 +37,17 @@ from llmcore.turn.types import TurnDelta, TurnOutcome
 async def test_a_transient_model_failure_does_not_end_the_turn(
     failures: int,
 ) -> None:
+    """验证瞬时模型故障在重试次数内恢复且不会中止当前回合。
+
+    Args: failures。
+    """
     model = ScriptedChat(error=OpenAIError("unavailable"))
 
     async def source(_choice: ModelChoice) -> BaseChatModel:
+        """在达到预设失败次数后返回可正常响应的模拟模型。
+
+        Args: _choice。
+        """
         if model.calls >= failures:
             model.error = None
             model.reply = AIMessage(content="恢复后继续回答")
@@ -59,9 +67,14 @@ async def test_a_transient_model_failure_does_not_end_the_turn(
 
 
 async def test_five_failures_stop_after_four_ten_second_waits() -> None:
+    """验证连续五次失败会在四次十秒等待后停止并抛出不可用异常。"""
     model = ScriptedChat(error=OpenAIError("unavailable"))
 
     async def source(_choice: ModelChoice) -> BaseChatModel:
+        """返回持续失败的模拟模型。
+
+        Args: _choice。
+        """
         return model
 
     wait = AsyncMock()
@@ -78,6 +91,10 @@ async def test_five_failures_stop_after_four_ten_second_waits() -> None:
     "error", [ModelRejected("请求错误"), ModelDisabled("未配置")]
 )
 async def test_permanent_failures_are_not_retried(error: Exception) -> None:
+    """验证永久性模型异常不会触发等待或重试。
+
+    Args: error。
+    """
     source = AsyncMock(side_effect=error)
     wait = AsyncMock()
     guarded = GuardedModel(source=source, breaker=CircuitBreaker(name="test"))
@@ -90,9 +107,14 @@ async def test_permanent_failures_are_not_retried(error: Exception) -> None:
 
 
 async def test_cancelling_the_wait_stops_before_another_model_call() -> None:
+    """验证等待阶段被取消后会立即终止且不再发起下次调用。"""
     model = ScriptedChat(error=OpenAIError("unavailable"))
 
     async def source(_choice: ModelChoice) -> BaseChatModel:
+        """返回持续失败的模拟模型。
+
+        Args: _choice。
+        """
         return model
 
     wait = AsyncMock(side_effect=CancelledError())
@@ -105,9 +127,14 @@ async def test_cancelling_the_wait_stops_before_another_model_call() -> None:
 
 
 async def test_retry_does_not_repeat_a_completed_tool() -> None:
+    """验证模型调用重试不会重复执行已经完成的工具调用。"""
     model = ScriptedChat(script=[asks("lookup", "call-1")])
 
     async def source(_choice: ModelChoice) -> BaseChatModel:
+        """模拟工具调用后的首次模型请求失败并在下次恢复。
+
+        Args: _choice。
+        """
         model.error = OpenAIError("unavailable") if model.calls == 1 else None
         model.reply = AIMessage(content="完成")
         return model
@@ -137,15 +164,24 @@ async def test_retry_does_not_repeat_a_completed_tool() -> None:
 
 
 async def test_an_open_breaker_is_respected_and_recovery_is_probed() -> None:
+    """验证断路器打开期间仍会按期探测恢复并在成功后闭合。"""
     clock = FrozenClock()
     breaker = CircuitBreaker(name="test", failure_threshold=1, clock=clock)
     model = ScriptedChat(error=OpenAIError("unavailable"))
     waits: list[float] = []
 
     async def source(_choice: ModelChoice) -> BaseChatModel:
+        """返回可受控恢复的模拟模型。
+
+        Args: _choice。
+        """
         return model
 
     async def wait(delay_s: float) -> None:
+        """记录等待时长并推进测试时钟以模拟恢复。
+
+        Args: delay_s。
+        """
         waits.append(delay_s)
         clock.advance(delay_s)
         model.error = None
@@ -160,6 +196,7 @@ async def test_an_open_breaker_is_respected_and_recovery_is_probed() -> None:
 
 
 async def test_stream_retries_and_persists_only_the_successful_reply() -> None:
+    """验证流式调用重试期间发出提示且最终仅保留成功回复。"""
     failed = StreamingChat(parts=[], error=OpenAIError("unavailable"))
     recovered = StreamingChat(parts=[("恢复", "分析"), ("完成", "")])
     source = AsyncMock(side_effect=[failed, recovered])
@@ -191,6 +228,7 @@ async def test_stream_retries_and_persists_only_the_successful_reply() -> None:
 async def test_a_partial_stream_is_marked_interrupted_before_retry_output() -> (
     None
 ):
+    """验证部分流中断后在重试输出前附带中断提示标记。"""
     failed = PartialStream(parts=[("未完成的回答", "")])
     recovered = StreamingChat(parts=[("完整回答", "")])
     source = AsyncMock(side_effect=[failed, recovered])
@@ -212,6 +250,8 @@ async def test_a_partial_stream_is_marked_interrupted_before_retry_output() -> (
 
 
 class PartialStream(StreamingChat):
+    """先输出部分内容再抛出异常的流式模型测试替身。"""
+
     async def _astream(
         self,
         messages: list[BaseMessage],
@@ -219,6 +259,10 @@ class PartialStream(StreamingChat):
         run_manager: AsyncCallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> AsyncIterator[ChatGenerationChunk]:
+        """先转发预设分片再抛出模拟故障异常。
+
+        Args: messages, stop, run_manager, kwargs。
+        """
         async for part in super()._astream(
             messages, stop, run_manager, **kwargs
         ):

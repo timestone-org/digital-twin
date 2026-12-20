@@ -1,7 +1,4 @@
-/**
- * @fileoverview DtToolbar 优先级自适应溢出工具栏的展示：宽屏平铺、窄屏按优先级收纳、
- * 分组浮层与自定义控件插槽。
- */
+/** @fileoverview 自适应溢出工具栏组件的展示：宽屏平铺、窄屏收纳、分组浮层与自定义插槽。 */
 import type { DtToolbarItem } from '@dt/contracts'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { ref } from 'vue'
@@ -13,6 +10,7 @@ import {
   DtToolbar,
 } from '../src'
 
+// 工具栏示例项配置
 const ITEMS: DtToolbarItem[] = [
   { id: 'mode', label: '视口模式', priority: 1, group: '视口', minWidth: 112 },
   {
@@ -71,11 +69,13 @@ const meta = {
 } satisfies Meta<typeof DtToolbar>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 宽度自适应: Story = {
   render: (args) => ({
     components: { DtButton, DtIconButton, DtNotice, DtSegmented, DtToolbar },
+    /** 初始化工具栏宽度与演示状态。 */
     setup() {
       const width = ref(340)
       const mode = ref('orbit')

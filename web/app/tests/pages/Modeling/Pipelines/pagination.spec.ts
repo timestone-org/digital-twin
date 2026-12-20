@@ -27,6 +27,10 @@ const replace = vi.fn(({ query }: { query: typeof route.query }) => {
 })
 const wrappers: VueWrapper[] = []
 const folderId = '019782a0-da36-7667-84ff-196d84e75808'
+/**
+ * 构造测试用工作流摘要对象。
+ * @param id 工作流标识
+ */
 function row(id: string): ModelingPipelineSummary {
   return {
     id,
@@ -40,9 +44,15 @@ function row(id: string): ModelingPipelineSummary {
     updated_at: '2026-11-04T00:00:00Z',
   }
 }
+/**
+ * 构造测试用工作流分页响应。
+ * @param id 当前页唯一工作流标识
+ * @param total 工作流总数量
+ */
 function page(id: string, total = 350): Page<ModelingPipelineSummary> {
   return { items: [row(id)], page: 1, size: 20, total }
 }
+/** 挂载工作流列表页面并等待首次数据加载完成。 */
 async function open() {
   const wrapper = mount(Pipelines, {
     global: {
@@ -58,11 +68,21 @@ async function open() {
   await flushPromises()
   return wrapper
 }
+/**
+ * 按显示文案查找页面中的按钮。
+ * @param wrapper 组件测试包装器
+ * @param text 按钮显示文案
+ */
 function button(wrapper: VueWrapper, text: string) {
   const found = wrapper.findAll('button').find((item) => item.text() === text)
   if (!found) throw new Error(`缺少按钮：${text}`)
   return found
 }
+/**
+ * 输入关键词并提交工作流检索表单。
+ * @param wrapper 组件测试包装器
+ * @param q 搜索关键词
+ */
 async function search(wrapper: VueWrapper, q: string): Promise<void> {
   await wrapper.get('input[type="search"]').setValue(q)
   await wrapper.get('form').trigger('submit')
@@ -104,6 +124,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证搜索与翻页使用独立请求信号，旧结果不覆盖且卸载时中止读取。 */
 it('搜索和翻页使用新读取信号，旧搜索迟到不会覆盖，卸载取消当前请求', async () => {
   const list = vi.mocked(modeling.listModelingPipelines)
   const wrapper = await open()
@@ -138,6 +159,7 @@ it('搜索和翻页使用新读取信号，旧搜索迟到不会覆盖，卸载�
   expect(signal?.aborted).toBe(true)
 })
 
+/** 验证批量删空末页后先刷新当页再回退并保留当前后端检索条件。 */
 it('批量删完末页后先刷新该页再回退，保留后端检索条件', async () => {
   const list = vi.mocked(modeling.listModelingPipelines)
   let deleted = false
@@ -174,6 +196,7 @@ it('批量删完末页后先刷新该页再回退，保留后端检索条件', a
   expect(button(wrapper, '批量删除工作流').attributes('disabled')).toBeDefined()
 })
 
+/** 验证切换文件夹重置到第一页并将当前目录范围同步到路由查询参数。 */
 it('切换文件夹从第一页查询并将范围写入地址栏', async () => {
   const list = vi.mocked(modeling.listModelingPipelines)
   const wrapper = await open()

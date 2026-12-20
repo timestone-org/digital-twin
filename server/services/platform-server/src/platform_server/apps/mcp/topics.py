@@ -24,7 +24,7 @@ TopicName = Literal[
     "workflows",
 ]
 
-TOPIC_SUMMARIES: dict[TopicName, str] = {
+TOPIC_SUMMARIES: dict[TopicName, str] = {  # 主题名称与摘要映射
     "tools": (
         "全部 5 个 MCP 工具的参数细节、field 路径语法、outline 过滤、"
         "返回信封、错误恢复策略与能力边界"
@@ -63,13 +63,14 @@ TOPIC_SUMMARIES: dict[TopicName, str] = {
     ),
 }
 
-_WIRE_KEY_MAP = {
+_WIRE_KEY_MAP = {  # 前端到线上的字段名映射
     "nodeKey": "node_key",
     "datasetKey": "dataset_key",
     "fromMs": "from_ms",
     "toMs": "to_ms",
     "lastWindow": "last_window",
 }
+# 需剔除的内部字段
 _INTERNAL_COMPUTE_KEYS = frozenset({"invalidWire", "preservedWire"})
 
 
@@ -98,6 +99,7 @@ def wire_compute_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _rename_schema_keys(definition: dict[str, Any]) -> None:
+    """将模式定义中的字段名转换为线上命名。Args: definition。"""
     props = definition.get("properties")
     if isinstance(props, dict):
         updated_props: dict[str, Any] = {}
@@ -143,6 +145,7 @@ def topic_manual(
 
 
 def _appearance_examples() -> dict[str, object]:
+    """返回大屏外观配置示例。"""
     return {
         "updateDashboardThemeAndEffects": {
             "name": "platform_write",
@@ -197,6 +200,7 @@ def _appearance_examples() -> dict[str, object]:
 def _dashboard_appearance_manual(
     authoring: Mapping[str, Any],
 ) -> dict[str, object]:
+    """构建大屏外观专题手册。Args: authoring。"""
     appearance = cast(Mapping[str, Any], authoring["appearance"])
     schemas = cast(Mapping[str, Any], authoring["schemas"])
     return {
@@ -244,6 +248,7 @@ def _dashboard_appearance_manual(
 
 
 def _v2_model_effect_example() -> dict[str, object]:
+    """返回 v2 模型特效创建示例。"""
     return {
         "name": "platform_write",
         "arguments": {
@@ -285,7 +290,7 @@ def _v2_model_effect_example() -> dict[str, object]:
     }
 
 
-_ASSET_UPLOAD_FLOW = (
+_ASSET_UPLOAD_FLOW = (  # 素材直传与替换流程说明
     "上传 3D 模型或图片素材分三步：1) assets.presign 申请直传凭证"
     "（返回 url 与 fields）；2) 向 url 发送 multipart/form-data "
     "HTTP POST（先写 fields 全部键值，最后放 file 字段）；"
@@ -296,6 +301,7 @@ _ASSET_UPLOAD_FLOW = (
 
 
 def _model_effects_manual(authoring: Mapping[str, Any]) -> dict[str, object]:
+    """构建三维模型特效专题手册。Args: authoring。"""
     twin_defs = cast(Mapping[str, Any], authoring["schemas"]["twin"]["$defs"])
     return {
         "topic": "model_effects",
@@ -373,6 +379,7 @@ def _model_effects_manual(authoring: Mapping[str, Any]) -> dict[str, object]:
 
 
 def _bindings_manual(authoring: Mapping[str, Any]) -> dict[str, object]:
+    """构建数据绑定专题手册。Args: authoring。"""
     schemas = cast(Mapping[str, Any], authoring["schemas"])
     return {
         "topic": "bindings",
@@ -440,7 +447,7 @@ def _bindings_manual(authoring: Mapping[str, Any]) -> dict[str, object]:
     }
 
 
-_WORKFLOW_BLUEPRINTS: dict[str, tuple[str, ...]] = {
+_WORKFLOW_BLUEPRINTS: dict[str, tuple[str, ...]] = {  # 业务编排步骤模板
     "collection": (
         (
             "1. collection.create_source 建 OPC UA/Modbus/HTTP 数据源"
@@ -561,6 +568,7 @@ _WORKFLOW_BLUEPRINTS: dict[str, tuple[str, ...]] = {
 
 
 def _workflows_manual() -> dict[str, object]:
+    """构建全业务端到端编排专题手册。"""
     return {
         "topic": "workflows",
         "summary": TOPIC_SUMMARIES["workflows"],

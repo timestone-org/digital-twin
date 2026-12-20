@@ -1,7 +1,4 @@
-"""整装应用的假容器：把会打网络的长生命周期对象换成进程内假件。
-
-从 `conftest.py` 拆出来：那份夹具文件贴着 600 行的上限。
-"""
+"""整装应用测试用假容器，以进程内假件替代跨进程长生命周期依赖。"""
 
 import json
 from dataclasses import dataclass, field, replace
@@ -32,11 +29,10 @@ from unit.dataset_fakes import (
 from unit.opcua_fakes import FakeNodeWriter
 from unit.source_fakes import FakeAcSource
 
-# 命令总线的两档预算，固定住，断言里的信封才是可手写的常量
-BROWSE_TIMEOUT_S = 10.0
-COMMAND_TIMEOUT_S = 5.0
-SUBTREE_TIMEOUT_S = 15.0
-PLAN_CHANNEL = "collect:plan:changed"
+BROWSE_TIMEOUT_S = 10.0  # 浏览命令超时秒数
+COMMAND_TIMEOUT_S = 5.0  # 单条命令超时秒数
+SUBTREE_TIMEOUT_S = 15.0  # 子树命令超时秒数
+PLAN_CHANNEL = "collect:plan:changed"  # 采集计划变更频道
 
 
 @dataclass(frozen=True)
@@ -53,11 +49,7 @@ class CollectFakes:
 
 @dataclass(frozen=True)
 class ExternalFakes:
-    """整装应用要替掉的全部跨进程依赖，打成一包。
-
-    ⚠ 打成一包不是为了好看：fixture 的形参上限与函数一样是 5，而
-    `app_context` 还要 settings / 可达性 / 签名器三件。
-    """
+    """整装应用需要替换的全部跨进程依赖集合。"""
 
     ac_source: FakeAcSource
     points: StaticPointCatalog
@@ -69,16 +61,11 @@ class ExternalFakes:
 def faked_container(
     built: Container, fakes: ExternalFakes, sessions: MakerSessions
 ) -> Container:
-    """把会打网络的长生命周期对象换成进程内假件。
-    ⚠ 用例不许打网络，而 Redis 与归档库在 CI 里也不存在。
-    ⚠ 回填的起跑口换成**只记不跑**的替身：用例那条会话是一条回滚事务上的
-    单连接，后台任务会在同一条连接上另开短事务，一交错就是
-    `PendingRollbackError`。真跑一遍回填由 `integration` 那一批用例自建起跑口
-    验（`backfill_helpers.Backfiller`）。
+    """构建以进程内假件替代外部依赖的应用容器。
+
     Args: built, fakes, sessions。
     """
     dirty = DatasetDirtyLog(sink=fakes.dirty)
-    # ⚠ 回填与重算共用一个存储：两者抢的是同一把按表的锁
     jobs_store = InMemoryCache()
     built.realtime._transport = _topic_transport(fakes.collect)
     return replace(
@@ -122,6 +109,7 @@ def _topic_transport(fakes: CollectFakes) -> httpx.MockTransport:
     """拦住 app 对主题登记接口的请求。Args: fakes。"""
 
     def reply(request: httpx.Request) -> httpx.Response:
+        """校验并记录实时主题登记请求。Args: request。"""
         if (
             request.method != "POST"
             or request.url.path != "/internal/v1/realtime/topics"

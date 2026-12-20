@@ -1,6 +1,5 @@
 /**
- * @fileoverview 样式工作台画布的直操手势工厂：把图元选区、节点外框、引脚与空白舞台的
- * 指针处理器从 `useStyleStudioCanvas` 中拆出，保证每个函数与组合式都精简可读。
+ * @fileoverview 样式工作台画布的直操手势处理器工厂，覆盖图元选区、节点外框、引脚与舞台交互。
  */
 import type {
   Pt,
@@ -45,10 +44,11 @@ import type {
   useCanvasPointer,
 } from './useCanvasPointer'
 
-const MIDDLE_BUTTON = 1
-const LEFT_BUTTON = 0
-const RIGHT_BUTTON = 2
+const MIDDLE_BUTTON = 1 // 鼠标中键编号
+const LEFT_BUTTON = 0 // 鼠标左键编号
+const RIGHT_BUTTON = 2 // 鼠标右键编号
 
+/** 样式工作台画布外部状态与回调契约。 */
 export interface StyleStudioCanvasCallbacks {
   nodeStyle: () => Twin2dNodeStyle
   selectedPrim: () => string
@@ -66,6 +66,7 @@ export interface StyleStudioCanvasCallbacks {
   onEndVecPick?: () => void
 }
 
+/** 画布手势处理器共享的上下文。 */
 export interface StudioGestureCtx {
   opts: StyleStudioCanvasCallbacks
   pointer: ReturnType<typeof useCanvasPointer>
@@ -80,8 +81,16 @@ export interface StudioGestureCtx {
   ) => void
 }
 
-/** 构造图元选区上的缩放、内缩边、九宫锚点与自由定位转换动作。 */
+/**
+ * 构造图元选区上的缩放、内缩边、锚点、自由定位与矢量顶点操作处理器。
+ * @param ctx 手势共享上下文
+ */
 export function createPrimOverlayHandlers(ctx: StudioGestureCtx) {
+  /**
+   * 开始拖动图元缩放把手。
+   * @param handle 缩放把手方向
+   * @param event 指针按下事件
+   */
   function startPrimResize(
     handle: Twin2dStudioResizeHandle,
     event: PointerEvent,
@@ -104,6 +113,11 @@ export function createPrimOverlayHandlers(ctx: StudioGestureCtx) {
     )
   }
 
+  /**
+   * 开始拖动填充图元的内缩边距边。
+   * @param side 拖动的边方向
+   * @param event 指针按下事件
+   */
   function startFillEdgeDrag(side: Twin2dSide, event: PointerEvent): void {
     const prim = ctx.selectedPrimNode.value
     if (!twin2dClaimPointer(event) || prim === null) return
@@ -121,6 +135,10 @@ export function createPrimOverlayHandlers(ctx: StudioGestureCtx) {
     )
   }
 
+  /**
+   * 将当前选中图元切换至指定九宫锚点。
+   * @param anchor 目标锚点
+   */
   function pickAnchorSpot(anchor: Twin2dAnchor9): void {
     const prim = ctx.selectedPrimNode.value
     if (prim === null || prim.at.kind !== 'anchor') return
@@ -132,6 +150,7 @@ export function createPrimOverlayHandlers(ctx: StudioGestureCtx) {
     )
   }
 
+  /** 将当前选中图元转换为绝对定位。 */
   function onConvertToAbs(): void {
     const prim = ctx.selectedPrimNode.value
     if (prim === null) return
@@ -141,6 +160,11 @@ export function createPrimOverlayHandlers(ctx: StudioGestureCtx) {
     )
   }
 
+  /**
+   * 开始拖动矢量多边形的指定顶点。
+   * @param index 顶点序号
+   * @param event 指针按下事件
+   */
   function startVecVertexDrag(index: number, event: PointerEvent): void {
     const prim = ctx.selectedPrimNode.value
     if (!twin2dClaimPointer(event) || prim === null) return
@@ -152,6 +176,10 @@ export function createPrimOverlayHandlers(ctx: StudioGestureCtx) {
     })
   }
 
+  /**
+   * 删除矢量多边形的指定顶点。
+   * @param index 顶点序号
+   */
   function removeVecVertex(index: number): void {
     const prim = ctx.selectedPrimNode.value
     if (prim === null) return
@@ -171,8 +199,16 @@ export function createPrimOverlayHandlers(ctx: StudioGestureCtx) {
   }
 }
 
-/** 构造节点外框缩放与引脚沿轮廓拖拽处理器。 */
+/**
+ * 构造节点外框缩放与引脚沿轮廓拖拽处理器。
+ * @param ctx 手势共享上下文
+ */
 export function createHandleStageHandlers(ctx: StudioGestureCtx) {
+  /**
+   * 开始拖动节点外框缩放把手。
+   * @param handle 缩放把手方向
+   * @param event 指针按下事件
+   */
   function startNodeResize(
     handle: Twin2dStudioResizeHandle,
     event: PointerEvent,
@@ -190,6 +226,11 @@ export function createHandleStageHandlers(ctx: StudioGestureCtx) {
     })
   }
 
+  /**
+   * 开始拖动节点引脚沿轮廓调整位置。
+   * @param handle 引脚把手信息
+   * @param event 指针按下事件
+   */
   function startPortDrag(
     handle: Twin2dStylePortHandle,
     event: PointerEvent,
@@ -208,7 +249,12 @@ export function createHandleStageHandlers(ctx: StudioGestureCtx) {
   return { startNodeResize, startPortDrag }
 }
 
-/** 矢量取点模式下统一处理左键落点与右键撤销上一点。 */
+/**
+ * 矢量取点模式下处理左键落点与右键撤销上一点。
+ * @param ctx 手势共享上下文
+ * @param event 指针按下事件
+ * @param stopPropagation 右键时是否阻止事件冒泡
+ */
 function handlePickVecPointerDown(
   ctx: StudioGestureCtx,
   event: PointerEvent,
@@ -227,8 +273,15 @@ function handlePickVecPointerDown(
   if (local !== null) ctx.opts.onPickVecPoint?.(local, !event.altKey)
 }
 
-/** 构造节点主体点击/拖动/悬停与空白舞台平移、加引脚处理器。 */
+/**
+ * 构造节点主体与空白舞台的点击、拖动、悬停及平移处理器。
+ * @param ctx 手势共享上下文
+ */
 export function createNodeStageHandlers(ctx: StudioGestureCtx) {
+  /**
+   * 在点击位置对应的节点轮廓处添加引脚。
+   * @param event 指针按下事件
+   */
   function onAddPortClick(event: PointerEvent): void {
     const base = ctx.opts.nodeStyle()
     const local = clientToNodeLocal(ctx.opts.nodeHostEl.value, base.size, event)
@@ -244,6 +297,10 @@ export function createNodeStageHandlers(ctx: StudioGestureCtx) {
     ctx.opts.onSetTool('select')
   }
 
+  /**
+   * 更新当前悬停命中的图元。
+   * @param event 指针移动事件
+   */
   function onNodePointerMove(event: PointerEvent): void {
     if (ctx.pointer.kind.value !== null || ctx.opts.tool() !== 'select') {
       return
@@ -251,6 +308,10 @@ export function createNodeStageHandlers(ctx: StudioGestureCtx) {
     ctx.hoveredPrim.value = hitStudioPrimId(event)
   }
 
+  /**
+   * 处理节点主体上的指针按下操作。
+   * @param event 指针按下事件
+   */
   function onNodePointerDown(event: PointerEvent): void {
     if (ctx.opts.tool() === 'pick-vec') {
       handlePickVecPointerDown(ctx, event, true)
@@ -283,6 +344,10 @@ export function createNodeStageHandlers(ctx: StudioGestureCtx) {
     })
   }
 
+  /**
+   * 处理空白舞台上的指针按下操作。
+   * @param event 指针按下事件
+   */
   function onStageDown(event: PointerEvent): void {
     if (event.button === MIDDLE_BUTTON) {
       event.preventDefault()
@@ -311,6 +376,7 @@ export function createNodeStageHandlers(ctx: StudioGestureCtx) {
     else ctx.opts.onSelectRoot()
   }
 
+  /** 在矢量取点模式下双击舞台结束取点。 */
   function onStageDblClick(): void {
     if (ctx.opts.tool() === 'pick-vec') ctx.opts.onEndVecPick?.()
   }

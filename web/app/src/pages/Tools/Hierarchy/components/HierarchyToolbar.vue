@@ -196,6 +196,7 @@ const desktopToolItems = computed<DtToolbarItem[]>(() => {
   return items
 })
 
+/** 执行编辑菜单对应的画布操作。 @param item 选中的菜单项 */
 function editAction(item: DtMenuItem) {
   if (props.busy || props.readonly || props.mode !== 'edit') return
   switch (item.value) {
@@ -212,6 +213,7 @@ function editAction(item: DtMenuItem) {
   }
 }
 
+/** 分发桌面溢出工具栏选择事件。 @param item 选中的工具栏项 */
 function onDesktopOverflowSelect(item: DtToolbarItem) {
   switch (item.id) {
     case 'projects':
@@ -238,9 +240,11 @@ const formats = [
   { value: 'json', label: 'JSON · 完整项目配置', icon: 'folder' },
   { value: 'xlsx', label: 'Excel · 批量编辑配置', icon: 'table' },
 ]
+/** 按菜单项对选中节点执行对齐或分布。 @param item 选中的对齐菜单项 */
 function align(item: DtMenuItem) {
   if (isAlignment(item.value)) props.editor.align(item.value)
 }
+/** 判断字符串是否为有效的对齐方式。 @param value 待校验的字符串 */
 function isAlignment(value: string): value is Alignment {
   return [
     'left',
@@ -253,6 +257,7 @@ function isAlignment(value: string): value is Alignment {
     'vertical',
   ].includes(value)
 }
+/** 触发所选格式的导出事件。 @param item 选中的导出格式菜单项 */
 function exportFile(item: DtMenuItem) {
   const value = item.value
   if (
@@ -264,6 +269,7 @@ function exportFile(item: DtMenuItem) {
   )
     emit('export', value)
 }
+/** 写入拖拽节点类型数据。 @param event 拖拽开始事件 @param kind 节点类型 */
 function drag(event: DragEvent, kind: NodeKind) {
   if (!props.busy)
     event.dataTransfer?.setData('application/hierarchy-node', kind)
@@ -310,7 +316,6 @@ function drag(event: DragEvent, kind: NodeKind) {
         >
           返回编辑
         </DtButton>
-        <!-- 只禁用不转圈：busy 也覆盖导出与加载项目，转圈会让人以为在出图 -->
         <DtButton size="sm" :disabled="busy" @click="emit('draw')">
           <template v-if="!compact" #leading
             ><DtIcon name="eye" :size="16"
@@ -344,7 +349,6 @@ function drag(event: DragEvent, kind: NodeKind) {
       </div>
     </div>
 
-    <!-- 紧凑小屏模式保留既有单排菜单契约 -->
     <div v-if="compact" class="workspace-tools">
       <template v-if="isEditable">
         <div class="tool-group">
@@ -419,7 +423,6 @@ function drag(event: DragEvent, kind: NodeKind) {
       <HierarchyGuidePopover class="ml-auto" />
     </div>
 
-    <!-- 桌面模式使用 DtToolbar：按实际宽度平滑收纳，不再折行 -->
     <div v-else class="workspace-tools">
       <DtToolbar
         label="层级图画布工具"

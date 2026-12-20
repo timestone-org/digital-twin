@@ -1,10 +1,5 @@
 /**
- * @fileoverview 逐槽取数四档在画布上守的契约：一格读数的文字与它的观感由**同一条**
- * 取数通道（`readSlot` 的返回值）决定，四档各自可辨，「等首帧」与「未配来源」分得开，
- * 档位按 (节点 id, 槽键) 各查各的，而不是槽位来源的文字一概不吃档位。
- *
- * ⚠ 这一档漏了整块图照样画得出来：坏掉的那一格与从没配过的那一格长得一模一样，
- * 墙上一个字都不多说——正是本模块自报 `ownsStatusDisplay` 之后必须自己堵上的洞（§9.6）。
+ * @fileoverview 校验逐槽取数四档状态在画布上的文本与视觉样式区分、按节点与槽键隔离、非槽位文本隔离及标题提示优先级。
  */
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -14,21 +9,16 @@ import Twin2dStage from '../../src/render/Twin2dStage.vue'
 import type { Twin2dFitMode } from '../../src/kinds'
 import type { Twin2dSlotRead, Twin2dSlotState } from '../../src/paintText'
 
-// ⚠ 拥有 sprite 的舞台在卸载时才把文档级标记还回去，不逐条卸载会让后面的用例领不到宿主
 enableAutoUnmount(afterEach)
 
-/** 未配来源与等首帧两档的字色 */
-const MUTED = 'color: var(--text-disabled)'
-/** 取不到那一档的字色 */
-const DANGER = 'color: var(--state-danger)'
-/** 等首帧那一档的透明度 */
-const FADED = 'opacity: 0.45'
-/** 等首帧那一下呼吸挂的类 */
-const BREATHE = 't2-anim-breathe'
+const MUTED = 'color: var(--text-disabled)' // 未配与等待状态字色
+const DANGER = 'color: var(--state-danger)' // 错误状态字色
+const FADED = 'opacity: 0.45' // 等待状态透明度
+const BREATHE = 't2-anim-breathe' // 等待状态呼吸动画类名
 
-/** ⚠ 容器尺寸必须显式喂：happy-dom 量不出真实布局，`getBoundingClientRect` 恒 0。 */
-const BOX = { w: 800, h: 400 }
+const BOX = { w: 800, h: 400 } // 测试用显式容器尺寸
 
+// 测试用舞台视图配置
 const VIEW = {
   fitMode: 'contain' as Twin2dFitMode,
   fitPadding: 4,
@@ -36,10 +26,7 @@ const VIEW = {
   flowSpeed: 1,
 }
 
-/**
- * 一个只画一格读数的样式：整个节点上只有这一个 `txt` 图元，于是 `.t2-prim` 就是那一格
- * 本身，四档的文字与样式都读得干干净净。
- */
+// 仅包含单个读数文本图元的测试样式
 const PROBE_STYLE = {
   id: 'probe',
   name: '探针',
@@ -48,7 +35,7 @@ const PROBE_STYLE = {
   prims: [{ id: 'reading', kind: 'txt', src: { kind: 'slot', slot: 'temp' } }],
 }
 
-/** 槽位口径：占位符与单位都与读数本身不同字样，四档各显什么一眼分得开。 */
+// 测试用槽位格式口径
 const SLOT_FORMAT = {
   precision: 1,
   format: 'auto' as const,
@@ -57,6 +44,11 @@ const SLOT_FORMAT = {
   placeholder: '--',
 }
 
+/**
+ * 构造指定状态的槽位读取结果。
+ * @param state 槽位取数状态
+ * @param patch 可选覆盖字段
+ */
 function readOf(
   state: Twin2dSlotState,
   patch: Partial<Twin2dSlotRead> = {},
@@ -64,17 +56,22 @@ function readOf(
   return { slot: SLOT_FORMAT, value: null, state, reason: '', ...patch }
 }
 
-/** 四档的读数各造一份，值只有有值那一档才有。 */
-const OK = readOf('ok', { value: 36.5 })
-const UNBOUND = readOf('unbound')
-const PENDING = readOf('pending')
-const ERROR = readOf('error', { reason: '通道断了' })
+const OK = readOf('ok', { value: 36.5 }) // 正常读数夹具
+const UNBOUND = readOf('unbound') // 未绑定读数夹具
+const PENDING = readOf('pending') // 等待首帧读数夹具
+const ERROR = readOf('error', { reason: '通道断了' }) // 取数错误夹具
 
+/** 测试场景节点与样式覆盖项。 */
 interface Scene {
   styles?: readonly unknown[]
   nodes?: readonly unknown[]
 }
 
+/**
+ * 挂载带指定槽位读取函数的舞台组件。
+ * @param read 槽位读取回调
+ * @param scene 可选场景配置覆盖
+ */
 function render(
   read: (nodeId: string, key: string) => Twin2dSlotRead | null,
   scene: Scene = {},
@@ -99,19 +96,29 @@ function render(
   })
 }
 
+/** 舞台组件挂载包装器类型。 */
 type Wrapper = ReturnType<typeof render>
 
-/** 那一格的内联样式串。 */
+/**
+ * 读取读数图元的内联样式字符串。
+ * @param wrapper 舞台挂载包装器
+ */
 function cellStyle(wrapper: Wrapper): string {
   return wrapper.get('.t2-prim').attributes('style') ?? ''
 }
 
-/** 那一格的类名。 */
+/**
+ * 读取读数图元的类名列表。
+ * @param wrapper 舞台挂载包装器
+ */
 function cellClasses(wrapper: Wrapper): readonly string[] {
   return wrapper.get('.t2-prim').classes()
 }
 
-/** 一档读数在墙上的文字、样式与类名。 */
+/**
+ * 按给定读数挂载舞台并提取文本、样式与类名。
+ * @param read 槽位读取结果
+ */
 function cellOf(read: Twin2dSlotRead) {
   const wrapper = render(() => read)
   return {
@@ -121,7 +128,9 @@ function cellOf(read: Twin2dSlotRead) {
   }
 }
 
+/** 验证四种槽位取数状态各自输出对应的文本、颜色、动画与提示。 */
 describe('逐槽取数四档各自出色', () => {
+  /** 验证正常状态输出格式化读数且不附加异常样式。 */
   it('有值那一档画读数与单位，档位一条样式都不改', () => {
     const cell = cellOf(OK)
 
@@ -131,6 +140,7 @@ describe('逐槽取数四档各自出色', () => {
     expect(cell.classes).not.toContain(BREATHE)
   })
 
+  /** 验证未绑定状态输出占位符与禁用字色。 */
   it('未配来源那一档出槽位自己的占位符，压成三级正文', () => {
     const cell = cellOf(UNBOUND)
 
@@ -138,6 +148,7 @@ describe('逐槽取数四档各自出色', () => {
     expect(cell.style).toContain(MUTED)
   })
 
+  /** 验证等待首帧状态输出占位符、半透明与呼吸动画类。 */
   it('等首帧那一档在占位符之外还加透明度与一次呼吸', () => {
     const cell = cellOf(PENDING)
 
@@ -147,12 +158,12 @@ describe('逐槽取数四档各自出色', () => {
     expect(cell.classes).toContain(BREATHE)
   })
 
-  // ⚠ 呼吸的时长必须一并给：`animation` 简写解析不到 var() 会整条报废，
-  // 表现是「类挂上了却一动不动」而不是「按缺省时长动」
+  /** 验证等待首帧状态同时注入呼吸动画时长变量。 */
   it('呼吸那一档连时长一起给，不让 animation 整条报废', () => {
     expect(cellOf(PENDING).style).toContain('--t2-anim-dur: 1600ms')
   })
 
+  /** 验证错误状态输出危险色并将错误原因挂在 title 属性。 */
   it('取不到那一档变色，并把原因挂在这一格自己的 title 上', () => {
     const wrapper = render(() => ERROR)
     const cell = wrapper.get('.t2-prim')
@@ -162,14 +173,14 @@ describe('逐槽取数四档各自出色', () => {
     expect(cell.attributes('title')).toBe('通道断了')
   })
 
-  // 空 title 会 hover 出一个空气泡，还不如什么都不挂
+  /** 验证错误原因为空时不挂载 title 属性。 */
   it('说不出原因时不挂 title', () => {
     const wrapper = render(() => readOf('error'))
 
     expect(wrapper.get('.t2-prim').attributes('title')).toBeUndefined()
   })
 
-  // ⚠ 取不到时把上一帧的值留在墙上，比显示占位符危险得多：谁也看不出那个数停了
+  /** 验证非正常状态一律显示占位符而不保留旧值。 */
   it('非有值三档一律不把读数留在墙上', () => {
     const stale = { value: 36.5 }
     const texts = [
@@ -182,15 +193,14 @@ describe('逐槽取数四档各自出色', () => {
   })
 })
 
-/**
- * ⚠ 本轮的要害：这两档在墙上是**同一个占位符**，颜色与透明度是它们唯一的区分手段。
- * 少了这一层，「这一格的点位坏了」与「这一格从没配过」在图上长得一模一样。
- */
+/** 验证等待首帧与未绑定状态在视觉样式上彼此可区分。 */
 describe('等首帧与未配来源只靠观感分得开', () => {
+  /** 验证等待首帧与未绑定状态显示相同的占位文本。 */
   it('两档的字一模一样', () => {
     expect(cellOf(PENDING).text).toBe(cellOf(UNBOUND).text)
   })
 
+  /** 验证仅等待首帧状态包含透明与呼吸动画样式。 */
   it('两档的样式不一样：透明度与呼吸只有等首帧有', () => {
     const pending = cellOf(PENDING)
     const unbound = cellOf(UNBOUND)
@@ -200,18 +210,20 @@ describe('等首帧与未配来源只靠观感分得开', () => {
     expect(unbound.classes).not.toContain(BREATHE)
   })
 
+  /** 验证错误状态与未绑定、等待状态使用不同字色。 */
   it('取不到那一档与它们俩也不是同一个颜色', () => {
     expect(cellOf(ERROR).style).not.toContain(MUTED)
   })
 })
 
+/** 验证槽位状态按节点标识与槽键独立映射。 */
 describe('档位按节点 id 与槽键各查各的', () => {
   const TWO_NODES = [
     { id: 'a', styleId: 'probe', x: 20, y: 20 },
     { id: 'b', styleId: 'probe', x: 200, y: 20 },
   ]
 
-  // ⚠ 按下标取而不按 id 取的表现是「坏掉的那一格串到隔壁节点上」，零报错
+  /** 验证不同节点之间的错误状态互不影响。 */
   it('只有坏掉的那个节点变色，隔壁那一格照旧', () => {
     const wrapper = render((nodeId) => (nodeId === 'b' ? ERROR : OK), {
       nodes: TWO_NODES,
@@ -222,6 +234,7 @@ describe('档位按节点 id 与槽键各查各的', () => {
     expect(cells[1]?.attributes('style')).toContain(DANGER)
   })
 
+  /** 验证同一节点下不同槽位独立应用状态样式。 */
   it('同一个节点上两个槽位各出各的档', () => {
     const style = {
       ...PROBE_STYLE,
@@ -245,13 +258,14 @@ describe('档位按节点 id 与槽键各查各的', () => {
   })
 })
 
+/** 验证非槽位来源文本不受取数状态影响。 */
 describe('不是槽位来源的文字一概不吃档位', () => {
   const LABEL_STYLE = {
     ...PROBE_STYLE,
     prims: [{ id: 'name', kind: 'txt', src: { kind: 'label' } }],
   }
 
-  // 显示名是配置里写死的，没有取数这回事；跟着某个槽位一起变红只会让人去查错地方
+  /** 验证节点显示名称不应用错误状态色与原因提示。 */
   it('显示名那一档不出档位色', () => {
     const wrapper = render(() => ERROR, {
       styles: [LABEL_STYLE],
@@ -265,6 +279,7 @@ describe('不是槽位来源的文字一概不吃档位', () => {
   })
 })
 
+/** 验证异常原因提示优先于省略文本标题提示。 */
 describe('档位的 title 与省略提示抢同一个属性', () => {
   const ELLIPSIS_STYLE = {
     ...PROBE_STYLE,
@@ -278,13 +293,14 @@ describe('档位的 title 与省略提示抢同一个属性', () => {
     ],
   }
 
-  // ⚠ 这一格坏了的原因比「这里的字被省略了」要紧得多，让档位那一份赢
+  /** 验证取数错误时 title 显示错误原因。 */
   it('取不到时 title 是原因，不是被省略的那段字', () => {
     const wrapper = render(() => ERROR, { styles: [ELLIPSIS_STYLE] })
 
     expect(wrapper.get('.t2-prim').attributes('title')).toBe('通道断了')
   })
 
+  /** 验证正常取数时 title 显示完整格式化读数。 */
   it('有值时 title 照旧是完整读数', () => {
     const wrapper = render(() => OK, { styles: [ELLIPSIS_STYLE] })
 
@@ -292,8 +308,9 @@ describe('档位的 title 与省略提示抢同一个属性', () => {
   })
 })
 
+/** 验证无取数结果返回时不输出任何状态样式色。 */
 describe('没有注入取数通道时一格都不上色', () => {
-  // 设计态与独立挂载走这条：一片灰的预览比「什么都不说」更容易被当成真的坏了
+  /** 验证读取回调返回空值时不附加禁用或危险字色。 */
   it('未注入 readSlot 时那一格不出任何档位色', () => {
     const wrapper = render(() => null)
     const cell = wrapper.get('.t2-prim')

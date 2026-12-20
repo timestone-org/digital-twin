@@ -9,7 +9,7 @@ from platform_server.apps.assets.api import (
     replacement,
 )
 
-ROUTERS: tuple[APIRouter, ...] = (
+ROUTERS: tuple[APIRouter, ...] = (  # 素材面汇总注册的 HTTP 路由
     assets.router,
     effects.router,
     effect_plugins.router,

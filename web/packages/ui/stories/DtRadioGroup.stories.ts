@@ -7,6 +7,7 @@ import type { DtRadioOption } from '@dt/contracts'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { DtRadioGroup } from '../src'
 
+// 示例采集方式选项列表
 const MODES: DtRadioOption[] = [
   { value: 'pull', label: '主动轮询' },
   { value: 'push', label: '订阅推送' },
@@ -56,11 +57,13 @@ const meta = {
 } satisfies Meta<typeof DtRadioGroup>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtRadioGroup },
+    /** 初始化单选组当前选中值。 */
     setup() {
       const mode = ref('pull')
       return { args, mode }
@@ -78,6 +81,7 @@ export const 演练场: Story = {
 export const 排布方向: Story = {
   render: (args) => ({
     components: { DtRadioGroup },
+    /** 初始化竖排与横排单选组示例状态。 */
     setup() {
       const a = ref('pull')
       const b = ref('push')

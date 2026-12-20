@@ -1,10 +1,9 @@
-/**
- * @fileoverview EffectWorkspaceStage 模型加载中止与卸载后的资源释放契约。
- */
+/** @fileoverview 特效工作台舞台测试用例，覆盖模型加载中止与组件卸载后的资源释放契约。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 
+/** 测试用模型根节点替身。 */
 interface FakeRoot {
   name: string
   removeFromParent: () => void
@@ -80,6 +79,10 @@ vi.mock('@dt/three-core', async () => {
 import EffectWorkspaceStage from '@/pages/Assets/components/EffectWorkspaceStage.vue'
 import { resolveStageModelRoot } from '@/pages/Assets/scripts/workspaceStageHelpers'
 
+/**
+ * 构造测试用模型根节点替身。
+ * @param name 根节点名称
+ */
 function makeFakeRoot(name: string): FakeRoot {
   return { name, removeFromParent: vi.fn() }
 }
@@ -91,7 +94,9 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
+/** 验证舞台模型加载中止与卸载防护行为。 */
 describe('舞台模型加载中止与卸载防护', () => {
+  /** 验证请求完成前中止会释放已解析图元并返回空值。 */
   it('resolveStageModelRoot 在请求完成前中止时释放已解析的图元并返回 null', async () => {
     const controller = new AbortController()
     const fakeRoot = makeFakeRoot('aborted-chiller')
@@ -115,6 +120,7 @@ describe('舞台模型加载中止与卸载防护', () => {
     expect(disposeSceneGraphSpy).toHaveBeenCalledWith(fakeRoot)
   })
 
+  /** 验证卸载后晚到的模型会立即释放且不挂载插件宿主。 */
   it('组件卸载后晚到的舞台模型不会挂进已销毁场景，也不会挂载插件宿主', async () => {
     const fakeRoot = makeFakeRoot('late-chiller')
     let resolveLoad: ((asset: { root: FakeRoot }) => void) | undefined

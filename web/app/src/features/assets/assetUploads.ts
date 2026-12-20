@@ -1,11 +1,5 @@
 /**
- * @fileoverview 上传队列：多个文件一个接一个传，每个都带进度、可整体中止。
- *
- * ⚠ 串行而不是并发：素材里最大的一档是 2 GiB 的模型，几个一起传会把上行带宽
- * 分光，表现是每一条进度都在爬而没有一条传得完。串行还让「现在传的是哪个」
- * 这件事在界面上有唯一答案。
- * ⚠ 队列 id 用自增计数而不是 `crypto.randomUUID()`：后者只在安全上下文里有，
- * 本站以明文 HTTP 部署时它是 `undefined`，而现场看到的是打开页面就整片白。
+ * @fileoverview 素材串行上传队列，维护上传进度、状态更新、取消与清理操作。
  */
 import type { AssetKind } from '@dt/contracts'
 import { computed, ref } from 'vue'
@@ -16,49 +10,54 @@ import { uploadAsset } from '@/api/assets'
 import { BizError, TransportError } from '@/api/client'
 import { messageOf } from './assetLoading'
 
-/** 一个文件在队列里的状态。 */
+/** 单个上传任务的状态。 */
 export type UploadStatus =
   'waiting' | 'uploading' | 'confirming' | 'done' | 'failed' | 'cancelled'
 
-/** 队列里的一项。 */
+/** 上传队列中的单个任务记录。 */
 export interface UploadJob {
-  /** 队列内的本地 id，只用来做列表的 key。 */
+  /** 队列内的本地任务标识。 */
   id: string
   name: string
   kind: AssetKind
   sizeBytes: number
-  /** 已传字节。总数用 `sizeBytes`——浏览器报的总数含表单字段，会略大于文件本身。 */
+  /** 已上传字节数。 */
   loaded: number
   status: UploadStatus
-  /** 失败原因；其余状态是空串。 */
+  /** 失败原因说明，其余状态为空字符串。 */
   error: string
-  /** 模型还在等待异步压缩。 */
+  /** 是否存在待处理的派生变体。 */
   pendingVariants?: boolean
 }
 
+/** 上传队列对外暴露的状态与操作接口。 */
 export interface AssetUploads {
   jobs: Ref<readonly UploadJob[]>
-  /** 队列里还有没传完的。 */
+  /** 是否仍有未完成的上传任务。 */
   isBusy: ComputedRef<boolean>
-  /** 已传完（成功或失败）的项数，给界面决定要不要显示「清空」。 */
+  /** 已结束的任务数量。 */
   finishedCount: ComputedRef<number>
-  /** 排队上传一批文件，回其中传成功的那些（新的在前）。 */
+  /** 将一批文件加入队列并按序上传，返回上传成功的素材列表。 */
   enqueue: (kind: AssetKind, files: readonly File[]) => Promise<Asset[]>
-  /** 中止在途上传并清空队列；关闭弹窗与卸载时都要调。 */
+  /** 中止当前上传任务并清空队列。 */
   abort: () => void
-  /** 取消尚未开始确认的上传，保留本批结果。 */
+  /** 取消尚未进入确认阶段的上传任务。 */
   cancelUnconfirmed: () => void
-  /** 把已结束的项从列表里摘掉，在途的不动。 */
+  /** 清理已结束的任务记录，保留进行中的任务。 */
   clearFinished: () => void
 }
 
-/** 队列自己的可变状态。收成一包是为了让每一段都能搬到模块层去写。 */
+/** 上传队列内部状态容器。 */
 interface Queue {
   jobs: Ref<readonly UploadJob[]>
   pending: AbortController | null
   sequence: number
 }
 
+/**
+ * 判断任务是否仍处于等待、上传或确认阶段。
+ * @param job 上传任务记录
+ */
 export function isRunningUpload(job: UploadJob): boolean {
   return (
     job.status === 'waiting' ||
@@ -68,10 +67,10 @@ export function isRunningUpload(job: UploadJob): boolean {
 }
 
 /**
- * 改队列里的某一项。
+ * 局部更新队列中的指定任务。
  * @param queue 队列状态
- * @param id 这一项的本地 id
- * @param patch 要改的字段
+ * @param id 目标任务标识
+ * @param patch 待更新字段
  */
 function patch(queue: Queue, id: string, patch: Partial<UploadJob>): void {
   queue.jobs.value = queue.jobs.value.map((job) =>
@@ -80,10 +79,10 @@ function patch(queue: Queue, id: string, patch: Partial<UploadJob>): void {
 }
 
 /**
- * 把一批文件挂进队列，回刚挂进去的那几项。
+ * 将一批文件登记到上传队列并返回新增任务列表。
  * @param queue 队列状态
  * @param kind 素材类型
- * @param files 用户挑的文件
+ * @param files 待上传文件列表
  */
 function enrol(
   queue: Queue,
@@ -106,7 +105,10 @@ function enrol(
   return queued
 }
 
-/** 判断是否需要先核对入库结果。 @param error 确认请求失败原因 */
+/**
+ * 判断上传确认失败是否处于结果待确认状态。
+ * @param error 捕获的异常对象
+ */
 function isConfirmationUncertain(error: unknown): boolean {
   if (!(error instanceof BizError) && !(error instanceof TransportError)) {
     return false
@@ -120,10 +122,10 @@ function isConfirmationUncertain(error: unknown): boolean {
 }
 
 /**
- * 传一个文件，顺带把进度与结果写回队列。传成回素材，其余一律 null。
+ * 执行单个文件上传并同步任务进度与结果。
  * @param queue 队列状态
- * @param job 队列里的这一项
- * @param file 对应的文件
+ * @param job 对应上传任务
+ * @param file 待上传文件
  * @param signal 取消信号
  */
 async function runOne(
@@ -164,12 +166,10 @@ async function runOne(
 }
 
 /**
- * 一个接一个把队列跑完。
- * ⚠ 一条失败不许中断整队：用户一次挑十个文件，其中一个超限就把后九个也丢掉，
- * 而界面上只说得出「上传失败」——他并不知道还有九个根本没试过。
+ * 按顺序执行一批上传任务并返回成功结果列表。
  * @param queue 队列状态
- * @param queued 刚挂进去的那几项
- * @param files 与之一一对应的文件
+ * @param queued 新增任务列表
+ * @param files 与任务一一对应的文件列表
  * @param signal 取消信号
  */
 async function drain(
@@ -188,7 +188,10 @@ async function drain(
   return saved
 }
 
-/** 停止未确认的文件，并保留上传记录。 */
+/**
+ * 取消尚未进入确认阶段的任务并保留队列记录。
+ * @param queue 队列状态
+ */
 function cancelUnconfirmed(queue: Queue): void {
   if (queue.jobs.value.some((job) => job.status === 'confirming')) return
   queue.pending?.abort()
@@ -198,7 +201,7 @@ function cancelUnconfirmed(queue: Queue): void {
   )
 }
 
-/** 装一个上传队列。 */
+/** 创建素材上传队列实例。 */
 export function createUploads(): AssetUploads {
   const queue: Queue = {
     jobs: ref<readonly UploadJob[]>([]),
@@ -206,12 +209,18 @@ export function createUploads(): AssetUploads {
     sequence: 0,
   }
 
+  /** 中止在途上传并清空全部任务记录。 */
   function abort(): void {
     queue.pending?.abort()
     queue.pending = null
     queue.jobs.value = []
   }
 
+  /**
+   * 将文件加入上传队列并等待本批任务完成。
+   * @param kind 素材类型
+   * @param files 待上传文件列表
+   */
   async function enqueue(
     kind: AssetKind,
     files: readonly File[],

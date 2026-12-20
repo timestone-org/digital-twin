@@ -1,7 +1,5 @@
 /**
- * @fileoverview 守时序槽在装配点上的接法：序列槽由驱动器接管、落进行内的伴生键，
- * 其余槽一律照旧走注入的读取器（那份一行没改）。另守两条不许出现的静默失败：
- * 时序槽接了拿不出历史的来源要落 error 而不是一张空图；没装批量取数口时不接管。
+ * @fileoverview 渲染器时序槽装配测试，覆盖序列注入、不支持历史的来源报错与读取器回退行为。
  */
 import type { BindingPayload, SeriesOutcome, SeriesReader } from '@dt/contracts'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -19,7 +17,7 @@ import {
   fakeModuleComponent,
 } from '../src/testing/fixtures'
 
-const SLOT_KEY = 'seriesValues[0].series'
+const SLOT_KEY = 'seriesValues[0].series' // 测试用时序子槽键
 
 /** 行内一条时序子槽 + 一条顶层标量槽，逐槽结论自己交代。 */
 const chart = fakeManifest({
@@ -48,12 +46,16 @@ const chart = fakeManifest({
 
 const catalog = fakeCatalog([chart])
 
-/** 注入的读取器：对序列类来源就是这一句，本轮一行没改它。 */
+/** 测试用基础读取器，对异步序列来源返回错误提示。 */
 const BASE_READER: BindingValueReader = () => ({
   state: 'error',
   message: '序列要异步取数，画布上不展开',
 })
 
+/**
+ * 构造归档时序绑定。
+ * @param fieldKey 槽字段键
+ */
 function seriesBinding(fieldKey: string): BindingPayload {
   return fakeBinding({
     id: `b-${fieldKey}`,
@@ -63,8 +65,6 @@ function seriesBinding(fieldKey: string): BindingPayload {
   })
 }
 
-// ⚠ 用模块级开关而不是 prop：在 setup 的根作用域上读 prop 会丢响应性，
-// 而装不装批量取数口这件事只需要在挂载那一刻定死
 let seriesReader: SeriesReader | undefined
 let observeSeries: RuntimeDataSource['observeSeries']
 
@@ -76,6 +76,10 @@ const Host = defineComponent({
       required: true,
     },
   },
+  /**
+   * 注入运行时数据源并渲染图表模块。
+   * @param props 组件属性
+   */
   setup(props) {
     provideRuntimeData({
       readBinding: () => BASE_READER,
@@ -93,15 +97,18 @@ const Host = defineComponent({
   },
 })
 
-/** 一口气回一批固定结论的取数口。 */
+/**
+ * 构造返回固定结果集合的批量序列读取器。
+ * @param outcomes 按槽键索引的预设读取结果
+ */
 function readerOf(outcomes: ReadonlyMap<string, SeriesOutcome>): SeriesReader {
   return () => Promise.resolve(outcomes)
 }
 
 /**
- * 挂一格图表模块。
- * @param bindings 这一格的绑定
- * @param reader 批量取数口；不给就是没装
+ * 挂载图表模块渲染器测试实例。
+ * @param bindings 模块绑定列表
+ * @param reader 可选批量序列读取器
  */
 function mountChart(
   bindings: readonly BindingPayload[],
@@ -111,6 +118,7 @@ function mountChart(
   return mount(Host, { props: { bindings } })
 }
 
+// 预设截断序列结果集合
 const TRUNCATED: ReadonlyMap<string, SeriesOutcome> = new Map([
   [
     SLOT_KEY,
@@ -127,7 +135,9 @@ const TRUNCATED: ReadonlyMap<string, SeriesOutcome> = new Map([
   ],
 ])
 
+/** 验证时序槽序列数据与元信息的注入行为。 */
 describe('序列注入', () => {
+  /** 验证序列写入伴生键且末值写入同行标量键。 */
   it('序列落进行内的伴生键，末值同时进那一行的标量键', async () => {
     const wrapper = mountChart([seriesBinding(SLOT_KEY)], readerOf(TRUNCATED))
     await flushPromises()
@@ -138,6 +148,7 @@ describe('序列注入', () => {
     )
   })
 
+  /** 验证截断标记传递至模块逐槽元信息。 */
   it('触顶标记真的到得了模块手上的逐槽结论', async () => {
     const wrapper = mountChart([seriesBinding(SLOT_KEY)], readerOf(TRUNCATED))
     await flushPromises()
@@ -147,6 +158,7 @@ describe('序列注入', () => {
     )
   })
 
+  /** 验证序列获取失败时写入错误状态且不注入数据点。 */
   it('取不到时落 error，且一个点都不注入', async () => {
     const wrapper = mountChart(
       [seriesBinding(SLOT_KEY)],
@@ -159,7 +171,9 @@ describe('序列注入', () => {
   })
 })
 
+/** 验证时序槽绑定不支持历史序列的来源时的处理。 */
 describe('接了拿不出历史的来源', () => {
+  /** 验证时序槽绑定非历史来源时报告错误且不注入空序列。 */
   it('时序槽落一句说得清的 error，而不是一张空图', async () => {
     const bare = fakeBinding({
       id: 'b-bare',
@@ -177,7 +191,9 @@ describe('接了拿不出历史的来源', () => {
   })
 })
 
+/** 验证非时序槽及未配置批量取数口时的回退行为。 */
 describe('其余槽照旧', () => {
+  /** 验证非时序槽绑定历史来源时沿用基础读取器结果。 */
   it('非时序槽绑了序列类来源，仍是注入的读取器那句话', async () => {
     const wrapper = mountChart([seriesBinding('power')], readerOf(TRUNCATED))
     await flushPromises()
@@ -187,6 +203,7 @@ describe('其余槽照旧', () => {
     )
   })
 
+  /** 验证未提供批量读取器时时序槽回退至基础读取器。 */
   it('没装批量取数口时时序槽也退回注入的读取器', async () => {
     const wrapper = mountChart([seriesBinding(SLOT_KEY)])
     await flushPromises()
@@ -197,6 +214,7 @@ describe('其余槽照旧', () => {
   })
 })
 
+/** 验证活跃序列观测的发布及组件卸载时的清理。 */
 it('发布正在渲染的序列，换绑定与卸载都撤销旧发布', async () => {
   const cleanup = vi.fn()
   const observe = vi.fn(() => cleanup)

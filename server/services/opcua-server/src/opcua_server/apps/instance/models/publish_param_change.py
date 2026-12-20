@@ -1,4 +1,4 @@
-"""OPC UA 实时推送参数只追加变更记录表。"""
+"""定义值推送参数变更记录表模型。"""
 
 from datetime import datetime
 from typing import Any
@@ -11,7 +11,7 @@ from opcua_server.apps.instance.models.base import Base
 
 
 class OpcuaPublishParamChange(Base):
-    """按单调递增版本号记录值推送参数的稀疏覆盖快照。"""
+    """表示值推送参数的单次变更记录。"""
 
     __tablename__ = "opcua_publish_param_changes"
 

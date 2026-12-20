@@ -1,8 +1,4 @@
-"""建模与改配置的校验拒绝路径，打真实 Postgres。
-
-⚠ 每条拒绝都要给人话：空组合、重复组合、越界机组、撞名、404，
-错在哪一档就报哪一档，造房间的公共件复用模型面用例那份。
-"""
+"""验证空调模型创建与更新的参数校验及错误响应契约。"""
 
 import httpx
 import pytest
@@ -24,7 +20,7 @@ pytestmark = pytest.mark.requires_postgres
 async def test_create_rejects_empty_and_duplicate_sets(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
-    """空组合与重复组合都 422，各自说清是哪种。"""
+    """验证创建模型拒绝空组合与重复组合。Args: app_client, db_session, sign。"""
     seeded = await seed_room(db_session)
     manager = sign(TRAIN_PERMISSIONS)
     empty = await app_client.post(
@@ -52,6 +48,7 @@ async def test_create_rejects_empty_and_duplicate_sets(
 async def test_create_in_a_missing_room_is_404(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证在不存在的房间下创建模型返回 404。Args: app_client, sign。"""
     response = await app_client.post(
         f"{PREFIX}/ac-models",
         json={
@@ -69,7 +66,10 @@ async def test_create_in_a_missing_room_is_404(
 async def test_patch_validates_like_create(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
-    """改名撞同名 409；改描述不动其它字段；对不存在的模型 404。"""
+    """验证更新模型校验重名、局部更新与不存在场景。
+
+    Args: app_client, db_session, sign。
+    """
     seeded = await seed_room(db_session)
     manager = sign(TRAIN_PERMISSIONS)
     first = await create_model(app_client, manager, seeded)

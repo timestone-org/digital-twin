@@ -1,26 +1,11 @@
 <script lang="ts">
 /**
- * @fileoverview info-list 的渲染：读一次形态与行，按分组摆成组头段或分类页签，
- * 交给共用的自动滚动视口，行本身由 `InfoRow` 画（MODULE_INFO_CARD_DESIGN §2）。
- *
- * ⚠ 迟滞的定时器由本文件持有、`onBeforeUnmount` 里清掉：`rows.ts` 只出纯函数，
- * 而「卸载必须清理」那道闸只扫 `.vue` 与 `use*.ts`，放进 `rows.ts` 等于让它失效。
- * ⚠ 顶层配置键在本文件里字面读一遍：判「声明了没人读」的那道闸认的是
- * `config.<键>` 这种写法，而绑定槽键那条闸只扫模块目录本身。
+ * @fileoverview 信息列表模块主渲染组件，负责行数据组装、分组切换、迟滞保留、自动滚动与空态展示。
  */
 
-/** 页签档里「不筛」那一页的键；分组名不可能是空串，故它不会与真页签相撞。 */
-const ALL_TAB = ''
-
-/** 「不筛」那一页的文案。 */
-const ALL_TAB_LABEL = '全部'
-
-/**
- * 没填分组的行落进这一段。
- * ⚠ 它不算任何一个具名页签的成员，也不计入具名页签的计数——参考仓把认不出的
- * 分类静默归进采暖，那是脏数据被算进别人计数里的一处语义回归。
- */
-const OTHER_GROUP = '其它'
+const ALL_TAB = '' // 页签模式下代表全部行的键
+const ALL_TAB_LABEL = '全部' // 全部页签的显示文案
+const OTHER_GROUP = '其它' // 未配置分组行的默认归属名
 </script>
 
 <script setup lang="ts">
@@ -46,10 +31,10 @@ import {
   type ListRow,
 } from './rows'
 
-/** 一段行：组头档才有组头，其余档是没有头的一整段。 */
+/** 单个分组渲染块。 */
 interface RowBlock {
   key: string
-  /** 组头文案；空串 = 这一段不画组头。 */
+  /** 组头文案；空串表示不显示组头。 */
   head: string
   count: number
   rows: readonly ListRow[]
@@ -63,7 +48,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{ interaction: [event: InteractionEvent] }>()
 
-// 空值不上抛由它兜着；吞不吞冒泡由 InfoRow 按这一行有没有联动值分开决定
 const onPick = rowClickEmitter(emit)
 
 const look = computed(() => readListLook(props.config))
@@ -79,8 +63,6 @@ const rows = computed(() =>
   }),
 )
 
-// ⚠ 两个滚动键要在这里字面读一遍：`shared/scroll.ts` 写的是 `config?.autoScroll`，
-//   可选链绕过了「死字段」闸的正则，那道闸会把这两个键判成声明了没人读
 const scroll = computed(() =>
   readScrollSettings({
     autoScroll: props.config.autoScroll,
@@ -90,27 +72,24 @@ const scroll = computed(() =>
 
 const title = computed(() => readText(props.config.title))
 
-/** 配置里初始选中的那一页；用户点过之后由 `picked` 说了算。 */
 const wantedTab = computed(() => readTrimmedText(props.config.defaultGroup))
 
 const hold = createHoldStore()
 
-/** 迟滞之后仍在场的行键。 */
 const keptKeys = ref<readonly string[]>([])
 
-/** 行键 → 告警起始时刻，`timeSource: 'alarmSince'` 那一档的时刻来源。 */
 const sinceAt = ref<Readonly<Record<string, number>>>({})
 
-// ⚠ 只留一个句柄：每次缝合都重设，不收回上一个就会攒出一串越跑越密的回调
 let wakeTimer = 0
 
+/** 取消已安排的迟滞到期刷新定时器。 */
 function clearWake(): void {
   if (wakeTimer === 0) return
   clearTimeout(wakeTimer)
   wakeTimer = 0
 }
 
-/** 按筛选与迟滞重算在场的行，并按最早的到期时刻续一次表。 */
+/** 根据筛选与迟滞规则重新计算保留行并安排下次到期刷新。 */
 function settle(): void {
   const active = rows.value
     .filter((row) => isRowKept(row, policy.value.filter))
@@ -140,18 +119,13 @@ const visible = computed(() =>
 )
 
 /**
- * 这一行归到哪一段。
- * @param row 一行
+ * 获取行所属的分组名称，未填分组时归入默认分组。
+ * @param row 列表行数据
  */
 function groupOf(row: ListRow): string {
   return row.group === '' ? OTHER_GROUP : row.group
 }
 
-/**
- * 出现序的分组名与各自的行数。
- * ⚠ 计数用的是全量在场行而不是当前页签的子集：拿子集数，每个页签都会显示
- * 「自己那一份」的行数，看起来正常，实际上除了当前页签全是 0。
- */
 const groups = computed(() => {
   const counts = new Map<string, number>()
   for (const row of visible.value) {
@@ -162,10 +136,8 @@ const groups = computed(() => {
   return [...counts].map(([name, count]) => ({ name, count }))
 })
 
-/** 用户点过的那一页；`null` = 还没点过，听配置的。 */
 const picked = ref<string | null>(null)
 
-/** 当前页签；指不到任何一个还在场的分组时看全部。 */
 const activeTab = computed(() => {
   const wanted = picked.value ?? wantedTab.value
   return groups.value.some((group) => group.name === wanted) ? wanted : ALL_TAB
@@ -181,14 +153,13 @@ const tabs = computed(() => [
 ])
 
 /**
- * 切页签。
- * @param key 要选中的页签键
+ * 切换当前选中的分类页签。
+ * @param key 目标页签键
  */
 function pickTab(key: string): void {
   picked.value = key
 }
 
-/** 摆到屏上的行：页签档只留当前页，其余档全留。 */
 const shown = computed(() =>
   look.value.grouping === 'tabs' && activeTab.value !== ALL_TAB
     ? visible.value.filter((row) => groupOf(row) === activeTab.value)
@@ -214,10 +185,6 @@ const blocks = computed<RowBlock[]>(() => {
   }))
 })
 
-/**
- * 空态那一句话；还有行要画时是空串。
- * ⚠ 三档分开说：一行都没配、配了但一条都没命中筛选、以及绑了却一个读数都没回来。
- */
 const emptyNote = computed(() =>
   readEmptyNote({
     config: props.config,

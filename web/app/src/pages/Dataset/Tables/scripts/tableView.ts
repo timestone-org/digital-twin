@@ -1,15 +1,13 @@
 /**
- * @fileoverview 台账列表上那几格的取值口径：关键字匹配与保留期。
- *
- * 取数方式那一格在 `../../scripts/collectSummary.ts`——详情页也要它。
+ * @fileoverview 台账列表页的关键字筛选与保留期展示文案工具。
  */
 
 import type { DatasetTableSummary } from '@dt/contracts'
 
 /**
- * 这一行是不是命中了关键字。按名称与编码两处匹配，与后端 `?q=` 同口径。
- * @param table 一行台账
- * @param keyword 搜索词，空串即不过滤
+ * 判断台账是否匹配搜索关键字。
+ * @param table 待匹配的台账摘要
+ * @param keyword 搜索关键字
  */
 export function matchesKeyword(
   table: DatasetTableSummary,
@@ -24,8 +22,8 @@ export function matchesKeyword(
 }
 
 /**
- * 保留期那一格。
- * @param retentionDays 保留天数，null = 永久
+ * 格式化台账保留期展示文案。
+ * @param retentionDays 保留天数，为 null 时表示永久保留
  */
 export function retentionLabel(retentionDays: number | null): string {
   return retentionDays === null ? '永久' : `${retentionDays} 天`

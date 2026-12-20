@@ -1,7 +1,4 @@
-"""纯文本解码器：txt / md / json / yaml 这一类逐字读进来。
-
-解析本身在 `perception/tables.py`，这里只把它接到注册表的形状上。
-"""
+"""提供纯文本类文件的输入解码器。"""
 
 from dataclasses import dataclass
 
@@ -16,25 +13,25 @@ from ai_assistant.apps.chat.services.perception.tables import (
 
 @dataclass(frozen=True)
 class TextDecoder:
-    """一份资料原样进上下文，只按字符数截断。"""
+    """将纯文本文件内容解码为文本表示。"""
 
     @property
     def name(self) -> str:
-        """这一路解码器在注册表里的名字。"""
+        """返回解码器注册名称。"""
         return "text"
 
     @property
     def suffixes(self) -> tuple[str, ...]:
-        """认哪些后缀。⚠ 与 `tables.py` 共用同一份，不另抄。"""
+        """返回受支持的纯文本文件后缀列表。"""
         return TEXT_SUFFIXES
 
     @property
     def media_types(self) -> tuple[str, ...]:
-        """按后缀判就够了。"""
+        """返回受支持的媒体类型列表。"""
         return ()
 
     def decode(self, raw: bytes, filename: str) -> Decoded:
-        """读成一段正文。
+        """将纯文本文件字节解码为文本内容对象。
 
         Args: raw, filename。
         """

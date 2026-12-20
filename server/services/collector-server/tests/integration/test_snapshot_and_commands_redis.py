@@ -1,7 +1,4 @@
-"""守真 Redis 上的两条面：快照哈希与命令总线的一问一答。
-
-⚠ 快照没有 TTL 的话，采集进程死掉后大屏会拿着一份永不更新的旧值当实时值看。
-"""
+"""验证真实 Redis 上的快照生命周期、过期策略及命令总线交互契约。"""
 
 import json
 from collections.abc import AsyncIterator
@@ -44,14 +41,17 @@ from collectwire import (
 )
 from lib.errors import DependencyUnavailable
 
-TTL_S = 30
-TS_MS = 1_767_323_045_000
-RETIRED_POINT_COUNT = 1_500
+TTL_S = 30  # 快照与回复键过期秒数
+TS_MS = 1_767_323_045_000  # 测试固定时间戳毫秒值
+RETIRED_POINT_COUNT = 1_500  # 淘汰点位测试数量
 
 
 @pytest.fixture
 async def client(redis_url: str) -> AsyncIterator[Any]:
-    """一个原生客户端，用来从旁边核对写进去的东西。"""
+    """创建用于旁路核对的原生 Redis 客户端。
+
+    Args: redis_url。
+    """
     opened = Redis.from_url(redis_url, decode_responses=True, socket_timeout=2)
     yield opened
     await opened.aclose()
@@ -61,6 +61,10 @@ async def client(redis_url: str) -> AsyncIterator[Any]:
 async def snapshot_store(
     redis_url: str, snapshot_lease: RedisLease
 ) -> AsyncIterator[RedisSnapshotStore]:
+    """创建带租约绑定的快照存储测试实例。
+
+    Args: redis_url, snapshot_lease。
+    """
     opened = RedisSnapshotStore(url=redis_url, lease=snapshot_lease)
     try:
         yield opened
@@ -71,6 +75,10 @@ async def snapshot_store(
 async def test_snapshot_lands_as_one_hash_per_source(
     redis_url: str, client: Any, snapshot_lease: RedisLease
 ) -> None:
+    """验证每个数据源的快照写入独立哈希并记录归属标识。
+
+    Args: redis_url, client, snapshot_lease。
+    """
     store = RedisSnapshotStore(url=redis_url, lease=snapshot_lease)
     source_id = uuid4()
     try:
@@ -95,6 +103,10 @@ async def test_snapshot_lands_as_one_hash_per_source(
 async def test_snapshot_key_always_carries_an_expiry(
     redis_url: str, client: Any, snapshot_lease: RedisLease
 ) -> None:
+    """验证写入快照时始终设置过期时间。
+
+    Args: redis_url, client, snapshot_lease。
+    """
     store = RedisSnapshotStore(url=redis_url, lease=snapshot_lease)
     source_id = uuid4()
     try:
@@ -108,12 +120,15 @@ async def test_snapshot_key_always_carries_an_expiry(
 async def test_touching_pushes_the_expiry_out_without_new_readings(
     redis_url: str, client: Any, snapshot_lease: RedisLease
 ) -> None:
+    """验证无新读数时续期操作会延长快照与归属键的有效期。
+
+    Args: redis_url, client, snapshot_lease。
+    """
     store = RedisSnapshotStore(url=redis_url, lease=snapshot_lease)
     source_id = uuid4()
     try:
         await store.write_many({source_id: {"a": "1"}}, ttl_s=1)
         await store.touch([source_id], ttl_s=TTL_S)
-        # 值一天才变一次的点位靠这一步活着，否则整个键会到期消失
         assert await client.ttl(snapshot_key(source_id)) > 1
         assert await client.ttl(snapshot_owners_key(source_id)) > 1
     finally:
@@ -124,11 +139,14 @@ async def test_touching_pushes_the_expiry_out_without_new_readings(
 async def test_touching_an_absent_source_creates_nothing(
     redis_url: str, client: Any, snapshot_lease: RedisLease
 ) -> None:
+    """验证续期不存在的数据源不会凭空创建空快照键。
+
+    Args: redis_url, client, snapshot_lease。
+    """
     store = RedisSnapshotStore(url=redis_url, lease=snapshot_lease)
     source_id = uuid4()
     try:
         await store.touch([source_id], ttl_s=TTL_S)
-        # 续期不许凭空造键：那会造出一个没有任何点位的空快照
         assert (
             await client.exists(
                 snapshot_key(source_id), snapshot_owners_key(source_id)
@@ -142,6 +160,10 @@ async def test_touching_an_absent_source_creates_nothing(
 async def test_dropping_a_source_removes_its_snapshot(
     redis_url: str, client: Any, snapshot_lease: RedisLease
 ) -> None:
+    """验证删除数据源会同时清理快照键与归属键。
+
+    Args: redis_url, client, snapshot_lease。
+    """
     store = RedisSnapshotStore(url=redis_url, lease=snapshot_lease)
     source_id = uuid4()
     try:
@@ -161,7 +183,10 @@ async def test_dropping_a_source_removes_its_snapshot(
 def snapshot_plans(
     build_plan: Any, build_source: Any
 ) -> tuple[CollectPlan, CollectPlan]:
-    """同一数据源的旧计划含有 retired，新计划不再采集它。"""
+    """构造同一数据源包含与移除淘汰点位的新旧采集计划。
+
+    Args: build_plan, build_source。
+    """
     source = build_source(source_id=uuid4())
     retired = source.points[0].model_copy(update={"point_code": "retired"})
     previous = source.model_copy(update={"points": (*source.points, retired)})
@@ -181,6 +206,10 @@ async def test_retired_point_fields_are_removed_without_losing_other_values(
     snapshot_plans: tuple[CollectPlan, CollectPlan],
     is_takeover: bool,
 ) -> None:
+    """验证移除淘汰点位字段时保留其余有效点位快照。
+
+    Args: snapshot_store, client, build_plan_view, snapshot_plans, is_takeover。
+    """
     store = snapshot_store
     current, previous = snapshot_plans
     source_id = current.sources[0].source_id
@@ -213,6 +242,10 @@ async def test_retired_point_fields_are_removed_without_losing_other_values(
 async def test_an_unreachable_redis_surfaces_as_a_dependency_failure(
     snapshot_lease: RedisLease,
 ) -> None:
+    """验证 Redis 不可达时健康探测返回失败。
+
+    Args: snapshot_lease。
+    """
     store = RedisSnapshotStore(
         url="redis://127.0.0.1:1/0", lease=snapshot_lease, timeout_s=0.2
     )
@@ -225,6 +258,10 @@ async def test_an_unreachable_redis_surfaces_as_a_dependency_failure(
 async def test_a_request_on_the_bus_is_taken_exactly_once(
     redis_url: str, client: Any, snapshot_lease: RedisLease
 ) -> None:
+    """验证命令总线上的请求只会被消费一次。
+
+    Args: redis_url, client, snapshot_lease。
+    """
     transport = RedisCommandTransport(
         url=redis_url, lease=snapshot_lease, timeout_s=1.0
     )
@@ -248,6 +285,10 @@ async def test_expired_holder_leaves_queued_reads_for_successor(
     monkeypatch: pytest.MonkeyPatch,
     driver: Any,
 ) -> None:
+    """验证租约过期的旧持有者不会消费留给继任者的读命令。
+
+    Args: live_settings, client, monkeypatch, driver。
+    """
     monkeypatch.setattr(wiring, "LEASE_KEY", f"collect:test:leader:{uuid4()}")
     former = wiring._build_redis(live_settings)
     successor = wiring._build_redis(live_settings)
@@ -292,6 +333,10 @@ async def test_expired_holder_leaves_queued_reads_for_successor(
 def _read_consumer(
     faces: wiring.RedisFaces, session: SimpleNamespace | None
 ) -> CommandConsumer:
+    """构造仅绑定指定会话的测试命令消费者。
+
+    Args: faces, session。
+    """
     locator = SimpleNamespace(is_leader=True, session_of=lambda _: session)
     return CommandConsumer(
         transport=faces.transport,
@@ -302,6 +347,10 @@ def _read_consumer(
 
 
 async def _queue_read(client: Any, request_id: str, source_id: str) -> None:
+    """向命令总线推入一条读取命令。
+
+    Args: client, request_id, source_id。
+    """
     await client.lpush(
         REQUEST_KEY,
         json.dumps(
@@ -319,12 +368,17 @@ async def _queue_read(client: Any, request_id: str, source_id: str) -> None:
 async def test_empty_command_bus_yields_until_its_wait_budget(
     redis_url: str, snapshot_lease: RedisLease, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证空命令总线在耗尽等待预算前按步退让返回空。
+
+    Args: redis_url, snapshot_lease, monkeypatch。
+    """
     transport = RedisCommandTransport(
         url=redis_url, lease=snapshot_lease, timeout_s=1.0
     )
     delay: list[float] = []
 
     async def advance_clock(seconds: float) -> None:
+        """记录模拟休眠时长。Args: seconds。"""
         delay.append(seconds)
 
     monkeypatch.setattr(
@@ -343,6 +397,10 @@ async def test_empty_command_bus_yields_until_its_wait_budget(
 async def test_command_take_fails_closed_if_redis_is_unavailable(
     snapshot_lease: RedisLease,
 ) -> None:
+    """验证 Redis 不可用时拉取命令抛出依赖不可用异常。
+
+    Args: snapshot_lease。
+    """
     transport = RedisCommandTransport(
         url="redis://127.0.0.1:1/0", lease=snapshot_lease, timeout_s=0.2
     )
@@ -356,6 +414,10 @@ async def test_command_take_fails_closed_if_redis_is_unavailable(
 async def test_a_reply_carries_the_trace_and_expires(
     redis_url: str, client: Any, snapshot_lease: RedisLease
 ) -> None:
+    """验证命令回复携带链路上下文并设置过期时间。
+
+    Args: redis_url, client, snapshot_lease。
+    """
     transport = RedisCommandTransport(
         url=redis_url, lease=snapshot_lease, timeout_s=1.0
     )
@@ -374,6 +436,10 @@ async def test_a_reply_carries_the_trace_and_expires(
 async def test_a_corrupt_request_is_skipped_instead_of_killing_the_loop(
     redis_url: str, client: Any, snapshot_lease: RedisLease
 ) -> None:
+    """验证畸形请求会被安全跳过而不中断拉取流程。
+
+    Args: redis_url, client, snapshot_lease。
+    """
     transport = RedisCommandTransport(
         url=redis_url, lease=snapshot_lease, timeout_s=1.0
     )
@@ -392,6 +458,10 @@ async def test_expired_holder_cannot_change_successor_snapshot(
     monkeypatch: pytest.MonkeyPatch,
     operation: str,
 ) -> None:
+    """验证租约过期的旧持有者无法修改继任者的快照。
+
+    Args: client, live_settings, monkeypatch, operation。
+    """
     lease_key = f"collect:test:leader:{uuid4()}"
     source_id = uuid4()
     key = snapshot_key(source_id)
@@ -425,11 +495,20 @@ async def test_expired_holder_cannot_change_successor_snapshot(
 def _supervisor_with_sink(
     faces: wiring.RedisFaces,
 ) -> tuple[CollectSupervisor, SnapshotSink]:
+    """构造绑定空计划的监督器与快照接收器。
+
+    Args: faces。
+    """
+
     class EmptyPlan:
+        """返回空采集计划的桩对象。"""
+
         async def fetch(self) -> CollectPlan:
+            """返回不包含任何数据源的采集计划。"""
             return CollectPlan(version="test", sources=())
 
     def no_session(_source: PlanSource) -> SourceSession:
+        """断言空计划下不应创建采集会话。Args: _source。"""
         raise AssertionError("空采集计划不建立会话")
 
     sink = SnapshotSink(store=faces.snapshot, interval_ms=50, ttl_s=TTL_S)
@@ -452,6 +531,10 @@ def _supervisor_with_sink(
 async def leased_faces(
     live_settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[wiring.RedisFaces]:
+    """创建使用独立租约键的 Redis 接口集合。
+
+    Args: live_settings, monkeypatch。
+    """
     monkeypatch.setattr(wiring, "LEASE_KEY", f"collect:test:leader:{uuid4()}")
     faces = wiring._build_redis(live_settings)
     try:
@@ -467,6 +550,10 @@ async def leased_faces(
 async def test_graceful_shutdown_flushes_the_last_window_before_releasing(
     leased_faces: wiring.RedisFaces, client: Any
 ) -> None:
+    """验证优雅关停会在释放租约前刷出最后一个快照窗口。
+
+    Args: leased_faces, client。
+    """
     supervisor, sink = _supervisor_with_sink(leased_faces)
     source_id = uuid4()
     await supervisor.tick()
@@ -493,6 +580,10 @@ async def test_graceful_shutdown_flushes_the_last_window_before_releasing(
 async def test_reacquisition_discards_windows_from_the_old_session(
     leased_faces: wiring.RedisFaces, client: Any
 ) -> None:
+    """验证重新夺回租约时会丢弃旧会话遗留的快照窗口。
+
+    Args: leased_faces, client。
+    """
     supervisor, sink = _supervisor_with_sink(leased_faces)
     source_id = uuid4()
     await supervisor.tick()
@@ -527,6 +618,10 @@ async def test_handoff_during_hscan_protects_the_successor_fields(
     client: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证清理扫描途中发生主备切换时保护继任者写入的字段。
+
+    Args: snapshot_store, snapshot_lease, client, monkeypatch。
+    """
     source_id = uuid4()
     key, owners = snapshot_key(source_id), snapshot_owners_key(source_id)
     await snapshot_store.write_many(
@@ -535,6 +630,7 @@ async def test_handoff_during_hscan_protects_the_successor_fields(
     scan = snapshot_store._client.hscan
 
     async def scan_then_takeover(*args: Any, **kwargs: Any) -> Any:
+        """在扫描返回后模拟继任者接管并更新字段。Args: *args, **kwargs。"""
         result = await scan(*args, **kwargs)
         await client.set(snapshot_lease.key, "successor", ex=TTL_S)
         await client.hset(key, "retired", "new reading")

@@ -1,4 +1,4 @@
-"""持有大屏行锁，在同一事务写局部修改与带请求摘要的回执。"""
+"""提供大屏节点局部批量修改及命令回执查询能力。"""
 
 import hashlib
 import json
@@ -32,7 +32,7 @@ from platform_server.apps.dashboard.services.module_catalog import ModuleCatalog
 
 __all__ = ["EditBatch", "EditIdentity", "apply_edits", "read_receipt"]
 
-_GEOMETRY = {
+_GEOMETRY = {  # 几何属性与节点字段映射
     "x": "x_px",
     "y": "y_px",
     "w": "width_px",
@@ -44,12 +44,18 @@ _GEOMETRY = {
 
 @dataclass(frozen=True)
 class EditIdentity:
+    """标识单次大屏节点编辑命令的归属信息。"""
+
     dashboard: UUID
     caller: UUID
     command: UUID
 
 
 def _out(row: EditReceipt, *, is_replay: bool) -> EditReceiptOut:
+    """将编辑回执记录转换为对外响应模型。
+
+    Args: row, is_replay。
+    """
     return EditReceiptOut(
         command_id=row.command_id,
         dashboard_id=row.dashboard_id,
@@ -64,6 +70,10 @@ def _out(row: EditReceipt, *, is_replay: bool) -> EditReceiptOut:
 async def read_receipt(
     session: AsyncSession, identity: EditIdentity
 ) -> EditReceiptOut:
+    """按命令标识查询已提交的大屏编辑回执。
+
+    Args: session, identity。
+    """
     row = await find_receipt(
         session, identity.dashboard, identity.caller, identity.command
     )
@@ -78,6 +88,10 @@ async def apply_edits(
     batch: EditBatch,
     catalog: ModuleCatalog,
 ) -> EditReceiptOut:
+    """校验并应用大屏节点局部批量修改，返回编辑回执。
+
+    Args: session, identity, batch, catalog。
+    """
     dashboard = await locked_dashboard(session, identity.dashboard)
     digest = hashlib.sha256(
         json.dumps(
@@ -119,7 +133,10 @@ async def apply_edits(
 
 
 def _json_equal(left: object, right: object) -> bool:
-    """按 JSON 类型严格判等，区分 bool 与 int（如 0 != False、1 != True）。"""
+    """按 JSON 语义严格比较两个值是否相等。
+
+    Args: left, right。
+    """
     if isinstance(left, bool) or isinstance(right, bool):
         return type(left) is type(right) and left == right
     if isinstance(left, dict) and isinstance(right, dict):
@@ -144,6 +161,10 @@ async def _apply_targets(
     batch: EditBatch,
     catalog: ModuleCatalog,
 ) -> list[UUID]:
+    """校验目标节点并应用批量配置与几何属性修改。
+
+    Args: session, dashboard_id, batch, catalog。
+    """
     ids = [e.node_id for e in batch.edits]
     nodes = await edit_targets(session, dashboard_id, ids)
     if len(nodes) != len(ids):

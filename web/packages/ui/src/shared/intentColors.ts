@@ -1,6 +1,7 @@
 /** @fileoverview 各操作意图的填充、染色与前景令牌。 */
 import type { DtIntent } from '@dt/contracts'
 
+/** 单个操作意图对应的颜色令牌集合。 */
 interface IntentColors {
   fill: string
   tintRgb: string
@@ -8,6 +9,7 @@ interface IntentColors {
   onFill: string
 }
 
+// 各操作意图对应的颜色令牌映射
 export const INTENT_COLORS: Readonly<Record<DtIntent, IntentColors>> = {
   primary: {
     fill: 'var(--accent-primary)',

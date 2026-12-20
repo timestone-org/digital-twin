@@ -1,4 +1,4 @@
-"""确认素材类型与对象内容前缀一致。"""
+"""提供上传素材内容格式与声明类型一致性校验能力。"""
 
 import json
 from struct import Struct
@@ -18,9 +18,10 @@ from platform_server.apps.assets.errors import (
     AssetUploadMissing,
 )
 
-HEADER_BYTES = 16 * 1024
-_GLB_HEADER = Struct("<4sIII4s")
-_GLB_VERSION = 2
+HEADER_BYTES = 16 * 1024  # 内容校验读取前缀字节数
+_GLB_HEADER = Struct("<4sIII4s")  # GLB 容器头结构
+_GLB_VERSION = 2  # 支持的 GLB 格式版本
+# 合法 SVG 根元素名集合
 _SVG_ROOTS = frozenset({"svg", "http://www.w3.org/2000/svg}svg"})
 
 
@@ -113,7 +114,6 @@ def _is_gltf_json(prefix: bytes, size_bytes: int) -> bool:
     """
     if not prefix.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"{"):
         return False
-    # JSON 属性无顺序约定，asset 可以在大文件的前缀之外。
     if len(prefix) < size_bytes:
         return True
     try:
@@ -133,6 +133,10 @@ class _XmlRoot(Exception):
     """终止 XML 前缀解析并记录根名。"""
 
     def __init__(self, name: str) -> None:
+        """初始化根元素异常并记录元素名称。
+
+        Args: name。
+        """
         super().__init__(name)
         self.name = name
 
@@ -141,9 +145,11 @@ def _is_svg(prefix: bytes) -> bool:
     """用有限前缀识别 SVG 根元素。Args: prefix。"""
 
     def capture(name: str, _attributes: dict[str, str]) -> None:
+        """记录根元素名称并中断解析。Args: name, _attributes。"""
         raise _XmlRoot(name)
 
     def reject_entity(*_declaration: object) -> None:
+        """拒绝解析 XML 实体声明。Args: _declaration。"""
         raise ValueError("不解析 XML 实体")
 
     parser = expat.ParserCreate(namespace_separator="}")

@@ -1,7 +1,6 @@
 /**
- * @fileoverview @dt/three-core 中危缺陷验证：shader/declarative 插件契约、
- * ModelEffectHost 内存定义清理、隐藏部件删除复原、ModelAnimations 循环状态恢复，
- * 以及 TwinPartModal 在材质重建与模型清理时的预览重建。
+ * @fileoverview 插件运行时参数绑定、特效宿主定义清理、隐藏部件显隐复原、
+ * 动画循环恢复及部件详情弹窗预览失效重建的契约测试。
  */
 import { normalizeModelEffect, normalizeTwinConfig } from '@dt/twin-config'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -24,6 +23,12 @@ import { createHeadlessRenderer } from '../src/testing/createHeadlessRenderer'
 import TwinPartModal from '../src/TwinPartModal.vue'
 import { usePartDetail } from '../src/usePartDetail'
 
+/**
+ * 构造用于测试特效插件运行时的上下文对象。
+ * @param assets 模拟静态资源文件内容映射
+ * @param config 插件运行配置
+ * @param vars 模拟实时变量取值映射
+ */
 function makePluginCtx(
   assets: Readonly<Record<string, string>>,
   config: Readonly<Record<string, unknown>>,
@@ -51,6 +56,10 @@ function makePluginCtx(
   }
 }
 
+/**
+ * 构造最小有效的内联特效包定义。
+ * @param name 特效包名称
+ */
 function makeInlineEffectPackage(name: string): Record<string, unknown> {
   return {
     schemaVersion: 1,
@@ -73,7 +82,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证着色器与声明式模板插件的参数绑定及几何变换契约。 */
 describe('shader 与 declarative 插件运行时契约', () => {
+  /** 验证着色器插件支持动态变量、值域归一化、几何分段与顶层变换。 */
   it('shader 插件支持 $var.$config.*、min/max/normalize、顶层 transform 与 radialSegments', async () => {
     const shaderSpec = {
       geometry: {
@@ -148,6 +159,7 @@ describe('shader 与 declarative 插件运行时契约', () => {
     instance.dispose?.(ctx)
   })
 
+  /** 验证声明式模板插件将配置绑定映射到目标内置参数。 */
   it('declarative 模板解析 bindings 并把 $config.* 映射到目标内置参数', async () => {
     const templateSpec = {
       targetKind: 'holoFloor',
@@ -174,7 +186,9 @@ describe('shader 与 declarative 插件运行时契约', () => {
   })
 })
 
+/** 验证特效宿主加载内联定义时的状态更新与资源清理。 */
 describe('ModelEffectHost.loadFromDefinition 生命周期清理', () => {
+  /** 验证切换模型根或定义解析失败时释放旧实例并清空当前状态。 */
   it('切换模型或内联定义解析失败时释放旧运行时并清空状态', async () => {
     const onPkg = vi.fn()
     const onError = vi.fn()
@@ -205,7 +219,9 @@ describe('ModelEffectHost.loadFromDefinition 生命周期清理', () => {
   })
 })
 
+/** 验证隐藏部件移除后节点恢复原始显隐且保留强制隐藏约束。 */
 describe('隐藏部件删除或移出节点后的显隐复原', () => {
+  /** 验证删除隐藏部件配置后恢复模型节点原始显隐状态。 */
   it('applyPartVisibility 在隐藏部件被删后恢复模型原始显隐基线', () => {
     const root = new THREE.Group()
     const shell = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1))
@@ -228,6 +244,7 @@ describe('隐藏部件删除或移出节点后的显隐复原', () => {
     expect(hiddenByDefault.visible).toBe(false)
   })
 
+  /** 验证部件层重建移除隐藏部件后恢复可见并保留强制隐藏。 */
   it('PartsLayer 重建移出隐藏部件时恢复对象可见并尊重结构树强制隐藏', () => {
     const root = new THREE.Group()
     const pump = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1))
@@ -260,7 +277,9 @@ describe('隐藏部件删除或移出节点后的显隐复原', () => {
   })
 })
 
+/** 验证单次动画控制移除或切回循环播放后的恢复行为。 */
 describe('ModelAnimations once 控制移除与切回 repeat 恢复播放', () => {
+  /** 创建包含单一旋转动画片段的测试动画层。 */
   function makeLayer(): ModelAnimations {
     const root = new THREE.Object3D()
     const track = new THREE.NumberKeyframeTrack('.scale[x]', [0, 1], [1, 2])
@@ -268,6 +287,7 @@ describe('ModelAnimations once 控制移除与切回 repeat 恢复播放', () =>
     return new ModelAnimations(root, [clip])
   }
 
+  /** 验证移除已播放完毕的单次控制后动画恢复循环播放。 */
   it('移除已播完的 once 控制后恢复 LoopRepeat 并继续播放', () => {
     const layer = makeLayer()
     const onceCfg = normalizeTwinConfig({
@@ -300,6 +320,7 @@ describe('ModelAnimations once 控制移除与切回 repeat 恢复播放', () =>
     layer.dispose()
   })
 
+  /** 验证已播完的单次控制切回循环模式后立即恢复播放。 */
   it('已播完的 once 控制切回 repeat 且条件仍满足时立即恢复循环播放', () => {
     const layer = makeLayer()
     const onceCfg = normalizeTwinConfig({
@@ -345,7 +366,9 @@ describe('ModelAnimations once 控制移除与切回 repeat 恢复播放', () =>
   })
 })
 
+/** 验证部件详情弹窗在修订号递增时重建独立预览。 */
 describe('TwinPartModal revision 失效重建独立预览', () => {
+  /** 验证修订号变化时重新构建独立预览并在对象清空时显示空态。 */
   it('部件引用不变但 revision 递增时重新克隆最新对象而非保留作废材质', async () => {
     configureTwinModelHost({ resolveModelUrl: () => '' })
     const detail = usePartDetail()

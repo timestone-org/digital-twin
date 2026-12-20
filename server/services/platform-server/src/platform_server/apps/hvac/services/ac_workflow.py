@@ -1,4 +1,4 @@
-"""固定分析模型的绑定与推理，见达标时长 ADR-0010。"""
+"""固定分析模型的绑定校验、版本采用与推理服务，见达标时长 ADR-0010。"""
 
 import asyncio
 import json
@@ -68,18 +68,19 @@ from platform_server.apps.modeling.services.workflow_inference import (
     regressions_for_scope,
 )
 
-_TARGETS = {
+_TARGETS = {  # 工作流类型到预测目标列名的映射
     "hvac_startup": "duration_minutes",
     "hvac_shutdown": "hold_minutes",
     "hvac_shutdown_loss": "loss_minutes",
 }
-# 进程按需冷启动；留出装配工件和排队的时间，外层请求仍有独立预算。
-_TIMEOUT_S = 8.0
+_TIMEOUT_S = 8.0  # 单次工作流推理超时秒数
 _logger = get_logger("platform.hvac.workflow")
 type _Scope = tuple[WorkflowKind, tuple[str, ...]]
 
 
 class _Source(BaseModel):
+    """工作流模型版本的空调训练来源元数据。"""
+
     kind: WorkflowKind
     room_id: uuid.UUID
     serial: str | None
@@ -97,7 +98,7 @@ class _Source(BaseModel):
 
 @dataclass(frozen=True)
 class WorkflowInference:
-    """执行已发布的模型，使用数据分析原有工作进程。"""
+    """基于已发布工作流模型执行空调预测推理。"""
 
     pool: InferencePool
     store: ObjectStore
@@ -109,7 +110,10 @@ class WorkflowInference:
         configuration: RoomConfiguration,
         conditions: StartConditions,
     ) -> float | None:
-        """返回工作流输出的有限分钟数，推理不可用时返回空值。"""
+        """返回工作流输出的有限分钟数，推理不可用时返回空值。
+
+        Args: target, configuration, conditions。
+        """
         source = as_dict(target.serving.get("hvac_source"))
         by_name = workflow_features(
             configuration,
@@ -145,7 +149,7 @@ class WorkflowInference:
 
 @dataclass(frozen=True)
 class WorkflowTargets:
-    """同一房间配置下按精确范围选版本。"""
+    """同一房间配置下按预测范围组织的可执行版本集合。"""
 
     configuration: RoomConfiguration
     targets: dict[_Scope, FrozenRegression]
@@ -153,7 +157,7 @@ class WorkflowTargets:
     def for_group(
         self, kind: WorkflowKind, serials: list[str]
     ) -> FrozenRegression | None:
-        """优先采用精确组合或单机版本，再用房间版本。"""
+        """按用途与机组组合选取最匹配的模型版本。Args: kind, serials。"""
         return self.targets.get(
             (kind, tuple(sorted(serials)))
         ) or self.targets.get((kind, ()))
@@ -170,6 +174,7 @@ class WorkflowTargets:
 
 
 def _scope(item: AcWorkflowBindingIn) -> _Scope:
+    """提取绑定的用途与机组范围标识。Args: item。"""
     serials = item.running_set or ((item.serial,) if item.serial else ())
     return item.kind, serials
 
@@ -177,6 +182,7 @@ def _scope(item: AcWorkflowBindingIn) -> _Scope:
 def _read_binding(
     row: workflow_binding.WorkflowBindingRow,
 ) -> AcWorkflowBindingIn:
+    """将绑定记录转换为入参表示。Args: row。"""
     if isinstance(row, AcWorkflowBinding):
         scope: dict[str, object] = {"serial": row.serial or None}
     else:
@@ -189,6 +195,7 @@ def _read_binding(
 async def _bindings(
     session: AsyncSession, model_id: uuid.UUID
 ) -> list[AcWorkflowBindingIn]:
+    """查询模型已保存的全部工作流绑定。Args: session, model_id。"""
     rows = await workflow_binding.list_for_model(session, model_id)
     return sorted((_read_binding(row) for row in rows), key=_scope)
 
@@ -196,6 +203,7 @@ async def _bindings(
 def _write_binding(
     model_id: uuid.UUID, item: AcWorkflowBindingIn, actor: str
 ) -> workflow_binding.WorkflowBindingRow:
+    """构造待持久化的工作流绑定实体。Args: model_id, item, actor。"""
     if item.running_set is not None:
         return AcWorkflowCombinationBinding(
             model_id=model_id,
@@ -219,7 +227,7 @@ def _check_binding_scope(
     mode: PredictionMode | None,
     serving: set[tuple[str, ...]],
 ) -> None:
-    """核对用途及服务组合。仅关机的组合由训练来源与房间成员核对。"""
+    """核对绑定用途与服务组合是否符合模型模式。Args: item, mode, serving。"""
     if item.kind == "hvac_startup":
         require_startup(mode)
     else:
@@ -233,6 +241,7 @@ def _check_binding_scope(
 
 
 def _serving_groups(model: AcModel) -> set[tuple[str, ...]]:
+    """提取模型服务组合的规范化机组集合。Args: model。"""
     return {tuple(sorted(group)) for group in model.serving_sets}
 
 
@@ -243,7 +252,10 @@ async def list_bindings(
     *,
     should_show_metadata: bool,
 ) -> list[AcWorkflowBindingOut]:
-    """读取绑定及当前适用状态。"""
+    """读取模型的工作流绑定及其当前适用状态。
+
+    Args: session, model_id, timezone, should_show_metadata。
+    """
     model = await ac_model_crud.get(session, model_id)
     if model is None:
         raise ModelNotFound("模型不存在")
@@ -276,7 +288,10 @@ def _assessed_binding(
     *,
     should_show_metadata: bool,
 ) -> AcWorkflowBindingOut:
-    """以推理使用的规则评估绑定，不加载工件或读取现场数据。"""
+    """评估单条工作流绑定的适用性及可选元数据。
+
+    Args: item, version, model, configuration, should_show_metadata。
+    """
     reason = None
     try:
         _validated_version(
@@ -300,7 +315,10 @@ def _assessed_binding(
 async def list_candidates(
     session: AsyncSession, model_id: uuid.UUID, timezone: str
 ) -> list[AcWorkflowCandidateOut]:
-    """列出当前配置可以选择的发布版本。"""
+    """列出当前房间配置可选的工作流发布版本。
+
+    Args: session, model_id, timezone。
+    """
     model = await ac_model_crud.get(session, model_id)
     if model is None:
         raise ModelNotFound("模型不存在")
@@ -341,7 +359,7 @@ async def list_candidates(
 def _candidate_out(
     version: FrozenRegression, item: AcWorkflowBindingIn
 ) -> AcWorkflowCandidateOut:
-    """提供作用范围、可编辑工作流和该版本冻结的评估。"""
+    """构造候选工作流版本的输出对象。Args: version, item。"""
     return AcWorkflowCandidateOut(
         kind=item.kind,
         serial=item.serial,
@@ -363,7 +381,10 @@ async def save_bindings(
     timezone: str,
     actor: str,
 ) -> list[AcWorkflowBindingOut]:
-    """验证整组后替换，模型行锁串行化并发保存。"""
+    """校验并整体替换模型的工作流绑定。
+
+    Args: session, model_id, payload, timezone, actor。
+    """
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
         raise ModelNotFound("模型不存在")
@@ -414,7 +435,10 @@ async def adopt_version(
     configuration: RoomConfiguration,
     actor: str,
 ) -> AcWorkflowBindingIn:
-    """校验冻结版本，并仅替换相同用途和范围的绑定。"""
+    """校验并采用指定工作流版本，仅替换同用途同范围绑定。
+
+    Args: session, model, version_id, configuration, actor。
+    """
     await lock_regressions(session, {version_id})
     version = (await regressions_by_id(session, {version_id})).get(version_id)
     if version is None:
@@ -447,7 +471,7 @@ async def adopt_version(
 
 
 def apply_startup_evidence(model: AcModel, version: FrozenRegression) -> None:
-    """复制采用版本的训练凭据，避免混用房间与组合的记录。"""
+    """将采用版本的开机训练凭据同步到模型记录。Args: model, version。"""
     source = _Source.model_validate(version.serving.get("hvac_source"))
     model.precomputed_batch_id = source.precomputed_batch_id
     model.batch_fingerprint = source.precomputed_batch_fingerprint
@@ -460,7 +484,7 @@ def apply_startup_evidence(model: AcModel, version: FrozenRegression) -> None:
 async def load_targets(
     session: AsyncSession, model_id: uuid.UUID, timezone: str
 ) -> WorkflowTargets | None:
-    """读取当前仍适用的冻结版本；失效范围不参与预测。"""
+    """读取当前仍适用的工作流版本集合。Args: session, model_id, timezone。"""
     bindings = await _bindings(session, model_id)
     if not bindings:
         return None
@@ -473,7 +497,10 @@ async def load_targets(
 async def shutdown_trial_targets(
     session: AsyncSession, model_id: uuid.UUID, timezone: str
 ) -> WorkflowTargets:
-    """取关机试算的房间配置；未绑定工作流时可按历史观测估计。"""
+    """读取关机试算所需的房间配置与有效工作流版本。
+
+    Args: session, model_id, timezone。
+    """
     model = await ac_model_crud.get(session, model_id)
     if model is None:
         raise ModelNotFound("模型不存在")
@@ -488,6 +515,10 @@ async def _room_targets(
     timezone: str,
     bindings: list[AcWorkflowBindingIn],
 ) -> WorkflowTargets:
+    """加载房间配置并解析所有有效的绑定版本。
+
+    Args: session, model, timezone, bindings。
+    """
     configuration = await load_configuration(
         session,
         model.room_id,
@@ -522,6 +553,10 @@ def _validated_version(
     configuration: RoomConfiguration,
     serving: set[tuple[str, ...]],
 ) -> FrozenRegression:
+    """校验绑定及其目标版本是否可用于当前模型。
+
+    Args: version, item, model, configuration, serving。
+    """
     _check_binding_scope(item, model.prediction_mode, serving)
     if version is None:
         raise ModelConfigInvalid(
@@ -537,6 +572,10 @@ def _validate_source(
     model: AcModel,
     configuration: RoomConfiguration,
 ) -> None:
+    """校验工作流版本的训练来源与房间配置兼容性。
+
+    Args: version, item, model, configuration。
+    """
     if any(
         as_dict(step).get("operator") == "hvac_startup_model"
         for step in as_list(version.serving.get("steps"))
@@ -575,6 +614,10 @@ def _validate_source(
 def _validate_columns(
     version: FrozenRegression, source: _Source, configuration: RoomConfiguration
 ) -> None:
+    """校验模型版本的输入列是否符合空调读数规范。
+
+    Args: version, source, configuration。
+    """
     units = sorted(
         (unit.unit for unit in configuration.units),
         key=lambda unit: unit.serial,

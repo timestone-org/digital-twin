@@ -1,4 +1,4 @@
-"""点位索引的周期对账，嵌入在短事务之间执行。"""
+"""提供点位语义索引的周期对账工作器。"""
 
 import asyncio
 from contextlib import suppress
@@ -24,14 +24,14 @@ from platform_server.apps.collect.services.point_embedding_state import (
 )
 
 _logger = get_logger("platform.collect.index")
-INDEX_INTERVAL_S = 5.0
-ACTIVE_INTERVAL_S = 0.05
-WAKE_RETRY_DELAY_S = 2.0
+INDEX_INTERVAL_S = 5.0  # 空闲对账间隔（秒）
+ACTIVE_INTERVAL_S = 0.05  # 积压连批处理间隔（秒）
+WAKE_RETRY_DELAY_S = 2.0  # 唤醒监听重连间隔（秒）
 
 
 @dataclass
 class PointIndexWorker:
-    """可重入的索引消费者；条件 upsert 拦住过期结果。"""
+    """执行点位语义索引对账的后台工作器。"""
 
     database: PointSessions
     ai: AiClient | None
@@ -41,15 +41,12 @@ class PointIndexWorker:
     _idle: asyncio.Event = field(default_factory=asyncio.Event, init=False)
 
     def stop(self) -> None:
+        """请求停止索引工作器循环。"""
         self._stopped.set()
         self._woken.set()
 
     async def drain(self, timeout_s: float) -> None:
-        """等待当前批次收尾；超时就放弃等待。
-
-        ⚠ 超时不许抛：worker 的关停序列排在它后面，抛出去就不再让租约。
-        Args: timeout_s。
-        """
+        """在超时宽限期内等待当前索引批次收尾。Args: timeout_s。"""
         try:
             async with asyncio.timeout(timeout_s):
                 await self._idle.wait()
@@ -59,7 +56,7 @@ class PointIndexWorker:
             )
 
     async def run(self) -> None:
-        """周期对账，不让一次失败终止后续索引；有积压时连续批处理。"""
+        """持续执行点位索引对账循环。"""
         self._idle.set()
         wake_task = (
             asyncio.create_task(self._listen_wake())
@@ -91,6 +88,7 @@ class PointIndexWorker:
                     await wake_task
 
     async def _wait_next(self, processed: int) -> None:
+        """根据本批处理量等待下一轮对账触发。Args: processed。"""
         if self._stopped.is_set():
             return
         wait_s = (
@@ -103,7 +101,7 @@ class PointIndexWorker:
                 await self._woken.wait()
 
     async def _listen_wake(self) -> None:
-        """订阅重建唤醒频道，失联时自动退避并由周期对账兜底。"""
+        """监听重建唤醒事件以触发即时对账。"""
         pubsub = self.pubsub
         if pubsub is None:
             return
@@ -126,7 +124,7 @@ class PointIndexWorker:
                         await self._stopped.wait()
 
     async def run_once(self) -> int:
-        """对账一批，返回已计算条数；模型变更待重建时暂停。"""
+        """执行单批点位索引对账并返回处理条数。"""
         profile = await load_profile(self.ai)
         if profile is None:
             return 0

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 模板列表和定时规则共用的新建模板表单。 */
+/** @fileoverview 报告模板新建弹窗组件。 */
 import { ref } from 'vue'
 import { DtButton, DtInput, DtModal, DtNotice, DtTextarea } from '@dt/ui'
 import type { ReportTemplate } from '@dt/contracts'
@@ -19,6 +19,7 @@ const error = ref('')
 const codeError = ref('')
 const isSaving = ref(false)
 
+/** 校验表单并提交创建报告模板。 */
 async function create(): Promise<void> {
   if (isSaving.value) return
   const trimmedName = name.value.trim()

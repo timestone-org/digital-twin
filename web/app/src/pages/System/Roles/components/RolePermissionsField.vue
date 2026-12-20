@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 新建角色对话框里的权限码选择段：目录取数、加载态、滚动盒
- * 与「已选 N 项 / 全不选」都归它，好让对话框主体只剩一行。
+ * @fileoverview 角色权限码选择区域，展示已选数量并提供目录加载与清空操作。
  */
 import { onMounted } from 'vue'
 import { DtButton, DtNotice, DtSpinner } from '@dt/ui'
@@ -21,6 +20,7 @@ onMounted(() => {
   void catalog.ensure()
 })
 
+/** 清空当前已选的全部权限码。 */
 function clearAll(): void {
   emit('update:modelValue', new Set())
 }

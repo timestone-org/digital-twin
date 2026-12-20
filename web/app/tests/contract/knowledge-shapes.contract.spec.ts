@@ -1,15 +1,4 @@
-/**
- * @fileoverview 把 `@dt/contracts` 的知识库类型钉在 ai-server 的
- * openapi.json 上。
- *
- * 做法与 `assistant-shapes.contract.spec.ts` 同源，理由也同源：手写的类型比真
- * 接口宽松时，页面对着不存在的字段取值会拿到 undefined 并崩在渲染里，而
- * typecheck、lint、单测全绿——编译器无从知道后端把字段叫什么。
- *
- * ⚠ 还钉三个闭合集合：检索策略、来源种类、文档状态。它们在后端各存三份
- * （数据库 CHECK、模型常量、注册名），在前端存一份；任意两处漂开的表现都是
- * 「某个值永远选不中」，而每一处单看都对。
- */
+/** @fileoverview 校验知识库前端契约类型、接口字段形状以及检索策略、来源种类和文档状态枚举与后端一致。 */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -49,12 +38,14 @@ import {
   KNOWLEDGE_VECTOR_STATUSES,
 } from '@dt/contracts'
 
+/** OpenAPI 模式对象的最小结构定义。 */
 interface OpenApiSchema {
   properties?: Record<string, unknown>
 }
 
-// ⚠ 用 process.cwd()（= web/）而不是 import.meta.url：happy-dom 下后者不是 file URL
+// 后端服务目录路径
 const SERVICES_DIR = join(process.cwd(), '..', 'server', 'services')
+// 知识库服务 OpenAPI 规范文件路径
 const SPEC_PATH = join(SERVICES_DIR, 'ai-server', 'knowledge', 'openapi.json')
 
 const spec = JSON.parse(readFileSync(SPEC_PATH, 'utf8')) as {
@@ -62,8 +53,10 @@ const spec = JSON.parse(readFileSync(SPEC_PATH, 'utf8')) as {
 }
 const schemas = spec.components.schemas
 
+/** 提取对象类型的全部键名并映射为必选标记。 */
 type Keys<T> = Record<keyof T, true>
 
+// 知识库 OpenAPI 模式名称与前端契约字段集合的对照表
 const SHAPES: Record<string, Record<string, true>> = {
   CapabilityOut: {
     supports_base_metadata: true,
@@ -231,8 +224,6 @@ const SHAPES: Record<string, Record<string, true>> = {
     citations: true,
     created_at: true,
   } satisfies Keys<KnowledgeChatMessage>,
-  // ⚠ 这两条同时钉住**流式那一帧**：`citations` 帧与这里落库的那一列共用
-  // 同一个形状（`citations.as_json`），而帧本身进不了 openapi
   ChatCitationOut: {
     marker: true,
     chunk_id: true,
@@ -293,10 +284,10 @@ const SHAPES: Record<string, Record<string, true>> = {
 }
 
 /**
- * 后端某个常量元组里的字面量，按变量名取。
+ * 读取指定后端文件中命名常量元组内的字面量列表。
  *
- * ⚠ 取不到就抛，不返回空表：空表会让下面那几条断言在「后端把常量改了名」时
- * 静默变成「两边都是空的，所以相等」——那正是这条用例要拦的东西。
+ * @param path 相对服务目录的文件路径。
+ * @param name 后端常量名。
  */
 function literalsOf(path: string, name: string): string[] {
   const text = readFileSync(join(SERVICES_DIR, path), 'utf8')
@@ -314,6 +305,7 @@ function literalsOf(path: string, name: string): string[] {
   return found
 }
 
+// 知识库后端模型目录路径
 const MODELS = join(
   'ai-server',
   'src',
@@ -323,7 +315,9 @@ const MODELS = join(
   'models',
 )
 
+/** 校验知识库数据结构与枚举集合同后端一致。 */
 describe('知识库线形与 openapi 一致', () => {
+  /** 验证各知识库契约对象的字段集合与后端模式完全对齐。 */
   it.each(Object.keys(SHAPES))('%s 的字段集合逐字对齐', (name) => {
     const schema = schemas[name]
     const expected = SHAPES[name]
@@ -334,30 +328,35 @@ describe('知识库线形与 openapi 一致', () => {
     )
   })
 
+  /** 验证前后端检索策略枚举一致。 */
   it('检索策略两侧逐字一致', () => {
     expect(literalsOf(join(MODELS, 'knowledge_base.py'), 'STRATEGIES')).toEqual(
       [...KNOWLEDGE_STRATEGIES],
     )
   })
 
+  /** 验证前后端来源种类枚举一致。 */
   it('来源种类两侧逐字一致', () => {
     expect(literalsOf(join(MODELS, 'source.py'), 'KINDS')).toEqual([
       ...KNOWLEDGE_SOURCE_KINDS,
     ])
   })
 
+  /** 验证前后端文档状态枚举一致。 */
   it('文档状态两侧逐字一致', () => {
     expect(literalsOf(join(MODELS, 'document.py'), 'STATUSES')).toEqual([
       ...KNOWLEDGE_DOCUMENT_STATUSES,
     ])
   })
 
+  /** 验证向量与关键词两路索引档位名称互不冲突。 */
   it('两路索引的档位名互不重复', () => {
     const names = [...KNOWLEDGE_VECTOR_LANES, ...KNOWLEDGE_KEYWORD_LANES]
     expect(new Set(names).size).toBe(names.length)
   })
 })
 
+/** 验证知识库响应中的向量状态枚举与默认值符合 OpenAPI 定义。 */
 it('知识库报告完整的已发布向量状态，各状态与服务 OpenAPI 相符', () => {
   const fields = schemas['KnowledgeBaseOut']?.properties
   expect(fields?.['vector_status']).toMatchObject({

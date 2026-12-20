@@ -1,19 +1,4 @@
-"""二进制产物的封存与加载 —— 四道护栏后面才有反序列化。
-
-拟合参数没法用纯 JSON 表达的算法（树模型这一类）走这条通道
-（docs/MODELING_PLATFORM_DESIGN.md D9 / D10）。
-
-⚠ 四道护栏一道都不能少：
-1. **只加载本服务自己写的字节**——全模块没有任何上传端点，对象键由服务端生成，
-   请求里的任何字符串都不进键；
-2. **摘要校验先于反序列化**——对象存储被旁路写入就等于任意代码执行；
-3. **受限反序列化**——只放行科学计算那几棵模块树，其余一律抛。这是纵深防御：
-   护栏 1、2 都被绕过时还剩这一层；
-4. **运行时版本必须一致**——跨版本反序列化行为未定义，静默降级的表现是「同一个
-   模型换个环境算出不同的数」。
-
-⚠ 拒载一律给人话原因，绝不静默降级成「预测为空」。
-"""
+"""提供模型二进制产物的封存、校验与受限加载能力。"""
 
 import hashlib
 import io
@@ -28,22 +13,17 @@ import numpy
 import sklearn
 import xgboost
 
-# 产物的线形版本。序列化的东西换形状就 +1，老产物拒载并提示重训
-ARTIFACT_FORMAT_VERSION = 1
-MAX_ARTIFACT_BYTES = 32 * 1024 * 1024
-# 对象键的两个前缀。⚠ 运行期那份随运行记录一起清，版本那份跟着版本走
-RUN_PREFIX = "modeling/runs"
-MODEL_PREFIX = "modeling/models"
-# 产物的内容类型。存储侧只当字节看，这里给一个明确的
-CONTENT_TYPE = "application/octet-stream"
+ARTIFACT_FORMAT_VERSION = 1  # 产物序列化格式版本
+MAX_ARTIFACT_BYTES = 32 * 1024 * 1024  # 单个产物最大字节数
+RUN_PREFIX = "modeling/runs"  # 运行期产物对象前缀
+MODEL_PREFIX = "modeling/models"  # 模型版本产物对象前缀
+CONTENT_TYPE = "application/octet-stream"  # 产物默认内容类型
 
-# 受限反序列化的白名单。⚠ 按**模块树**放行，不按类名逐个列：sklearn 一个森林
-# 里牵出来的类有几十个，逐个列的下场是升个版本就拒载自己训的模型
-_PIPELINE_STEP_SIZE = 2
-_BOOSTER_ROOTS = ("xgboost", "lightgbm", "catboost")
+_PIPELINE_STEP_SIZE = 2  # 流水线步骤元组元素数
+_BOOSTER_ROOTS = ("xgboost", "lightgbm", "catboost")  # 梯度提升库根模块
+# 允许反序列化的科学计算根模块
 _ALLOWED_ROOTS = ("numpy", "scipy", "sklearn", "joblib", *_BOOSTER_ROOTS)
-# `builtins` 整棵放行等于把 eval / exec / getattr 一起放进来，只点名这几个
-_ALLOWED_BUILTINS = frozenset(
+_ALLOWED_BUILTINS = frozenset(  # 允许反序列化的内建类型
     {
         "bool",
         "bytearray",
@@ -61,18 +41,18 @@ _ALLOWED_BUILTINS = frozenset(
         "tuple",
     }
 )
-# 重建对象时 pickle 自己会用到的那一个
-_ALLOWED_COPYREG = frozenset({"_reconstructor"})
+_ALLOWED_COPYREG = frozenset({"_reconstructor"})  # 允许的重建辅助函数
+# 允许反序列化的集合类型
 _ALLOWED_COLLECTIONS = frozenset({"defaultdict", "OrderedDict"})
 
 
 class ArtifactRejected(Exception):
-    """产物没过护栏。异常信息就是给最终用户看的原因。"""
+    """产物校验或加载被拒绝时抛出的异常。"""
 
 
 @dataclass(frozen=True)
 class SealedArtifact:
-    """封存好、可以直接写进对象存储的一份产物。"""
+    """已封存且可直接存储的模型产物及元信息。"""
 
     payload: bytes
     digest: str
@@ -81,12 +61,12 @@ class SealedArtifact:
 
     @property
     def size_bytes(self) -> int:
-        """字节数，供列表页与配额展示。"""
+        """返回产物的字节长度。"""
         return len(self.payload)
 
 
 def runtime_versions(estimator: object | None = None) -> dict[str, str]:
-    """只记录产物实际使用的运行库；Args: estimator。"""
+    """收集当前环境与模型实际依赖的运行库版本。Args: estimator。"""
     result = {"numpy": numpy.__version__, "sklearn": sklearn.__version__}
     for name in sorted(_booster_libraries(estimator)):
         result[name] = _package_version(name)
@@ -94,6 +74,7 @@ def runtime_versions(estimator: object | None = None) -> dict[str, str]:
 
 
 def _booster_libraries(estimator: object | None) -> set[str]:
+    """收集模型对象使用的梯度提升库名称。Args: estimator。"""
     root = type(estimator).__module__.partition(".")[0]
     libraries = {root} if root in _BOOSTER_ROOTS else set[str]()
     steps: object = getattr(estimator, "steps", None)
@@ -107,6 +88,7 @@ def _booster_libraries(estimator: object | None) -> set[str]:
 
 
 def _package_version(name: str) -> str:
+    """读取指定梯度提升库的版本号。Args: name。"""
     return {
         "xgboost": xgboost.__version__,
         "lightgbm": lightgbm.__version__,
@@ -115,10 +97,7 @@ def _package_version(name: str) -> str:
 
 
 def seal(estimator: object) -> SealedArtifact:
-    """封存一个估计器：序列化并盖上摘要与版本。
-
-    Args: estimator。
-    """
+    """序列化模型对象并生成摘要与运行库元信息。Args: estimator。"""
     payload = pickle.dumps(estimator, protocol=5)
     if len(payload) > MAX_ARTIFACT_BYTES:
         raise ArtifactRejected(
@@ -133,12 +112,7 @@ def seal(estimator: object) -> SealedArtifact:
 
 
 def meta_of(sealed: SealedArtifact, object_key: str) -> dict[str, Any]:
-    """一份产物落库时记的那几样。加载时逐条比对。
-
-    ⚠ 由**训练那一侧**生成：发布跑在 api 进程里，那里的库版本未必与工进程
-    一致，到发布时才现算会把跨版本那道拒载闸变成摆设。
-    Args: sealed, object_key。
-    """
+    """组装封存产物入库所需的元信息字典。Args: sealed, object_key。"""
     return {
         "object_key": object_key,
         "digest": sealed.digest,
@@ -155,7 +129,7 @@ def load(
     format_version: int,
     runtime: dict[str, str],
 ) -> Any:
-    """过完四道护栏再反序列化。任何一道不过都拒载并说明原因。
+    """校验产物完整性与兼容性后反序列化模型对象。
 
     Args: payload, digest, format_version, runtime。
     """
@@ -172,38 +146,29 @@ def load(
     return _RestrictedUnpickler(io.BytesIO(payload)).load()
 
 
+# 合法对象键片段正则
 _SAFE_KEY_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 
 
 def run_key(run_id: str, node_id: str) -> str:
-    """一次运行里某个节点的产物键。
-
-    ⚠ 键**由服务端拼**，请求里的任何字符串都不进来（护栏 1）。
-    Args: run_id, node_id。
-    """
+    """生成指定运行节点的产物对象键。Args: run_id, node_id。"""
     if not _SAFE_KEY_SEGMENT.fullmatch(node_id):
         raise ValueError(f"非法的节点标识：{node_id!r}")
     return f"{RUN_PREFIX}/{run_id}/{node_id}.pkl"
 
 
 def run_prefix(run_id: str) -> str:
-    """一次运行的全部产物前缀，保留期清理按它整片删。
-
-    Args: run_id。
-    """
+    """生成指定运行全部产物的对象键前缀。Args: run_id。"""
     return f"{RUN_PREFIX}/{run_id}/"
 
 
 def model_key(version_id: str) -> str:
-    """一个模型版本的产物键。
-
-    Args: version_id。
-    """
+    """生成指定模型版本的产物对象键。Args: version_id。"""
     return f"{MODEL_PREFIX}/{version_id}/model.pkl"
 
 
 def _refuse_version_drift(runtime: dict[str, str]) -> None:
-    """科学库核对主次版本，品牌库核对完整版本；Args: runtime。"""
+    """校验产物训练时的运行库版本与当前环境兼容性。Args: runtime。"""
     current = runtime_versions()
     for name in _BOOSTER_ROOTS:
         if name in runtime:
@@ -222,23 +187,16 @@ def _refuse_version_drift(runtime: dict[str, str]) -> None:
 
 
 def _minor(version: str) -> tuple[str, str]:
-    """科学运行库版本的主次号；Args: version。"""
+    """提取版本号字符串的主次版本元组。Args: version。"""
     parts = version.split(".")
     return (parts[0] if parts else "", parts[1] if len(parts) > 1 else "")
 
 
 class _RestrictedUnpickler(pickle.Unpickler):
-    """只放行科学计算那几棵模块树的反序列化器。
-
-    ⚠ 这一层防的不是「有人改了库里那一行」——那由摘要拦。它防的是**摘要也被
-    一起改掉**的情形：那时候唯一还站着的就是「这份字节里只准出现这几个模块」。
-    """
+    """仅允许白名单模块与类型通行的受限反序列化器。"""
 
     def find_class(self, module: str, name: str) -> Any:
-        """按模块树放行；名单外的一律拒。
-
-        Args: module, name。
-        """
+        """按白名单解析允许加载的类或函数。Args: module, name。"""
         if module == "builtins" and name in _ALLOWED_BUILTINS:
             return super().find_class(module, name)
         if module == "copyreg" and name in _ALLOWED_COPYREG:

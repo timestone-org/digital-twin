@@ -1,4 +1,4 @@
-"""验证账号访问令牌的配置与旧密钥校验。"""
+"""验证认证服务配置中访问令牌有效期与旧密钥轮换校验契约。"""
 
 import warnings
 
@@ -11,6 +11,10 @@ from lib.auth.jwt import JwtCodec, TokenError
 
 
 def _make_settings(*, jwt_access_ttl_s: int = 900) -> Settings:
+    """构造测试用认证服务配置对象。
+
+    Args: jwt_access_ttl_s。
+    """
     secret = SecretStr("x" * 32)
     return Settings(
         jwt_secret=secret,
@@ -29,6 +33,10 @@ def _make_settings(*, jwt_access_ttl_s: int = 900) -> Settings:
 def test_access_token_lifetime_must_be_positive_and_at_most_900s(
     ttl_s: int,
 ) -> None:
+    """验证访问令牌有效期必须为正且不超过上限。
+
+    Args: ttl_s。
+    """
     with pytest.raises(ValidationError, match="jwt_access_ttl_s"):
         _make_settings(jwt_access_ttl_s=ttl_s)
 
@@ -40,7 +48,10 @@ def test_access_token_lifetime_must_be_positive_and_at_most_900s(
 def test_previous_secret_disabled_sentinels_normalize_to_none(
     monkeypatch: pytest.MonkeyPatch, sentinel: str
 ) -> None:
-    """空串与常见关闭占位值必须归为 None，不得成为有效 HS256 验签密钥。"""
+    """验证旧密钥关闭占位值会规范化为空且不可用于验签。
+
+    Args: monkeypatch, sentinel。
+    """
     monkeypatch.setenv("AUTH_JWT_PREVIOUS_SECRET", sentinel)
     settings = _make_settings()
     assert settings.jwt_previous_secret is None
@@ -66,7 +77,10 @@ def test_previous_secret_disabled_sentinels_normalize_to_none(
 def test_previous_secret_rejects_values_shorter_than_32_bytes(
     monkeypatch: pytest.MonkeyPatch, weak: str
 ) -> None:
-    """非占位值且不足 32 字节的旧密钥必须在启动时拒绝。"""
+    """验证长度不足的旧密钥在配置校验阶段被拒绝。
+
+    Args: monkeypatch, weak。
+    """
     monkeypatch.setenv("AUTH_JWT_PREVIOUS_SECRET", weak)
     with pytest.raises(ValidationError, match="jwt_previous_secret"):
         _make_settings()
@@ -75,7 +89,10 @@ def test_previous_secret_rejects_values_shorter_than_32_bytes(
 def test_previous_secret_accepts_valid_32_byte_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """合法的 32 字节以上旧密钥仍按轮换规则参与验签。"""
+    """验证满足最小长度的旧密钥参与验签密钥集合。
+
+    Args: monkeypatch。
+    """
     previous = "y" * 32
     monkeypatch.setenv("AUTH_JWT_PREVIOUS_SECRET", previous)
     settings = _make_settings()

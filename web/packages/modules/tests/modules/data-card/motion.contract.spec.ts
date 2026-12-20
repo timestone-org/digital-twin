@@ -8,7 +8,9 @@ const cell = readFileSync(
   'utf8',
 )
 
+/** 数据卡告警动效与减少动态契约测试。 */
 describe('数据卡告警动效', () => {
+  /** 验证动效仅在允许动态偏好下生效且静态告警色始终保留。 */
   it('闪烁和呼吸只在允许动态时播放，告警色始终生效', () => {
     const [base, motion] = cell.split(
       '@media (prefers-reduced-motion: no-preference)',

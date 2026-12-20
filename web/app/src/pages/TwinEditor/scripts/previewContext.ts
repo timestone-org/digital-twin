@@ -7,6 +7,7 @@ import {
   type TwinVisibilityRule,
 } from '@dt/twin-config'
 import type { TwinSelection } from './types'
+/** 覆盖层配置预览上下文。 */
 export interface ConfigPreview {
   config: TwinConfig
   nodes: readonly string[] | undefined
@@ -14,6 +15,12 @@ export interface ConfigPreview {
   title: string
   target?: TwinSelection
 }
+/**
+ * 筛选出当前选中的覆盖项并设为常显。
+ * @param items 候选覆盖项列表
+ * @param selected 当前选中的是否为该类覆盖项
+ * @param id 目标覆盖项标识
+ */
 function selectedVisible<
   T extends { id: string; visibility: TwinVisibilityRule },
 >(items: readonly T[], selected: boolean, id: string): T[] {
@@ -21,6 +28,11 @@ function selectedVisible<
     .filter((item) => selected && item.id === id)
     .map((item) => ({ ...item, visibility: ALWAYS_VISIBLE }))
 }
+/**
+ * 生成指定覆盖层选中项的预览上下文；非覆盖层或目标不存在时返回 null。
+ * @param config 孪生配置
+ * @param selection 当前选中对象
+ */
 export function overlayPreviewOf(
   config: TwinConfig,
   selection: TwinSelection,
@@ -60,6 +72,11 @@ export function overlayPreviewOf(
     title: `${title}预览 · ${item.name || item.id}`,
   }
 }
+/**
+ * 生成指定漫游段的预览配置。
+ * @param config 孪生配置
+ * @param segmentKey 漫游段键
+ */
 export function roamPreviewOf(
   config: TwinConfig,
   segmentKey: string,

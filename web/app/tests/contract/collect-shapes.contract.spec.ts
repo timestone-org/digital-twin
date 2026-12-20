@@ -1,15 +1,4 @@
-/**
- * @fileoverview 把 `@dt/contracts` 的采集类型钉在 platform-server 的
- * openapi.json 上。
- *
- * 做法与 `opcua-shapes.contract.spec.ts` 同源，理由也同源：手写的类型比真接口
- * 宽松时，页面对着不存在的字段取值会拿到 undefined 并**崩在渲染里**，而
- * typecheck、lint、单测全绿——编译器无从发现后端改了字段名。
- *
- * ⚠ 还额外钉两件后端与前端各存一份的**数字**：批量建点的单批上限与采样周期
- * 下限。它们漂开的表现分别是「导入永远 422」与「表单放行一个后端会拒的值」，
- * 两者都不会在任何编译期报出来。
- */
+/** @fileoverview 校验采集共享类型、枚举集合、数值限制与点位编码规则与后端契约一致。 */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -47,11 +36,12 @@ import {
   isCollectPointCode,
 } from '@dt/contracts'
 
+/** 接口模型定义中的属性字段结构。 */
 interface OpenApiSchema {
   properties?: Record<string, unknown>
 }
 
-// ⚠ 用 process.cwd()（= web/）而不是 import.meta.url：happy-dom 下后者不是 file URL
+// 平台服务接口契约文件路径
 const SPEC_PATH = join(
   process.cwd(),
   '..',
@@ -78,8 +68,10 @@ const spec = JSON.parse(readFileSync(SPEC_PATH, 'utf8')) as {
 }
 const schemas = spec.components.schemas
 
+/** 将对象类型键映射为真值标记的辅助类型。 */
 type Keys<T> = Record<keyof T, true>
 
+// 待核对契约字段的采集模型映射
 const SHAPES: Record<string, Record<string, true>> = {
   PointMatchOut: {
     id: true,
@@ -252,7 +244,9 @@ const SHAPES: Record<string, Record<string, true>> = {
   } satisfies Keys<Page<CollectSource>>,
 }
 
+/** 校验采集共享类型与后端接口模型字段一致。 */
 describe('@dt/contracts 的采集类型与 openapi.json 的字段一致', () => {
+  /** 验证单个采集模型与后端接口定义的字段完全一致。 */
   it.each(Object.keys(SHAPES))('%s', (schemaName) => {
     const schema = schemas[schemaName]
     expect(schema, `openapi.json 里没有 ${schemaName}`).toBeDefined()
@@ -262,10 +256,18 @@ describe('@dt/contracts 的采集类型与 openapi.json 的字段一致', () => 
   })
 })
 
-/** 从 openapi 里取一个字段的枚举 / const 取值集合。 */
+/**
+ * 读取指定模型字段的枚举或常量取值集合。
+ * @param schemaName 接口模型名
+ * @param field 字段名
+ */
 function literalsOf(schemaName: string, field: string): string[] {
   const property = schemas[schemaName]?.properties?.[field]
   const found: string[] = []
+  /**
+   * 递归收集节点中的字符串枚举与常量值。
+   * @param node 当前检查的属性节点
+   */
   const walk = (node: unknown): void => {
     if (typeof node !== 'object' || node === null) return
     const shape: Record<string, unknown> = { ...node }
@@ -284,14 +286,21 @@ function literalsOf(schemaName: string, field: string): string[] {
   return [...new Set(found)].sort()
 }
 
-/** 从 openapi 里取一个字段的数值约束。 */
+/**
+ * 读取指定模型字段的校验约束值。
+ * @param schemaName 接口模型名
+ * @param field 字段名
+ * @param key 约束属性名
+ */
 function constraintOf(schemaName: string, field: string, key: string): unknown {
   const property = schemas[schemaName]?.properties?.[field]
   if (typeof property !== 'object' || property === null) return undefined
   return Reflect.get(property, key)
 }
 
+/** 校验前端常量集合与后端接口枚举定义一致。 */
 describe('const 联合与后端的闭合集合一致', () => {
+  /** 验证点位运行状态查询参数的枚举值与默认值。 */
   it('点位运行状态查询参数', () => {
     const parameter = spec.paths[
       '/api/v1/platform/collect-points'
@@ -304,18 +313,21 @@ describe('const 联合与后端的闭合集合一致', () => {
     )
     expect(parameter?.schema.default).toBe('all')
   })
+  /** 验证采集协议枚举值一致。 */
   it('协议', () => {
     expect([...COLLECT_PROTOCOLS].sort()).toEqual(
       literalsOf('SourceCreateIn', 'protocol'),
     )
   })
 
+  /** 验证采集读取方式枚举值一致。 */
   it('读取方式', () => {
     expect([...COLLECT_READ_MODES].sort()).toEqual(
       literalsOf('SourceCreateIn', 'read_mode'),
     )
   })
 
+  /** 验证点位数据类型枚举值一致。 */
   it('数据类型', () => {
     expect([...COLLECT_DATA_TYPES].sort()).toEqual(
       literalsOf('PointItemIn', 'data_type'),
@@ -323,23 +335,26 @@ describe('const 联合与后端的闭合集合一致', () => {
   })
 })
 
+/** 校验前后端共享的采集数值约束一致。 */
 describe('两处前后端各存一份的数字', () => {
+  /** 验证批量建点的单批上限与后端约束一致。 */
   it('批量建点的单批上限与后端同值', () => {
-    // ⚠ 前端切批比后端大一条，表现就是「每一批都 422」，而文件本身没问题
     expect(constraintOf('PointCreateIn', 'items', 'maxItems')).toBe(
       COLLECT_POINT_BATCH_MAX,
     )
   })
 
+  /** 验证采样周期下限与后端约束一致。 */
   it('采样周期的下限与后端同值', () => {
-    // ⚠ 前端放得比后端松，表现是表单说「可以」而保存时 422 指到一个字段
     expect(constraintOf('PointItemIn', 'sampling_interval_ms', 'minimum')).toBe(
       COLLECT_MIN_INTERVAL_MS,
     )
   })
 })
 
+/** 校验点位编码规则在前后端之间的一致性。 */
 describe('点位编码的前后端约束一致', () => {
+  /** 验证点位编码字符集与长度约束一致且不影响数据源编码。 */
   it('共享点位编码字符集与长度，不放宽数据源编码', () => {
     expect(constraintOf('PointItemIn', 'code', 'pattern')).toBe(
       COLLECT_POINT_CODE_PATTERN.source,
@@ -353,6 +368,7 @@ describe('点位编码的前后端约束一致', () => {
     )
   })
 
+  /** 验证点位编码接受可见字符并排除冒号与控制字符。 */
   it('接受可见 ASCII 符号，排除冒号与控制字符', () => {
     for (let value = 0; value < 128; value += 1) {
       const code = String.fromCharCode(value)
@@ -362,6 +378,7 @@ describe('点位编码的前后端约束一致', () => {
     }
   })
 
+  /** 验证拒绝非法字符、空白、冒号及超长点位编码。 */
   it.each(['', '温度点', 'pump:freq', 'pump freq', 'a'.repeat(65)])(
     '拒绝非 ASCII、空白、冒号和超长编码 %s',
     (code) => {
@@ -369,6 +386,7 @@ describe('点位编码的前后端约束一致', () => {
     },
   )
 
+  /** 验证接受达到最大长度的点位编码。 */
   it('允许 64 个字符的点位编码', () => {
     expect(isCollectPointCode('#'.repeat(64))).toBe(true)
   })

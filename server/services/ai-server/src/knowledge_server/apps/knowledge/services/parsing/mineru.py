@@ -1,24 +1,4 @@
-"""MinerU 那一路外部解析后端：PDF 与扫描件交给它（ADR-0043）。
-
-⚠ **只声明 `.pdf` 与图片后缀，不声明 Office。** 外部那一路排在本地之前
-（`registry.external_for`），声明了 `.docx` 就会把它从 `DocxParser` 手里抢走——
-而本地那三路解得更准（真实的标题层级、表格结构、页眉页脚），也不花这台机器的
-几十秒 CPU。
-
-⚠ **吃 `content_list`，不吃 `md_content`。** markdown 那一份里**没有页码**，
-MinerU 也没有参数能让它加。用它就等于在这一步把 `locator.page` 丢掉，而
-ADR-0033 说这一格丢了后面任何一层都补不回来——表现是答得头头是道却指不出出处。
-
-⚠ **走异步 `/tasks` 而不是 `/file_parse`。** 三页文字 PDF 在纯 CPU 上约十秒，
-一份两百页的扫描件要几十分钟。同步接口意味着一条 HTTP 连接挂那么久，中间任何
-一跳超时都让这次解析白跑，而 MinerU 那边仍在烧 CPU。
-
-⚠ **不自动重试**（runtime-resilience §4）：失败即抛，由人在界面上按
-「重新解析」。一条链路只有一层负责重试，而那一层是人按的那一下。
-
-线形以 `tests/fixtures/mineru_file_parse.json` 为准——那是从真服务上抓的，
-不是照文档写的。升级 MinerU 要连着重抓一次。
-"""
+"""MinerU 外部解析后端，负责将 PDF 与图片原件解析为保结构的文档结果。"""
 
 import asyncio
 import base64
@@ -53,33 +33,23 @@ from knowledge_server.apps.knowledge.services.parsing.structure import (
     pushed,
 )
 
-#: 这一路在注册表里的名字。⚠ 是线上契约的一部分：`/capabilities` 报的就是它
-MINERU_KIND = "mineru"
+MINERU_KIND = "mineru"  # 后端在注册表中的公开标识
 
-# ⚠ **必须显式给。** 服务端的缺省后端是 `hybrid-engine`，而那一档要 GPU——
-# 不给的表现是「服务起着、一调就报错」，且错在服务端
-_PIPELINE = "pipeline"
-# 轮询间隔。⚠ 别太密：解析是分钟级的，一秒一问只是在给对方加无谓的负载
-_POLL_INTERVAL_S = 2.0
-# 单次 HTTP 请求的预算（投任务那一次要传整份原件，所以写得宽）
-_CONNECT_TIMEOUT_S = 5.0
-_REQUEST_TIMEOUT_S = 120.0
-# 一份原件最多解出多少块，与本地那几路同一条口径
-_MAX_BLOCKS = 20_000
-# 版面框那个数组有几个数
-_BBOX_LENGTH = 4
-# 任务的终态
-_DONE = "completed"
+_PIPELINE = "pipeline"  # 外部服务解析管线名称
+_POLL_INTERVAL_S = 2.0  # 任务状态轮询间隔（秒）
+_CONNECT_TIMEOUT_S = 5.0  # 连接超时时间（秒）
+_REQUEST_TIMEOUT_S = 120.0  # 单次请求超时时间（秒）
+_MAX_BLOCKS = 20_000  # 单文档最大解析块数
+_BBOX_LENGTH = 4  # 版面框坐标分量个数
+_DONE = "completed"  # 任务完成状态标识
 
-# 没有图注时的占位。⚠ 块的正文不许为空（`text_present` 那条 CHECK），
-# 而一张没有图注的图仍然值得在引用面上摆出来
-_NO_CAPTION = "（图，无图注）"
-_NO_TABLE_CAPTION = "（表格截图）"
+_NO_CAPTION = "（图，无图注）"  # 无图注插图的占位文本
+_NO_TABLE_CAPTION = "（表格截图）"  # 无表注表格截图的占位文本
 
 
 @dataclass
 class _Walk:
-    """翻译一份 `content_list` 时的游标。"""
+    """转换版面条目时的状态容器。"""
 
     blocks: list[Block] = field(default_factory=list[Block])
     stack: list[tuple[int, str]] = field(default_factory=list[tuple[int, str]])
@@ -92,9 +62,9 @@ class _Walk:
         level: int = 0,
         ref: str = "",
     ) -> None:
-        """收一块；空文本与超出上限的都不收。
+        """按页码与当前标题路径记录非空块，超出上限时忽略。
 
-        Args: kind, text, page（从 1 起）, level, ref（figure 块指哪张图）。
+        Args: kind, text, page（从 1 起）, level, ref（关联图片引用）。
         """
         body = text.strip()
         if not body or len(self.blocks) >= _MAX_BLOCKS:
@@ -111,11 +81,7 @@ class _Walk:
 
 
 def _mapping(value: object) -> dict[str, Any]:
-    """外部 JSON 里的一个对象；不是对象就给空的。
-
-    ⚠ 收敛只在这一处（code-style-python：`Any` 只在边界且立刻收敛）。
-    每个取值点各写一次 `isinstance` 的话，漏判的那一处会在运行期抛
-    AttributeError。
+    """将未知值收敛为字典，非字典时返回空字典。
 
     Args: value。
     """
@@ -123,7 +89,7 @@ def _mapping(value: object) -> dict[str, Any]:
 
 
 def _strings(value: object) -> list[str]:
-    """外部 JSON 里的一个字符串数组；不是数组就给空的。
+    """将未知值收敛为去空白字符串列表。
 
     Args: value。
     """
@@ -133,7 +99,7 @@ def _strings(value: object) -> list[str]:
 
 
 def _page_of(item: dict[str, Any]) -> int:
-    """`page_idx` 从 0 起，我们的页码从 1 起。
+    """将条目页索引转换为从 1 开始的页码。
 
     Args: item。
     """
@@ -142,7 +108,7 @@ def _page_of(item: dict[str, Any]) -> int:
 
 
 def _joined(item: dict[str, Any], key: str) -> str:
-    """`image_caption` / `table_caption` 那种字符串数组拼成一句。
+    """将条目中指定字段的文本列表拼接为单句。
 
     Args: item, key。
     """
@@ -150,11 +116,7 @@ def _joined(item: dict[str, Any], key: str) -> str:
 
 
 def _text_item(walk: _Walk, item: dict[str, Any], page: int) -> None:
-    """一条 `text`：有 `text_level` 的是标题，没有的是正文。
-
-    ⚠ 层级是 **MinerU 自己判的**，不是原件的：实测一份 PDF 里 `h1` 与 `h2`
-    会一起回 `text_level=2`。所以标题栈多半是平的，`locator.path` 只到「最近
-    的一个标题」——别指望完整的层级链。
+    """将文本条目转换为标题或段落块。
 
     Args: walk, item, page。
     """
@@ -168,20 +130,14 @@ def _text_item(walk: _Walk, item: dict[str, Any], page: int) -> None:
 
 
 def _table_item(walk: _Walk, item: dict[str, Any], page: int) -> None:
-    """一条 `table`：表注成 caption，表体按行摊平，表头拼进每一行。
-
-    ⚠ 表头要拼进**每一行**：只存 `65 | 28 | ℃` 的话，检索到这一行也读不出
-    它是什么——列名在表头那一行，而那一行是另一个块。
+    """将表格条目转换为截图块、行块与脚注块。
 
     Args: walk, item, page。
     """
     caption = _joined(item, "table_caption")
-    # ⚠ 表格截图与下面那些 `table_row` 文本块**并存**：文本块负责被检索到，
-    # 截图负责让人看清合并单元格那类版面——两者缺一个都不够
     walk.emit("figure", caption or _NO_TABLE_CAPTION, page, ref=_ref_of(item))
     rows = table_rows(str(item.get("table_body") or ""))
     if len(rows) == 1:
-        # ⚠ 单行表（键值条）不单收的话，整张表在检索里一个字都不存在
         walk.emit("table_row", " | ".join(one for one in rows[0] if one), page)
     for cells in rows[1:]:
         walk.emit("table_row", paired(rows[0], cells), page)
@@ -189,7 +145,7 @@ def _table_item(walk: _Walk, item: dict[str, Any], page: int) -> None:
 
 
 def _equation_item(walk: _Walk, item: dict[str, Any], page: int) -> None:
-    """一条 `equation`：正文取它的 LaTeX。
+    """将公式条目转换为段落块。
 
     Args: walk, item, page。
     """
@@ -197,10 +153,7 @@ def _equation_item(walk: _Walk, item: dict[str, Any], page: int) -> None:
 
 
 def _ref_of(item: dict[str, Any]) -> str:
-    """`img_path` 取 basename 当引用名。
-
-    ⚠ 取 basename 而不是整条路径：回包里 `img_path` 是 `images/<sha>.jpg`，
-    而 `images` 那个字典的键是 `<sha>.jpg`——两边靠 basename 对上。
+    """提取条目关联图片的文件名作为引用标识。
 
     Args: item。
     """
@@ -209,17 +162,13 @@ def _ref_of(item: dict[str, Any]) -> str:
 
 
 def _image_caption(item: dict[str, Any]) -> str:
-    """取插图或图表的图注。Args: item。"""
+    """提取插图或图表的图注文本。Args: item。"""
     key = "chart_caption" if item.get("type") == "chart" else "image_caption"
     return _joined(item, key)
 
 
 def _image_item(walk: _Walk, item: dict[str, Any], page: int) -> None:
-    """插图与图表都产出正文为图注的 `figure` 块。
-
-    ⚠ 图注要进正文：不进的话「图 1 冷却水回路示意图」这句话在库里根本不存在，
-    检索不到。没有图注的图用一句占位——块的正文不许为空（`text_present`
-    那条 CHECK），而一张没有图注的图仍然值得在引用面上摆出来。
+    """将插图或图表条目转换为引用图片块。
 
     Args: walk, item, page。
     """
@@ -227,8 +176,7 @@ def _image_item(walk: _Walk, item: dict[str, Any], page: int) -> None:
     walk.emit("figure", caption or _NO_CAPTION, page, ref=_ref_of(item))
 
 
-# 条目类型 → 谁来翻。⚠ 查表而不是一串 elif：多一种类型就多一层缩进，
-# 而认不出的类型在这里被安静跳过正是我们要的（MinerU 会加新类型）
+# 条目类型对应的块转换函数
 _HANDLERS: dict[str, Callable[[_Walk, dict[str, Any], int], None]] = {
     "text": _text_item,
     "equation": _equation_item,
@@ -239,7 +187,7 @@ _HANDLERS: dict[str, Callable[[_Walk, dict[str, Any], int], None]] = {
 
 
 def blocks_of(items: list[object]) -> tuple[Block, ...]:
-    """把 `content_list` 翻成保结构的块序列。
+    """将版面条目列表转换为保结构的块序列。
 
     Args: items。
     """
@@ -253,16 +201,7 @@ def blocks_of(items: list[object]) -> tuple[Block, ...]:
 
 
 def _figures_of(one: dict[str, Any], items: list[object]) -> tuple[Figure, ...]:
-    """回包里的 `images` 解成 `Figure`，并从 `content_list` 补上页码与图注。
-
-    ⚠ `images` 的值是**完整的 data URI**（`data:image/jpeg;base64,…`），
-    不是裸 base64。当成裸的去 decode 会在头几个字节上就失败。
-
-    ⚠ 键与 `content_list` 里的 `img_path` 靠 **basename** 对上：前者是
-    `<sha>.jpg`，后者是 `images/<sha>.jpg`。
-
-    ⚠ 解不开的那一张**跳过而不是整份失败**：一张图坏掉不该让一份两百页的
-    手册摄不进来，而它在引用面上的表现是「这一段没有配图」。
+    """提取解析结果中的图片并关联页码、图注与版面框。
 
     Args: one, items。
     """
@@ -293,7 +232,7 @@ def _figures_of(one: dict[str, Any], items: list[object]) -> tuple[Figure, ...]:
 
 
 def _decoded(value: object) -> tuple[bytes, str]:
-    """一个 data URI 解成字节与 media type；解不开给空。
+    """解码图片数据 URI 为字节与安全媒体类型，无效时返回空。
 
     Args: value。
     """
@@ -318,7 +257,7 @@ _FigureMeta = tuple[
 
 
 def _figure_meta(items: list[object]) -> dict[str, _FigureMeta]:
-    """从 `content_list` 里把每张图的种类、页码、图注与版面框收出来。
+    """汇总版面条目中各图片的类型、页码、图注与版面框。
 
     Args: items。
     """
@@ -342,7 +281,7 @@ def _figure_meta(items: list[object]) -> dict[str, _FigureMeta]:
 
 
 def _bbox_of(item: dict[str, Any]) -> tuple[int, int, int, int] | None:
-    """版面框；给不出四个整数就当没有。
+    """提取四元整数版面框，缺失或无效时返回空。
 
     Args: item。
     """
@@ -357,10 +296,7 @@ def _bbox_of(item: dict[str, Any]) -> tuple[int, int, int, int] | None:
 
 
 def _first_result(payload: dict[str, Any]) -> dict[str, Any]:
-    """回包里第一份文件那一格。
-
-    ⚠ 一次只投一份原件，所以「第一份」就是唯一那份。投多份要连着改摄取那一层
-    （一份文档一行），所以这里刻意不做多份。
+    """提取回包中的首份文件解析结果。
 
     Args: payload。
     """
@@ -371,10 +307,7 @@ def _first_result(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _items_of(payload: dict[str, Any]) -> list[object]:
-    """从回包里取出 `content_list`。
-
-    ⚠ 它是**一个 JSON 字符串**，不是数组（实测 3.4.5）。当成数组用的话拿到的
-    是三千多个单字符——而那一路不报错，只是切出来一份全是单字的文档。
+    """提取并校验回包中的版面条目清单。
 
     Args: payload。
     """
@@ -397,7 +330,7 @@ def _items_of(payload: dict[str, Any]) -> list[object]:
 
 
 def document_of(filename: str, payload: dict[str, Any]) -> ParsedDocument:
-    """一份回包翻成 `ParsedDocument`。
+    """将外部解析回包转换为统一文档结构。
 
     Args: filename, payload。
     """
@@ -417,7 +350,7 @@ def document_of(filename: str, payload: dict[str, Any]) -> ParsedDocument:
 
 
 def _reason(body: dict[str, Any]) -> str:
-    """回包里那句给人看的失败原因。
+    """提取回包中的可读失败原因。
 
     Args: body。
     """
@@ -429,11 +362,7 @@ def _reason(body: dict[str, Any]) -> str:
 
 
 def _body_of(response: httpx.Response) -> dict[str, Any]:
-    """一次回应摊成 JSON；非 2xx 当场翻成这一层的异常。
-
-    ⚠ **不能按 5xx 判失败**：MinerU 解不动时回的是 **409**，包体仍是那个任务
-    信封，真正的原因在 `error` 里。按状态码段判的话，这一类会被当成「成功」
-    往下走，然后在取结果那一步报一个看不懂的 KeyError。
+    """解析响应内容并在失败状态时抛出外部解析异常。
 
     Args: response。
     """
@@ -450,15 +379,14 @@ def _body_of(response: httpx.Response) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class MineruBackend:
-    """把一份原件交给一台 MinerU 服务解。"""
+    """基于 MinerU 服务的外部文档解析后端。"""
 
     base_url: str
     lang: str = "ch"
     formula_enabled: bool = True
     table_enabled: bool = True
     name: str = MINERU_KIND
-    # ⚠ 刻意不含 Office：外部这一路排在本地之前，声明了就会把 docx/pptx 从
-    # 解得更准的本地那几路手里抢走，还要多花几十秒 CPU
+    # 仅接收 PDF 与图片后缀
     suffixes: tuple[str, ...] = (".pdf", ".png", ".jpg", ".jpeg")
     media_types: tuple[str, ...] = (
         "application/pdf",
@@ -470,7 +398,7 @@ class MineruBackend:
     async def parse_remote(
         self, raw: RawItem, timeout_s: float
     ) -> ParsedDocument:
-        """投任务、轮到出结果、翻成块序列。
+        """提交远端解析任务并等待返回统一文档结构。
 
         Args: raw, timeout_s。
         """
@@ -485,11 +413,7 @@ class MineruBackend:
         return document_of(raw.filename, payload)
 
     def _client(self) -> httpx.AsyncClient:
-        """一次解析开一个客户端。
-
-        ⚠ 不做成长驻的：一次解析是分钟级的，开一个客户端那点开销可以忽略，
-        而长驻的那一份要跟着容器一起收摊——多一条生命周期就多一处漏。
-        """
+        """创建单次解析使用的异步 HTTP 客户端。"""
         headers = None
         if self.api_key is not None:
             headers = {
@@ -507,24 +431,19 @@ class MineruBackend:
         )
 
     def _form(self) -> dict[str, str]:
-        """每次投任务都要带的那几格。"""
+        """构造解析任务提交参数。"""
         return {
-            # ⚠ 必须显式给：服务端缺省的 hybrid-engine 要 GPU
             "backend": _PIPELINE,
             "lang_list": self.lang,
-            # ⚠ 这一格默认是 false，不要就没有页码
             "return_content_list": "true",
-            # markdown 用不上，少传一份省带宽
             "return_md": "false",
-            # ⚠ 这一格也默认 false：不要就没有图，而引用面上那几张图正是
-            # 用户要的东西
             "return_images": "true",
             "formula_enable": str(self.formula_enabled).lower(),
             "table_enable": str(self.table_enabled).lower(),
         }
 
     async def _submitted(self, client: httpx.AsyncClient, raw: RawItem) -> str:
-        """投一个解析任务，回它的 id。
+        """提交解析任务并返回任务标识。
 
         Args: client, raw。
         """
@@ -544,11 +463,7 @@ class MineruBackend:
     async def _settled(
         self, client: httpx.AsyncClient, task: str, deadline_s: float
     ) -> None:
-        """轮到这个任务有结论为止。
-
-        ⚠ 认不出的状态按**还在跑**处理，由 `deadline_s` 兜底。反过来（认不出就
-        判失败）会让对方升级一版、多一个中间状态，我们这边就把每一份文档都
-        判成解析失败。
+        """轮询任务直至完成、失败或超时。
 
         Args: client, task, deadline_s。
         """
@@ -566,9 +481,7 @@ class MineruBackend:
     async def _fetched(
         self, client: httpx.AsyncClient, task: str
     ) -> dict[str, Any]:
-        """取这个任务的结果。
-
-        ⚠ 结果那一层**没有任务信封**，只有 `{backend, version, results}`。
+        """获取已完成任务的解析结果。
 
         Args: client, task。
         """

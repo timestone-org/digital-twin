@@ -1,7 +1,4 @@
-"""特效插件包（.dtefx.zip）的服务端归档解包、清单校验与静态安全扫描。
-
-执行 ADR-0070：防路径穿越、Zip Bomb、非法文件类型、GLSL 异常与 ESM 敏感 API。
-"""
+"""提供特效插件包归档解包、清单校验与静态安全扫描能力。"""
 
 import hashlib
 import io
@@ -25,18 +22,19 @@ from platform_server.apps.assets.schemas.effect_plugin import (
     EffectPluginManifestIn,
 )
 
-MAX_ARCHIVE_BYTES = 5 * 1024 * 1024
-MAX_UNCOMPRESSED_BYTES = 10 * 1024 * 1024
-MAX_FILE_COUNT = 64
-MAX_SINGLE_FILE_BYTES = 2 * 1024 * 1024
-MAX_GLSL_BYTES = 64 * 1024
-MAX_ESM_BYTES = 512 * 1024
-_WEBP_HEADER_BYTES = 12
-_ZIP_READ_CHUNK_BYTES = 64 * 1024
-_ALLOWED_ZIP_METHODS = frozenset({ZIP_STORED, ZIP_DEFLATED})
+MAX_ARCHIVE_BYTES = 5 * 1024 * 1024  # 插件压缩包字节上限
+MAX_UNCOMPRESSED_BYTES = 10 * 1024 * 1024  # 解压总字节上限
+MAX_FILE_COUNT = 64  # 插件包文件数上限
+MAX_SINGLE_FILE_BYTES = 2 * 1024 * 1024  # 单文件字节上限
+MAX_GLSL_BYTES = 64 * 1024  # GLSL 文件字节上限
+MAX_ESM_BYTES = 512 * 1024  # ESM 文件字节上限
+_WEBP_HEADER_BYTES = 12  # WebP 文件头字节数
+_ZIP_READ_CHUNK_BYTES = 64 * 1024  # 压缩包读取分块大小
+_ALLOWED_ZIP_METHODS = frozenset({ZIP_STORED, ZIP_DEFLATED})  # 允许压缩方式
+# Unicode 转义序列正则
 _UNICODE_ESCAPE_RE = re.compile(r"\\u(?:\{[0-9a-fA-F]+\}|[0-9a-fA-F]{4})")
 
-_ALLOWED_EXTENSIONS: dict[str, str] = {
+_ALLOWED_EXTENSIONS: dict[str, str] = {  # 允许的扩展名及媒体类型
     ".json": "application/json",
     ".md": "text/markdown; charset=utf-8",
     ".png": "image/png",
@@ -49,14 +47,14 @@ _ALLOWED_EXTENSIONS: dict[str, str] = {
     ".mjs": "text/javascript; charset=utf-8",
 }
 
-_SHADER_GEOMETRIES = frozenset(
+_SHADER_GEOMETRIES = frozenset(  # 支持的着色器几何类型
     {"box", "cylinder", "sphere", "plane", "ring", "torus", "tube", "cone"}
 )
-_DECLARATIVE_TARGETS = frozenset(
+_DECLARATIVE_TARGETS = frozenset(  # 支持的声明式模板目标类型
     {"airflow", "thermal", "mechanics", "holoFloor"}
 )
 
-_ESM_FORBIDDEN: tuple[tuple[str, re.Pattern[str]], ...] = (
+_ESM_FORBIDDEN: tuple[tuple[str, re.Pattern[str]], ...] = (  # ESM 禁用模式
     ("禁止动态求值 eval", re.compile(r"\beval\b")),
     ("禁止 Function 构造器", re.compile(r"\bFunction\b")),
     ("禁止访问 window", re.compile(r"\bwindow\b")),
@@ -88,7 +86,7 @@ _ESM_FORBIDDEN: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
 )
 
-_GLSL_FORBIDDEN: tuple[tuple[str, re.Pattern[str]], ...] = (
+_GLSL_FORBIDDEN: tuple[tuple[str, re.Pattern[str]], ...] = (  # GLSL 禁用模式
     ("GLSL 禁止使用 while 循环", re.compile(r"\bwhile\s*\(")),
     ("GLSL 禁止使用 do-while 循环", re.compile(r"\bdo\s*\{")),
 )
@@ -117,6 +115,10 @@ class ValidatedPluginBundle:
 
 
 def _normalize_member_path(raw: str) -> str:
+    """规范化并校验归档成员路径是否安全。
+
+    Args: raw。
+    """
     if "\x00" in raw or "\\" in raw:
         raise EffectPluginArchiveInvalid(f"归档路径包含非法字符：{raw}")
     if raw.startswith(("/", "../")):
@@ -134,11 +136,19 @@ def _normalize_member_path(raw: str) -> str:
 
 
 def _is_symlink(info: ZipInfo) -> bool:
+    """判断归档条目是否为符号链接。
+
+    Args: info。
+    """
     mode = info.external_attr >> 16
     return stat.S_ISLNK(mode)
 
 
 def _check_image_magic(path: str, payload: bytes) -> None:
+    """校验图片文件内容头与扩展名一致。
+
+    Args: path, payload。
+    """
     ext = posixpath.splitext(path)[1].lower()
     if ext == ".png" and not payload.startswith(b"\x89PNG\r\n\x1a\n"):
         raise EffectPluginArchiveInvalid(f"PNG 文件头校验失败：{path}")
@@ -153,6 +163,10 @@ def _check_image_magic(path: str, payload: bytes) -> None:
 
 
 def _extract_files(archive_bytes: bytes) -> list[ExtractedPluginFile]:
+    """解析插件归档字节并返回已校验文件列表。
+
+    Args: archive_bytes。
+    """
     if not archive_bytes:
         raise EffectPluginArchiveInvalid("插件包为空")
     if len(archive_bytes) > MAX_ARCHIVE_BYTES:
@@ -168,7 +182,10 @@ def _extract_files(archive_bytes: bytes) -> list[ExtractedPluginFile]:
 def _read_bounded_member(
     archive: ZipFile, info: ZipInfo, path: str, remaining_total: int
 ) -> bytes:
-    """流式有界读取单个 ZIP 条目，防 Zip Bomb 与伪造 file_size。"""
+    """按大小上限读取单个归档条目内容。
+
+    Args: archive, info, path, remaining_total。
+    """
     if info.compress_type not in _ALLOWED_ZIP_METHODS:
         raise EffectPluginArchiveInvalid(f"不支持的压缩方式：{path}")
     if info.file_size > MAX_SINGLE_FILE_BYTES:
@@ -202,6 +219,10 @@ def _read_bounded_member(
 
 
 def _read_zip_entries(archive: ZipFile) -> list[ExtractedPluginFile]:
+    """遍历并校验归档内的全部有效文件条目。
+
+    Args: archive。
+    """
     extracted: list[ExtractedPluginFile] = []
     seen: set[str] = set()
     total_size = 0
@@ -241,12 +262,20 @@ def _read_zip_entries(archive: ZipFile) -> list[ExtractedPluginFile]:
 
 
 def _reject_non_finite(token: str) -> NoReturn:
+    """拒绝 JSON 中的非有限数值常量。
+
+    Args: token。
+    """
     raise EffectPluginManifestInvalid(f"JSON 包含非有限数值：{token}")
 
 
 def _parse_json_file(
     file_map: dict[str, ExtractedPluginFile], path: str
 ) -> Any:
+    """解析插件包内指定路径的 JSON 文件。
+
+    Args: file_map, path。
+    """
     entry = file_map.get(path)
     if entry is None:
         raise EffectPluginManifestInvalid(f"插件包缺少必需文件：{path}")
@@ -260,7 +289,10 @@ def _parse_json_file(
 
 
 def _consume_quoted(source: str, start: int, quote: str) -> int:
-    """扫描普通字符串字面量，返回闭合引号之后的位置。"""
+    """跳过字符串字面量并返回结束位置。
+
+    Args: source, start, quote。
+    """
     index = start + 1
     length = len(source)
     while index < length:
@@ -275,7 +307,10 @@ def _consume_quoted(source: str, start: int, quote: str) -> int:
 
 
 def _consume_comment(source: str, start: int) -> int:
-    """扫描单行或多行注释，返回注释结束位置。"""
+    """跳过单行或多行注释并返回结束位置。
+
+    Args: source, start。
+    """
     if source.startswith("//", start):
         end = source.find("\n", start + 2)
         return len(source) if end == -1 else end
@@ -284,7 +319,10 @@ def _consume_comment(source: str, start: int) -> int:
 
 
 def _strip_js_comments(source: str) -> str:
-    """词法感知去注释：保留字符串内容，避免伪注释擦除代码。"""
+    """移除脚本中的注释同时保留字符串内容。
+
+    Args: source。
+    """
     out: list[str] = []
     index = 0
     length = len(source)
@@ -306,9 +344,13 @@ def _strip_js_comments(source: str) -> str:
 
 
 def _decode_js_unicode_escapes(code: str) -> str:
-    """将代码中的 Unicode 转义还原为真实字符，封堵 `win\\u0064ow` 类绕过。"""
+    """将文本中的 Unicode 转义序列还原为对应字符。
+
+    Args: code。
+    """
 
     def _replace(match: re.Match[str]) -> str:
+        """转换单个 Unicode 转义匹配项。Args: match。"""
         token = match.group(0)[2:]
         hex_part = token[1:-1] if token.startswith("{") else token
         try:
@@ -322,6 +364,10 @@ def _decode_js_unicode_escapes(code: str) -> str:
 def _scan_esm(
     entry: ExtractedPluginFile, *, should_require_default_export: bool = True
 ) -> list[str]:
+    """对 ESM 脚本文件执行静态安全扫描并返回提示列表。
+
+    Args: entry, should_require_default_export。
+    """
     if len(entry.payload) > MAX_ESM_BYTES:
         raise EffectPluginSecurityRejected(
             f"ESM 入口文件超过 {MAX_ESM_BYTES // 1024} KiB 上限：{entry.path}"
@@ -344,6 +390,10 @@ def _scan_esm(
 
 
 def _scan_glsl(entry: ExtractedPluginFile) -> None:
+    """对 GLSL 着色器文件执行静态安全校验。
+
+    Args: entry。
+    """
     if len(entry.payload) > MAX_GLSL_BYTES:
         raise EffectPluginSecurityRejected(
             f"GLSL 文件超过 {MAX_GLSL_BYTES // 1024} KiB 上限：{entry.path}"
@@ -367,6 +417,10 @@ def _scan_glsl(entry: ExtractedPluginFile) -> None:
 def _validate_shader_runtime(
     manifest: EffectPluginManifestIn, file_map: dict[str, ExtractedPluginFile]
 ) -> None:
+    """校验着色器类型插件的入口定义与引用着色器。
+
+    Args: manifest, file_map。
+    """
     raw = _parse_json_file(file_map, manifest.entry)
     if not isinstance(raw, dict):
         raise EffectPluginManifestInvalid("shader.json 必须是 JSON 对象")
@@ -397,6 +451,10 @@ def _validate_shader_runtime(
 def _validate_declarative_runtime(
     manifest: EffectPluginManifestIn, file_map: dict[str, ExtractedPluginFile]
 ) -> None:
+    """校验声明式模板类型插件的入口定义。
+
+    Args: manifest, file_map。
+    """
     raw = _parse_json_file(file_map, manifest.entry)
     if not isinstance(raw, dict):
         raise EffectPluginManifestInvalid("declarative 模板必须是 JSON 对象")
@@ -411,6 +469,10 @@ def _validate_declarative_runtime(
 def _validate_runtime_files(
     manifest: EffectPluginManifestIn, file_map: dict[str, ExtractedPluginFile]
 ) -> list[str]:
+    """按运行时类型校验插件包内的入口及资源文件。
+
+    Args: manifest, file_map。
+    """
     mjs_files = [path for path in file_map if path.lower().endswith(".mjs")]
     if manifest.runtime != "esm" and mjs_files:
         raise EffectPluginSecurityRejected(

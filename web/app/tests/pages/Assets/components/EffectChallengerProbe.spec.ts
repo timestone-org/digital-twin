@@ -1,5 +1,5 @@
 /**
- * @fileoverview Gate 2 边界与异常场景探测用例：验证内存/定时器/GPU 释放、零闪烁就地更新、旧版本清单水合、脏检查守卫与跨页签路由保持。
+ * @fileoverview 特效插件与工作台边界场景探测用例，覆盖资源释放、就地更新、版本匹配、脏态守卫与筛选参数保持。
  */
 import type {
   EffectPlugin,
@@ -95,54 +95,106 @@ vi.mock('@/api/effectPlugins', async (importOriginal) => ({
 
 vi.mock('@dt/three-core', async (importOriginal) => {
   const actual = await importOriginal<typeof ThreeCore>()
+  /** 测试用单插件预览宿主替身。 */
   class MockSinglePluginPreviewHost {
+    /**
+     * 挂载单插件预览实例。
+     * @param args 挂载参数列表
+     */
     mount(...args: unknown[]): Promise<void> {
       return threeSeam.previewMount(...args)
     }
+    /**
+     * 更新当前插件配置。
+     * @param cfg 插件配置参数
+     */
     updateConfig(cfg: Readonly<Record<string, unknown>>): Promise<void> {
       return threeSeam.previewUpdateConfig(cfg)
     }
+    /**
+     * 设置预览坐标变换。
+     * @param ct 坐标变换参数
+     */
     setCoordTransform(ct: ThreeCore.StageCoordTransform): void {
       threeSeam.previewSetCoordTransform(ct)
     }
+    /**
+     * 同步预览模拟变量。
+     * @param vars 变量键值表
+     */
     setVariables(vars: Readonly<Record<string, number>>): void {
       threeSeam.previewSetVariables(vars)
     }
+    /**
+     * 推进预览帧更新。
+     * @param deltaS 帧间隔秒数
+     */
     update(deltaS: number): void {
       threeSeam.previewUpdate(deltaS)
     }
+    /** 清空当前预览内容。 */
     clear(): void {
       threeSeam.previewClear()
     }
+    /** 释放预览宿主资源。 */
     dispose(): void {
       threeSeam.previewDispose()
     }
   }
+  /** 测试用模型特效宿主替身。 */
   class MockModelEffectHost {
+    /**
+     * 从特效定义加载模型特效。
+     * @param args 加载参数列表
+     */
     loadFromDefinition(...args: unknown[]): Promise<void> {
       return threeSeam.modelLoadFromDefinition(...args)
     }
+    /**
+     * 设置模型特效坐标变换。
+     * @param ct 坐标变换参数
+     */
     setCoordTransform(ct: ThreeCore.StageCoordTransform): void {
       threeSeam.modelSetCoordTransform(ct)
     }
+    /**
+     * 就地应用指定槽位的配置。
+     * @param slotKey 槽位标识
+     * @param config 槽位配置对象
+     */
     applySlotConfig(
       slotKey: string,
       config: Readonly<Record<string, unknown>>,
     ): boolean {
       return threeSeam.modelApplySlotConfig(slotKey, config)
     }
+    /**
+     * 切换指定槽位的显示状态。
+     * @param slotKey 槽位标识
+     * @param visible 是否可见
+     */
     setSlotVisible(slotKey: string, visible: boolean): boolean {
       return threeSeam.modelSetSlotVisible(slotKey, visible)
     }
+    /**
+     * 更新模型特效运行变量值。
+     * @param args 变量更新参数列表
+     */
     setValues(...args: unknown[]): void {
       threeSeam.modelSetValues(...args)
     }
+    /**
+     * 推进模型特效帧更新。
+     * @param deltaS 帧间隔秒数
+     */
     update(deltaS: number): void {
       threeSeam.modelUpdate(deltaS)
     }
+    /** 清空当前模型特效内容。 */
     clear(): void {
       threeSeam.modelClear()
     }
+    /** 释放模型特效宿主资源。 */
     dispose(): void {
       threeSeam.modelDispose()
     }
@@ -157,6 +209,7 @@ vi.mock('@dt/three-core', async (importOriginal) => {
   }
 })
 
+// 示例模型素材
 const SAMPLE_ASSET: Asset = {
   id: '0192f0aa-0000-7000-8000-000000000001',
   ref: 'asset:0192f0aa-0000-7000-8000-000000000001',
@@ -170,6 +223,10 @@ const SAMPLE_ASSET: Asset = {
   variants: [],
 }
 
+/**
+ * 构造示例特效插件版本数据。
+ * @param overrides 需要覆盖的版本字段
+ */
 function makeVersion(
   overrides: Partial<EffectPluginVersion> = {},
 ): EffectPluginVersion {
@@ -211,6 +268,10 @@ function makeVersion(
   }
 }
 
+/**
+ * 构造示例特效插件记录。
+ * @param overrides 需要覆盖的插件字段
+ */
 function makePlugin(overrides: Partial<EffectPlugin> = {}): EffectPlugin {
   return {
     id: 'p-1',
@@ -255,7 +316,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证特效插件与工作台的边界条件与异常防护行为。 */
 describe('Gate 2 Challenger Probes', () => {
+  /** 验证受保护封面快速切换与卸载时正确回收对象 URL。 */
   it('Probe 1: EffectPluginCover 快速切换受保护封面并卸载时不会泄漏 blob URL', async () => {
     let seq = 0
     const createdUrls: string[] = []
@@ -270,7 +333,9 @@ describe('Gate 2 Challenger Probes', () => {
     })
 
     const fetchMock = vi.spyOn(globalThis, 'fetch')
+    /** 拒绝首次封面请求的回调。 */
     let rejectFirst: (err: unknown) => void = () => undefined
+    /** 完成第二次封面请求的回调。 */
     let resolveSecond: (res: Response) => void = () => undefined
     fetchMock
       .mockImplementationOnce(
@@ -298,7 +363,6 @@ describe('Gate 2 Challenger Probes', () => {
       },
     })
 
-    // 第一次尚未返回就切到第二次（abort 掉第一次）
     await wrapper.setProps({
       plugin: makePlugin({
         thumbnailUrl:
@@ -311,7 +375,6 @@ describe('Gate 2 Challenger Probes', () => {
     await flushPromises()
     expect(wrapper.get('img').attributes('src')).toBe('blob:probe-1')
 
-    // 切到公开图（必须立即 revoke blob:probe-1）
     await wrapper.setProps({
       plugin: makePlugin({
         thumbnailUrl: '/oss/effect-plugins/p-1/cover.webp',
@@ -319,7 +382,6 @@ describe('Gate 2 Challenger Probes', () => {
     })
     expect(revokedUrls).toEqual(['blob:probe-1'])
 
-    // 再切回受保护图并直接 unmount
     fetchMock.mockResolvedValueOnce(
       new Response(new Blob(['png'], { type: 'image/png' }), { status: 200 }),
     )
@@ -335,6 +397,7 @@ describe('Gate 2 Challenger Probes', () => {
     expect(rejectFirst).toBeTypeOf('function')
   })
 
+  /** 验证连续删除槽位与卸载时正确重置并清理撤回定时器。 */
   it('Probe 2: useModelSlotManager 连续快速删除与卸载时清理 5s 撤回定时器', () => {
     vi.useFakeTimers()
     const pluginA = makePlugin({ id: 'p-1', slug: 'slug.a', name: '特效A' })
@@ -343,6 +406,7 @@ describe('Gate 2 Challenger Probes', () => {
 
     let mgr!: ReturnType<typeof useModelSlotManager>
     const Host = defineComponent({
+      /** 初始化槽位管理器实例。 */
       setup() {
         mgr = useModelSlotManager({
           onStructuralChange: vi.fn(),
@@ -386,7 +450,6 @@ describe('Gate 2 Challenger Probes', () => {
     mgr.removeSlot('s2')
     expect(mgr.undoEntry.value?.slot.key).toBe('s2')
 
-    // 若未清理第一次定时器，再过 2000ms 会错误清空 s2 的撤回提示
     vi.advanceTimersByTime(2500)
     expect(mgr.undoEntry.value?.slot.key).toBe('s2')
 
@@ -395,6 +458,7 @@ describe('Gate 2 Challenger Probes', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  /** 验证关闭辅助线与卸载舞台时释放几何与材质资源。 */
   it('Probe 3: EffectWorkspaceStage 坐标轴与包围盒辅助线关闭及卸载时释放 GPU geometry/material', async () => {
     const core = await import('@dt/three-core')
     const geomDispose = vi.spyOn(
@@ -422,7 +486,7 @@ describe('Gate 2 Challenger Probes', () => {
     geomDispose.mockClear()
     matDispose.mockClear()
 
-    // 打开再关闭坐标轴
+    /** 查找坐标轴切换按钮组件。 */
     const axesBtn = () =>
       wrapper
         .findAllComponents(DtButton)
@@ -435,7 +499,6 @@ describe('Gate 2 Challenger Probes', () => {
     geomDispose.mockClear()
     matDispose.mockClear()
 
-    // 打开坐标轴与包围盒后直接卸载，必须清理两者的 GPU 资源
     await axesBtn()?.trigger('click')
     await wrapper
       .findAllComponents(DtButton)
@@ -448,6 +511,7 @@ describe('Gate 2 Challenger Probes', () => {
     expect(matDispose.mock.calls.length).toBeGreaterThanOrEqual(2)
   })
 
+  /** 验证修改方案信息不重载特效且空间变换采用就地更新。 */
   it('Probe 4: useModelEffectWorkspace 修改方案名称与说明不重挂载且空间变换走就地更新', async () => {
     const plugin = makePlugin()
     apiMocks.listEffectPlugins.mockResolvedValue({
@@ -508,13 +572,11 @@ describe('Gate 2 Challenger Probes', () => {
       },
       attachTo: document.body,
     })
-    // 引用加载
     expect(EffectWorkspaceDialog).toBeDefined()
     await flushPromises()
     await flushPromises()
     expect(threeSeam.modelLoadFromDefinition).toHaveBeenCalledTimes(1)
 
-    // 修改 schemeName 与 schemeDesc 均不触发 loadFromDefinition
     wrapper
       .findComponent(EffectWorkspacePinnedBar)
       .vm.$emit('update:schemeName', '新方案名')
@@ -522,13 +584,11 @@ describe('Gate 2 Challenger Probes', () => {
       .findAllComponents(DtInput)
       .find((i) => i.props('label') === '方案说明（可选）')
     descInput?.vm.$emit('update:modelValue', '新方案说明')
-    // 引用加载
     expect(EffectWorkspaceDialog).toBeDefined()
     await flushPromises()
     await flushPromises()
     expect(threeSeam.modelLoadFromDefinition).toHaveBeenCalledTimes(1)
 
-    // 空间对齐按钮走 setCoordTransform，不重挂载
     await wrapper
       .findAllComponents(DtButton)
       .find((b) => b.text().trim() === '一键贴合模型')
@@ -536,7 +596,6 @@ describe('Gate 2 Challenger Probes', () => {
     expect(threeSeam.modelSetCoordTransform).toHaveBeenCalled()
     expect(threeSeam.modelLoadFromDefinition).toHaveBeenCalledTimes(1)
 
-    // 页脚「取消」触发 confirm.ask
     uiMocks.confirmAsk.mockResolvedValueOnce(false)
     await wrapper
       .findAllComponents(DtButton)
@@ -548,6 +607,7 @@ describe('Gate 2 Challenger Probes', () => {
     wrapper.unmount()
   })
 
+  /** 验证旧版本槽位在详情返回后匹配对应历史版本清单与运行配置。 */
   it('Probe 5: 旧版本槽位（v1.0.0 vs latest v2.0.0）异步水合后 3D 定义与运行态是否匹配 v1.0.0', async () => {
     const v1 = makeVersion({
       version: '1.0.0',
@@ -628,6 +688,7 @@ describe('Gate 2 Challenger Probes', () => {
       total: 1,
       esmEnabled: true,
     })
+    /** 完成插件详情拉取的回调。 */
     let resolveDetail: (d: EffectPluginDetail) => void = () => undefined
     apiMocks.getEffectPlugin.mockImplementationOnce(
       () =>
@@ -686,14 +747,11 @@ describe('Gate 2 Challenger Probes', () => {
     await flushPromises()
     await flushPromises()
 
-    // 详情到达后
     resolveDetail({ ...pluginA, versions: [v1, v2] })
     await flushPromises()
 
-    // 表单已切换为 v1.0.0 清单
     expect(document.body.textContent).toContain('旧版专属参数')
 
-    // 关键断言：3D 舞台最后一次收到的定义是否已更新为 v1.0.0 的 runtime='shader' / entryFile='shader-v1.json'？
     const lastCall = threeSeam.modelLoadFromDefinition.mock.calls.at(-1)
     const defn = lastCall?.[1] as {
       plugins?: Array<{ runtime?: string; entryFile?: string }>
@@ -703,6 +761,7 @@ describe('Gate 2 Challenger Probes', () => {
     wrapper.unmount()
   })
 
+  /** 验证单插件模式仅修改方案名称时关闭也会触发脏态确认。 */
   it('Probe 6: 仅修改方案名称时单插件模式关闭必须触发 confirm.ask 脏守卫', async () => {
     const plugin = makePlugin()
     apiMocks.getEffectPlugin.mockResolvedValue({
@@ -736,7 +795,6 @@ describe('Gate 2 Challenger Probes', () => {
     expect(uiMocks.confirmAsk).toHaveBeenCalledTimes(1)
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
 
-    // Header X 关闭同样触发 confirmDiscardIfDirty
     uiMocks.confirmAsk.mockResolvedValueOnce(true)
     wrapper.findComponent(DtModal).vm.$emit('update:modelValue', false)
     await flushPromises()
@@ -745,6 +803,7 @@ describe('Gate 2 Challenger Probes', () => {
     wrapper.unmount()
   })
 
+  /** 验证筛选状态切换时保留特效查询参数并清除无效模型标识。 */
   it('Probe 7: useAssetFilters 跨页签保留 effect_* 且切离 model 时清除 assetId', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
@@ -767,6 +826,7 @@ describe('Gate 2 Challenger Probes', () => {
     const keyword = ref('')
     let filters!: ReturnType<typeof useAssetFilters>
     const Host = defineComponent({
+      /** 初始化素材筛选组合式函数。 */
       setup() {
         filters = useAssetFilters({ reload, keyword })
         return () => null
@@ -796,6 +856,7 @@ describe('Gate 2 Challenger Probes', () => {
     w.unmount()
   })
 
+  /** 验证初始槽位详情拉取未完成时新增槽位不会中断现有请求。 */
   it('Probe 8: useModelSlotManager 初始槽位水合未完成时新增槽位不应中止已有槽位详情拉取', async () => {
     const v1 = makeVersion({
       version: '1.0.0',
@@ -856,6 +917,7 @@ describe('Gate 2 Challenger Probes', () => {
 
     let mgr!: ReturnType<typeof useModelSlotManager>
     const Host = defineComponent({
+      /** 初始化槽位管理器用于并发新增场景。 */
       setup() {
         mgr = useModelSlotManager({
           onStructuralChange: vi.fn(),
@@ -883,12 +945,10 @@ describe('Gate 2 Challenger Probes', () => {
       { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
       true,
     )
-    // 在 s1 水合尚未 flush 前立刻新增槽位 s2
     mgr.addPluginSlug.value = 'slug.b'
     mgr.addSelectedPlugin()
     await flushPromises()
 
-    // 切回 s1 核查 activeManifest 是否成功水合为 v1.0.0
     mgr.activeSlotKey.value = 's1'
     await flushPromises()
     expect(mgr.activeManifest.value?.configSchema?.fields[0]?.key).toBe(
@@ -897,6 +957,7 @@ describe('Gate 2 Challenger Probes', () => {
     wrapper.unmount()
   })
 
+  /** 验证无路由环境下目录组件不产生告警且忽略非法查询参数。 */
   it('Probe 9: 无路由环境下 EffectPluginCatalog 与 useEffectPluginCatalog 零告警并安全忽略非法查询参数', async () => {
     const warnSpy = vi
       .spyOn(console, 'warn')
@@ -935,6 +996,7 @@ describe('Gate 2 Challenger Probes', () => {
     })
     let cat!: ReturnType<typeof useEffectPluginCatalog>
     const Host = defineComponent({
+      /** 初始化特效插件目录筛选状态。 */
       setup() {
         cat = useEffectPluginCatalog()
         return () => null
@@ -950,10 +1012,12 @@ describe('Gate 2 Challenger Probes', () => {
     hw.unmount()
   })
 
+  /** 验证重置槽位与卸载时中止在途详情请求并丢弃过期结果。 */
   it('Probe 10: useModelSlotManager resetSlots 与 unmount 中止在途水合且不写入过期详情', async () => {
     const pluginA = makePlugin({ id: 'p-a', slug: 'slug.a', name: '特效A' })
     const pluginB = makePlugin({ id: 'p-b', slug: 'slug.b', name: '特效B' })
     const abortedSignals: boolean[] = []
+    /** 完成首个插件详情拉取的回调。 */
     let resolveA: (d: EffectPluginDetail) => void = () => undefined
 
     apiMocks.getEffectPlugin.mockImplementation((id, signal) => {
@@ -971,6 +1035,7 @@ describe('Gate 2 Challenger Probes', () => {
 
     let mgr!: ReturnType<typeof useModelSlotManager>
     const Host = defineComponent({
+      /** 初始化槽位管理器用于请求中止测试。 */
       setup() {
         mgr = useModelSlotManager({
           onStructuralChange: vi.fn(),
@@ -984,7 +1049,6 @@ describe('Gate 2 Challenger Probes', () => {
     const wrapper = mount(Host)
     mgr.pluginsCatalog.value = [pluginA, pluginB]
 
-    // 首次 resetSlots 发起 p-a 拉取，未返回前再次 resetSlots 切到 p-b
     mgr.resetSlots(
       [
         {
@@ -1020,12 +1084,10 @@ describe('Gate 2 Challenger Probes', () => {
     expect(abortedSignals).toEqual([true])
     expect(mgr.pluginDetailsById.value.has('p-b')).toBe(true)
 
-    // 即使旧 p-a 晚到返回，也不应污染 pluginDetailsById
     resolveA({ ...pluginA, versions: [makeVersion({ pluginId: 'p-a' })] })
     await flushPromises()
     expect(mgr.pluginDetailsById.value.has('p-a')).toBe(false)
 
-    // 再次发起 p-a 拉取并在未返回时 unmount，必须中止其 AbortSignal 且忽略晚到结果
     mgr.resetSlots(
       [
         {

@@ -1,7 +1,4 @@
-/**
- * @fileoverview 契约：属性面板的分段与条件显示全由 `configSchema` 声明驱动，
- * `when` 判定读的是**铺过缺省之后**的配置。
- */
+/** @fileoverview 校验属性表单的条件显示、分组构建、预设命中、覆盖提示与依赖链传递。 */
 import { describe, expect, it } from 'vitest'
 import type { ConfigField, ConfigPreset } from '@dt/contracts'
 
@@ -12,6 +9,7 @@ import {
   presetHelp,
 } from '@/features/dashboard/configForm'
 
+// 显示标题条开关字段
 const SHOW: ConfigField = {
   key: 'showTitle',
   label: '显示标题条',
@@ -19,6 +17,7 @@ const SHOW: ConfigField = {
   group: '标题',
 }
 
+// 依赖标题开关的标题字段
 const TITLE: ConfigField = {
   key: 'title',
   label: '标题',
@@ -27,6 +26,7 @@ const TITLE: ConfigField = {
   when: { key: 'showTitle', in: [true] },
 }
 
+// 强调色字段
 const ACCENT: ConfigField = {
   key: 'accent',
   label: '强调色',
@@ -34,12 +34,9 @@ const ACCENT: ConfigField = {
   group: '外观',
 }
 
-const LOOSE: ConfigField = { key: 'note', label: '备注', type: 'string' }
+const LOOSE: ConfigField = { key: 'note', label: '备注', type: 'string' } // 未分组备注字段
 
-/**
- * 三级链：风格 → 横向扫光 → 扫光宽度，页头就是这个形状。
- * ⚠ `when` 只说得出一个键，所以链上的每一环只声明自己那一环。
- */
+// 风格枚举字段
 const VARIANT: ConfigField = {
   key: 'variant',
   label: '风格',
@@ -47,6 +44,7 @@ const VARIANT: ConfigField = {
   group: '外观',
 }
 
+// 横向扫光开关字段
 const SCAN: ConfigField = {
   key: 'scan',
   label: '横向扫光',
@@ -55,6 +53,7 @@ const SCAN: ConfigField = {
   when: { key: 'variant', in: ['tech'] },
 }
 
+// 扫光宽度数值字段
 const SCAN_WIDTH: ConfigField = {
   key: 'scanWidth',
   label: '扫光宽度',
@@ -63,9 +62,11 @@ const SCAN_WIDTH: ConfigField = {
   when: { key: 'scan', in: [true] },
 }
 
-const CHAIN: readonly ConfigField[] = [VARIANT, SCAN, SCAN_WIDTH]
+const CHAIN: readonly ConfigField[] = [VARIANT, SCAN, SCAN_WIDTH] // 三级条件依赖字段链
 
+/** 字段条件显示测试。 */
 describe('条件显示', () => {
+  /** 验证嵌套字段按根作用域条件与上游开关共同判定可见性。 */
   it('嵌套字段按模块根条件和上游开关判断，批量取共同可用项', () => {
     const width: ConfigField = {
       key: 'width',
@@ -80,27 +81,36 @@ describe('条件显示', () => {
       when: { key: 'enabled', in: [true] },
     }
     const tank = { shape: 'tank', enabled: true }
+    /**
+     * 计算给定配置集合下宽度字段的可见分组结果。
+     * @param configs 待校验的配置对象列表
+     */
     const groups = (configs: Record<string, unknown>[]) =>
       formGroups([width], { shape: 'arc' }, { schema: [shape], configs })
     expect(groups([tank])[0]?.fields).toEqual([width])
     expect(groups([tank, { ...tank, shape: 'arc' }])).toEqual([])
     expect(groups([{ ...tank, enabled: false }])).toEqual([])
   })
+  /** 验证无条件声明的字段始终可见。 */
   it('没有 when 的字段永远显示', () => {
     expect(isFieldVisible(ACCENT, {})).toBe(true)
   })
 
+  /** 验证依赖键取值落在允许集合内时字段显示。 */
   it('依赖键落在 in 里才显示', () => {
     expect(isFieldVisible(TITLE, { showTitle: true })).toBe(true)
     expect(isFieldVisible(TITLE, { showTitle: false })).toBe(false)
   })
 
+  /** 验证依赖键缺失时条件字段不显示。 */
   it('依赖键没配过时按缺席算，不显示', () => {
     expect(isFieldVisible(TITLE, {})).toBe(false)
   })
 })
 
+/** 表单分段组织测试。 */
 describe('分段', () => {
+  /** 验证字段按声明分组并保持首次出现的段序。 */
   it('按 group 分段，段序即字段首次出现的顺序', () => {
     const groups = formGroups([ACCENT, SHOW, TITLE], { showTitle: true })
 
@@ -111,12 +121,14 @@ describe('分段', () => {
     ])
   })
 
+  /** 验证未指定分组的字段归入基础分段。 */
   it('没声明 group 的字段落在「基础」段', () => {
     expect(formGroups([LOOSE], {}).map((group) => group.title)).toEqual([
       '基础',
     ])
   })
 
+  /** 验证全部字段不可见时不输出空分段。 */
   it('条件不满足的字段不进任何段，整段空了就不出现', () => {
     const groups = formGroups([TITLE], { showTitle: false })
 
@@ -124,11 +136,18 @@ describe('分段', () => {
   })
 })
 
+/** 预设命中与提示测试。 */
 describe('预设命中', () => {
+  /**
+   * 构造测试用配置预设。
+   * @param id 预设标识
+   * @param config 预设配置键值表
+   */
   function preset(id: string, config: Record<string, unknown>): ConfigPreset {
     return { id, label: id, config }
   }
 
+  /** 验证预设声明的全部键与当前配置相等时命中。 */
   it('预设写过的键全部与当前值相等才命中', () => {
     const presets = [preset('a', { size: 12, color: 'red' })]
 
@@ -140,6 +159,7 @@ describe('预设命中', () => {
     )
   })
 
+  /** 验证预设外的额外配置键不影响命中判断。 */
   it('子集语义：预设之外的键不参与判定', () => {
     const presets = [preset('a', { size: 12 })]
 
@@ -148,6 +168,7 @@ describe('预设命中', () => {
     )
   })
 
+  /** 验证多个满足条件的预设可同时命中。 */
   it('多个预设可以同时命中', () => {
     const presets = [preset('a', { size: 12 }), preset('b', { color: 'red' })]
 
@@ -156,13 +177,14 @@ describe('预设命中', () => {
     )
   })
 
-  // 预设值恰好等于清单缺省时也要亮：resolved 是铺过缺省的，比较对它一视同仁
+  /** 验证预设值与当前配置相等时不论来源均判定命中。 */
   it('预设值与铺过缺省的取值相等即命中，不区分「配的」还是「缺省的」', () => {
     const presets = [preset('a', { showBar: true })]
 
     expect(activePresetIds(presets, { showBar: true })).toEqual(new Set(['a']))
   })
 
+  /** 验证对象与数组按内容深比较判定命中。 */
   it('对象与数组按深比较，不按引用', () => {
     const presets = [preset('a', { pad: [8, 12, 6], font: { size: 14 } })]
 
@@ -174,16 +196,19 @@ describe('预设命中', () => {
     ).toEqual(new Set())
   })
 
+  /** 验证预设键在当前配置中缺失时不命中。 */
   it('预设键在 resolved 里缺席时不命中——undefined 不等于任何写过的值', () => {
     const presets = [preset('a', { size: 12 })]
 
     expect(activePresetIds(presets, {})).toEqual(new Set())
   })
 
+  /** 验证空预设列表返回空命中集合。 */
   it('没有预设就给空集', () => {
     expect(activePresetIds([], { size: 12 })).toEqual(new Set())
   })
 
+  /** 验证会覆盖内容键的预设在提示文案中附加告警说明。 */
   it('覆盖内容键的场景预设在按需提示中明确告警', () => {
     const template = {
       id: 'alarm',
@@ -199,24 +224,23 @@ describe('预设命中', () => {
   })
 })
 
-/**
- * ⚠ 这一组守的是「配了没反应」那一类：把风格切回素净之后，扫光那几项本身的
- * `when` 仍然满足（开关还留着 true），只判自己那一环的话它们会继续摆在面板上，
- * 而模块根本不画扫光——调了没有任何变化，且两侧都不报错。
- */
+/** 条件依赖链传递测试。 */
 describe('条件沿 when 链传递', () => {
+  /** 验证依赖链各环节均满足时下游字段显示。 */
   it('链上每一环都满足时显示', () => {
     const config = { variant: 'tech', scan: true }
 
     expect(isFieldVisible(SCAN_WIDTH, config, CHAIN)).toBe(true)
   })
 
+  /** 验证上游条件不满足时下游字段不显示。 */
   it('上游那一环不满足时，下游也不显示', () => {
     const config = { variant: 'plain', scan: true }
 
     expect(isFieldVisible(SCAN_WIDTH, config, CHAIN)).toBe(false)
   })
 
+  /** 验证分组结果同样隐藏上游未满足的下游字段。 */
   it('formGroups 里也不会漏出下游字段', () => {
     const groups = formGroups(CHAIN, { variant: 'plain', scan: true })
     const keys = groups.flatMap((group) => group.fields.map((one) => one.key))
@@ -224,8 +248,7 @@ describe('条件沿 when 链传递', () => {
     expect(keys).toEqual(['variant'])
   })
 
-  // 清单是人写的，`a → b → a` 写得出来；不防的话属性面板整个卡死，
-  // 而红的是浏览器不是测试
+  /** 验证循环依赖条件不会造成死循环并能正确求值。 */
   it('声明成环时不死循环', () => {
     const left: ConfigField = {
       key: 'a',
@@ -246,7 +269,7 @@ describe('条件沿 when 链传递', () => {
     )
   })
 
-  // 不给同级清单时退回只判自己那一环，旧调用点不受影响
+  /** 验证未提供同级字段列表时仅判断当前字段自身条件。 */
   it('不给同级清单时只判自己那一环', () => {
     expect(isFieldVisible(SCAN_WIDTH, { variant: 'plain', scan: true })).toBe(
       true,

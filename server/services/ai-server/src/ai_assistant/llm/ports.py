@@ -1,9 +1,4 @@
-"""助手自己那几路模型的档位名。共用词汇在 `llmcore`。
-
-⚠ 这个文件**只留助手独有的那几格**（目录里的形态码与用途码）。别的一律从
-`llmcore` 再导出——两处各定义一份的话，`ModelChoice` 会有两个不同的类型，
-而「传进去的对象类型不对」在运行期表现为一条看不懂的 pydantic 报错。
-"""
+"""模型档位、接入形态与用途标识定义及通用端口再导出模块。"""
 
 from llmcore import CODEX_EFFORTS, PROVIDER_KIND_OPENAI_COMPAT
 from llmcore.ports import (
@@ -17,24 +12,14 @@ from llmcore.ports import (
     ModelSource,
 )
 
-# 目录里那几种接入形态（ADR-0040）。⚠ 与 platform-server 的
-# `apps/llm_providers/enums.py`、`llmcore/catalog.py` 与前端的
-# `LLM_PROVIDER_KINDS` 逐字一致，由前端的契约用例对着几份源码比：漂开的表现是
-# 「界面上配好了一路 Codex、助手却当它不存在」，而几边代码单看都对。
-# ⚠ 端点那一形态的名字从 `llmcore` 再导出——它是协议名不是厂商名，
-# 两个消费方共用
-PROVIDER_KIND_CODEX_OAUTH = "codex_oauth"
+PROVIDER_KIND_CODEX_OAUTH = "codex_oauth"  # 订阅账号接入形态码
 
-# 模型目录里本服务那几个用途的码（ADR-0039）。⚠ 与 platform-server 的
-# `apps/llm_providers/enums.py` 逐字一致，由前端的契约用例对着三份源码比对：
-# 漂开的表现是「界面上分配了、这一侧却还在用环境变量那一档」
-PURPOSE_CHAT = "assistant.chat"
-PURPOSE_VISION = "assistant.vision"
-PURPOSE_SUMMARY = "assistant.summary"
-PURPOSE_EMBEDDING = "assistant.embedding"
-PURPOSE_WORKFLOW = "assistant.workflow"
-# 每一档对应目录里哪个用途。⚠ 查表而不是拼字符串：拼出来的名字漂了不报错
-PURPOSE_OF_KIND: dict[ModelKind, str] = {
+PURPOSE_CHAT = "assistant.chat"  # 对话用途码
+PURPOSE_VISION = "assistant.vision"  # 看图用途码
+PURPOSE_SUMMARY = "assistant.summary"  # 摘要用途码
+PURPOSE_EMBEDDING = "assistant.embedding"  # 嵌入用途码
+PURPOSE_WORKFLOW = "assistant.workflow"  # 工作流助手用途码
+PURPOSE_OF_KIND: dict[ModelKind, str] = {  # 模型档位到用途码映射
     "chat": PURPOSE_CHAT,
     "vision": PURPOSE_VISION,
     "summary": PURPOSE_SUMMARY,

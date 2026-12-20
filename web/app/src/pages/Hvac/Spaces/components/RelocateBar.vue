@@ -1,9 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 批量改派条：选中若干台空调后出现，把它们一起挪进某个房间。
- * ⚠ 后端对整批做全有全无——任一 id 不存在就整批拒绝，不会静默跳过几台，
- * 所以这里不需要也不应该显示「部分成功」。
- */
+/** @fileoverview 批量改派工具栏，用于将已选空调统一迁移到目标房间。 */
 import { ref, watch } from 'vue'
 import type { DtSelectOption } from '@dt/contracts'
 import { DtButton, DtSelect } from '@dt/ui'
@@ -21,7 +17,6 @@ const emit = defineEmits<{
 
 const targetRoomId = ref('')
 
-// 换车间时整批房间选项都换了，旧的目标房间已经不在这一批里
 watch(
   () => props.roomOptions,
   () => {

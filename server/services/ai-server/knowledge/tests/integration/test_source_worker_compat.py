@@ -36,11 +36,15 @@ pytestmark = pytest.mark.requires_postgres
 
 
 class RecordedStream(_Stream):
+    """记录发布目标流名称的内存消息流桩。"""
+
     def __init__(self) -> None:
+        """初始化流名称记录列表。"""
         super().__init__()
         self.names: list[str] = []
 
     async def publish(self, stream: str, fields: dict[str, str]) -> str:
+        """记录流名并委托父类发布消息。Args: stream, fields。"""
         self.names.append(stream)
         return await super().publish(stream, fields)
 
@@ -48,6 +52,7 @@ class RecordedStream(_Stream):
 async def test_source_versions_never_enter_the_legacy_worker_stream(
     db_sessions: Sessions,
 ) -> None:
+    """验证来源版本任务不会投递至旧版消费流。Args: db_sessions。"""
     src = await _source_row(db_sessions)
     stream = RecordedStream()
     await _sync(db_sessions, src, ("release report", "one"), (_Store(), stream))
@@ -68,6 +73,10 @@ async def _set_candidate(
     next_document: uuid.UUID,
     unindexed_chunk: uuid.UUID | None,
 ) -> None:
+    """构造来源记录当前版本与待发布候选版本状态。
+
+    Args: db_sessions, source, first, next_document, unindexed_chunk。
+    """
     async with db_sessions() as session:
         await session.execute(
             text(
@@ -100,6 +109,10 @@ async def test_recovery_checks_vectors_before_publishing_a_ready_version(
     db_dimensions: int,
     mode: str,
 ) -> None:
+    """验证恢复流程在发布就绪版本前校验向量完整性。
+
+    Args: db_stack, db_sessions, db_dimensions, mode。
+    """
     source = await _source_row(db_sessions)
     sinks = _Store(), _Stream()
     await _sync(db_sessions, source, ("First.", "row"), sinks)
@@ -142,6 +155,7 @@ async def test_recovery_checks_vectors_before_publishing_a_ready_version(
 async def test_pending_source_version_is_redispatched_with_new_generation(
     db_sessions: Sessions,
 ) -> None:
+    """验证超时待处理来源版本会以新代次重新派发。Args: db_sessions。"""
     source = await _source_row(db_sessions)
     stream = RecordedStream()
     await _sync(db_sessions, source, ("Aged sample", "row"), (_Store(), stream))
@@ -169,6 +183,7 @@ async def test_pending_source_version_is_redispatched_with_new_generation(
 async def test_manual_reparse_of_a_source_version_uses_compatible_worker(
     db_sessions: Sessions,
 ) -> None:
+    """验证手动重解析来源版本仍投递至兼容消费流。Args: db_sessions。"""
     source = await _source_row(db_sessions)
     stream = RecordedStream()
     await _sync(
@@ -194,9 +209,14 @@ async def test_manual_reparse_of_a_source_version_uses_compatible_worker(
 async def test_recovery_cycle_handles_a_temporarily_unavailable_candidate_store(
     db_sessions: Sessions, db_dimensions: int, should_fail: bool
 ) -> None:
+    """验证恢复周期可容忍候选状态存储临时不可用。
+
+    Args: db_sessions, db_dimensions, should_fail。
+    """
     attempts = 0
 
     async def recover() -> bool:
+        """按预设场景模拟恢复成功或临时异常。"""
         nonlocal attempts
         attempts += 1
         if attempts == 1 and not should_fail:

@@ -35,7 +35,7 @@ pytestmark = pytest.mark.requires_postgres
 async def _at_row_lock(
     database: Database, owner: int, task: asyncio.Task[bool]
 ) -> None:
-    """等工作者已遇到现有行锁或已主动放弃本批。Args: database, owner, task。"""
+    """等待目标任务遇到指定行锁或结束执行。Args: database, owner, task。"""
     async with asyncio.timeout(8):
         while not task.done():
             async with database.session() as inspect:
@@ -55,6 +55,10 @@ async def _at_row_lock(
 async def test_finishing_does_not_deadlock_a_document_writer(
     db_settings: Settings, db_dimensions: int, operation: str
 ) -> None:
+    """验证重嵌收尾阶段与文档写操作并发时不发生死锁。
+
+    Args: db_settings, db_dimensions, operation。
+    """
     database = Database(dsn=db_settings.dsn(), search_path="knowledge")
     base, doc, _ = await corpus(database.session)
     task = None
@@ -101,12 +105,19 @@ async def test_deleting_a_chunk_cannot_deadlock_its_shadow_vector(
     db_settings: Settings,
     db_dimensions: int,
 ) -> None:
+    """验证删除文档块与写入影子向量并发时不发生死锁。
+
+    Args: db_settings, db_dimensions。
+    """
     database = Database(dsn=db_settings.dsn(), search_path="knowledge")
     base, _, ids = await corpus(database.session)
     began, resume = asyncio.Event(), asyncio.Event()
 
     class Paused(LocalEmbedder):
+        """在执行嵌入前等待放行信号的测试嵌入器。"""
+
         async def embed_batch(self, texts: Sequence[str]) -> EmbeddingBatch:
+            """通知开始并等待恢复信号后执行嵌入。Args: texts。"""
             began.set()
             await asyncio.wait_for(resume.wait(), 8)
             return await super().embed_batch(texts)
@@ -149,6 +160,7 @@ async def test_deleting_a_chunk_cannot_deadlock_its_shadow_vector(
 
 
 async def _clean_corpus(database: Database, base: uuid.UUID) -> None:
+    """清理测试知识库及其重嵌审计记录并释放连接池。Args: database, base。"""
     async with database.session() as cleanup:
         await crud.knowledge_base.delete_base(cleanup, base)
         await cleanup.execute(
@@ -158,5 +170,6 @@ async def _clean_corpus(database: Database, base: uuid.UUID) -> None:
 
 
 async def _backend_pid(session: AsyncSession) -> int:
+    """返回当前数据库连接对应的后端进程标识。Args: session。"""
     result = await session.execute(text("SELECT pg_backend_pid()"))
     return int(result.scalar_one())

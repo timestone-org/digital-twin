@@ -1,4 +1,4 @@
-"""重算任务的起跑与查进度（docs/DATASET_DESIGN.md §14.10）。"""
+"""提供台账重算任务的启动与进度查询服务。"""
 
 import contextlib
 import uuid
@@ -31,7 +31,7 @@ async def start_recompute(
     table_id: uuid.UUID,
     payload: RecomputeIn,
 ) -> RecomputeJobOut:
-    """校验 → 抢锁 → 落任务态 → 起后台任务，回初始任务态。
+    """创建并启动指定台账的重算任务，返回初始任务状态。
 
     Args: session, runner, table_id, payload。
     """
@@ -57,8 +57,6 @@ async def start_recompute(
     try:
         await runner.jobs.write(state, at=now)
     except Exception:
-        # ⚠ 落不下任务态就放锁再抛：留着它，下一次重算白等一个 TTL，而界面上
-        # 只会说「正在回填或重算」——其实一个都没起来
         with contextlib.suppress(Exception):
             await runner.jobs.release(table_id, token)
         raise
@@ -72,9 +70,8 @@ async def start_recompute(
 async def read_recompute(
     session: AsyncSession, runner: RecomputeRunner, *, table_id: uuid.UUID
 ) -> RecomputeJobOut | None:
-    """查这张表的重算进度；当前没有任务（或记录已过期）给 None。
+    """查询指定台账当前的重算任务进度，无记录时返回空。
 
-    ⚠ 「读不出来」由 `jobs.read` 响亮抛出，绝不兜成 None。
     Args: session, runner, table_id。
     """
     await require_table(session, table_id)
@@ -83,7 +80,7 @@ async def read_recompute(
 
 
 def _to_out(payload: dict[str, object]) -> RecomputeJobOut:
-    """把 Redis 上那份 JSON 收窄成出参；形状对不上抛「读不出来」。
+    """校验并将任务状态字典转换为出参模型。
 
     Args: payload。
     """

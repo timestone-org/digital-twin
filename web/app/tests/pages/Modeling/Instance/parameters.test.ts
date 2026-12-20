@@ -5,7 +5,9 @@ import {
   parseConfiguration,
 } from '@/pages/Modeling/Instance/scripts/parameters'
 
+/** 校验完整参数文档解析与 Schema 字段推导。 */
 describe('完整参数文档', () => {
+  /** 校验畸形或非法的参数文档会被拒绝。 */
   it.each([
     '[1]',
     '{}',
@@ -17,12 +19,14 @@ describe('完整参数文档', () => {
     expect(parseConfiguration(text).value).toBeNull()
     expect(parseConfiguration(text).error).not.toBe('')
   })
+  /** 校验有效文档保留零值、空列表及节点参数。 */
   it('保留零值、空列表与节点参数', () => {
     expect(
       parseConfiguration('{"nodes":{"a":{"enabled":false,"n":0,"columns":[]}}}')
         .value,
     ).toEqual({ nodes: { a: { enabled: false, n: 0, columns: [] } } })
   })
+  /** 校验从 Schema 正确推导枚举、必填、数字与复杂参数控件。 */
   it('从 schema 推导枚举、必填、数字与复杂参数控件', () => {
     const fields = parameterFields({
       required: ['source'],
@@ -44,6 +48,7 @@ describe('完整参数文档', () => {
   })
 })
 
+/** 校验能够解析算子 Schema 中的枚举引用定义。 */
 it('解析算子 Schema 内的枚举引用', () => {
   const fields = parameterFields({
     $defs: { Source: { type: 'string', enum: ['manual', 'collect'] } },

@@ -1,11 +1,4 @@
-"""公式库面。读用 `formula:view`，写用 `formula:manage`。
-
-⚠ 与 `dataset-tables` **平级**而不是挂在它下面：一条库公式属于全库，不属于
-某一张台账。挂成子资源就得先选一张表才能改一条影响全部表的东西
-（docs/DATASET_DESIGN.md §6）。
-⚠ 权限也与 `dataset:manage` 分家：改一条库公式会同时改掉所有引用它的台账列，
-爆炸半径大一个量级（§9）。
-"""
+"""提供全局公式库的查询、创建、更新、引用反查、恢复预设与删除接口。"""
 
 import uuid
 from typing import Annotated
@@ -48,7 +41,7 @@ async def list_formulas(
     q: str | None = None,
     category: str | None = None,
 ) -> ApiResponse[list[FormulaDefOut]]:
-    """公式库列表。`q` 按标识与名称模糊搜。
+    """查询公式库列表，支持按关键词与分类筛选。
 
     Args: session, _viewer, q, category。
     """
@@ -71,7 +64,7 @@ async def create_formula(
     response: Response,
     write: ManageDep,
 ) -> ApiResponse[FormulaDefOut]:
-    """新建一条库公式。支持 `Idempotency-Key`。
+    """新建一条库公式。
 
     Args: payload, session, response, write。
     """
@@ -92,7 +85,7 @@ async def create_formula(
 async def read_formula(
     formula_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[FormulaDefOut]:
-    """一条库公式的详情。
+    """查询指定库公式详情。
 
     Args: formula_id, session, _viewer。
     """
@@ -107,7 +100,7 @@ async def read_formula(
 async def list_formula_usages(
     formula_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[list[FormulaUsageOut]]:
-    """哪些台账列在用这一条，含被别的库公式间接带进来的。
+    """查询指定库公式被台账列引用的情况。
 
     Args: formula_id, session, _viewer。
     """
@@ -125,7 +118,7 @@ async def update_formula(
     session: SessionDep,
     _write: ManageDep,
 ) -> ApiResponse[FormulaDefWithUsagesOut]:
-    """改一条库公式。`code` 不可改，故不在入参里。
+    """更新指定库公式定义。
 
     Args: formula_id, payload, session, _write。
     """
@@ -144,7 +137,7 @@ async def update_formula(
 async def restore_formula(
     formula_id: uuid.UUID, session: SessionDep, _write: ManageDep
 ) -> ApiResponse[FormulaDefOut]:
-    """把改过的预设公式还原成出厂口径。⚠ 不动启用开关。
+    """将已修改的预设公式恢复为默认口径。
 
     Args: formula_id, session, _write。
     """
@@ -162,7 +155,7 @@ async def restore_formula(
 async def delete_formula(
     formula_id: uuid.UUID, session: SessionDep, _write: ManageDep
 ) -> Response:
-    """删一条库公式。预设删不得，还有人引用就 409。
+    """删除指定的自定义库公式。
 
     Args: formula_id, session, _write。
     """

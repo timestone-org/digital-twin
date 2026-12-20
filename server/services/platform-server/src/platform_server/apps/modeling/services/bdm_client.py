@@ -1,4 +1,4 @@
-"""固定部署端点的 BDM 只读客户端，不跟随跳转或使用环境代理。"""
+"""提供访问固定 BDM 接口端点的异步只读客户端。"""
 
 import asyncio
 from dataclasses import dataclass
@@ -14,12 +14,12 @@ from lib.logging import current_traceparent
 from platform_server.apps.modeling.schemas.bdm import BdmEnvelope
 from platform_server.settings import Settings
 
-PREFIX = "/api/bdm/training-data"
-MAX_RESPONSE_BYTES = 2_000_000
+PREFIX = "/api/bdm/training-data"  # BDM 接口统一路径前缀
+MAX_RESPONSE_BYTES = 2_000_000  # 单次响应最大字节数
 
 
 class BdmReadFailed(AppError):
-    """外部接口未能提供可信结果。"""
+    """BDM 接口访问失败或响应不符合契约时抛出的异常。"""
 
     code = 51401
     http_status = 503
@@ -27,7 +27,7 @@ class BdmReadFailed(AppError):
 
 @dataclass(frozen=True)
 class BdmConnection:
-    """仅保存在服务端的连接配置。"""
+    """服务端持有的 BDM 接口连接配置。"""
 
     base_url: str
     api_key: SecretStr
@@ -37,7 +37,7 @@ class BdmConnection:
 
 
 def configured_connection(settings: Settings) -> BdmConnection | None:
-    """把已校验的部署设置装成外部读口。Args: settings。"""
+    """根据部署配置构建 BDM 连接对象。Args: settings。"""
     if not settings.bdm_enabled:
         return None
     if settings.bdm_base_url is None or settings.bdm_api_key is None:
@@ -52,7 +52,7 @@ def configured_connection(settings: Settings) -> BdmConnection | None:
 
 
 class BdmClient:
-    """有界响应、真实状态码与业务码双重校验的异步读口。"""
+    """提供有界响应与状态校验的 BDM 异步只读客户端。"""
 
     def __init__(
         self,
@@ -60,6 +60,7 @@ class BdmClient:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        """初始化客户端连接配置与传输层。Args: connection, transport。"""
         self.connection = connection
         self._client = httpx.AsyncClient(
             base_url=connection.base_url,
@@ -74,6 +75,7 @@ class BdmClient:
         )
 
     async def __aenter__(self) -> Self:
+        """进入异步上下文并开启客户端连接。"""
         await self._client.__aenter__()
         return self
 
@@ -83,6 +85,10 @@ class BdmClient:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
+        """退出异步上下文并关闭客户端连接。
+
+        Args: exc_type, exc, traceback。
+        """
         await self._client.__aexit__(exc_type, exc, traceback)
 
     async def read[Result: BaseModel](
@@ -93,7 +99,7 @@ class BdmClient:
         params: dict[str, str | int] | None = None,
         payload: dict[str, JsonValue] | None = None,
     ) -> Result:
-        """读取固定路径并校验形状。
+        """请求指定路径并校验响应信封与数据模型。
 
         Args: path, model, params, payload。
         """
@@ -118,6 +124,7 @@ class BdmClient:
         params: dict[str, str | int] | None,
         payload: dict[str, JsonValue] | None,
     ) -> bytes:
+        """流式读取接口响应字节并限制总大小。Args: path, params, payload。"""
         chunks = bytearray()
         async with self._client.stream(
             "GET" if payload is None else "POST",
@@ -135,6 +142,7 @@ class BdmClient:
 
 
 def _check_status(response: httpx.Response) -> None:
+    """校验响应 HTTP 状态码与内容类型。Args: response。"""
     if response.status_code in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
         raise BdmReadFailed("BDM 访问凭据无效，请联系管理员")
     if response.status_code == HTTPStatus.BAD_REQUEST:

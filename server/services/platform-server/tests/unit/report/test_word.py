@@ -20,6 +20,7 @@ from platform_server.apps.report.services.docx_import import import_docx
 
 
 def test_word_contains_resolved_text_and_native_chart():
+    """验证导出的 Word 文档包含解析后文本与原生图表。"""
     template = chart_template()
     preview = PreviewOut(
         is_valid=True,
@@ -69,6 +70,7 @@ def test_word_contains_resolved_text_and_native_chart():
 
 
 def test_word_import_preserves_paragraph_order_with_table():
+    """验证 Word 导入保留段落与表格的原有顺序。"""
     document = Document()
     document.add_paragraph("之前")
     table = document.add_table(rows=1, cols=1)
@@ -94,6 +96,7 @@ def test_word_import_preserves_paragraph_order_with_table():
 
 
 def test_table_inline_metric_has_no_extra_empty_paragraph():
+    """验证表格单元格内嵌指标不会产生多余空段落。"""
     template = inline_table_template()
     preview = PreviewOut(
         is_valid=True,
@@ -115,6 +118,7 @@ def test_table_inline_metric_has_no_extra_empty_paragraph():
 
 
 def test_list_semantics_survive_word_export():
+    """验证无序列表语义在 Word 导出后得以保留。"""
     template = TemplateBody(
         name="列表报告",
         doc_json=DocumentNode.model_validate(
@@ -154,6 +158,7 @@ def test_list_semantics_survive_word_export():
 
 
 def chart_template():
+    """构造包含标题、指标引用与图表的报告模板样例。"""
     return TemplateBody(
         name="能耗月报",
         doc_json=DocumentNode(
@@ -180,6 +185,7 @@ def chart_template():
 
 
 def inline_table_template():
+    """构造单元格内嵌指标引用的表格报告模板样例。"""
     paragraph = DocumentNode(
         type="paragraph",
         content=[

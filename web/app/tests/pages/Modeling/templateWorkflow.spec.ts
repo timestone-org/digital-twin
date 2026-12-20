@@ -19,6 +19,7 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   RouterLink: { template: '<a><slot /></a>' },
 }))
+// 建模模板测试夹具
 const template: ModelingTemplate = {
   id: 't1',
   pipeline_id: 'p1',
@@ -33,7 +34,12 @@ const template: ModelingTemplate = {
   created_at: '2026-10-27T00:00:00.000Z',
   updated_at: '2026-10-27T00:00:00.000Z',
 }
-const wrappers: VueWrapper[] = []
+const wrappers: VueWrapper[] = [] // 已挂载待清理的组件包装器列表
+/**
+ * 按按钮文本查找目标按钮元素。
+ * @param wrapper 组件包装器
+ * @param text 目标按钮文案
+ */
 function button(wrapper: VueWrapper, text: string) {
   const found = wrapper
     .findAll('button')
@@ -70,6 +76,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证发布已保存设计为模板，并在失败后保留内容支持重试。 */
 it('发布已保存设计，失败时保留内容可再次提交', async () => {
   vi.mocked(api.publishTemplate).mockRejectedValueOnce(new Error('offline'))
   const wrapper = mount(PublishButton, {
@@ -95,6 +102,7 @@ it('发布已保存设计，失败时保留内容可再次提交', async () => {
   expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
 })
 
+/** 验证模型列表展示来源状态并支持按关键词检索。 */
 it('模型列表显示实例来源和状态，并按编码搜索', async () => {
   const wrapper = mount(Instances)
   wrappers.push(wrapper)
@@ -110,6 +118,7 @@ it('模型列表显示实例来源和状态，并按编码搜索', async () => {
   )
 })
 
+/** 验证未训练实例在列表中正确展示对应模型类型标签。 */
 it.each<{ task: ModelingTask; label: string }>([
   { task: 'regression', label: '回归' },
   { task: 'classification', label: '分类' },
@@ -137,6 +146,7 @@ it.each<{ task: ModelingTask; label: string }>([
   )
 })
 
+/** 验证接入说明完整展示配置入口与统一用户 APIKey 鉴权信息。 */
 it('接入说明包含完整配置入口和统一用户 APIKey', () => {
   const wrapper = mount(Integration)
   wrappers.push(wrapper)
@@ -154,6 +164,7 @@ it('接入说明包含完整配置入口和统一用户 APIKey', () => {
   expect(wrapper.text()).toContain('missing_policy')
 })
 
+/** 验证模型实例列表区分空数据状态与筛选无结果状态。 */
 it.each([['模型实例', Instances, '创建第一个模型', '没有匹配的模型']] as const)(
   '%s 区分空库与已提交筛选的无结果',
   async (_name, page, blank, filtered) => {
@@ -180,6 +191,7 @@ it.each([['模型实例', Instances, '创建第一个模型', '没有匹配的�
   },
 )
 
+/** 验证发布模板弹窗阻止误关未保存草稿并在切换设计时重置状态。 */
 it('模板发布草稿防止误关，切换设计时建立新的干净基准', async () => {
   const wrapper = mount(PublishTemplateDialog, {
     props: { pipeline: { id: 'p1', name: '原设计' } },

@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 按插件 `configSchema` 动态生成分组配置表单，支持条件显隐与实时热更新。
- */
+/** @fileoverview 根据插件配置定义动态生成分组参数表单，支持条件显隐与实时更新。 */
 import type {
   EffectPluginConfigField,
   EffectPluginConfigSchema,
@@ -24,6 +22,7 @@ const emit = defineEmits<{
   'update:modelValue': [next: Record<string, unknown>]
 }>()
 
+/** 表单分组结构。 */
 interface FieldSection {
   key: string
   label: string
@@ -38,6 +37,11 @@ const variableOptions = computed(() =>
   })),
 )
 
+/**
+ * 按配置分组筛选可见字段并生成表单分区。
+ * @param schema 插件配置定义
+ * @param model 当前参数值
+ */
 function buildSections(
   schema: EffectPluginConfigSchema | undefined,
   model: Readonly<Record<string, unknown>>,
@@ -75,6 +79,11 @@ const sections = computed<readonly FieldSection[]>(() =>
   buildSections(props.schema, props.modelValue),
 )
 
+/**
+ * 更新指定字段的配置值并向外派发。
+ * @param key 字段键名
+ * @param value 新的字段值
+ */
 function updateField(key: string, value: unknown): void {
   emit('update:modelValue', { ...props.modelValue, [key]: value })
 }

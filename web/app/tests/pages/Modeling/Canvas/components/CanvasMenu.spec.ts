@@ -1,10 +1,11 @@
-/** @fileoverview 右键菜单浮层：画布滚轮缩放时收起，不留在原处指着别的卡片。 */
+/** @fileoverview 画布右键菜单浮层测试，覆盖滚轮收起、键盘聚焦循环及内外点击交互。 */
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, expect, it } from 'vitest'
 
 import CanvasMenu from '@/pages/Modeling/Canvas/components/CanvasMenu.vue'
 
+// 测试用右键菜单数据
 const MENU = {
   at: { x: 20, y: 20 },
   groups: [
@@ -46,6 +47,7 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证画布滚轮缩放时右键菜单发出收起事件。 */
 it('滚轮缩放画布时收起', () => {
   const wrapper = mount(CanvasMenu, {
     props: { menu: MENU },
@@ -58,6 +60,7 @@ it('滚轮缩放画布时收起', () => {
   wrapper.unmount()
 })
 
+/** 验证键盘循环聚焦、Escape 收起、菜单内点击保留与菜单外点击收起行为。 */
 it('键盘上下/Tab 循环聚焦、Esc 收起、点菜单内保留且点击条目触发 pick、点菜单外收起', async () => {
   const wrapper = mount(CanvasMenu, {
     props: { menu: MENU },

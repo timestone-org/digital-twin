@@ -16,19 +16,29 @@ const emit = defineEmits<{
   'set-snap': [patch: Partial<SnapConfig>]
 }>()
 
+// 可选的吸附模式项
 const SNAP_MODES: readonly DtSegmentedOption[] = [
   { value: 'grid', label: '栅格' },
   { value: 'px', label: '像素' },
 ]
 
+// 像素步进下拉选项
 const STEP_OPTIONS: readonly DtSelectOption[] = SNAP_STEP_PRESETS.map(
   (step) => ({ value: String(step), label: `${step}px` }),
 )
 
+/**
+ * 切换吸附模式并向父组件派发更新。
+ * @param value 选中的吸附模式值
+ */
 function pickMode(value: string): void {
   emit('set-snap', { mode: value === 'px' ? 'px' : 'grid' })
 }
 
+/**
+ * 切换像素步进并向父组件派发更新。
+ * @param value 选中的像素步进值
+ */
 function pickStep(value: string): void {
   emit('set-snap', { step: Number(value) })
 }

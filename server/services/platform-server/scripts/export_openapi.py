@@ -1,8 +1,4 @@
-"""导出 `openapi.json` 并提交进仓。
-
-它是前后端之间唯一的类型真源：CI 重新生成后与仓库中的文件逐字节比对，
-不一致即失败——让「改了接口忘了同步」变成红灯，而不是运行时惊喜。
-"""
+"""导出平台服务 OpenAPI 文档并校验其与当前接口定义一致。"""
 
 import json
 import sys
@@ -14,15 +10,14 @@ from pydantic import SecretStr
 from platform_server.app import build_app
 from platform_server.settings import Settings
 
-OUTPUT = Path(__file__).resolve().parent.parent / "openapi.json"
+OUTPUT = Path(__file__).resolve().parent.parent / "openapi.json"  # 输出路径
 
-# ⚠ 这些占位值只在导出进程里存在，绝不能出现在运行时配置里。
-_PLACEHOLDER = "openapi-export"
-_PLACEHOLDER_SECRET = SecretStr("x" * 32)
+_PLACEHOLDER = "openapi-export"  # 导出用占位配置值
+_PLACEHOLDER_SECRET = SecretStr("x" * 32)  # 导出用占位密钥
 
 
 def _export_settings() -> Settings:
-    """导出只需要一个能构造出来的配置对象，不连任何依赖。"""
+    """构造仅用于导出 OpenAPI 文档的占位配置对象。"""
     return Settings(
         postgres_host=_PLACEHOLDER,
         postgres_user=_PLACEHOLDER,
@@ -44,12 +39,12 @@ def _export_settings() -> Settings:
 
 
 def build_schema() -> dict[str, Any]:
-    """构造应用并取它的 OpenAPI 文档。"""
+    """构造应用并获取其 OpenAPI 文档字典。"""
     return build_app(_export_settings()).openapi()
 
 
 def render(schema: dict[str, Any]) -> str:
-    """序列化成稳定文本：键排序 + 固定缩进，diff 才有意义。
+    """将 OpenAPI 文档序列化为稳定格式文本。
 
     Args: schema。
     """
@@ -58,7 +53,7 @@ def render(schema: dict[str, Any]) -> str:
 
 
 def main() -> None:
-    """写文件；带 `--check` 时只比对不写，不一致以非零码退出。"""
+    """写出 OpenAPI 文档或在校验模式下比对现有文件内容。"""
     text = render(build_schema())
     if "--check" in sys.argv:
         current = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""

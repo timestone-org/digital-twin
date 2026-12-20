@@ -1,6 +1,4 @@
-/**
- * @fileoverview 特效插件动态配置表单、全类型字段项与三维空间字段组件的交互与分支单测。
- */
+/** @fileoverview 特效插件动态配置表单、字段项与三维空间字段组件的交互与分支单测。 */
 import type {
   EffectPluginConfigField,
   EffectPluginConfigSchema,
@@ -23,6 +21,7 @@ import EffectConfigFieldItem from '@/pages/Assets/components/EffectConfigFieldIt
 import EffectConfigForm from '@/pages/Assets/components/EffectConfigForm.vue'
 import EffectSpatialField from '@/pages/Assets/components/EffectSpatialField.vue'
 
+// 示例模拟变量清单
 const SAMPLE_VARS: readonly ModelEffectVariable[] = [
   {
     key: 'level',
@@ -50,7 +49,9 @@ const SAMPLE_VARS: readonly ModelEffectVariable[] = [
   },
 ]
 
+/** 验证动态配置表单的空态提示与分组渲染更新。 */
 describe('EffectConfigForm', () => {
+  /** 验证空配置结构或全部字段隐藏时展示无需配置提示。 */
   it('空 schema 或全部字段不可见时展示无需配置提示', () => {
     const emptyWrapper = mount(EffectConfigForm, {
       props: { schema: undefined, modelValue: {} },
@@ -75,6 +76,7 @@ describe('EffectConfigForm', () => {
     expect(hiddenWrapper.text()).toContain('该特效无需额外配置参数。')
   })
 
+  /** 验证分组标题、默认标题渲染与字段更新合并行为。 */
   it('按分组渲染标题、说明、其他参数及无分组默认标题，并合并更新配置', () => {
     const ungroupedSchema: EffectPluginConfigSchema = {
       groups: [],
@@ -140,6 +142,7 @@ describe('EffectConfigForm', () => {
   })
 })
 
+/** 验证各类动态配置字段项的输入与回退行为。 */
 describe('EffectConfigFieldItem', () => {
   const baseProps = {
     rootConfig: { mode: 'advanced' },
@@ -148,8 +151,8 @@ describe('EffectConfigFieldItem', () => {
     variableOptions: [{ value: 'level', label: '液位（level · %）' }],
   }
 
+  /** 验证基础标量、选择、引用及颜色字段的交互与兜底逻辑。 */
   it('支持 boolean、number、select、varRef、nodeName、materialName、color 与 string 字段交互', async () => {
-    // boolean + help tip
     const boolW = mount(EffectConfigFieldItem, {
       props: {
         ...baseProps,
@@ -166,7 +169,6 @@ describe('EffectConfigFieldItem', () => {
     boolW.findComponent(DtSwitch).vm.$emit('update:modelValue', true)
     expect(boolW.emitted('update:modelValue')).toEqual([[true]])
 
-    // number + unit + 非数值回退 + undefined 归零
     const numW = mount(EffectConfigFieldItem, {
       props: {
         ...baseProps,
@@ -191,7 +193,6 @@ describe('EffectConfigFieldItem', () => {
     numInput.vm.$emit('update:modelValue', undefined)
     expect(numW.emitted('update:modelValue')).toEqual([[8], [0]])
 
-    // select
     const selW = mount(EffectConfigFieldItem, {
       props: {
         ...baseProps,
@@ -210,7 +211,6 @@ describe('EffectConfigFieldItem', () => {
     selW.findComponent(DtSelect).vm.$emit('update:modelValue', 'pulse')
     expect(selW.emitted('update:modelValue')).toEqual([['pulse']])
 
-    // varRef 当当前值不在变量清单中时前置保留
     const varW = mount(EffectConfigFieldItem, {
       props: {
         ...baseProps,
@@ -223,7 +223,6 @@ describe('EffectConfigFieldItem', () => {
       { value: 'level', label: '液位（level · %）' },
     ])
 
-    // nodeName 有候选列表且包含自定义当前值 -> DtSelect
     const nodeSelW = mount(EffectConfigFieldItem, {
       props: {
         ...baseProps,
@@ -238,7 +237,6 @@ describe('EffectConfigFieldItem', () => {
       { value: 'Fan_B', label: 'Fan_B' },
     ])
 
-    // materialName 有候选列表 -> DtSelect；空候选且空值 -> 退回 DtInput
     const matSelW = mount(EffectConfigFieldItem, {
       props: {
         ...baseProps,
@@ -265,7 +263,6 @@ describe('EffectConfigFieldItem', () => {
     emptyNodeW.findComponent(DtInput).vm.$emit('update:modelValue', 'Pump_1')
     expect(emptyNodeW.emitted('update:modelValue')).toEqual([['Pump_1']])
 
-    // color：非 # 开头色值回退默认拾色值 + 原生 color input 与文本输入双向更新
     const colorW = mount(EffectConfigFieldItem, {
       props: {
         ...baseProps,
@@ -282,7 +279,6 @@ describe('EffectConfigFieldItem', () => {
       ['#112233'],
     ])
 
-    // string 默认值兜底
     const strW = mount(EffectConfigFieldItem, {
       props: {
         ...baseProps,
@@ -298,6 +294,7 @@ describe('EffectConfigFieldItem', () => {
     expect(strW.findComponent(DtInput).props('modelValue')).toBe('默认文案')
   })
 
+  /** 验证节点列表字段的选中切换、自定义添加去重与移除行为。 */
   it('支持 nodeNameList 节点切换与自定义节点添加（去重与空白拦截）', async () => {
     const field: EffectPluginConfigField = {
       key: 'targets',
@@ -316,7 +313,6 @@ describe('EffectConfigFieldItem', () => {
     ])
 
     const buttons = wrapper.findAllComponents(DtButton)
-    // 点击已选中 Fan_A 取消选中；点击未选中 Fan_B 添加
     await buttons[0]?.trigger('click')
     await buttons[1]?.trigger('click')
     expect(wrapper.emitted('update:modelValue')).toEqual([
@@ -324,7 +320,6 @@ describe('EffectConfigFieldItem', () => {
       [['Fan_A', 'Fan_B']],
     ])
 
-    // 空白与重复名称不触发更新；新名称通过回车或点击添加成功
     const draftInput = wrapper.findComponent(DtInput)
     draftInput.vm.$emit('update:modelValue', '   ')
     draftInput.vm.$emit('enter')
@@ -338,20 +333,19 @@ describe('EffectConfigFieldItem', () => {
       ['Fan_A', 'Custom_Node'],
     ])
 
-    // 点击已选标签右侧关闭按钮可移除任意已选节点（含自定义节点）
     await wrapper.setProps({ modelValue: ['Fan_A', 'Custom_Node'] })
     await wrapper
       .get('button[aria-label="移除节点 Custom_Node"]')
       .trigger('click')
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([['Fan_A']])
 
-    // 非数组初值安全回退为空数组
     const emptyListW = mount(EffectConfigFieldItem, {
       props: { ...baseProps, field, modelValue: null },
     })
     expect(emptyListW.findAllComponents(DtTag)).toHaveLength(0)
   })
 
+  /** 验证嵌套列表字段的新增、条件显隐、编辑与删除及草稿隔离。 */
   it('支持 list 嵌套列表的新增、条件显隐、单字段修改与删除', async () => {
     const listField: EffectPluginConfigField = {
       key: 'emitters',
@@ -388,7 +382,6 @@ describe('EffectConfigFieldItem', () => {
     expect(wrapper.text()).toContain('发射器列表（2 项）')
     expect(wrapper.text()).not.toContain('隐藏子项')
 
-    // 新增一项
     await wrapper
       .findAllComponents(DtButton)
       .find((b) => b.text().includes('新增项'))
@@ -401,7 +394,6 @@ describe('EffectConfigFieldItem', () => {
       ],
     ])
 
-    // 修改第 1 项的名称，第 2 项原样保留
     const nestedItems = wrapper.findAllComponents(EffectConfigFieldItem)
     nestedItems[0]?.vm.$emit('update:modelValue', '新入口')
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([
@@ -411,7 +403,6 @@ describe('EffectConfigFieldItem', () => {
       ],
     ])
 
-    // 删除第 1 项
     await wrapper
       .findAllComponents(DtIconButton)[0]
       ?.get('button')
@@ -420,7 +411,6 @@ describe('EffectConfigFieldItem', () => {
       [{ name: '出口', boost: 3 }],
     ])
 
-    // 删除首项时剩余子项保持稳定实例键，不泄漏已删项的局部输入草稿
     const draftField: EffectPluginConfigField = {
       key: 'groups',
       label: '分组',
@@ -446,13 +436,13 @@ describe('EffectConfigFieldItem', () => {
         .value,
     ).toBe('')
 
-    // 非数组 modelValue 渲染 0 项
     const emptyW = mount(EffectConfigFieldItem, {
       props: { ...baseProps, field: listField, modelValue: 'invalid' },
     })
     expect(emptyW.text()).toContain('0 项')
   })
 
+  /** 验证空间类型字段委托空间编辑器并向上透传更新事件。 */
   it('空间类型字段委托给 EffectSpatialField 并向上透传更新', () => {
     const wrapper = mount(EffectConfigFieldItem, {
       props: {
@@ -468,7 +458,9 @@ describe('EffectConfigFieldItem', () => {
   })
 })
 
+/** 验证三维空间配置字段组件的向量、路径与包围盒编辑行为。 */
 describe('EffectSpatialField', () => {
+  /** 验证三维向量字段的轴值编辑、空值归零与非法初值回退。 */
   it('vec3 支持三轴编辑、undefined 归零与非法初值回退', () => {
     const field: EffectPluginConfigField = {
       key: 'offset',
@@ -498,6 +490,7 @@ describe('EffectSpatialField', () => {
     ])
   })
 
+  /** 验证三维路径字段的点位编辑、增删限制与焦点保持。 */
   it('path3d 支持编辑路径点、添加点、删除点（<=2 点禁用删除）与空初值回退', async () => {
     const field: EffectPluginConfigField = {
       key: 'path',
@@ -529,7 +522,6 @@ describe('EffectSpatialField', () => {
         [4, 1, 2],
       ],
     })
-    // 编辑坐标值后节点行不重新挂载，键盘焦点不丢失
     expect(wrapper.findAll('input')[0]?.element).toBe(firstInputEl)
     await wrapper.setProps({
       modelValue: [[0, 1, 2], [2, 1, 2], [4, 1, 2], 'bad'],
@@ -581,6 +573,7 @@ describe('EffectSpatialField', () => {
     ])
   })
 
+  /** 验证包围盒字段六轴编辑与非法初值回退。 */
   it('bbox3d 支持最小/最大六轴编辑与非对象初值回退', () => {
     const field: EffectPluginConfigField = {
       key: 'bounds',

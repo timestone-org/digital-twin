@@ -1,4 +1,4 @@
-"""供平台其它业务读取、锁定并使用固定回归版本。"""
+"""提供固定回归模型版本的查询、锁定与元数据封装能力。"""
 
 import sys
 import uuid
@@ -38,7 +38,7 @@ __all__ = [
 
 @dataclass(frozen=True)
 class FrozenRegression:
-    """可用于回归推理的固定版本及入口、制品元数据。"""
+    """描述可用于回归推理的固定版本及其入口与制品元数据。"""
 
     id: uuid.UUID
     name: str
@@ -57,6 +57,7 @@ class FrozenRegression:
 def _freeze(
     record: workflow_regression.RegressionRow,
 ) -> FrozenRegression | None:
+    """将查询结果封装为不可变回归版本元数据。Args: record。"""
     row, artifact = record
     try:
         columns = entry_keys_of(row.serving_json)
@@ -89,7 +90,7 @@ def _freeze(
 
 
 def _error_metric(value: object) -> float | None:
-    """读取版本评估中有限、非负的误差。Args: value。"""
+    """提取有效且非负的评估误差指标值。Args: value。"""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value) if 0 <= value <= sys.float_info.max else None
@@ -98,7 +99,10 @@ def _error_metric(value: object) -> float | None:
 async def regressions_for_scope(
     session: AsyncSession, source_key: str, scope: dict[str, str | int]
 ) -> AsyncIterator[FrozenRegression]:
-    """按训练来源列出可推理的回归版本。Args: session, source_key, scope。"""
+    """按训练来源枚举可用于推理的回归模型版本。
+
+    Args: session, source_key, scope。
+    """
     async for record in workflow_regression.for_source(
         session, source_key, scope
     ):
@@ -109,7 +113,7 @@ async def regressions_for_scope(
 async def regressions_by_id(
     session: AsyncSession, version_ids: Collection[uuid.UUID]
 ) -> dict[uuid.UUID, FrozenRegression]:
-    """批量解析绑定版本并排除失效制品。Args: session, version_ids。"""
+    """批量解析指定版本标识并过滤无效制品。Args: session, version_ids。"""
     records = await workflow_regression.for_versions(session, version_ids)
     return {
         version.id: version

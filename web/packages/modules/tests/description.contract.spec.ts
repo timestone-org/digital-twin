@@ -1,9 +1,5 @@
 /**
- * @fileoverview 守「每个内建模块都有一段给模型读的说明」：`ModuleManifest.description`
- * 在类型上是可选的（测试夹具与第三方清单不必逐个补），完整性只能由本文件兜。
- * ⚠ 没有这道闸，新加的模块会悄悄地不带描述进服务端目录，而 AI 助手拿到的名片上
- * 只剩类型名与关键词——它于是靠模块名猜这块是干什么的，选错模块、配错字段，
- * 而两侧都不报错（docs/DASHBOARD_DESIGN.md 的模块描述规范）。
+ * @fileoverview 验证全部内置模块均提供符合长度、句数与用语规范的功能描述，并正确序列化进服务端目录。
  */
 import { beforeAll, describe, expect, it } from 'vitest'
 
@@ -11,24 +7,20 @@ import { buildModuleCatalog } from '../src/catalog'
 import { registerBuiltinModules } from '../src/registerBuiltins'
 import { __resetModules, listModules } from '../src/registry'
 
-/**
- * 一段合格描述的字数下限。
- * ⚠ 规格要求 3–4 句、答清「这是什么 / 什么时候别用它 / 槽怎么喂 / 真有的那条坑」，
- * 短于这个数的必然是一句空话，而空话比没有更糟——模型会照着它配。
- */
-const MIN_DESCRIPTION_LENGTH = 100
-const MAX_DESCRIPTION_LENGTH = 180
+const MIN_DESCRIPTION_LENGTH = 100 // 模块描述最小字符数
+const MAX_DESCRIPTION_LENGTH = 180 // 模块描述最大字符数
 
-/** 描述是给模型读的说明，不是界面文案；这几句正确的废话等于没写。 */
-const EMPTY_PHRASES = ['用于展示', '用来展示', '一个模块', '本模块用于']
-const COLLOQUIAL_PHRASES = ['改喂', '摆着不生效', '画不出来', '够用', '压根']
+const EMPTY_PHRASES = ['用于展示', '用来展示', '一个模块', '本模块用于'] // 禁用的空泛表述
+const COLLOQUIAL_PHRASES = ['改喂', '摆着不生效', '画不出来', '够用', '压根'] // 禁用的口语表述
 
 beforeAll(() => {
   __resetModules()
   registerBuiltinModules()
 })
 
+/** 内置模块描述完整性与质量契约。 */
 describe('内建模块的描述', () => {
+  /** 验证每个内置模块均包含非空描述。 */
   it('每一个都有描述', () => {
     const missing = listModules()
       .filter((manifest) => (manifest.description ?? '') === '')
@@ -37,6 +29,7 @@ describe('内建模块的描述', () => {
     expect(missing).toEqual([])
   })
 
+  /** 验证每段描述长度均不低于下限。 */
   it('每一段描述都长过下限', () => {
     const short = listModules()
       .filter(
@@ -50,6 +43,7 @@ describe('内建模块的描述', () => {
     expect(short).toEqual([])
   })
 
+  /** 验证描述不包含空泛套话。 */
   it('描述里没有「用于展示实时数值」这类正确的废话', () => {
     const hollow = listModules().flatMap((manifest) =>
       EMPTY_PHRASES.filter((phrase) =>
@@ -60,6 +54,7 @@ describe('内建模块的描述', () => {
     expect(hollow).toEqual([])
   })
 
+  /** 验证全部描述满足 3 至 4 句及字符数区间要求。 */
   it('全部描述保持 3–4 句与 100–180 字', () => {
     const invalid = listModules().flatMap((manifest) => {
       const description = manifest.description ?? ''
@@ -76,6 +71,7 @@ describe('内建模块的描述', () => {
     expect(invalid).toEqual([])
   })
 
+  /** 验证描述不包含口语化表达。 */
   it('描述不使用口语化表达', () => {
     const colloquial = listModules().flatMap((manifest) =>
       COLLOQUIAL_PHRASES.filter((phrase) =>
@@ -86,8 +82,7 @@ describe('内建模块的描述', () => {
     expect(colloquial).toEqual([])
   })
 
-  // 描述写进了清单却漏了序列化，服务端目录里就没有这一键——现象与「没写描述」
-  // 完全一样，而清单侧的三条用例全绿
+  /** 验证模块描述已序列化进服务端模块目录。 */
   it('描述序列化进了服务端目录', () => {
     const catalog = buildModuleCatalog(listModules())
     const modules = catalog.modules

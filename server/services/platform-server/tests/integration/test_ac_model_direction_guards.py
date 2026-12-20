@@ -34,6 +34,10 @@ async def test_unused_direction_rejects_trials_and_bindings(
     node_writer: FakeNodeWriter,
     case: tuple[str, str, str, str],
 ) -> None:
+    """验证未启用用途方向时拒绝试算、点位与工作流绑定。
+
+    Args: app_context, sign, ac_source, node_writer, case。
+    """
     mode, kind, field, data_type = case
     room = await seed_room(app_context.session)
     client = app_context.client
@@ -75,6 +79,10 @@ async def _assert_trials_rejected(
     serials: list[str],
     reader: dict[str, str],
 ) -> None:
+    """断言未启用方向的试算与分析请求被拒绝。
+
+    Args: client, path, mode, serials, reader。
+    """
     running = {"running_set": serials}
     if mode == "startup":
         trial = await client.post(

@@ -7,6 +7,7 @@ import { createDocumentSchemaReader } from '../../../scripts/module-guide/docume
 import { registerBuiltinModules } from '../src/registerBuiltins'
 import { listModules } from '../src/registry'
 
+/** 验证作者指南快照覆盖全部注册模块、联动声明与孪生子文档结构。 */
 it('手册覆盖注册模块、联动和孪生子文档', async () => {
   registerBuiltinModules()
   const modules = Object.fromEntries(

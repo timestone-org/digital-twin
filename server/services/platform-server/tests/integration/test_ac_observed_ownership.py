@@ -40,6 +40,7 @@ pytestmark = pytest.mark.requires_postgres
 
 
 async def _seed(db: Database, workshop: UUID) -> ObservedRoom:
+    """创建用于点位归属验证的房间、模型与节点配置。Args: db, workshop。"""
     room, instance = uuid4(), uuid4()
     first, second = uuid4(), uuid4()
     async with db.session() as session:
@@ -92,6 +93,7 @@ async def _seed(db: Database, workshop: UUID) -> ObservedRoom:
 async def ownership(
     db_session: AsyncSession,
 ) -> AsyncIterator[tuple[Database, ObservedRoom]]:
+    """提供独立数据库连接及清理后的观测点位测试数据。Args: db_session。"""
     db = Database(
         dsn=db_session.get_bind().engine.url.render_as_string(
             hide_password=False
@@ -120,6 +122,7 @@ async def ownership(
 async def test_other_models_point_never_receives_even_a_missing_value(
     ownership: tuple[Database, ObservedRoom],
 ) -> None:
+    """验证不向归属其他模型的点位写入任何值。Args: ownership。"""
     db, spec = ownership
     writer = FakeNodeWriter()
     pub = ObservedPublisher(db, MagicMock(timezone="UTC"), writer, MagicMock())
@@ -133,6 +136,7 @@ async def test_other_models_point_never_receives_even_a_missing_value(
 async def test_unused_formal_group_does_not_block_another_node(
     ownership: tuple[Database, ObservedRoom],
 ) -> None:
+    """验证未使用的正式组合绑定不阻塞其他节点写入。Args: ownership。"""
     db, spec = ownership
     async with db.session() as session:
         session.add(
@@ -153,6 +157,7 @@ async def test_unused_formal_group_does_not_block_another_node(
 async def test_claim_is_private_and_released_after_write(
     ownership: tuple[Database, ObservedRoom],
 ) -> None:
+    """验证写入期间节点占用保持互斥并在完成后释放。Args: ownership。"""
     db, spec = ownership
     spec = spec.model_copy(update={"nodes": (spec.nodes[1],)})
     free = spec.nodes[0].id
@@ -170,6 +175,8 @@ async def test_claim_is_private_and_released_after_write(
     )
 
     class CompetingWriter(FakeNodeWriter):
+        """在写入期间模拟并发删除与抢绑请求的测试写入器。"""
+
         async def write(
             self,
             *,
@@ -177,6 +184,10 @@ async def test_claim_is_private_and_released_after_write(
             items: Sequence[NodeWrite],
             idempotency_key: str | None = None,
         ) -> list[WriteResult]:
+            """校验并发操作被拒后转发写入。
+
+            Args: instance_id, items, idempotency_key。
+            """
             async with db.session() as session:
                 assert not (await get_view(session, spec.model)).bindings
             with pytest.raises(PublicationNodeTaken):
@@ -203,6 +214,7 @@ async def test_claim_is_private_and_released_after_write(
 async def test_reserved_recommendation_is_not_an_extra_numeric_point(
     ownership: tuple[Database, ObservedRoom],
 ) -> None:
+    """验证已被推荐点位占用的节点不会被用作额外数值点位。Args: ownership。"""
     db, spec = ownership
     node = spec.nodes[1]
     async with db.session() as session:
@@ -225,12 +237,14 @@ async def test_reserved_recommendation_is_not_an_extra_numeric_point(
 async def test_disabled_during_forecast_drops_the_entire_write(
     ownership: tuple[Database, ObservedRoom],
 ) -> None:
+    """验证计算期间禁用发布时放弃整批写入。Args: ownership。"""
     db, spec = ownership
 
     writer = FakeNodeWriter()
     pub = ObservedPublisher(db, MagicMock(timezone="UTC"), writer, MagicMock())
 
     async def disable(*_args: object) -> None:
+        """在取数阶段禁用发布配置并抛出训练异常。Args: _args。"""
         async with db.session() as session:
             row = await session.get(AcModelPublication, spec.model)
             assert row is not None

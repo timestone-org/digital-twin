@@ -120,6 +120,7 @@ watch(isTextApiField, (text) => {
   if (text && !TEXT_MODES.has(mode.value)) mode.value = 'latest'
 })
 
+/** 根据所选数据来源同步字段选项列表。 @param id 数据来源标识 */
 function syncColumns(id: string): void {
   key.value = ''
   columns.value = []
@@ -171,7 +172,6 @@ watch(tableId, syncColumns)
 watch(
   () => props.tables.length,
   () => {
-    // 编辑台账指标时若台账目录晚于弹窗返回，自动补填原来源。
     if (props.modelValue && props.metric && !tableId.value) {
       const resolved = existingSource(props.metric)
       if (resolved) {
@@ -205,12 +205,14 @@ function takePendingKey(): void {
   if (restoring) initial.value = snapshot.value
 }
 
+/** 解析指标对应的来源标识。 @param metric 报告指标 */
 function existingSource(metric: ReportMetric): string {
   if (metric.table?.startsWith('api:') || metric.table?.startsWith('collect:'))
     return metric.table
   return props.tables.find((table) => table.code === metric.table)?.id ?? ''
 }
 
+/** 将指标数据加载到表单。 @param metric 待编辑指标，新建时为空 */
 function load(metric: ReportMetric | null): void {
   const fields = metricFields(metric)
   error.value = ''
@@ -229,14 +231,17 @@ function load(metric: ReportMetric | null): void {
   initial.value = snapshot.value
 }
 
+/** 设置时间锚点。 @param value 锚点取值 */
 function setAnchor(value: string): void {
   anchor.value = value === 'latest' ? 'latest' : 'period'
 }
 
+/** 应用预设报告期偏移。 @param value 偏移取值 */
 function applyPresetOffset(value: string): void {
   if (value) offset.value = value
 }
 
+/** 校验并提交指标配置。 */
 function save(): void {
   const table = props.tables.find((item) => item.id === tableId.value)
   error.value = nameError() || bindingError(table)
@@ -253,6 +258,7 @@ function save(): void {
   emit('update:modelValue', false)
 }
 
+/** 校验指标名称与单位。 */
 function nameError(): string {
   const trimmed = name.value.trim()
   if (!trimmed) return '请输入指标名称'
@@ -268,8 +274,9 @@ function nameError(): string {
   return ''
 }
 
-const MAX_METRIC_EXPR_LENGTH = 2000
+const MAX_METRIC_EXPR_LENGTH = 2000 // 指标表达式最大长度
 
+/** 校验指标表达式内容与长度。 */
 function expressionError(): string {
   const trimmed = expression.value.trim()
   if (!trimmed) return '请输入指标表达式'
@@ -278,6 +285,7 @@ function expressionError(): string {
   return ''
 }
 
+/** 校验指标的数据绑定与取数参数。 @param table 选中的台账表摘要 */
 function bindingError(table: DatasetTableSummary | undefined): string {
   if (mode.value === 'expr') return expressionError()
   if (!table && !hasOwnPeriod.value) return '请选择数据来源及有效字段'
@@ -301,6 +309,7 @@ function bindingError(table: DatasetTableSummary | undefined): string {
   return ''
 }
 
+/** 将当前取数方式映射为聚合函数。 */
 function aggregation(): NonNullable<ReportMetric['agg']> {
   switch (mode.value) {
     case 'sum':
@@ -322,12 +331,14 @@ function aggregation(): NonNullable<ReportMetric['agg']> {
   }
 }
 
+/** 将当前取数方式映射为指标模式。 */
 function selectedMode(): NonNullable<ReportMetric['mode']> {
   if (mode.value === 'expr') return 'expr'
   if (mode.value === 'at_bucket') return 'at_bucket'
   return mode.value === 'latest' ? 'latest' : 'window_agg'
 }
 
+/** 根据表单内容构造待保存的指标对象。 @param table 选中的台账表摘要 */
 function metricDraft(table: DatasetTableSummary | undefined): ReportMetric {
   const expressionMode = mode.value === 'expr'
   const skipPeriod = expressionMode || hasOwnPeriod.value

@@ -1,7 +1,4 @@
-"""流水线面。
-
-读用 `modeling:view`，增删改用 `modeling:manage`，发起运行用 `modeling:run`。
-"""
+"""提供流水线的查询、编辑、校验与运行发起接口。"""
 
 import uuid
 from typing import Annotated
@@ -85,7 +82,7 @@ async def list_pipelines(
     _viewer: ViewDep,
     query: Annotated[PipelineListQuery, Query()],
 ) -> ApiResponse[Page[PipelineSummaryOut]]:
-    """按名称、编码或文件夹筛选工作流。"""
+    """按名称、编码或文件夹筛选工作流。Args: session, _viewer, query。"""
     return ok(await pipeline_service.list_pipelines(session, query))
 
 
@@ -101,10 +98,7 @@ async def create_pipeline(
     response: Response,
     write: ManageDep,
 ) -> ApiResponse[PipelineOut]:
-    """建流水线。支持 `Idempotency-Key`。
-
-    Args: payload, session, response, write。
-    """
+    """创建流水线。Args: payload, session, response, write。"""
     created = await write.run_once(
         endpoint="modeling.create_pipeline",
         model=PipelineOut,
@@ -124,6 +118,7 @@ async def create_pipeline(
 async def move_pipelines(
     payload: PipelineMoveIn, write: DurableManageDep
 ) -> ApiResponse[PipelineMoveOut]:
+    """批量移动工作流至目标文件夹。Args: payload, write。"""
     return ok(
         await write.run_once(
             endpoint="modeling.move_pipelines",
@@ -143,10 +138,7 @@ async def move_pipelines(
 async def get_pipeline(
     pipeline_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[PipelineOut]:
-    """详情，带整张图。
-
-    Args: pipeline_id, session, _viewer。
-    """
+    """查询指定流水线详情与完整图定义。Args: pipeline_id, session, _viewer。"""
     return ok(await pipeline_service.get_pipeline(session, pipeline_id))
 
 
@@ -161,10 +153,7 @@ async def update_pipeline(
     session: SessionDep,
     _write: ManageDep,
 ) -> ApiResponse[PipelineOut]:
-    """整体保存。`code` 不可改。
-
-    Args: pipeline_id, payload, session, _write。
-    """
+    """保存流水线更新内容。Args: pipeline_id, payload, session, _write。"""
     return ok(
         await pipeline_service.update_pipeline(
             session, pipeline_id=pipeline_id, payload=payload
@@ -180,6 +169,7 @@ async def update_pipeline(
 async def preview_deletion(
     pipeline_id: uuid.UUID, session: SessionDep, caller: ViewDep
 ) -> ApiResponse[ModelingDeletionImpactOut]:
+    """预览删除流水线的影响范围。Args: pipeline_id, session, caller。"""
     return ok(
         await deletion.preview(
             session, DeletionTarget("pipeline", pipeline_id), caller
@@ -193,6 +183,7 @@ async def confirm_deletion(
     payload: ModelingDeletionIn,
     write: DurableManageDep,
 ) -> None:
+    """确认删除指定流水线。Args: pipeline_id, payload, write。"""
     await confirm(write, DeletionTarget("pipeline", pipeline_id), payload)
 
 
@@ -204,10 +195,7 @@ async def confirm_deletion(
 async def delete_pipeline(
     pipeline_id: uuid.UUID, session: SessionDep, write: ManageDep
 ) -> Response:
-    """删流水线。还有模型版本时 409。
-
-    Args: pipeline_id, session, write。
-    """
+    """删除指定流水线。Args: pipeline_id, session, write。"""
     await pipeline_service.delete_pipeline(session, pipeline_id, _actor(write))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -223,10 +211,8 @@ async def validate_pipeline(
     _write: ManageDep,
     payload: GraphCheckIn | None = None,
 ) -> ApiResponse[GraphCheckOut]:
-    """把图的问题一次列全。与保存、导入、运行前用的是同一份实现。
+    """校验指定流水线或请求体中的图定义。
 
-    ⚠ 校验的是**请求体里那张图**（画布上还没保存的那份）；整个请求体留空才回退
-    到库里那份。
     Args: pipeline_id, session, _write, payload。
     """
     return ok(
@@ -251,9 +237,9 @@ async def start_run(
     context: RunDep,
     write: RunWriteDep,
 ) -> ApiResponse[RunOut]:
-    """发起一次运行。同一条流水线已有在途运行时 409。
+    """发起一次流水线运行任务。
 
-    Args: pipeline_id, payload, session, context, response。
+    Args: pipeline_id, payload, session, context, write。
     """
     run = await write.run_once(
         endpoint=f"modeling.run_pipeline.{pipeline_id}",
@@ -266,8 +252,5 @@ async def start_run(
 
 
 def _actor(write: WriteGate) -> Actor:
-    """写这一笔的人。
-
-    Args: write。
-    """
+    """提取当前写操作者身份信息。Args: write。"""
     return Actor(user_id=str(write.caller.user_id), name=write.caller.username)

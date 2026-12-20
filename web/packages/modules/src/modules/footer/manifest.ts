@@ -1,7 +1,5 @@
 /**
- * @fileoverview footer —— 钉在底部的整宽容器：下沿钉死，拖上沿改高。
- * 它自己只画外壳，版权、联系方式、状态灯都是独立子节点，由运行时注入默认插槽。
- * ⚠ 与页头对称，壳里**没有标题条**：要一行字就拖一个文字块进来。
+ * @fileoverview 页脚容器模块清单，定义底栏容器的外观配置与内部布局选项。
  */
 import { defineModule } from '../../registry'
 import {
@@ -22,8 +20,6 @@ export default defineModule({
   isContainer: true,
   region: 'footer',
   contentKeys: [CONTAINER_CONFIG_KEY],
-  // 壳里没有标题条，整套标题键都没有消费点。少登记一个 = 面板上多一个
-  // 「配了没反应」的控件
   unsupportedChromeKeys: [
     'showTitle',
     'titleColor',
@@ -66,7 +62,6 @@ export default defineModule({
       placeholder: '留空时透明并继承大屏背景',
     },
     {
-      // 与页头同一格：素材库能挑，也接地址与 CSS 简写
       key: 'backgroundImage',
       label: '背景底图',
       type: 'image',
@@ -77,7 +72,6 @@ export default defineModule({
       help: '支持素材、图片地址或 CSS background；图片地址按整宽贴底方式渲染。',
     },
     {
-      // ⚠ 不另设「显示分隔线」开关：两个旋钮描述同一条边必然会漂，0 就是不画
       key: 'dividerWidth',
       label: '顶部分隔线 (px)',
       type: 'number',
@@ -90,7 +84,6 @@ export default defineModule({
       help: '0 表示不显示分隔线。',
     },
     {
-      // 同上：浓度 0 就是没有扫光，不再多一个开关
       key: 'sweepOpacity',
       label: '顶边高光强度',
       type: 'number',
@@ -107,8 +100,6 @@ export default defineModule({
       label: '点阵底纹',
       type: 'boolean',
       group: '分隔线与底纹',
-      // ⚠ 与容器相反，这里缺省是**关**：页脚一直没有点阵，回落成开会给存量大屏
-      //   的每一条页脚凭空铺一层底纹
       default: false,
       span: 'half',
       help: '在内容区显示点阵底纹，用于辅助识别子节点可用区域。',
@@ -119,7 +110,6 @@ export default defineModule({
       type: 'object',
       span: 'full',
       group: '布局',
-      // ⚠ 整块缺省写在这里，不从子字段拼：两个形状一定会漂（shared/config.ts）
       default: { pad: CONTAINER_PAD_DEFAULT_PX },
       help: '页脚占满画布底边。将文本块、图标或时钟拖入页脚，内边距控制这些子节点与外框的距离。',
       fields: [
@@ -135,9 +125,6 @@ export default defineModule({
       ],
     },
   ],
-  // 页脚自己不取数：版权、状态灯、按钮都是子节点，各自绑各自的
   bindings: [],
-  // ⚠ 不给演示配置：预览只铺没配过的键，凡是与 configSchema 缺省不一致的一项，
-  //   都会让刚拖进画布的页脚与保存后的运行态长得不一样
   component: () => import('./Component.vue'),
 })

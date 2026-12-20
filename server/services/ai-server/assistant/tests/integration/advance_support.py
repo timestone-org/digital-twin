@@ -1,4 +1,4 @@
-"""AI回合HTTP集成测试公共装配；只用回滚数据库和脚本模型。"""
+"""提供助手回合 HTTP 集成测试的装配与调用辅助。"""
 
 import json
 from collections.abc import AsyncIterator
@@ -20,10 +20,11 @@ from integration.conftest import DbStack
 from lib.resilience import CircuitBreaker
 from llmcore.testing import tool_call
 
-SESSIONS_URL = "/api/v1/assistant/sessions"
+SESSIONS_URL = "/api/v1/assistant/sessions"  # 助手会话接口根路径
 
 
 def asks(tool: str, call_id: str, /, **arguments: Any) -> AIMessage:
+    """构造包含单次工具调用的模型响应消息。Args: tool, call_id, arguments。"""
     return AIMessage(
         content="", tool_calls=[tool_call(tool, call_id, **arguments)]
     )
@@ -32,18 +33,17 @@ def asks(tool: str, call_id: str, /, **arguments: Any) -> AIMessage:
 def install(
     stack: DbStack, model: BaseChatModel, asked: list[ModelKind] | None = None
 ) -> None:
-    """把假模型与用例那条连接装进推进依赖。
-
-    Args: stack, model, asked（记下每次要的是哪一档模型）。
-    """
+    """向测试应用注入脚本模型与回合推进依赖。Args: stack, model, asked。"""
 
     async def source(choice: ModelChoice) -> BaseChatModel:
+        """记录模型档位并返回预置测试模型。Args: choice。"""
         if asked is not None:
             asked.append(choice.kind)
         return model
 
     @asynccontextmanager
     async def sessions() -> AsyncIterator[AsyncSession]:
+        """提供测试用的异步数据库会话上下文。"""
         async with stack.sessions() as session:
             yield session
             await session.commit()
@@ -52,13 +52,12 @@ def install(
         sessions=sessions,
         model=GuardedModel(source=source, breaker=CircuitBreaker(name="model")),
         server_tools=ServerTools(),
-        # ⚠ 这里装的是「不折」那一路：折叠会多打一次模型，而这些用例数的是
-        # 模型被调了几次、按哪一档调的
         summarizer=lambda _profile: NullSummarizer(),
     )
 
 
 async def new_session(client: httpx.AsyncClient) -> str:
+    """创建用于集成测试的新助手会话。Args: client。"""
     response = await client.post(
         SESSIONS_URL,
         json={"surface_kind": "dashboard-editor", "title": "绑点"},
@@ -68,10 +67,7 @@ async def new_session(client: httpx.AsyncClient) -> str:
 
 
 def events(body: str) -> list[tuple[str, dict[str, Any]]]:
-    """把事件流拆成 `(事件名, 载荷)`。
-
-    Args: body。
-    """
+    """解析事件流文本为事件名与载荷列表。Args: body。"""
     found: list[tuple[str, dict[str, Any]]] = []
     for chunk in body.strip().split("\n\n"):
         lines = chunk.splitlines()
@@ -88,6 +84,10 @@ def events(body: str) -> list[tuple[str, dict[str, Any]]]:
 async def advance(
     client: httpx.AsyncClient, session_id: str, **body: Any
 ) -> list[tuple[str, dict[str, Any]]]:
+    """调用回合推进接口并返回解析后的事件序列。
+
+    Args: client, session_id, body。
+    """
     response = await client.post(
         f"{SESSIONS_URL}/{session_id}:advance",
         json={"surface_kind": "dashboard-editor", **body},

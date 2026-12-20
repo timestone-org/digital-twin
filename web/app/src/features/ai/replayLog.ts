@@ -1,15 +1,4 @@
-/**
- * @fileoverview 把库里的会话详情回放成时间线：重开面板时屏上要还原历史。
- * 纯函数。工具消息不回放（工具结果是模型的输入，不是给人看的内容）；
- * 思考过程本来就不落库，回放里自然没有。
- *
- * ⚠ **依据要回放**：它是知识库那一路答案的出处，而那几张文档插图只挂在它
- * 上面。不回放的表现是「问的时候看得见图，重开这条对话图就没了」。
- *
- * ⚠ **提问回放不出可点的卡片**：那一轮早就结束了，点了也没有人在等这个答案。
- * `user.ask` 在历史里就是一条普通的工具步骤，走 `withStep` 而不是 `withAsk`
- * ——这里只造 said 与 step 两种条目，所以是结构上做不到，不是靠自觉。
- */
+/** @fileoverview 将持久化的会话详情回放为对话时间线，保留消息步骤与知识依据。 */
 import type {
   AssistantMessage,
   AssistantStep,
@@ -35,29 +24,23 @@ import { AUTO_CONTINUE_PREFIX, PLAN_CONTINUE_NOTE } from './autoContinue'
 
 export { AUTO_CONTINUE_PREFIX, PLAN_CONTINUE_NOTE } from './autoContinue'
 
-/**
- * 回放只读消息的这几格；助手与知识库对话的会话详情都长这个样子。
- * ⚠ 写成结构类型而不是收 `AssistantSessionDetail`：知识库那份没有工作面
- * 与计划，而回放本来就一格都不读它们。
- */
+/** 可回放的历史消息结构。 */
 export type ReplayableMessage = Pick<
   AssistantMessage,
   'role' | 'content_json' | 'steps'
 > & {
-  /**
-   * 这一条答案用到的依据。⚠ 可选：助手那份会话里没有这一格，而这个类型两边
-   * 共用。
-   */
+  /** 该条答复关联的知识库依据列表。 */
   citations?: readonly KnowledgeCitation[]
 }
 
+/** 可回放的历史会话结构。 */
 export interface Replayable {
   messages: readonly ReplayableMessage[]
 }
 
 /**
- * 把一份会话详情回放成一条时间线。
- * @param detail 库里的会话详情，消息与步骤已按 seq 升序
+ * 将会话详情回放为对话时间线。
+ * @param detail 会话详情
  */
 export function replayedLog(detail: Replayable): ConversationLog {
   return detail.messages.reduce(
@@ -73,17 +56,25 @@ export function replayedLog(detail: Replayable): ConversationLog {
   )
 }
 
+/**
+ * 将单条历史消息追加到时间线。
+ * @param log 当前时间线
+ * @param message 待回放的消息
+ */
 function replayed(
   log: ConversationLog,
   message: ReplayableMessage,
 ): ConversationLog {
   if (message.role === 'user') return withUserSaid(log, message)
   if (message.role === 'assistant') return withAssistantSaid(log, message)
-  // 工具消息不回放：客户端工具的执行已经记在 assistant 消息的步骤里
   return log
 }
 
-/** 用户的一条。⚠ 「（自动继续）」开头的是循环代发的催促，回放成 note。 */
+/**
+ * 将用户消息追加为发言或自动继续提示。
+ * @param log 当前时间线
+ * @param message 用户消息
+ */
 function withUserSaid(
   log: ConversationLog,
   message: ReplayableMessage,
@@ -97,9 +88,9 @@ function withUserSaid(
 }
 
 /**
- * 助手的一条：先摆它做的每一步，再摆正文（空正文跳过），最后摆依据。
- * ⚠ 依据排在正文**后面**，与直播时那一帧的位置一致：换个位置的话，同一段
- * 对话直播看一遍、回放再看一遍，两次的样子不一样。
+ * 将助手消息的步骤、正文和依据依次追加到时间线。
+ * @param log 当前时间线
+ * @param message 助手消息
  */
 function withAssistantSaid(
   log: ConversationLog,
@@ -117,9 +108,9 @@ function withAssistantSaid(
 }
 
 /**
- * 模型那一步之后、下一步模型之前跟了几个工具——库里不存模型步的标题，靠它还原。
- * @param steps 这一条消息的全部步骤
- * @param at 模型那一步的下标
+ * 统计模型步骤之后紧跟的工具步骤数量。
+ * @param steps 消息的全部步骤
+ * @param at 目标模型步骤下标
  */
 function toolsAfter(steps: readonly AssistantStep[], at: number): number {
   let count = 0
@@ -131,9 +122,9 @@ function toolsAfter(steps: readonly AssistantStep[], at: number): number {
 }
 
 /**
- * 库里的一步摊成界面上的一步。
- * ⚠ 图不在里面：截图**从来不落库**（存的是一句「[截图]」），所以回放出来的
- * 那几步永远没有缩略图。卡片上就此说一句人话，不留一个点不开的空框。
+ * 将持久化步骤转换为时间线展示步骤。
+ * @param step 持久化步骤
+ * @param toolCount 模型步骤关联的工具调用数量
  */
 function runnerStepOf(step: AssistantStep, toolCount: number): RunnerStep {
   const input = inputPreview(
@@ -158,14 +149,17 @@ function runnerStepOf(step: AssistantStep, toolCount: number): RunnerStep {
   }
 }
 
-/** 服务端一步的三种结局在回放里的说法；其余（running / awaiting_client）不会再动了。 */
+// 服务端步骤终止状态的展示文案
 const SERVER_STEP_ENDINGS: Readonly<Record<string, string>> = {
   failed: '执行失败',
   succeeded: '执行成功',
   aborted: '已中止',
 }
 
-/** 已结束的状态收窄成客户端标题认的三档；没结束给 null。 */
+/**
+ * 将步骤状态收窄为已终止状态；未终止返回 null。
+ * @param state 步骤状态
+ */
 function settledState(
   state: AssistantStep['state'],
 ): 'succeeded' | 'failed' | 'aborted' | null {
@@ -174,9 +168,12 @@ function settledState(
     : null
 }
 
-/** 库里的步骤不存标题，用名字与状态凑一句，措辞与直播时同一口径。 */
+/**
+ * 生成回放步骤的展示标题。
+ * @param step 持久化步骤
+ * @param toolCount 模型步骤关联的工具调用数量
+ */
 function titleOf(step: AssistantStep, toolCount: number): string {
-  // 与服务端 llmcore `_model_step` 同一句
   if (step.kind === 'model' && step.state === 'succeeded') {
     return toolCount > 0 ? `决定调用 ${toolCount} 个工具` : '给出答复'
   }
@@ -188,6 +185,10 @@ function titleOf(step: AssistantStep, toolCount: number): string {
   return `${name} ${SERVER_STEP_ENDINGS[step.state] ?? '未完成'}`
 }
 
+/**
+ * 提取字符串值；非字符串返回空串。
+ * @param given 待读取的值
+ */
 function readText(given: unknown): string {
   return typeof given === 'string' ? given : ''
 }

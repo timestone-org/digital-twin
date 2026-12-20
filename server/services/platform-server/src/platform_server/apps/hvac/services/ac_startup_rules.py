@@ -30,7 +30,7 @@ def fingerprint_logic_version(version: int) -> int:
     return _FINGERPRINT_COMPATIBILITY.get(version, version)
 
 
-_ONE_MINUTE = timedelta(minutes=1)
+_ONE_MINUTE = timedelta(minutes=1)  # 一分钟时间间隔
 
 Readings = Mapping[str, Mapping[str, float | None]]
 
@@ -57,11 +57,8 @@ class ExtractionRules:
     idle_lookback_minutes: int = 720
 
     def __post_init__(self) -> None:
-        # ⚠ 逐字段遍历而不是逐个点名：新加一条规则会自动进校验与指纹，点名写法
-        # 漏一个的表现是「改了参数指纹却不变」，页面从此不再提醒重算
         for field in fields(self):
             value = getattr(self, field.name)
-            # 开关只有两个取值，不参与正整数校验
             if isinstance(value, bool):
                 continue
             if value < 1:
@@ -217,7 +214,6 @@ class _Machine:
         self._rules = rules
         self._compliance = compliance
         self.episodes: list[Episode] = []
-        # ⚠ 从 0 起算：序列开头之前的状态我们看不见，只认亲眼数到的全停分钟
         self._off_streak = 0
         self._open: _Open | None = None
 
@@ -244,8 +240,6 @@ class _Machine:
         """
         frame = minute.frame
         if frame is None or not frame.is_valid:
-            # ⚠ 无效分钟打断全停计数（§3 约定 2）：整行清零看着像全停，认它就
-            # 会把一次半途加开算成冷启动
             self._off_streak = 0
             return
         if not frame.running:
@@ -283,7 +277,6 @@ class _Machine:
         if frame is None or not frame.is_valid:
             return self._on_invalid(episode)
         episode.invalid_streak = 0
-        # ⚠ 达标先判：达标与运行集变更落在同一分钟时达标优先（§3 约定 1）
         complied = self._on_compliance(frame, episode)
         if complied is not None:
             return complied

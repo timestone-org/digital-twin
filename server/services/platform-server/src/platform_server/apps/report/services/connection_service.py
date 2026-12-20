@@ -1,4 +1,4 @@
-"""在线管理第三方 HTTP/HTTPS 报告连接，凭据采用 Fernet 加密存库。"""
+"""第三方 HTTP/HTTPS 报告连接的在线管理与运行态解析。"""
 
 import base64
 import json
@@ -37,12 +37,13 @@ from platform_server.apps.report.services.template_service import record_audit
 from platform_server.settings import BDM_CONNECTION_CODE, Settings
 
 _logger = get_logger("platform.report.connections")
-_AUTH_TYPES: frozenset[str] = frozenset(
+_AUTH_TYPES: frozenset[str] = frozenset(  # 支持的连接认证类型集合
     {"none", "bearer", "api_key", "basic", "custom_headers"}
 )
 
 
 def _origin_of(url: str) -> str:
+    """提取 URL 的协议、主机与非默认端口。Args: url。"""
     parsed = urlsplit(url)
     scheme = parsed.scheme.lower()
     host = (parsed.hostname or "").lower()
@@ -54,11 +55,13 @@ def _origin_of(url: str) -> str:
 
 
 def _allowed_origins(raw: str) -> frozenset[str]:
+    """解析逗号分隔的允许出站源集合。Args: raw。"""
     items = [part.strip() for part in raw.split(",") if part.strip()]
     return frozenset(_origin_of(item) for item in items)
 
 
 def _check_origin_allowed(base_url: str, settings: Settings) -> None:
+    """校验连接地址是否符合出站白名单。Args: base_url, settings。"""
     allowed = _allowed_origins(settings.report_http_allowed_origins)
     if not allowed:
         return
@@ -69,6 +72,7 @@ def _check_origin_allowed(base_url: str, settings: Settings) -> None:
 
 
 def _as_auth_type(raw: str) -> ReportApiAuthType:
+    """将存储值收敛为合法认证类型。Args: raw。"""
     if raw == "bearer":
         return "bearer"
     if raw == "api_key":
@@ -83,6 +87,7 @@ def _as_auth_type(raw: str) -> ReportApiAuthType:
 def _to_item_out(
     record: ReportApiConnectionRecord,
 ) -> ReportApiConnectionItemOut:
+    """将连接记录转换为对外响应对象。Args: record。"""
     return ReportApiConnectionItemOut(
         id=record.id,
         code=record.code,
@@ -103,6 +108,7 @@ def _to_item_out(
 
 
 def _env_items(settings: Settings) -> list[ReportApiConnectionItemOut]:
+    """构建部署级连接的对外列表项。Args: settings。"""
     declared_codes = {item.code for item in settings.report_api_connections}
     return [
         ReportApiConnectionItemOut(
@@ -124,6 +130,7 @@ def _env_items(settings: Settings) -> list[ReportApiConnectionItemOut]:
 
 
 def _apply_custom_headers(headers: dict[str, SecretStr], secret: str) -> None:
+    """将自定义请求头 JSON 合并入请求头映射。Args: headers, secret。"""
     try:
         parsed: object = json.loads(secret)
     except ValueError:
@@ -138,6 +145,7 @@ def _apply_custom_headers(headers: dict[str, SecretStr], secret: str) -> None:
 def _build_runtime_headers(
     record: ReportApiConnectionRecord, cipher: CredentialCipher
 ) -> dict[str, SecretStr]:
+    """构建运行期出站请求头。Args: record, cipher。"""
     headers: dict[str, SecretStr] = {
         key: SecretStr(value)
         for key, value in (record.headers_json or {}).items()
@@ -169,7 +177,7 @@ def _build_runtime_headers(
 async def list_connections(
     session: AsyncSession, settings: Settings
 ) -> list[ReportApiConnectionItemOut]:
-    """列出部署级连接与在线管理的全部连接，绝不暴露密文或环境变量地址。
+    """列出部署级与在线管理的全部连接，隐藏敏感凭据。
 
     Args: session, settings。
     """
@@ -185,10 +193,7 @@ async def list_connections(
 async def list_runtime_summaries(
     session: AsyncSession | None, settings: Settings
 ) -> list[ReportApiConnectionOut]:
-    """返回供下拉框选择的精简连接摘要（兼容 session=None 的纯配置调用）。
-
-    Args: session, settings。
-    """
+    """返回供选择使用的精简连接摘要列表。Args: session, settings。"""
     env = [
         ReportApiConnectionOut(code=item.code, name=item.name)
         for item in settings.report_connections
@@ -235,6 +240,7 @@ async def resolve_runtime_connections(
 
 
 def _safe_snapshot(record: ReportApiConnectionRecord) -> dict[str, object]:
+    """生成不含敏感凭据的审计快照。Args: record。"""
     return {
         "code": record.code,
         "name": record.name,
@@ -331,6 +337,10 @@ def _apply_updates(
     settings: Settings,
     cipher: CredentialCipher,
 ) -> None:
+    """将更新字段应用到连接记录并校验完整性。
+
+    Args: record, payload, settings, cipher。
+    """
     if payload.base_url is not None:
         _check_origin_allowed(payload.base_url, settings)
         record.base_url = payload.base_url
@@ -394,10 +404,7 @@ async def probe_connection_source(
     settings: Settings,
     cipher: CredentialCipher,
 ) -> ReportApiProbeOut:
-    """释放读事务后再发外部探测请求，避免事务内外部 IO。
-
-    Args: session, payload, settings, cipher。
-    """
+    """探测指定连接的数据来源配置。Args: session, payload, settings, cipher。"""
     connections = await resolve_runtime_connections(session, settings, cipher)
     await session.commit()
     return await api_probe.probe_api_source(

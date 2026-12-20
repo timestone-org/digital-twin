@@ -49,12 +49,18 @@ from ai_server.apps.llm_providers.services.tokens import (
 from lib.crypto import SecretCipher
 from lib.testing import InMemoryCache
 
-CIPHER = SecretCipher("k" * 32, label="test")
+CIPHER = SecretCipher("k" * 32, label="test")  # 测试加密器
+# 测试供应商标识
 PROVIDER_ID = uuid.UUID("0192f0aa-0000-7000-8000-000000000101")
+# 另一测试供应商标识
 OTHER_PROVIDER_ID = uuid.UUID("0192f0aa-0000-7000-8000-000000000102")
 
 
 def _jwt_with_claims(account_id: str, plan_type: str) -> str:
+    """构造包含账号与套餐声明的测试 JWT。
+
+    Args: account_id, plan_type。
+    """
     header = (
         base64.urlsafe_b64encode(b'{"alg":"none"}').decode("ascii").rstrip("=")
     )
@@ -73,12 +79,22 @@ def _jwt_with_claims(account_id: str, plan_type: str) -> str:
 
 
 class _ConstraintCause(Exception):
+    """携带数据库约束名的模拟异常原因。"""
+
     def __init__(self, constraint_name: str) -> None:
+        """初始化异常并记录约束名称。
+
+        Args: constraint_name。
+        """
         super().__init__(constraint_name)
         self.constraint_name = constraint_name
 
 
 def _integrity_error(constraint_name: str) -> IntegrityError:
+    """构造携带指定约束名的完整性错误。
+
+    Args: constraint_name。
+    """
     wrapper = Exception(constraint_name)
     wrapper.__cause__ = _ConstraintCause(constraint_name)
     return IntegrityError("stmt", {}, wrapper)
@@ -96,6 +112,10 @@ async def test_oauth_refresh_preserves_identity_when_id_token_omitted() -> None:
     )
 
     def reply(_request: httpx.Request) -> httpx.Response:
+        """返回不含 id_token 的续期成功响应。
+
+        Args: _request。
+        """
         return httpx.Response(
             200,
             json={"access_token": "at-new", "expires_in": 3600},
@@ -127,6 +147,10 @@ async def test_oauth_refresh_replaces_identity_when_new_id_token_returned() -> (
     new_id_token = _jwt_with_claims("acc-new", "pro")
 
     def reply(_request: httpx.Request) -> httpx.Response:
+        """返回包含新 id_token 的续期成功响应。
+
+        Args: _request。
+        """
         return httpx.Response(
             200,
             json={
@@ -149,7 +173,10 @@ async def test_oauth_refresh_replaces_identity_when_new_id_token_returned() -> (
 async def test_credential_store_refresh_keeps_account_and_plan_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """CredentialStore 续期响应不含 id_token 时不得清空落库账号与租用头信息。"""
+    """验证凭据存储续期响应不含 id_token 时保留账号与套餐元数据。
+
+    Args: monkeypatch。
+    """
     stale = TokenBundle(
         access_token="at-stale",
         refresh_token="rt-stale",
@@ -167,7 +194,13 @@ async def test_credential_store_refresh_keeps_account_and_plan_metadata(
     )
 
     class _StubOAuth:
+        """返回不含 id_token 的新令牌包的 OAuth 替身。"""
+
         async def refresh(self, refresh_token: str) -> TokenBundle:
+            """返回刷新后的测试令牌包。
+
+            Args: refresh_token。
+            """
             return TokenBundle(
                 access_token="at-fresh",
                 refresh_token=f"{refresh_token}-2",
@@ -176,9 +209,14 @@ async def test_credential_store_refresh_keeps_account_and_plan_metadata(
 
     @asynccontextmanager
     async def sessions() -> AsyncGenerator[Any]:
+        """提供占位异步会话上下文。"""
         yield object()
 
     async def lookup(_session: object, _provider_id: uuid.UUID) -> Any:
+        """返回预置的凭据行。
+
+        Args: _session, _provider_id。
+        """
         return row
 
     monkeypatch.setattr(crud.credential, "by_provider", lookup)
@@ -252,7 +290,10 @@ def test_embedding_endpoint_returns_none_when_both_keys_absent() -> None:
 def test_provider_schema_rejects_mrl_source_lte_model_dimensions(
     source_dimensions: int,
 ) -> None:
-    """创建供应商时 mrl_source_dimensions 小于等于嵌入模型维数应立即拒绝。"""
+    """验证创建供应商时 MRL 原始维数不大于模型维数会被拒绝。
+
+    Args: source_dimensions。
+    """
     with pytest.raises(ValidationError, match="Matryoshka 原始维数"):
         LlmProviderIn.model_validate(
             {
@@ -294,7 +335,10 @@ def test_provider_schema_accepts_mrl_source_gt_model_dimensions() -> None:
 async def test_update_provider_rejects_mrl_source_lte_model_dimensions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """更新供应商选项或模型导致 mrl_source_dimensions <= 维数时应拒为 400。"""
+    """验证更新供应商导致 MRL 原始维数不大于模型维数时被拒绝。
+
+    Args: monkeypatch。
+    """
     existing = LlmProvider(
         id=PROVIDER_ID,
         name="百炼",
@@ -310,6 +354,10 @@ async def test_update_provider_rejects_mrl_source_lte_model_dimensions(
     )
 
     async def lookup(_session: object, _provider_id: uuid.UUID) -> LlmProvider:
+        """返回预置的供应商行。
+
+        Args: _session, _provider_id。
+        """
         return existing
 
     monkeypatch.setattr(crud.provider, "get", lookup)
@@ -344,7 +392,10 @@ async def test_update_provider_rejects_mrl_source_lte_model_dimensions(
 async def test_assign_rejects_legacy_provider_with_invalid_mrl_dimensions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """分配存量中 mrl_source_dimensions <= 维数的嵌入模型时应拒为 400。"""
+    """验证分配 MRL 原始维数不大于模型维数的存量供应商时被拒绝。
+
+    Args: monkeypatch。
+    """
     provider = LlmProvider(
         id=PROVIDER_ID,
         name="旧库行",
@@ -360,6 +411,10 @@ async def test_assign_rejects_legacy_provider_with_invalid_mrl_dimensions(
     )
 
     async def lookup(_session: object, _provider_id: uuid.UUID) -> LlmProvider:
+        """返回预置的存量供应商行。
+
+        Args: _session, _provider_id。
+        """
         return provider
 
     monkeypatch.setattr(crud.provider, "get", lookup)
@@ -384,11 +439,20 @@ async def test_assignment_upsert_uses_pg_on_conflict_do_update() -> None:
     )
 
     class _FakeScalars:
+        """返回预设分配记录的标量结果替身。"""
+
         def one(self) -> LlmAssignment:
+            """返回唯一的预期分配行。"""
             return expected_row
 
     class _FakeSession:
+        """记录执行语句的异步会话替身。"""
+
         async def scalars(self, statement: Any) -> _FakeScalars:
+            """记录语句并返回预设标量结果。
+
+            Args: statement。
+            """
             captured.append(statement)
             return _FakeScalars()
 
@@ -408,7 +472,10 @@ async def test_assignment_upsert_uses_pg_on_conflict_do_update() -> None:
 async def test_assign_maps_concurrent_provider_delete_fk_error_to_404(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """并发删供应商导致分配触发外键冲突时应收敛为 404 而非 500。"""
+    """验证并发删供应商触发外键冲突时分配收敛为未找到错误。
+
+    Args: monkeypatch。
+    """
     provider = LlmProvider(
         id=PROVIDER_ID,
         name="百炼",
@@ -421,9 +488,17 @@ async def test_assign_maps_concurrent_provider_delete_fk_error_to_404(
     )
 
     async def lookup(_session: object, _provider_id: uuid.UUID) -> LlmProvider:
+        """返回预置的供应商行。
+
+        Args: _session, _provider_id。
+        """
         return provider
 
     async def fail_upsert(*_args: object, **_kwargs: object) -> LlmAssignment:
+        """模拟写入时触发外键完整性错误。
+
+        Args: _args, _kwargs。
+        """
         raise _integrity_error(provider_service.ASSIGNMENT_PROVIDER_FK)
 
     monkeypatch.setattr(crud.provider, "get", lookup)
@@ -441,7 +516,10 @@ async def test_assign_maps_concurrent_provider_delete_fk_error_to_404(
 async def test_delete_provider_flushes_and_maps_fk_race_to_409(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """并发分配导致删供应商触发 RESTRICT 外键冲突时应显式 flush 并返回 409。"""
+    """验证并发分配触发外键冲突时删除供应商映射为占用错误。
+
+    Args: monkeypatch。
+    """
     provider = LlmProvider(
         id=PROVIDER_ID,
         name="百炼",
@@ -455,20 +533,35 @@ async def test_delete_provider_flushes_and_maps_fk_race_to_409(
 
     @dataclass
     class _FakeSession:
+        """记录删除与刷新并模拟外键冲突的会话替身。"""
+
         deleted: list[LlmProvider] = field(default_factory=list[LlmProvider])
         is_flushed: bool = False
 
         async def delete(self, row: LlmProvider) -> None:
+            """记录待删除的供应商行。
+
+            Args: row。
+            """
             self.deleted.append(row)
 
         async def flush(self) -> None:
+            """标记已刷新并抛出外键完整性错误。"""
             self.is_flushed = True
             raise _integrity_error(provider_service.ASSIGNMENT_PROVIDER_FK)
 
     async def lookup(_session: object, _provider_id: uuid.UUID) -> LlmProvider:
+        """返回预置的供应商行。
+
+        Args: _session, _provider_id。
+        """
         return provider
 
     async def zero_count(_session: object, _provider_id: uuid.UUID) -> int:
+        """返回零条关联分配计数。
+
+        Args: _session, _provider_id。
+        """
         return 0
 
     monkeypatch.setattr(crud.provider, "get", lookup)
@@ -488,6 +581,8 @@ async def test_start_login_scopes_idempotency_endpoint_by_provider_id() -> None:
     endpoints: list[str] = []
 
     class _FakeWrite:
+        """记录幂等端点名并直接执行动作的写执行器替身。"""
+
         async def run_once(
             self,
             *,
@@ -495,12 +590,22 @@ async def test_start_login_scopes_idempotency_endpoint_by_provider_id() -> None:
             model: type[LlmDeviceLoginStartOut],
             action: Any,
         ) -> LlmDeviceLoginStartOut:
+            """记录端点名并调用传入动作。
+
+            Args: endpoint, model, action。
+            """
             endpoints.append(endpoint)
             assert model is LlmDeviceLoginStartOut
             return await action()
 
     class _FakeLogin:
+        """返回按供应商标识生成的启动结果的登录服务替身。"""
+
         async def start(self, provider_id: uuid.UUID) -> Any:
+            """返回设备码登录启动响应。
+
+            Args: provider_id。
+            """
             return LlmDeviceLoginStartOut(
                 ref=f"ref-{provider_id}",
                 user_code="ABCD-1234",

@@ -1,8 +1,4 @@
-"""大屏的发布面：换发公开令牌、撤回公开、按令牌匿名取一张屏。
-
-⚠ 每次发布都换一个新令牌。不换的话「取消发布再发布」会让旧链接重新生效，
-「撤回」于是只是界面上的一句话。
-"""
+"""提供大屏发布、撤回公开与匿名按令牌读取功能。"""
 
 import secrets
 import uuid
@@ -38,19 +34,17 @@ from platform_server.apps.dashboard.services.state import load_state
 
 _logger = get_logger("platform.dashboard.share")
 
-# 令牌熵：32 字节经 urlsafe base64 得 43 个字符
-TOKEN_BYTES = 32
-# 令牌长度上限。超长的一律当作查不到，而不是让它去打一次库
-MAX_TOKEN_CHARS = 128
+TOKEN_BYTES = 32  # 公开令牌随机字节数
+MAX_TOKEN_CHARS = 128  # 公开令牌长度上限
 
 
 def new_public_token() -> str:
-    """换发一个公开令牌。"""
+    """生成新的公开访问令牌。"""
     return secrets.token_urlsafe(TOKEN_BYTES)
 
 
 def is_wellformed_token(public_token: str) -> bool:
-    """令牌形状值不值得去打一次库。
+    """校验公开令牌是否非空且未超长度上限。
 
     Args: public_token。
     """
@@ -60,7 +54,7 @@ def is_wellformed_token(public_token: str) -> bool:
 async def publish_dashboard(
     session: AsyncSession, *, dashboard_id: uuid.UUID
 ) -> DashboardShareOut:
-    """发布一张大屏，换发公开令牌并让旧链接立即失效。
+    """发布大屏并生成新的公开令牌。
 
     Args: session, dashboard_id。
     """
@@ -68,7 +62,6 @@ async def publish_dashboard(
     dashboard.is_public = True
     dashboard.public_token = new_public_token()
     await session.flush()
-    # 审计：发布是授权面的操作，记录发在业务事务内，回滚时它一并不作数
     _logger.info(
         "dashboard_published",
         "大屏已发布",
@@ -84,11 +77,8 @@ async def get_publication(
     dashboard_id: uuid.UUID,
     can_view_targets: bool,
 ) -> DashboardPublicationStateOut:
-    """读一张屏此刻的发布态，含公开令牌。
+    """查询大屏当前的发布状态与公开令牌。
 
-    ⚠ 必须有这条读面：令牌只在发布出参里回一次，没有它的话「已经公开的屏」
-    重开分享面就再也拿不到自己那条链接，只能靠再发布一次——而再发布会把已经
-    发出去的那条当场作废。
     Args: session, dashboard_id, can_view_targets。
     """
     dashboard = await require_dashboard(session, dashboard_id)
@@ -115,7 +105,7 @@ async def get_publication(
 async def unpublish_dashboard(
     session: AsyncSession, *, dashboard_id: uuid.UUID
 ) -> DashboardShareOut:
-    """撤回公开：置回不公开并清掉令牌，公开链接随即 404。
+    """撤回大屏公开状态并清除公开令牌。
 
     Args: session, dashboard_id。
     """
@@ -135,10 +125,8 @@ async def unpublish_dashboard(
 async def get_public_dashboard(
     session: AsyncSession, *, public_token: str
 ) -> PublicDashboardOut:
-    """按公开令牌读一张已发布的大屏。
+    """按公开令牌获取已发布大屏的对外数据。
 
-    ⚠ 「没这个令牌」与「已取消发布」共用同一个 404：分开回会让人拿旧链接
-    试出「这张屏确实存在过」。
     Args: session, public_token。
     """
     dashboard = await find_by_public_token(session, public_token)
@@ -151,8 +139,6 @@ async def get_public_dashboard(
             to_public_node_out(node, bindings=state.bindings_of(node.id))
             for node in state.nodes
         ],
-        # 跨屏跳转的目标要换成目标屏自己的公开令牌；没发布的目标跳不过去，
-        # 那条规则整条不下发（`public_interactions`）
         tokens=await public_tokens_of(
             session, navigate_target_ids(dashboard.chrome_json)
         ),
@@ -162,7 +148,7 @@ async def get_public_dashboard(
 async def find_by_public_token(
     session: AsyncSession, public_token: str
 ) -> Dashboard | None:
-    """按令牌取一张**仍在公开中**的大屏，取不到给 None。
+    """按公开令牌查询当前处于公开状态的大屏。
 
     Args: session, public_token。
     """
@@ -180,11 +166,7 @@ async def find_by_public_token(
 async def public_tokens_of(
     session: AsyncSession, dashboard_ids: set[uuid.UUID]
 ) -> dict[uuid.UUID, str]:
-    """一批大屏里**仍在公开中**的那些，映射到它们当前的公开令牌。
-
-    ⚠ 现查不缓存：令牌每次发布都换新的，缓存一个旧的等于把已经撤回的链接
-    继续发出去（本模块头）。
-    ⚠ 没发布的目标压根不出现在结果里，调用方据此把那条规则整条丢掉。
+    """查询指定大屏集合中处于公开状态的大屏及其公开令牌。
 
     Args: session, dashboard_ids。
     """
@@ -205,7 +187,7 @@ async def public_tokens_of(
 
 
 def to_share_out(dashboard: Dashboard) -> DashboardShareOut:
-    """发布状态的对外形态。
+    """将大屏发布状态转换为对外响应对象。
 
     Args: dashboard。
     """
@@ -218,7 +200,7 @@ def to_share_out(dashboard: Dashboard) -> DashboardShareOut:
 
 
 def to_public_binding_out(binding: DashboardBinding) -> PublicBindingOut:
-    """公开面的一条绑定。
+    """将节点绑定转换为公开响应对象。
 
     Args: binding。
     """
@@ -228,7 +210,7 @@ def to_public_binding_out(binding: DashboardBinding) -> PublicBindingOut:
 def to_public_node_out(
     node: DashboardNode, *, bindings: Sequence[DashboardBinding]
 ) -> PublicNodeOut:
-    """公开面的一个节点。绑定由调用方按 `(field_key, id)` 备好。
+    """将大屏节点及其绑定转换为公开响应对象。
 
     Args: node, bindings。
     """
@@ -254,9 +236,9 @@ def to_public_dashboard_out(
     nodes: Sequence[PublicNodeOut],
     tokens: Mapping[uuid.UUID, str] | None = None,
 ) -> PublicDashboardOut:
-    """公开面的一张大屏。`nodes` 是扁平数组，树由 `parent_id` 重建。
+    """将大屏及公开节点集合转换为公开响应对象。
 
-    Args: dashboard, nodes, tokens（跳转目标 → 它的公开令牌）。
+    Args: dashboard, nodes, tokens。
     """
     return PublicDashboardOut(
         name=dashboard.name,

@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 运行参数弹窗里的一项：标签 + 档位/覆盖徽标 + 控件 + 说明与
- * 默认值。取值范围来自后端登记，这里不写死一份。
- */
+/** @fileoverview 运行参数编辑表单项，展示参数元信息、输入控件及默认值操作。 */
 import { computed } from 'vue'
 import type { RuntimeParamItem } from '@dt/contracts'
 import { DtButton, DtInput, DtNumberInput, DtSwitch, DtTag } from '@dt/ui'
@@ -15,7 +12,6 @@ import ParamTierTag from './ParamTierTag.vue'
 
 const props = defineProps<{
   item: RuntimeParamItem
-  // ⚠ string 必须排在 boolean 之前：Vue 3 在 boolean 靠前时会把空串 '' 强转成 true
   draft: string | number | boolean | undefined
   disabled: boolean
 }>()
@@ -29,8 +25,11 @@ const range = computed(() => ({
 }))
 const auditText = computed(() => formatParamAudit(props.item))
 
+/**
+ * 处理数值输入变更并忽略空值。
+ * @param value 新输入的数值
+ */
 function onNumber(value: number | undefined): void {
-  // 清空输入框不当成「设成 0」：不回写，数字框会自己滚回上一个合法值
   if (value === undefined) return
   emit('change', value)
 }

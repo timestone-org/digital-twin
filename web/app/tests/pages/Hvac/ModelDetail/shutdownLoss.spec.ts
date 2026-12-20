@@ -36,6 +36,7 @@ beforeEach(() => {
 enableAutoUnmount(afterEach)
 afterEach(() => vi.restoreAllMocks())
 
+/** 挂载关机失标试算面板并返回交互句柄。 */
 async function open() {
   const wrapper = mount(ShutdownLossPanel, { props: { model: model() } })
   await flushPromises()
@@ -53,6 +54,7 @@ async function open() {
   }
 }
 
+/** 验证历史回放请求携带关机时刻与整组机号并展示同组合证据。 */
 it('历史回放携带关机时刻及整组机号，并展示同组合证据', async () => {
   const call = vi.spyOn(hvac, 'predictShutdownLoss').mockResolvedValue(outcome)
   const { wrapper, submit, select } = await open()
@@ -76,6 +78,7 @@ it('历史回放携带关机时刻及整组机号，并展示同组合证据', a
   expect(wrapper.text()).not.toContain('14.0 分钟')
 })
 
+/** 验证手工读数区分合法零值与缺测并仅展示实际采用的工作流版本。 */
 it('手工读数区分合法零值和缺测，只显示实际采用的工作流版本', async () => {
   const call = vi.spyOn(hvac, 'predictShutdownLoss').mockResolvedValue({
     ...outcome,
@@ -110,6 +113,7 @@ it('手工读数区分合法零值和缺测，只显示实际采用的工作流�
   expect(wrapper.text()).not.toContain('失标样本 0 条')
 })
 
+/** 验证切换运行组合会忽略过期试算响应且样本不足时不输出预测时刻。 */
 it('切换运行组合作废在途试算，缺少真实失标样本时不给出时间', async () => {
   let finish: ((value: AcShutdownLoss) => void) | undefined
   const call = vi
@@ -139,6 +143,7 @@ it('切换运行组合作废在途试算，缺少真实失标样本时不给出�
   expect(wrapper.text()).not.toContain('14.0 分钟')
 })
 
+/** 验证机组读取失败可重试且试算失败时不保留此前成功结果。 */
 it('读机组失败可以重试，源不可用时不保留此前成功结果', async () => {
   vi.mocked(sources.blankRoomReadings).mockRejectedValueOnce(
     new Error('机组列表不可用'),
@@ -163,6 +168,7 @@ it('读机组失败可以重试，源不可用时不保留此前成功结果', a
   expect(wrapper.text()).not.toContain('14.0 分钟')
 })
 
+/** 验证各类不可试算状态回显对应原因并隐藏预计时刻输出。 */
 it.each([
   ['incomplete_sources', '分钟数据源'],
   ['no_compliance', '有效的房间达标范围'],
@@ -180,6 +186,7 @@ it.each([
   expect(wrapper.text()).not.toContain('预计首次失标时刻')
 })
 
+/** 验证房间无机组时展示配置指引。 */
 it('无机组时显示配置指引', async () => {
   vi.mocked(sources.blankRoomReadings).mockResolvedValue([])
   const wrapper = mount(ShutdownLossPanel, { props: { model: model() } })
@@ -187,6 +194,7 @@ it('无机组时显示配置指引', async () => {
   expect(wrapper.text()).toContain('该房间尚未配置机组')
 })
 
+/** 验证缺少完整趋势数据时展示历史样本估计说明。 */
 it('缺少完整趋势时展示历史降级依据', async () => {
   vi.spyOn(hvac, 'predictShutdownLoss').mockResolvedValue({
     ...outcome,

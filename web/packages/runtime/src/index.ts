@@ -1,3 +1,4 @@
+/** @fileoverview `@dt/runtime` 运行时包的公共导出入口，统一导出几何计算、卡片外观、节点树、绑定求值、模块状态、数据源注入、交互联动及核心渲染组件。 */
 export {
   DEFAULT_DESIGN_HEIGHT,
   DEFAULT_DESIGN_WIDTH,

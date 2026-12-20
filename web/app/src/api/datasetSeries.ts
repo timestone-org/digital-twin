@@ -1,13 +1,4 @@
-/**
- * @fileoverview 台账列序列的批量取数：把若干条 `dataset` 取数说明折成尽可能少的
- * `GET /dataset-tables/{id}/series`，并把台账那套线形转成历史读侧的 `HistoryPoint`。
- *
- * ⚠ 两套线形不是一回事：台账回的是 `{ts: RFC3339 串, value}`，历史读侧要的是
- * `{t: UTC 毫秒, v}`。逐点转换这一步漏了或混入 NaN，时间轴会塌掉而不报任何错。
- * ⚠ `HistoryTimeRange.limit` 在这一支**无处可放**：`:series` 端点只收 since /
- * until，没有 limit 参数（一次最多回 `MAX_SERIES_ROWS` = 20000 行、留的是最新
- * 那批）。故这里显式丢弃它，而不是拼进去假装它生效。
- */
+/** @fileoverview 台账列时间序列的批量读取与历史点位格式转换。 */
 import type { DatasetBindingDetail, HistoryPoint } from '@dt/contracts'
 import { parseDatasetBindingKey } from '@dt/contracts'
 import { DataSourceError } from '@dt/datasources'
@@ -17,35 +8,26 @@ import { getDatasetSeries, listDatasetTables } from './dataset'
 import type { SeriesFetchOutcome } from './pointSeries'
 import { resolveWindow } from './pointHistories'
 
-/** 一次问多少列，与后端 `MAX_SERIES_KEYS` 同值。 */
-const KEYS_PER_CALL = 50
+const KEYS_PER_CALL = 50 // 单次序列请求的列数上限
+const TABLE_PAGE_SIZE = 200 // 台账目录分页大小
+export const TABLE_CACHE_TTL_MS = 60_000 // 台账目录缓存有效期（毫秒）
 
-/** 台账列表单页条数上限（后端 `size` 上限 200）。 */
-const TABLE_PAGE_SIZE = 200
-
-/** 台账编码目录缓存有效期（毫秒）。 */
-export const TABLE_CACHE_TTL_MS = 60_000
-
+/** 台账编码映射缓存项。 */
 interface TableCacheEntry {
   promise: Promise<ReadonlyMap<string, string>>
   expiresAtMs: number
 }
 
-/**
- * 台账编码 → 台账 id 的短时缓存。
- * ⚠ 失败不缓存，避免一次网络抖动让这一屏永久解不出表；删表重建改 ID 后查序列
- * 遇 404 时由 `readGroup` 主动失效并重查一次。
- */
 let tableCache: TableCacheEntry | null = null
 
-/** 一条待取的台账列绑定。 */
+/** 单条待读取的台账列绑定请求。 */
 export interface DatasetSeriesRequest {
-  /** 槽键，回填时按它对号入座。 */
+  /** 目标槽位键名。 */
   fieldKey: string
   detail: DatasetBindingDetail
 }
 
-/** 一条绑定拆开之后要的那几样。 */
+/** 解析后的单条台账列读取计划。 */
 interface Wanted {
   fieldKey: string
   code: string
@@ -54,17 +36,17 @@ interface Wanted {
   until: string
 }
 
-/** 一组并成同一次请求的绑定：同一张表、同一段窗口。 */
+/** 按台账与时间窗归并后的批量读取分组。 */
 interface DatasetGroup {
   code: string
   tableId: string
   since: string
   until: string
-  /** 列标识 → 要它的那些槽键。 */
+  /** 列编码到目标槽位键名列表的映射。 */
   slots: Map<string, string[]>
 }
 
-/** 一份台账映射，外加它是不是这一拍才拉的及其缓存句柄。 */
+/** 台账编码到标识的映射及对应缓存状态。 */
 interface TableIds {
   tables: ReadonlyMap<string, string>
   isFresh: boolean
@@ -72,11 +54,10 @@ interface TableIds {
 }
 
 /**
- * 取一批台账列序列，按槽键回填结论。
- * ⚠ 一条失败不拖垮整批：解不出表的那几个槽落 `error`，其余照常出数。
- * @param requests 要取的那些绑定
- * @param signal 取消信号
- * @param nowMs 当前时刻，测试注入
+ * 批量读取台账列时间序列并按槽位键返回结果。
+ * @param requests 待读取的绑定请求列表
+ * @param signal 请求取消信号
+ * @param nowMs 当前时间戳（毫秒）
  */
 export async function readDatasetSeries(
   requests: readonly DatasetSeriesRequest[],
@@ -99,12 +80,17 @@ export async function readDatasetSeries(
   return found
 }
 
-/** 清掉台账映射缓存。⚠ 只给测试用。 */
+/** 重置台账编码映射缓存。 */
 export function __resetDatasetTables(): void {
   tableCache = null
 }
 
-/** 逐条拆开取数说明，拆不动的当场落 error。 */
+/**
+ * 逐条解析绑定请求，将无效项直接记为错误结果。
+ * @param requests 待读取的绑定请求列表
+ * @param found 结果写入映射
+ * @param nowMs 当前时间戳（毫秒）
+ */
 function planAll(
   requests: readonly DatasetSeriesRequest[],
   found: Map<string, SeriesFetchOutcome>,
@@ -124,7 +110,11 @@ function planAll(
   return wanted
 }
 
-/** 拆一条：身份串拆成编码 + 列标识，范围口径落成两个 ISO 串。 */
+/**
+ * 将单条绑定请求解析为台账编码、列编码与时间窗。
+ * @param request 单条绑定请求
+ * @param nowMs 当前时间戳（毫秒）
+ */
 function planOne(request: DatasetSeriesRequest, nowMs: number): Wanted {
   const { datasetKey, range } = request.detail
   const parts = parseDatasetBindingKey(datasetKey)
@@ -143,7 +133,13 @@ function planOne(request: DatasetSeriesRequest, nowMs: number): Wanted {
   }
 }
 
-/** 解出 table_id 并按（表, 窗口）分组；解不出的落 error。 */
+/**
+ * 解析目标台账标识并按台账与时间窗归并读取计划。
+ * @param wanted 已解析的读取计划列表
+ * @param found 结果写入映射
+ * @param signal 请求取消信号
+ * @param nowMs 当前时间戳（毫秒）
+ */
 async function groupByTable(
   wanted: readonly Wanted[],
   found: Map<string, SeriesFetchOutcome>,
@@ -167,8 +163,6 @@ async function groupByTable(
   for (const one of wanted) {
     const tableId = resolved.tables.get(one.code)
     if (tableId === undefined) {
-      // ⚠ 不预设原因：清单已经重取过一次，剩下的可能是编码写错了、表被删了、
-      //   或者这个账号看不到它——挑一个说出来，用户就会照着那一个方向去查
       found.set(one.fieldKey, {
         state: 'error',
         message: `未找到编码为 ${one.code} 的台账，无法解析绑定。`,
@@ -180,7 +174,12 @@ async function groupByTable(
   return { groups, entry: resolved.entry }
 }
 
-/** 把一条拆好的绑定并进它该在的那一组。 */
+/**
+ * 将单条读取计划归并到对应台账与时间窗分组中。
+ * @param groups 分组映射
+ * @param tableId 目标台账标识
+ * @param one 单条读取计划
+ */
 function absorb(
   groups: Map<string, DatasetGroup>,
   tableId: string,
@@ -201,13 +200,10 @@ function absorb(
 }
 
 /**
- * 这一批要的编码都解得出吗？解不出的先当成缓存旧了，作废重取一次再判。
- * ⚠ 只在吃到缓存时重取：这一拍才拉回来的那份不必再拉一次。
- * ⚠ 重取失败不改判：本来解得出的那几条照常出数，解不出的仍旧按解不出说——
- * 为了一条编码把整批拖成取数失败，是拿一条坏绑定去换一屏图。
- * @param wanted 这一批拆好的绑定
- * @param signal 取消信号
- * @param nowMs 当前时刻
+ * 获取当前请求所需的台账编码映射，存在缺失编码时刷新一次。
+ * @param wanted 已解析的读取计划列表
+ * @param signal 请求取消信号
+ * @param nowMs 当前时间戳（毫秒）
  */
 async function resolveTables(
   wanted: readonly Wanted[],
@@ -226,15 +222,27 @@ async function resolveTables(
   }
 }
 
+/**
+ * 清除指定的台账目录缓存项。
+ * @param expected 待失效的缓存项，传入 null 时无条件清除
+ */
 function invalidateTableCache(expected: TableCacheEntry | null): void {
   if (expected === null || tableCache === expected) tableCache = null
 }
 
+/**
+ * 判断异常是否为请求取消错误。
+ * @param caught 捕获的异常对象
+ */
 function isAbortError(caught: unknown): boolean {
   return caught instanceof DOMException && caught.name === 'AbortError'
 }
 
-/** 台账编码 → id，在 TTL 内复用缓存。 */
+/**
+ * 获取有效期内缓存或重新拉取台账编码映射。
+ * @param signal 请求取消信号
+ * @param nowMs 当前时间戳（毫秒）
+ */
 async function loadTableIds(
   signal: AbortSignal | undefined,
   nowMs: number,
@@ -256,6 +264,11 @@ async function loadTableIds(
   return loadFreshTableIds(signal, nowMs)
 }
 
+/**
+ * 拉取最新的台账编码映射并更新缓存。
+ * @param signal 请求取消信号
+ * @param nowMs 当前时间戳（毫秒）
+ */
 async function loadFreshTableIds(
   signal: AbortSignal | undefined,
   nowMs: number,
@@ -277,7 +290,10 @@ async function loadFreshTableIds(
   }
 }
 
-/** 全分页拉取台账清单，避免超过单页 200 张时误报无法解析。 */
+/**
+ * 分页拉取全部台账目录并构建编码到标识的映射。
+ * @param signal 请求取消信号
+ */
 async function readTableIds(
   signal?: AbortSignal,
 ): Promise<ReadonlyMap<string, string>> {
@@ -305,11 +321,18 @@ async function readTableIds(
   }
 }
 
+/**
+ * 判断异常是否为资源不存在错误。
+ * @param caught 捕获的异常对象
+ */
 function isNotFoundError(caught: unknown): boolean {
   return caught instanceof BizError && caught.status === 404
 }
 
-/** 解析序列点并过滤非法时间戳（NaN）。 */
+/**
+ * 转换序列采样点并忽略时间戳无效的记录。
+ * @param points 原始序列采样点列表
+ */
 function decodeSeriesPoints(
   points: readonly { ts: string; value: unknown }[],
 ): HistoryPoint[] {
@@ -323,6 +346,12 @@ function decodeSeriesPoints(
   return valid
 }
 
+/**
+ * 分批读取指定分组内全部列的时间序列。
+ * @param tableId 目标台账标识
+ * @param group 序列读取分组
+ * @param signal 请求取消信号
+ */
 async function fetchGroupSeries(
   tableId: string,
   group: DatasetGroup,
@@ -346,7 +375,14 @@ async function fetchGroupSeries(
   return okGroup(group.slots, readings, isTruncated)
 }
 
-/** 查序列遇 404 时失效目录缓存并按重建后的新台账 ID 重查一次。 */
+/**
+ * 在目标台账不存在时刷新目录映射并按新标识重试读取。
+ * @param group 序列读取分组
+ * @param signal 请求取消信号
+ * @param nowMs 当前时间戳（毫秒）
+ * @param cacheEntry 本次使用的目录缓存项
+ * @param originalError 原始失败异常
+ */
 async function retryGroupAfterNotFound(
   group: DatasetGroup,
   signal: AbortSignal | undefined,
@@ -379,7 +415,13 @@ async function retryGroupAfterNotFound(
   }
 }
 
-/** 取一组，成败都落在这一组自己头上。 */
+/**
+ * 读取单个分组的序列数据并收敛异常结果。
+ * @param group 序列读取分组
+ * @param signal 请求取消信号
+ * @param nowMs 当前时间戳（毫秒）
+ * @param cacheEntry 本次使用的目录缓存项
+ */
 async function readGroup(
   group: DatasetGroup,
   signal: AbortSignal | undefined,
@@ -397,7 +439,12 @@ async function readGroup(
   }
 }
 
-/** 整组取到了：逐槽发回各自那条序列。 */
+/**
+ * 构建读取成功时的槽位结果映射。
+ * @param slots 列编码到槽位键名列表的映射
+ * @param readings 列编码到采样点列表的映射
+ * @param isTruncated 数据是否发生截断
+ */
 function okGroup(
   slots: ReadonlyMap<string, string[]>,
   readings: ReadonlyMap<string, readonly HistoryPoint[]>,
@@ -411,7 +458,6 @@ function okGroup(
         state: 'ok',
         points,
         isTruncated,
-        // ⚠ 台账反扫取的是最新那批，触顶砍掉的是更早那一段
         ...(isTruncated ? { truncatedSide: 'early' as const } : {}),
         isStale: false,
       })
@@ -420,7 +466,11 @@ function okGroup(
   return found
 }
 
-/** 整组没取到：这一组的每个槽都说同一句为什么。 */
+/**
+ * 构建读取失败时的槽位结果映射。
+ * @param slots 列编码到槽位键名列表的映射
+ * @param message 错误说明
+ */
 function failGroup(
   slots: ReadonlyMap<string, string[]>,
   message: string,
@@ -434,7 +484,10 @@ function failGroup(
   return found
 }
 
-/** 取不到时说给人看的那句。 */
+/**
+ * 提取异常的展示文本。
+ * @param caught 捕获的异常对象
+ */
 function failureText(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught)
 }

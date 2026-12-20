@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# 本地快闸执行前端契约与跨端线形测试，并校验零跳过。
+# 执行前端契约与跨端线形测试，并校验零跳过。
 set -euo pipefail
 
-root=$(cd "$(dirname "$0")/../.." && pwd)
-report_dir=$(mktemp -d)
+root=$(cd "$(dirname "$0")/../.." && pwd) # 仓库根目录。
+report_dir=$(mktemp -d) # 测试报告临时目录。
+# 清理测试报告临时目录。
 cleanup() {
   rm -rf "$report_dir"
 }

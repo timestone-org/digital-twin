@@ -1,6 +1,4 @@
-/**
- * @fileoverview 刷新令牌撞上网络抖动：保留登录态并短间隔重试，不把人静默踢下线。
- */
+/** @fileoverview 令牌刷新遇传输错误时的会话保留、重试与失败提示测试。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { STORAGE_KEYS } from '@dt/security'
@@ -11,6 +9,11 @@ import { BizError, request, TransportError } from '@/api/client'
 import { resetEmbedContext } from '@/features/embed/context'
 import { setUnauthorizedRedirect, useAuthStore } from '@/stores/auth'
 
+/**
+ * 构造普通会话响应夹具。
+ * @param access 访问令牌
+ * @param refresh 刷新令牌
+ */
 function session(access: string, refresh: string) {
   return {
     token: {
@@ -35,7 +38,9 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+/** 验证令牌刷新遭遇网络异常与业务拒绝时的不同处理。 */
 describe('auth store 刷新遇到传输错误', () => {
+  /** 验证传输错误时保留登录态并自动重试刷新。 */
   it('保留登录态，稍后自动重试并换上新令牌', async () => {
     vi.useFakeTimers()
     vi.spyOn(authApi, 'createSession').mockResolvedValue(session('a1', 'r1'))
@@ -53,6 +58,7 @@ describe('auth store 刷新遇到传输错误', () => {
     expect(auth.accessToken).toBe('a2')
   })
 
+  /** 验证服务端返回业务拒绝错误时清空登录态。 */
   it('服务端明确拒绝仍然清空登录态', async () => {
     vi.spyOn(authApi, 'createSession').mockResolvedValue(session('a1', 'r1'))
     vi.spyOn(authApi, 'refreshSession').mockRejectedValue(
@@ -64,6 +70,7 @@ describe('auth store 刷新遇到传输错误', () => {
     expect(auth.isAuthenticated).toBe(false)
   })
 
+  /** 验证请求触发 401 后刷新遇传输错误不弹提示也不跳转登录页。 */
   it('接口 401 后刷新撞上 TransportError 保留会话，不误弹窗也不踢回登录页', async () => {
     const redirect = vi.fn()
     setUnauthorizedRedirect(redirect)
@@ -102,6 +109,7 @@ describe('auth store 刷新遇到传输错误', () => {
     vi.unstubAllGlobals()
   })
 
+  /** 验证请求触发 401 后刷新返回业务错误会提示过期并跳转登录页。 */
   it('接口 401 后刷新返回 BizError 会弹出一次过期提示并跳转登录页', async () => {
     const redirect = vi.fn()
     setUnauthorizedRedirect(redirect)

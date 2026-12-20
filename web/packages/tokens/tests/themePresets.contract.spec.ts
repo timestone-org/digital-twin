@@ -1,8 +1,6 @@
 // @vitest-environment node —— 直接读 tokens.scss 源文件，需要 import.meta.url 是 file: URL
 /**
- * @fileoverview 契约：内置预设的可读性与注入面。锁三件事——承载正文的组合过
- * WCAG AA（肉眼在霓虹配色上骗得过，算出来骗不过）、被 `rgba(var(--x-rgb), α)`
- * 消费的 token 必须是 `#hex`、引擎写的每个变量名都真的在 tokens.scss 里声明过。
+ * @fileoverview 验证内置主题预设的文字对比度、取值格式与样式表声明覆盖契约。
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -13,12 +11,13 @@ import { SCOPED_THEME_DEFAULTS, TOKEN_CSS_VAR } from '../src/themeEngine'
 import { DEFAULT_PRESET, THEME_PRESETS } from '../src/themePresets'
 import type { ThemeDefinition } from '../src/themeTokens'
 
+// 设计令牌样式表全文。
 const SCSS = readFileSync(
   fileURLToPath(new URL('../src/tokens.scss', import.meta.url)),
   'utf8',
 )
 
-/** tokens.scss 的 :root 声明表（变量名 → 字面量取值）。 */
+// 样式表根作用域声明的变量映射表。
 const DECLARED = new Map<string, string>(
   [...SCSS.matchAll(/^\s{2}(--[a-z0-9-]+):\s*([^;]+);/gm)].map((found) => [
     found[1] ?? '',
@@ -26,11 +25,15 @@ const DECLARED = new Map<string, string>(
   ]),
 )
 
-/** WCAG AA 正文阈值。 */
-const AA_BODY = 4.5
+const AA_BODY = 4.5 // WCAG AA 正文对比度阈值。
 
+/** RGB 颜色通道三元组。 */
 type Rgb = [number, number, number]
 
+/**
+ * 解析颜色字面量为 RGB 三元组与透明度。
+ * @param value 颜色字面量
+ */
 function parseColor(value: string): { rgb: Rgb; alpha: number } {
   const hex = /^#([0-9a-f]{6})$/i.exec(value)
   if (hex) {
@@ -49,7 +52,11 @@ function parseColor(value: string): { rgb: Rgb; alpha: number } {
   }
 }
 
-/** 半透明前景合成到不透明背景上，得到真正渲染出来的颜色。 */
+/**
+ * 将前景颜色按透明度合成至不透明背景色上。
+ * @param color 前景颜色字面量
+ * @param backdrop 背景 RGB 三元组
+ */
 function composite(color: string, backdrop: Rgb): Rgb {
   const { rgb, alpha } = parseColor(color)
   return rgb.map((channel, at) =>
@@ -57,7 +64,15 @@ function composite(color: string, backdrop: Rgb): Rgb {
   ) as Rgb
 }
 
+/**
+ * 计算 RGB 颜色的相对亮度。
+ * @param rgb RGB 颜色通道三元组
+ */
 function luminance([red, green, blue]: Rgb): number {
+  /**
+   * 将单个 sRGB 通道值转换为线性亮度值。
+   * @param value 0 至 255 的颜色通道值
+   */
   const channel = (value: number) => {
     const ratio = value / 255
     return ratio <= 0.03928 ? ratio / 12.92 : ((ratio + 0.055) / 1.055) ** 2.4
@@ -67,6 +82,11 @@ function luminance([red, green, blue]: Rgb): number {
   )
 }
 
+/**
+ * 计算前景色与背景色之间的 WCAG 对比度。
+ * @param foreground 前景 RGB 三元组
+ * @param background 背景 RGB 三元组
+ */
 function contrast(foreground: Rgb, background: Rgb): number {
   const [high, low] = [luminance(foreground), luminance(background)].sort(
     (left, right) => right - left,
@@ -74,7 +94,10 @@ function contrast(foreground: Rgb, background: Rgb): number {
   return ((high ?? 0) + 0.05) / ((low ?? 0) + 0.05)
 }
 
-/** 把一套主题摊平成 `group.key` → 取值，与引擎的注入面一一对应。 */
+/**
+ * 将主题预设摊平为令牌路径到取值的映射。
+ * @param theme 主题预设定义
+ */
 function tokenValues(theme: ThemeDefinition): Record<string, string> {
   const { surface, border, text, accent, state, fx } = theme.tokens
   const groups: Record<string, Record<string, string>> = {
@@ -94,7 +117,10 @@ function tokenValues(theme: ThemeDefinition): Record<string, string> {
   return flat
 }
 
-/** 正文压在两种底色上：面板是半透明的，先合成到 base 才是它真正的观感。 */
+/**
+ * 计算主题基础背景与合成面板背景色集合。
+ * @param theme 主题预设定义
+ */
 function backdrops(theme: ThemeDefinition): Array<[string, Rgb]> {
   const base = parseColor(theme.tokens.surface.base).rgb
   return [
@@ -103,13 +129,19 @@ function backdrops(theme: ThemeDefinition): Array<[string, Rgb]> {
   ]
 }
 
+/**
+ * 计算叠加半透明强调着色后的背景色。
+ * @param backdrop 原始背景 RGB 三元组
+ * @param fill 着色前景色字面量
+ */
 function withTint(backdrop: Rgb, fill: string): Rgb {
   const { rgb } = parseColor(fill)
-  // 柔和按钮悬停时的最高着色比例。
   return composite(`rgba(${rgb.join(', ')}, 0.24)`, backdrop)
 }
 
+/** 验证各内置主题预设在正文、实心按钮与着色表面上的文字对比度。 */
 describe('预设的文字对比度', () => {
+  /** 验证各主题正文文字在基础与面板底色上均满足 AA 对比度。 */
   it.each(THEME_PRESETS)('$name 的正文在两种底色上都过 AA', (theme) => {
     const body = [
       theme.tokens.text.primary,
@@ -125,26 +157,22 @@ describe('预设的文字对比度', () => {
     }
   })
 
+  /** 验证各主题实心强调及状态背景上的前景文字均满足 AA 对比度。 */
   it.each(THEME_PRESETS)('$name 的强调实心底上前景过 AA', (theme) => {
     const { accent, state, text } = theme.tokens
-    // 这些实心底在 @dt/ui 里恒配 --text-on-emphasis 作前景
     const onEmphasis = [accent.primary, state.success, state.danger, state.info]
     for (const fill of onEmphasis) {
       expect(
         contrast(parseColor(text.onEmphasis).rgb, parseColor(fill).rgb),
       ).toBeGreaterThanOrEqual(AA_BODY)
     }
-    // warning 实心底配的是 --text-inverse，不是 --text-on-emphasis
     expect(
       contrast(parseColor(text.inverse).rgb, parseColor(state.warning).rgb),
     ).toBeGreaterThanOrEqual(AA_BODY)
   })
 
+  /** 验证各主题强调文字色在基础与面板底色上均满足 AA 对比度。 */
   it.each(THEME_PRESETS)('$name 的强调色当文字用也过 AA', (theme) => {
-    // ⚠ 强调色不只做实心底，它同样被当**文字色**用：页签选中态、树的选中行、
-    // 导航栏。既有用例只验了「实心底 + onEmphasis 前景」那一侧，漏了这一侧——
-    // 而漏掉的这一侧恰好是选中态最常出现的地方。浅色主题下 primary 压在浅底
-    // 上只有 3.09:1，这正是 `accent.onSurface` 与 `primary` 分开的原因。
     for (const [, backdrop] of backdrops(theme)) {
       expect(
         contrast(composite(theme.tokens.accent.onSurface, backdrop), backdrop),
@@ -152,6 +180,7 @@ describe('预设的文字对比度', () => {
     }
   })
 
+  /** 验证各主题强调与状态文字在常规及着色表面上均满足 AA 对比度。 */
   it.each(THEME_PRESETS)(
     '$name 的强调与状态文字在普通和着色表面都过 AA',
     (theme) => {
@@ -182,6 +211,7 @@ describe('预设的文字对比度', () => {
     },
   )
 
+  /** 验证各主题次要文字对比度高于三级文字。 */
   it.each(THEME_PRESETS)('$name 的次要文字明显强于三级文字', (theme) => {
     const base = parseColor(theme.tokens.surface.base).rgb
     const secondary = contrast(
@@ -192,6 +222,7 @@ describe('预设的文字对比度', () => {
     expect(secondary).toBeGreaterThan(disabled)
   })
 
+  /** 验证各主题离线与空闲状态色满足最低可读对比度。 */
   it.each(THEME_PRESETS)('$name 的离线与空闲状态色可读', (theme) => {
     const base = parseColor(theme.tokens.surface.base).rgb
     for (const color of [theme.tokens.state.offline, theme.tokens.state.idle]) {
@@ -200,9 +231,8 @@ describe('预设的文字对比度', () => {
   })
 })
 
+/** 验证内置主题预设的颜色格式、令牌完整性与冻结集合。 */
 describe('预设的取值形状', () => {
-  // 引擎只在 hex 时同步 `-rgb` 伴生变量；给 rgba() 会让消费方静默回落到
-  // :root 的深色三元组——页面不报错，只是颜色不对
   const RGB_CONSUMED = [
     'accent.primary',
     'accent.secondary',
@@ -213,6 +243,7 @@ describe('预设的取值形状', () => {
     'text.title',
   ]
 
+  /** 验证生成 RGB 伴生变量的令牌取值均为六位十六进制颜色。 */
   it.each(THEME_PRESETS)(
     '$name 里被 rgba(var(--x-rgb)) 消费的 token 全是 #hex',
     (theme) => {
@@ -223,6 +254,7 @@ describe('预设的取值形状', () => {
     },
   )
 
+  /** 验证每套预设完整定义了全部语义令牌路径。 */
   it.each(THEME_PRESETS)('$name 给全了每一个 token 路径', (theme) => {
     const values = tokenValues(theme)
     for (const path of Object.keys(TOKEN_CSS_VAR)) {
@@ -230,6 +262,7 @@ describe('预设的取值形状', () => {
     }
   })
 
+  /** 验证内置主题标识、明暗模式与核心色值保持冻结集合一致。 */
   it('id 与主色是冻结集合', () => {
     expect(
       THEME_PRESETS.map((theme) => [
@@ -252,7 +285,9 @@ describe('预设的取值形状', () => {
   })
 })
 
+/** 验证主题注入变量集合与样式表声明保持双向一致。 */
 describe('注入面与 tokens.scss 对得上', () => {
+  /** 验证局部主题默认映射覆盖全部附加变量与派生别名且与样式表同源。 */
   it('局部主题补齐全部附加变量及主题派生别名，默认值与样式表同源', () => {
     const controlled = new Set([
       ...Object.values(TOKEN_CSS_VAR),
@@ -264,6 +299,10 @@ describe('注入面与 tokens.scss 对得上', () => {
         expected.set(name, DECLARED.get(name) ?? '')
       }
     }
+    /**
+     * 规范化 CSS 声明值中的空白与括号间距。
+     * @param raw 原始 CSS 属性值文本
+     */
     const normalizeCss = (raw: string): string =>
       raw
         .replace(/\s+/g, ' ')
@@ -281,6 +320,7 @@ describe('注入面与 tokens.scss 对得上', () => {
     expect(SCOPED_THEME_DEFAULTS).toEqual(Object.fromEntries(expected))
   })
 
+  /** 验证映射表中的每个 CSS 变量名均已在样式表中声明。 */
   it.each(Object.entries(TOKEN_CSS_VAR))(
     '%s 写的 %s 在 tokens.scss 里声明过',
     (_path, cssVar) => {
@@ -288,6 +328,7 @@ describe('注入面与 tokens.scss 对得上', () => {
     },
   )
 
+  /** 验证全部附加变量键均已在样式表中声明。 */
   it('全部 extraVars 的键都在 tokens.scss 里声明过', () => {
     const names = new Set(
       THEME_PRESETS.flatMap((theme) => Object.keys(theme.extraVars ?? {})),
@@ -295,6 +336,7 @@ describe('注入面与 tokens.scss 对得上', () => {
     expect([...names].filter((name) => !DECLARED.has(name))).toEqual([])
   })
 
+  /** 验证默认深色主题逐项与样式表根声明解析值一致。 */
   it('默认深色逐项等于 tokens.scss 的 :root', () => {
     expect(DEFAULT_PRESET.isRootDefault).toBe(true)
     const values = tokenValues(DEFAULT_PRESET)
@@ -303,29 +345,25 @@ describe('注入面与 tokens.scss 对得上', () => {
     }
   })
 
-  /**
-   * 反向那条才是「整个系统跟着换」的保证：正向只说明写出去的变量都存在，
-   * 说明不了有没有哪个颜色是**任何主题都改不动**的。改不动的那个不会报错，
-   * 只会在换成浅色 / 换个色相后，孤零零地留着一块深青。
-   */
+  /** 验证样式表中的每个颜色变量均可通过主题引擎或派生引用覆盖。 */
   it('tokens.scss 里每一个带颜色的变量都够得着，没有换不动的死色', () => {
     const injected = new Set(Object.values(TOKEN_CSS_VAR))
     const viaExtraVars = new Set(
       THEME_PRESETS.flatMap((theme) => Object.keys(theme.extraVars ?? {})),
     )
-    // 引擎在取值是 hex 时同步写 `${cssVar}-rgb`
     const companions = new Set([...injected].map((name) => `${name}-rgb`))
 
+    /**
+     * 判断指定 CSS 变量是否属于常量或可由主题引擎覆盖。
+     * @param name CSS 变量名
+     */
     function reachable(name: string): boolean {
-      // `--fx-const-*` 按约定是常量不是配色：遮罩渐变的不透明端、color-mix 的提亮端。
-      // 它们长得像颜色，但换主题时**必须**纹丝不动，否则遮罩缺一块、提亮变染色
       if (name.startsWith('--fx-const-')) return true
       if (injected.has(name)) return true
       if (viaExtraVars.has(name)) return true
       if (companions.has(name)) return true
       const raw = DECLARED.get(name) ?? ''
       const reference = /^var\((--[a-z0-9-]+)\)$/.exec(raw)
-      // 派生变量：CSS 自定义属性在取用处解析，源变量被改写它就跟着走
       return reference !== null && reachable(reference[1] ?? '')
     }
 
@@ -337,7 +375,10 @@ describe('注入面与 tokens.scss 对得上', () => {
   })
 })
 
-/** 字面量里带 hex / `rgb(...)`，或整条就是 `r, g, b` 三元组 → 当颜色看。 */
+/**
+ * 判断 CSS 属性值是否包含颜色字面量或 RGB 三元组。
+ * @param value CSS 属性值文本
+ */
 function isColour(value: string): boolean {
   return (
     /#[0-9a-f]{3,8}\b/i.exec(value) !== null ||
@@ -346,7 +387,10 @@ function isColour(value: string): boolean {
   )
 }
 
-/** 取 :root 的字面量取值，`var(--x)` 逐层解到底。 */
+/**
+ * 解析样式表根声明变量并递归展开引用至字面量。
+ * @param cssVar 待解析的 CSS 变量名
+ */
 function resolve(cssVar: string): string {
   const raw = DECLARED.get(cssVar)
   if (raw === undefined) throw new Error(`tokens.scss 缺少 ${cssVar}`)

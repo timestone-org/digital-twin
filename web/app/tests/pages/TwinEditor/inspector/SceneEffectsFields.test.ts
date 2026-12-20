@@ -1,12 +1,5 @@
 /**
- * @fileoverview 契约：场景特效三段（星空 / 底座 / 光柱）。
- *
- * ⚠ 关掉的那一段要把字段**整段收起来**，不是留一排灰控件：灰着的控件看上去像
- * 「配得上但没生效」，收起来才说得清是压根没开。
- * ⚠ 三档取值一律从常量联合生成选项。手抄一份字符串的话，改契约时抄的那份不会
- * 跟着变，界面上会多出一个存不进去的档——选了没反应，也不报错。
- * ⚠ 写回只改自己那一段：三段共用一个 `modelValue`，写成整份覆盖会让改星空把
- * 底座与光柱的配置一起抹回默认。
+ * @fileoverview 验证场景特效配置组件的段落折叠、局部写回与常量联合选项契约。
  */
 import {
   TWIN_LIGHT_COLUMN_MODES,
@@ -21,31 +14,47 @@ import { describe, expect, it } from 'vitest'
 
 import SceneEffectsFields from '@/pages/TwinEditor/components/fields/SceneEffectsFields.vue'
 
+/**
+ * 构造归一化后的场景特效配置。
+ * @param over 需要覆盖的场景特效字段
+ */
 function effects(over: Record<string, unknown> = {}): TwinSceneEffects {
   return normalizeTwinConfig({ model: { sceneEffects: over } }).model
     .sceneEffects
 }
 
-/** 三段全开的一份，用来验字段真的摆出来了。 */
+// 三段特效全开的测试配置
 const ALL_ON = effects({
   starfield: { enabled: true },
   pedestal: { enabled: true },
   lightColumn: { enabled: true },
 })
 
+/**
+ * 挂载场景特效配置组件。
+ * @param modelValue 初始场景特效配置
+ */
 function mountFields(modelValue: TwinSceneEffects = effects()) {
   return mount(SceneEffectsFields, { props: { modelValue } })
 }
 
+/** 场景特效配置组件包装器类型。 */
 type Wrapper = ReturnType<typeof mountFields>
 
+/**
+ * 读取最后一次写回的场景特效配置。
+ * @param wrapper 组件包装器
+ */
 function lastWrite(wrapper: Wrapper): TwinSceneEffects {
   const events = wrapper.emitted('update:modelValue')
   if (!events?.length) throw new Error('没有写回')
   return events[events.length - 1]?.[0] as TwinSceneEffects
 }
 
-/** 面板上摆出来的控件总数。⚠ 不能只数开关：光柱那一段展开后全是滑块与分段。 */
+/**
+ * 统计面板当前渲染的表单控件总数。
+ * @param wrapper 组件包装器
+ */
 function controlCount(wrapper: Wrapper): number {
   return [DtSwitch, DtSlider, DtSelect, DtSegmented, DtColorInput].reduce(
     (total, one) => total + wrapper.findAllComponents(one).length,
@@ -53,7 +62,11 @@ function controlCount(wrapper: Wrapper): number {
   )
 }
 
-/** 按标签找开关。三段的启用开关是各段的第一个。 */
+/**
+ * 按可见标签查找开关组件。
+ * @param wrapper 组件包装器
+ * @param label 开关标签文本
+ */
 function switchByLabel(wrapper: Wrapper, label: string) {
   const found = wrapper
     .findAllComponents(DtSwitch)
@@ -62,7 +75,9 @@ function switchByLabel(wrapper: Wrapper, label: string) {
   return found
 }
 
+/** 验证关闭的场景特效段落会折叠其子字段。 */
 describe('关掉的段收起来', () => {
+  /** 验证单个特效关闭时仅保留启用开关。 */
   it.each([
     ['starfield', '启用星空'],
     ['pedestal', '启用底座'],
@@ -74,10 +89,10 @@ describe('关掉的段收起来', () => {
     )
 
     expect(switchByLabel(mountFields(), label).props('modelValue')).toBe(false)
-    // 开起来一定多出字段；不多说明这一段的 v-if 挂错了键
     expect(after).toBeGreaterThan(before)
   })
 
+  /** 验证三段特效全部开启时展示各类配置控件。 */
   it('三段全开时字段都摆出来', () => {
     const wrapper = mountFields(ALL_ON)
 
@@ -87,7 +102,9 @@ describe('关掉的段收起来', () => {
   })
 })
 
+/** 验证切换单个特效段落不影响其他段落配置。 */
 describe('写回只动自己那一段', () => {
+  /** 验证切换单个特效开关仅更新对应段落。 */
   it.each([
     ['启用星空', 'starfield'],
     ['启用底座', 'pedestal'],
@@ -106,11 +123,9 @@ describe('写回只动自己那一段', () => {
   })
 })
 
-/**
- * ⚠ 选项一律由常量联合生成：多一档少一档都要在这里红，而不是等到用户选了
- * 一个存不进去的值、界面上毫无反应。
- */
+/** 验证下拉与分段选项均源自共享常量联合。 */
 describe('三档取值来自常量联合', () => {
+  /** 验证底座反射选项与常量列表一致。 */
   it('底座反射的选项与常量逐个对上', () => {
     const select = mountFields(ALL_ON).findAllComponents(DtSelect)[0]
     const values = (
@@ -121,8 +136,13 @@ describe('三档取值来自常量联合', () => {
     expect(select?.props('hint')).toBeUndefined()
   })
 
+  /** 验证光柱模式与上升方式选项与常量列表一致。 */
   it('光柱的模式与上升方式各自与常量对上', () => {
     const segmented = mountFields(ALL_ON).findAllComponents(DtSegmented)
+    /**
+     * 读取指定分段控件的选项值列表。
+     * @param index 分段控件下标
+     */
     const valuesOf = (index: number) =>
       (segmented[index]?.props('options') as readonly { value: string }[]).map(
         (item) => item.value,
@@ -132,6 +152,7 @@ describe('三档取值来自常量联合', () => {
     expect(valuesOf(1)).toEqual([...TWIN_LIGHT_COLUMN_RISES])
   })
 
+  /** 验证非法下拉值不会触发配置写回。 */
   it('选一个不在联合里的值时一个字都不写回', () => {
     const wrapper = mountFields(ALL_ON)
 
@@ -141,6 +162,7 @@ describe('三档取值来自常量联合', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
+  /** 验证选择合法反射档位会写回对应值。 */
   it('选一个合法的档写回它', () => {
     const wrapper = mountFields(ALL_ON)
     const target = TWIN_PEDESTAL_REFLECTIONS[1]
@@ -151,6 +173,7 @@ describe('三档取值来自常量联合', () => {
     expect(lastWrite(wrapper).pedestal.reflection).toBe(target)
   })
 
+  /** 验证分段控件更新光柱对应模式或上升方式字段。 */
   it.each([
     [0, TWIN_LIGHT_COLUMN_MODES[1], 'mode'],
     [1, TWIN_LIGHT_COLUMN_RISES[1], 'rise'],
@@ -163,6 +186,7 @@ describe('三档取值来自常量联合', () => {
     expect(lastWrite(wrapper).lightColumn[key as 'mode']).toBe(target)
   })
 
+  /** 验证各滑块、色盘与子开关均局部写回对应字段。 */
   it('星空/底座/光柱的所有滑块、色盘与子开关均局部写回各自字段', () => {
     const wrapper = mountFields(ALL_ON)
     for (const slider of wrapper.findAllComponents(DtSlider)) {

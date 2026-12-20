@@ -1,10 +1,15 @@
-/** @fileoverview 压缩档列表：几档同一个失败原因只说一次，原因里的不可见字符剥掉。 */
+/** @fileoverview 素材压缩档列表测试用例，覆盖失败原因合并、控制字符清理、体积占比与重压操作。 */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import type { AssetVariant } from '@/api/assets'
 import AssetVariantList from '@/pages/Assets/components/AssetVariantList.vue'
 
+/**
+ * 构造失败状态的示例压缩档数据。
+ * @param variant 压缩档标识
+ * @param label 压缩档显示名称
+ */
 function failed(
   variant: 'high' | 'medium' | 'low',
   label: string,
@@ -20,7 +25,9 @@ function failed(
   }
 }
 
+/** 验证压缩档列表的失败原因聚合与状态操作。 */
 describe('AssetVariantList 的失败原因', () => {
+  /** 验证相同失败原因合并展示并移除不可见字符。 */
   it('同一句原因合成一条，并点名是哪几档', () => {
     const wrapper = mount(AssetVariantList, {
       props: {
@@ -43,6 +50,7 @@ describe('AssetVariantList 的失败原因', () => {
     expect(codes.every((code) => code >= 0x20)).toBe(true)
   })
 
+  /** 验证就绪档体积占比、压缩中提示与重压事件派发。 */
   it('展示就绪压缩档体积占比、压缩中提示与重压动作', async () => {
     const wrapper = mount(AssetVariantList, {
       props: {

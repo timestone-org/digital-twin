@@ -26,6 +26,10 @@ from platform_server.apps.report.services.word_task import WordTask, run_task
 
 
 def empty_preview(nodes=None):
+    """构造可选节点值的最小有效预览结果。
+
+    Args: nodes。
+    """
     return PreviewOut(
         is_valid=True,
         period="2026-08",
@@ -37,6 +41,7 @@ def empty_preview(nodes=None):
 
 
 def test_word_page_orientation_watermark_and_toc():
+    """验证 Word 导出支持横向纸张、页眉页脚、水印与目录域。"""
     page = PageSettings(
         orientation="landscape",
         header="保留页眉",
@@ -72,12 +77,14 @@ def test_word_page_orientation_watermark_and_toc():
 
 
 def test_invalid_page_margins_fail_explicitly():
+    """验证非法页边距配置会显式报错。"""
     page = PageSettings(size="custom", width_cm=5, height_cm=5)
     with pytest.raises(ValueError, match="页边距"):
         build_docx(TemplateBody(name="报告", page_json=page), empty_preview())
 
 
 def test_rich_text_marks_and_unsupported_node_warnings():
+    """验证富文本样式导出与未支持节点告警保留文字行为。"""
     node = DocumentNode.model_validate(
         {
             "type": "doc",
@@ -131,6 +138,10 @@ def test_rich_text_marks_and_unsupported_node_warnings():
 @pytest.mark.usefixtures("report_cjk_font")
 @pytest.mark.parametrize("kind", ["line", "bar"])
 def test_raster_charts_are_real_png(kind):
+    """验证图表位图渲染输出有效 PNG 图片。
+
+    Args: kind。
+    """
     node = NodeValue(
         kind=kind,
         title="能耗",
@@ -155,6 +166,7 @@ def test_raster_charts_are_real_png(kind):
 
 @pytest.mark.usefixtures("report_cjk_font")
 def test_explicit_raster_and_empty_business_blocks():
+    """验证显式位图渲染及空数据与未配置业务块的占位文案。"""
     node = DocumentNode(
         type="doc",
         content=[
@@ -190,6 +202,7 @@ def test_explicit_raster_and_empty_business_blocks():
 
 
 def test_word_task_import_and_invalid_input():
+    """验证 Word 任务支持导入并在缺少输入时显式报错。"""
     document = Document()
     document.add_heading("导入标题", level=1)
     source = io.BytesIO()
@@ -202,6 +215,7 @@ def test_word_task_import_and_invalid_input():
 
 
 def test_upload_archive_limits():
+    """验证上传 Word 压缩包体积与结构校验限制。"""
     with pytest.raises(ValueError, match="超过"):
         validate_archive(b"x" * (10 * 1024 * 1024 + 1))
     source = io.BytesIO()

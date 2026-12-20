@@ -1,4 +1,4 @@
-"""按数据源与编码原地导入点位；事务外校验地址，事务内批量写入。"""
+"""提供按数据源与编码批量导入点位的能力。"""
 
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
@@ -49,7 +49,7 @@ async def import_points(
     payload: PointImportIn,
     actor: audit.AuditActor,
 ) -> PointImportOut:
-    """导入一批点位并提交。Args: session, bus, payload, actor。"""
+    """批量校验并导入点位配置。Args: session, bus, payload, actor。"""
     point_service.raise_if_duplicated_codes(
         [item.code for item in payload.items]
     )
@@ -80,7 +80,7 @@ async def import_points(
 async def _import_addresses(
     session: AsyncSession, payload: PointImportIn
 ) -> tuple[dict[str, str], frozenset[str]]:
-    """静态预检整批有效字段，返回需现场复核的寻址串与本次跳过的编码集。"""
+    """预检导入项并收集待校验地址与跳过编码。Args: session, payload。"""
     source = await source_service.require_source(session, payload.source_id)
     points = await point_crud.list_by_codes(
         session, payload.source_id, [item.code for item in payload.items]
@@ -115,8 +115,10 @@ async def _save_import(
     *,
     skipped_codes: frozenset[str] = frozenset(),
 ) -> PointImportOut:
-    """锁定匹配项后应用非空字段。Args: session, payload, checks, actor。"""
-    # 与来源级联删除采用相同的加锁顺序。
+    """保存导入的点位变更并记录审计。
+
+    Args: session, payload, checks, actor, skipped_codes。
+    """
     source = await source_service.require_source(
         session, payload.source_id, should_lock=True
     )
@@ -164,7 +166,7 @@ async def _save_import(
 
 
 async def _flush_import(session: AsyncSession) -> None:
-    """将并发新增的编码冲突收敛为 409。Args: session。"""
+    """刷新导入变更并将编码冲突转为业务异常。Args: session。"""
     try:
         await session.flush()
     except IntegrityError as error:
@@ -178,7 +180,7 @@ async def _flush_import(session: AsyncSession) -> None:
 def _apply_item(
     point: CollectPoint, item: PointImportItemIn, protocol: str, position: int
 ) -> bool:
-    """用锁定行核对最终类型，只写入实际变化的字段。"""
+    """校验并写入点位发生变化的字段。Args: point, item, protocol, position。"""
     check_modbus_update(protocol, point, item, prefix=f"items[{position}].")
     changes = {
         name: value
@@ -194,7 +196,7 @@ def _apply_item(
 def _new_item(
     item: PointImportItemIn, position: int, protocol: str
 ) -> PointItemIn:
-    """新增项使用创建约束，错误指回导入行。Args: item, position。"""
+    """按创建约束校验新增导入点位。Args: item, position, protocol。"""
     try:
         created = PointItemIn.model_validate(
             item.model_dump(exclude_unset=True)

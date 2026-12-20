@@ -1,4 +1,4 @@
-/** @fileoverview 采集点位的交互与数据完整性契约。 */
+/** @fileoverview 点位历史查询状态钩子的加载、截断保留、取消竞态与错误处理契约测试。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
@@ -26,7 +26,9 @@ const point: CollectPoint = {
 }
 afterEach(() => vi.restoreAllMocks())
 
+/** 点位历史聚合查询基础行为。 */
 describe('点位历史详情', () => {
+  /** 验证按所选点位查询并保留服务端截断标识。 */
   it('按所选点位查询并保留服务端截断提示', async () => {
     vi.mocked(fetchPointAggregate).mockResolvedValue({
       items: [
@@ -45,6 +47,7 @@ describe('点位历史详情', () => {
     let state: ReturnType<typeof usePointHistory> | undefined
     const wrapper = mount(
       defineComponent({
+        /** 绑定测试用点位历史状态。 */
         setup() {
           state = usePointHistory(ref(point))
           return () => null
@@ -60,10 +63,12 @@ describe('点位历史详情', () => {
     expect(state?.series.value[0]?.name).toBe('温度')
     wrapper.unmount()
   })
+  /** 验证未选择点位时不发起历史查询。 */
   it('未选点位时不查询', async () => {
     vi.mocked(fetchPointAggregate).mockClear()
     const wrapper = mount(
       defineComponent({
+        /** 使用空点位挂载测试用点位历史状态。 */
         setup() {
           usePointHistory(ref<CollectPoint | null>(null))
           return () => null
@@ -76,6 +81,7 @@ describe('点位历史详情', () => {
   })
 })
 
+/** 验证关闭或切换窗口时中止旧请求并丢弃迟到结果。 */
 it('关闭详情会中止在途请求，迟到结果不能覆盖新窗口', async () => {
   let finish:
     | ((result: Awaited<ReturnType<typeof fetchPointAggregate>>) => void)
@@ -99,6 +105,7 @@ it('关闭详情会中止在途请求，迟到结果不能覆盖新窗口', asyn
   const selected = ref<CollectPoint | null>(point)
   const wrapper = mount(
     defineComponent({
+      /** 绑定响应式选中点位以测试竞态。 */
       setup() {
         history = usePointHistory(selected)
         return () => null
@@ -126,6 +133,7 @@ it('关闭详情会中止在途请求，迟到结果不能覆盖新窗口', asyn
   wrapper.unmount()
 })
 
+/** 验证查询失败时展示错误信息并清空旧曲线。 */
 it('历史查询错误明确展示且不保留旧曲线', async () => {
   vi.mocked(fetchPointAggregate)
     .mockReset()
@@ -133,6 +141,7 @@ it('历史查询错误明确展示且不保留旧曲线', async () => {
   let history: ReturnType<typeof usePointHistory> | undefined
   const wrapper = mount(
     defineComponent({
+      /** 绑定点位历史状态以测试失败反馈。 */
       setup() {
         history = usePointHistory(ref(point))
         return () => null

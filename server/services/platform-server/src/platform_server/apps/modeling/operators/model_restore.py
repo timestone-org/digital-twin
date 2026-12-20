@@ -12,7 +12,7 @@ from platform_server.apps.modeling.operators.registry import registry
 def restore_model(
     payload: ModelPayload, estimator: object | None
 ) -> OperatorBase:
-    """恢复训练结果，不重新拟合；Args: payload, estimator。"""
+    """从冻结描述与已校验产物恢复预测器实例。Args: payload, estimator。"""
     model, _ = registry.build(payload.algo, dict(payload.hyper_params))
     model.bind_runtime(tz_offset_minutes=0, split_plan=None)
     fitted = dict(payload.fitted)

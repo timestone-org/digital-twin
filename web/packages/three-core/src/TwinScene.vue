@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 孪生场景宿主：渲染循环、模型装载与进度、部件显隐、锚点、箭头、信息牌、能量流与场景特效。
- * ⚠ 本组件静态依赖整个 three，只能被异步加载（DASHBOARD_DESIGN §5.4）。
- */
+/** @fileoverview 孪生场景宿主组件，负责模型装载、视角与漫游控制、部件交互及场景工具集成。 */
 import type {
   TwinConfig,
   TwinFocusView,
@@ -84,6 +81,7 @@ let gameNavigation: GameNavigationControls | null = null
 
 let spanCache = 0
 
+/** 获取当前已加载模型的包围盒对角线跨度。 */
 function modelSpan(): number {
   return model.root() === null ? 0 : spanCache
 }
@@ -92,7 +90,6 @@ const sceneCamera = useSceneCamera({
   config: () => props.config,
   span: modelSpan,
 })
-// 切视点/详情/定位共用的那段飞行；用户一碰轨道控制器就取消（onMounted 里挂）
 const flight = sceneCamera.flight
 
 const scenePreview = useScenePreview({
@@ -177,12 +174,18 @@ const tools = useSceneTools({
 })
 provide(SCENE_TOOLS_KEY, tools)
 
+/**
+ * 聚焦镜头到指定包围盒区域。
+ * @param scene 场景核心实例
+ * @param box 目标包围盒
+ */
 function focusBox(scene: SceneCore, box: THREE.Box3): void {
   roam.interrupt()
   viewpoints.activeId.value = ''
   flight.flyToBox(scene, box)
 }
 
+/** 恢复场景打开时的初始视角。 */
 function restoreInitialView(): void {
   const root = model.root()
   if (root === null) return
@@ -194,16 +197,25 @@ function restoreInitialView(): void {
 
 const detail = usePartDetail()
 
+/** 关闭部件详情弹窗并通知外部。 */
 function closePartDetail(): void {
   detail.close()
   emit('partDetailClose')
 }
 
+/**
+ * 获取指定部件关联的场景对象列表。
+ * @param partId 部件标识
+ */
 function partObjectsOf(partId: string): readonly THREE.Object3D[] {
   return layers?.parts.objectsOf(partId) ?? []
 }
 
-/** 切换部件取景，缺少目标时退回自动框住。 */
+/**
+ * 切换镜头聚焦到指定部件，缺少配置视角时按包围盒取景。
+ * @param part 目标部件
+ * @param box 部件包围盒
+ */
 function focusPart(part: TwinPart, box: THREE.Box3 | null): void {
   if (core === null) return
   roam.interrupt()
@@ -212,13 +224,21 @@ function focusPart(part: TwinPart, box: THREE.Box3 | null): void {
   if (box !== null) flight.flyToBox(core, box)
 }
 
+/**
+ * 处理远距点击部件时的取景或聚焦行为。
+ * @param part 被点击部件
+ * @param box 部件包围盒
+ */
 function onFarClick(part: TwinPart, box: THREE.Box3 | null): void {
   if (part.click.far === 'none' || core === null) return
   if (part.click.far === 'view') return focusPart(part, box)
   if (box !== null) flight.flyToBox(core, box)
 }
 
-/** 执行近距动作，并以稳定部件 id 发送联动事件。 */
+/**
+ * 处理近距点击部件时的联动事件、详情弹窗或视角切换。
+ * @param part 被点击部件
+ */
 function onNearClick(part: TwinPart): void {
   emit('partClick', { partId: part.id, partName: part.name })
   if (part.click.near === 'detail') detail.open(part)
@@ -232,7 +252,6 @@ usePartClick({
   parts: () => layers?.parts ?? null,
   onNearClick,
   onFarClick,
-  // 游戏档的一次左键只负责捕获鼠标，不能顺手点中模型里的部件
   intercept: (event) =>
     tools.interceptClick(event) || props.navigationMode === 'game',
 })
@@ -249,7 +268,7 @@ const backgroundStyle = computed(() => {
   return { background: spec.startsWith('--') ? `var(${spec})` : spec }
 })
 
-const MS_PER_S = 1000
+const MS_PER_S = 1000 // 秒到毫秒换算系数
 
 const loop = useRenderLoop({
   core: () => core,
@@ -270,6 +289,7 @@ const loop = useRenderLoop({
   },
 })
 
+/** 获取当前场景图层所需的实时数据。 */
 function liveValues(): SceneLayerValues {
   return sceneValuesOf(props)
 }
@@ -277,12 +297,11 @@ function liveValues(): SceneLayerValues {
 const detailValues = computed(() => partFieldValuesOf(props))
 const tintValues = computed(() => sceneValuesOf(props).parts)
 
+/** 按最新配置重建场景图层并同步导航与预览状态。 */
 function refreshLayers(): void {
   if (core === null) return
   scenePreview.restore()
   syncNavigationMode()
-  // ⚠ 摆放要跟着配置重算：只在装载时应用的话，编辑器里改缩放/位移/旋转
-  // 会一直到换模型才生效，中间那段是「调了没反应」
   placeModel()
   tools.reapplyClipping()
   animations?.apply(props.config.model.animations, props.values?.animations)
@@ -293,13 +312,13 @@ function refreshLayers(): void {
     model.index(),
   )
   syncPedestalDisc(core, layers?.effects.pedestalDisc() ?? null)
-  // ⚠ 建完立刻按当前机位算一次：等下一帧的话，配了近距隐藏的元素会先露一帧
   layers?.applyDistanceRules(distanceContextOf(core))
   scenePreview.applyNodes()
   scenePreview.applyTarget()
   detail.invalidate()
 }
 
+/** 执行外部传入的场景预览动作。 */
 function runPreviewAction(): void {
   executePreviewAction(props.previewAction, {
     config: props.config,
@@ -314,6 +333,7 @@ function runPreviewAction(): void {
   })
 }
 
+/** 同步当前场景导航模式与自动旋转状态。 */
 function syncNavigationMode(): void {
   const measuring = tools.measuring.value
   const mode = measuring ? 'orbit' : (props.navigationMode ?? 'orbit')
@@ -324,11 +344,7 @@ function syncNavigationMode(): void {
   }
 }
 
-/**
- * 把摆放落到模型上，并按新体量重算锚点小球与地面网格。
- * ⚠ 网格那一支不能跟着「有没有模型」早退：它是独立于模型的参考面，
- * 没挑模型时打开开关也该画得出来。
- */
+/** 应用模型摆放配置并同步参考网格与世界尺度。 */
 function placeModel(): void {
   const root = model.root()
   if (root !== null) {
@@ -358,15 +374,13 @@ onMounted(() => {
   groundGrid = new GroundGridLayer(core.scene, element)
   placeModel()
   loop.start()
-  // ⚠ 必须等 core 建好再装：漫游要往轨道控制器上挂监听，早一步挂不上去
   roam.attach()
   viewpoints.attach()
-  // 用户一碰轨道控制器就取消飞行，镜头当场交还给手
   core.controls.addEventListener('start', flight.cancel)
   void model.load()
 })
 
-/** 三层各自持有 GPU 资源，卸载时一个都不能漏。 */
+/** 释放场景各图层及特效资源。 */
 function disposeLayers(): void {
   modelEffects.dispose()
   layers?.dispose()
@@ -378,7 +392,6 @@ function disposeLayers(): void {
 }
 
 onBeforeUnmount(() => {
-  // ⚠ 先让在途装载作废再释放：晚一步回来的那次会往已 dispose 的场景里挂模型
   scenePreview.restore()
   model.abort()
   viewpoints.detach()
@@ -428,8 +441,6 @@ watch(tools.measuring, (enabled) => {
 watch(
   () => props.config,
   (config) => {
-    // ⚠ 顺序不可换：弹窗里克隆的是**部件层克隆件**的材质，先对账的话它拿到的
-    //   还是旧那一份，而下一步就把它释放了——接着画是一块黑
     refreshLayers()
     detail.sync(config.parts)
   },

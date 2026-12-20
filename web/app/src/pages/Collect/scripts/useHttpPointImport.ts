@@ -1,4 +1,4 @@
-/** @fileoverview JSON 点位映射导入的编码预检与批量提交。 */
+/** @fileoverview 管理 HTTP JSON 点位导入的编码预检与批量提交。 */
 import { ref, type Ref } from 'vue'
 import type { CollectPointItemInput } from '@dt/contracts'
 import { describeError } from '@/composables/useAsyncList'
@@ -6,6 +6,11 @@ import { useRacedFetch } from '@/composables/useRacedFetch'
 import { importPoints, type ImportOutcome } from './pointImport'
 import { listAllPoints } from './listAllPoints'
 
+/**
+ * 读取数据源全部已有点位编码集合。
+ * @param sourceId 数据源 ID
+ * @param signal 取消信号
+ */
 async function scanExisting(
   sourceId: string,
   signal: AbortSignal,
@@ -14,6 +19,7 @@ async function scanExisting(
   return new Set(points.map((point) => point.code))
 }
 
+/** HTTP 点位导入流程上下文。 */
 interface ImportContext {
   sourceId: () => string
   existing: Ref<Set<string>>
@@ -25,6 +31,10 @@ interface ImportContext {
   submission: ReturnType<typeof useRacedFetch>
 }
 
+/**
+ * 重置导入状态并重新扫描已有点位编码。
+ * @param ctx 导入流程上下文
+ */
 async function reset(ctx: ImportContext): Promise<void> {
   cancel(ctx)
   ctx.existing.value = new Set()
@@ -44,6 +54,12 @@ async function reset(ctx: ImportContext): Promise<void> {
   })
 }
 
+/**
+ * 批量提交待导入的点位映射。
+ * @param ctx 导入流程上下文
+ * @param items 待导入点位列表
+ * @param onImported 导入成功后的回调
+ */
 async function submit(
   ctx: ImportContext,
   items: readonly CollectPointItemInput[],
@@ -72,6 +88,10 @@ async function submit(
   })
 }
 
+/**
+ * 取消预检与提交中的异步请求。
+ * @param ctx 导入流程上下文
+ */
 function cancel(ctx: ImportContext): void {
   ctx.scan.cancel()
   ctx.submission.cancel()
@@ -79,6 +99,10 @@ function cancel(ctx: ImportContext): void {
   ctx.isSubmitting.value = false
 }
 
+/**
+ * 创建 HTTP JSON 点位导入状态与操作集合。
+ * @param sourceId 获取当前数据源 ID
+ */
 export function useHttpPointImport(sourceId: () => string) {
   const ctx: ImportContext = {
     sourceId,

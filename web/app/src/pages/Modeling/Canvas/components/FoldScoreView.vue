@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 交叉验证这一屏：均值与最差一折两条横条 + ±1σ 误差棒
- * （设计规格 §5-24）。指标卡在派发外壳 `MetricsView.vue` 上。
- */
+/** @fileoverview 交叉验证评分汇总视图，展示平均分、波动范围及最差一折评分。 */
 import { DtNotice } from '@dt/ui'
 import { computed } from 'vue'
 
@@ -13,13 +10,9 @@ import BarList from './BarList.vue'
 
 const props = withDefaults(
   defineProps<{
-    /** 后端 `diagnostics._summary` 的四个标量。 */
+    /** 交叉验证汇总指标列表。 */
     metrics: readonly (readonly [string, number | null])[]
-    /**
-     * 这一路带回了讲解块——逐折分数与折布局就在其中，同屏上方已经画出来了。
-     *
-     * ⚠ 缺省是 false：老运行只有那四个标量，那时「逐折的分没带回来」是实话。
-     */
+    /** 是否已同时展示逐折评分与折划分明细。 */
     hasFoldBlocks?: boolean
   }>(),
   { hasFoldBlocks: false },
@@ -27,7 +20,10 @@ const props = withDefaults(
 
 const table = computed(() => new Map(props.metrics))
 
-/** 取一个标量；没有那个键就是没算出来。Args: key。 */
+/**
+ * 按指标键名读取数值，缺失时返回 null。
+ * @param key 指标键名
+ */
 function valueOf(key: string): number | null {
   return table.value.get(key) ?? null
 }
@@ -45,12 +41,6 @@ const rows = computed<BarListItem[]>(() => {
   return made
 })
 
-/**
- * 波动与平均分之比。
- *
- * ⚠ σ=0.03 是好是坏取决于均值多大，替用户做这一步除法是有根据的（规格 §5-24）；
- * 但三档的界还没有来源，所以只报比值不染色。
- */
 const stability = computed(() => {
   const mean = valueOf('score_mean')
   const sd = valueOf('score_std')

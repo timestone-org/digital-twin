@@ -1,4 +1,4 @@
-"""由持久 pending 任务补偿队列投递，短事务认领后在事务外发布。"""
+"""报告待投递任务的补偿调度与状态维护。"""
 
 import asyncio
 import time
@@ -14,19 +14,21 @@ from lib.utils.timeutils import format_rfc3339
 from platform_server.apps.dataset.services import Sessions
 from platform_server.apps.report.crud import renders
 
-STREAM = "platform:report:jobs"
-GROUP = "report-workers"
-PUBLISH_TIMEOUT_S = 5
-DISPATCH_LEASE_S = 30
-DISPATCH_TIMEOUT_S = 15
-DISPATCH_COOLDOWN_S = 60
-MAX_DISPATCH_PER_TICK = 20
-MAX_TICK_S = 20
-MAX_ATTEMPTS = 64
+STREAM = "platform:report:jobs"  # 报告任务队列流名称
+GROUP = "report-workers"  # 报告任务消费组名称
+PUBLISH_TIMEOUT_S = 5  # 单次队列发布超时秒数
+DISPATCH_LEASE_S = 30  # 单条任务认领租期秒数
+DISPATCH_TIMEOUT_S = 15  # 单条任务投递超时秒数
+DISPATCH_COOLDOWN_S = 60  # 投递失败冷却秒数
+MAX_DISPATCH_PER_TICK = 20  # 单轮调度最大处理任务数
+MAX_TICK_S = 20  # 单轮调度总时限秒数
+MAX_ATTEMPTS = 64  # 单条任务最大记录尝试次数
 _logger = get_logger("platform.report.dispatch")
 
 
 class _DispatchState(BaseModel):
+    """任务投递状态元数据。"""
+
     attempts: int = Field(default=0, ge=0, le=MAX_ATTEMPTS)
     next_attempt_at: str = ""
     token: str = ""
@@ -35,7 +37,7 @@ class _DispatchState(BaseModel):
 
 @dataclass(frozen=True)
 class DispatchAttempt:
-    """提交后可执行的一次有租期投递身份。"""
+    """单次可执行投递的任务凭证。"""
 
     render_id: uuid.UUID
     token: str
@@ -45,6 +47,7 @@ class DispatchAttempt:
 
 
 def message_fields(render_id: uuid.UUID, traceparent: str) -> dict[str, str]:
+    """构造任务队列消息字段。Args: render_id, traceparent。"""
     return {
         "envelope_version": "1",
         "render_id": str(render_id),
@@ -54,6 +57,7 @@ def message_fields(render_id: uuid.UUID, traceparent: str) -> dict[str, str]:
 
 
 def initial_payload(now: datetime) -> dict[str, object]:
+    """构造待投递任务的初始状态载荷。Args: now。"""
     state = _DispatchState(
         next_attempt_at=format_rfc3339(
             now + timedelta(seconds=DISPATCH_COOLDOWN_S)
@@ -63,6 +67,7 @@ def initial_payload(now: datetime) -> dict[str, object]:
 
 
 def _prior_attempts(payload: dict[str, object] | None) -> int:
+    """读取任务历史投递尝试次数。Args: payload。"""
     try:
         return _DispatchState.model_validate(
             (payload or {}).get("_dispatch", {})
@@ -72,15 +77,17 @@ def _prior_attempts(payload: dict[str, object] | None) -> int:
 
 
 def _cooldown(attempts: int, is_delivered: bool) -> int:
+    """计算下次投递冷却秒数。Args: attempts, is_delivered。"""
     if not is_delivered:
         return DISPATCH_COOLDOWN_S
     return min(3600, 300 * 2 ** min(attempts - 1, 4))
 
 
 class ReportDispatcher:
-    """有界扫描与带数据库栅栏的队列通知补偿。"""
+    """报告任务队列补偿投递器。"""
 
     def __init__(self, database: Sessions, stream: StreamLike) -> None:
+        """初始化数据库与队列依赖。Args: database, stream。"""
         self._database = database
         self._stream = stream
         self._stop = asyncio.Event()
@@ -89,9 +96,11 @@ class ReportDispatcher:
         self._last_failed = False
 
     def stop(self) -> None:
+        """标记停止接收新的投递任务。"""
         self._stop.set()
 
     async def drain(self, timeout_s: float) -> None:
+        """在超时内等待进行中的投递完成。Args: timeout_s。"""
         try:
             async with asyncio.timeout(timeout_s):
                 await self._idle.wait()
@@ -101,7 +110,7 @@ class ReportDispatcher:
             )
 
     async def tick(self) -> int:
-        """逐条领取并补发，停止后不再领取。"""
+        """执行一轮待投递任务补偿处理。"""
         started = time.monotonic()
         self._idle.clear()
         delivered = 0
@@ -127,6 +136,7 @@ class ReportDispatcher:
         return delivered
 
     async def _take(self) -> DispatchAttempt | None:
+        """认领一条待投递任务并返回投递凭证。"""
         async with asyncio.timeout(PUBLISH_TIMEOUT_S):
             async with self._database.session() as session:
                 lease_started = time.monotonic()
@@ -156,6 +166,7 @@ class ReportDispatcher:
         return attempt
 
     async def _deliver(self, attempt: DispatchAttempt) -> bool:
+        """向队列发布单条任务并回写状态。Args: attempt。"""
         self._last_failed = False
         if time.monotonic() >= attempt.deadline_s:
             return False
@@ -200,6 +211,7 @@ class ReportDispatcher:
     async def _save(
         self, attempt: DispatchAttempt, message_id: str | None
     ) -> None:
+        """持久化单条任务的投递结果与下次时间。Args: attempt, message_id。"""
         async with self._database.session() as session:
             now = await renders.dispatch_clock(session)
             state = _DispatchState(

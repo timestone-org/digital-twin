@@ -1,4 +1,4 @@
-"""P1 建模算子与发布回归：PCA NaN、多模型发布指标错位、切分后列角色陈旧。"""
+"""建模算子 PCA 报告、多模型发布指标绑定与切分后列角色契约测试。"""
 
 from __future__ import annotations
 
@@ -41,6 +41,7 @@ from unit.modeling_fakes import DirectRunner, execution_of
 
 
 def _records_of(outcome: Any) -> dict[str, NodeRecord]:
+    """提取执行结果中的节点记录映射。Args: outcome。"""
     return {
         node.node_id: NodeRecord(
             preview=node.preview,
@@ -63,7 +64,7 @@ def _records_of(outcome: Any) -> dict[str, NodeRecord]:
 def test_pca_report_emits_strict_finite_json_on_zero_variance(
     rows: tuple[tuple[float, float], ...],
 ) -> None:
-    """全常量列或单行输入时 PCA 讲解不得含 NaN，确保可严格落库 JSONB。"""
+    """验证零方差或单行输入时 PCA 报告为严格有限 JSON。Args: rows。"""
     frame = Frame(
         columns=(
             FrameColumn(key="a", name="a", dtype=DTYPE_NUMBER),
@@ -99,6 +100,10 @@ def _edge(
     to_node: str,
     to_port: str,
 ) -> GraphEdge:
+    """构造计算图边对象。
+
+    Args: edge_id, from_node, from_port, to_node, to_port。
+    """
     return GraphEdge(
         id=edge_id,
         from_node=from_node,
@@ -153,10 +158,8 @@ async def test_multi_model_publish_binds_metrics_only_to_published_model() -> (
     assert verdict.is_servable
     assert verdict.algo == "linear_regression"
     assert model_artifact(graph, records) == {}
-    # m1 无下游评估节点时必须返回空，绝不能盗用 m2 下游 e2 的指标
     assert published_metrics_of(graph, records) == {}
 
-    # 即使 e2 在节点列表中排在 e1 之前，也必须只冻结 m1 下游 e1 的指标
     both_eval = PipelineGraph(
         nodes=[
             *graph.nodes,
@@ -295,7 +298,6 @@ def test_post_split_cast_and_text_length_update_column_role() -> None:
     model_out = lr.run({"train": after_text, "test": after_text})["model"]
     assert set(model_out.feature_keys) == {"num_text", "note", "x"}
 
-    # 目标列做类型转换时角色必须保持 ROLE_TARGET
     cast_target = with_column_cast(
         base, "y", [True] * base.row_count, DTYPE_BOOLEAN
     )

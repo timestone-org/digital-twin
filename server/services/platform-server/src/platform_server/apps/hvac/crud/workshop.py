@@ -8,20 +8,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.db import CrudBase
 from platform_server.apps.hvac.models import AcUnit, Room, Workshop
 
+# 支持排序的字段
 SORTABLE = {"name": Workshop.name, "created_at": Workshop.created_at}
-DEFAULT_ORDER = (Workshop.name.asc(),)
+DEFAULT_ORDER = (Workshop.name.asc(),)  # 默认排序规则
 
 
 class WorkshopCrud(CrudBase[Workshop]):
-    """`hvac_workshops` 的数据访问。"""
+    """提供车间记录的数据访问操作。"""
 
     def __init__(self) -> None:
+        """初始化车间数据访问对象。"""
         super().__init__(Workshop)
 
     async def room_counts(
         self, session: AsyncSession, workshop_ids: frozenset[uuid.UUID]
     ) -> dict[uuid.UUID, int]:
-        """批量取每个车间下的房间数，避免列表页 N+1。
+        """批量查询各车间下的房间数量。
 
         Args: session, workshop_ids。
         """
@@ -40,7 +42,7 @@ class WorkshopCrud(CrudBase[Workshop]):
     async def ac_unit_counts(
         self, session: AsyncSession, workshop_ids: frozenset[uuid.UUID]
     ) -> dict[uuid.UUID, int]:
-        """批量取每个车间下的空调台数。
+        """批量查询各车间下的空调数量。
 
         Args: session, workshop_ids。
         """
@@ -59,7 +61,7 @@ class WorkshopCrud(CrudBase[Workshop]):
 
     @staticmethod
     def build_query(*, keyword: str | None) -> Select[tuple[Workshop]]:
-        """按关键字构造列表查询。
+        """按关键字构造车间列表查询。
 
         Args: keyword。
         """

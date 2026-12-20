@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 大屏运行态：整屏铺满、等比缩放、订阅实时值，不带任何编辑手柄。
- *
- * ⚠ 这一页刻意不套 AppShell：大屏是拿去投到墙上的，左边挂一条导航就废掉了
- * 设计尺寸的等比关系。返回入口做成悬浮的，鼠标不动时淡出。
- */
+/** @fileoverview 大屏运行态页面，负责全屏等比展示大屏内容并订阅实时数据。 */
 import { TABLE_EVIDENCE, type TableEvidence, getModule } from '@dt/modules'
 import {
   NodeModal,
@@ -44,18 +39,19 @@ import { dashboardTopic } from '@/runtime/pointFrames'
 import { fetchDatasetSeries } from '@/runtime/seriesReader'
 import { useEmbedContext } from '@/features/embed/context'
 
-// 鼠标停下多久之后把返回入口淡掉
-const CHROME_IDLE_MS = 2400
+const CHROME_IDLE_MS = 2400 // 返回入口自动隐藏等待时间（毫秒）
 
 const route = useRoute()
 const router = useRouter()
 const previous = usePreviousPage(router)
 const embed = useEmbedContext()
 
-// ⚠ 运行态页面必须自己装配：直连本路由时没有任何别的页面替它注册过模块，
-// 不装的话每一格都是「未知模块类型」，且没有报错
 installDashboardModules()
 
+/**
+ * 获取指定模块类型的清单定义。
+ * @param moduleType 模块类型标识
+ */
 const getManifest: GetModuleManifest = (moduleType: string) =>
   getModule(moduleType)
 
@@ -84,8 +80,6 @@ const { nodes, displayedHandle, interaction, values } = useDashboardPlayback(
   },
 )
 
-// 时序槽的取数与刷新节拍叠在实时那一份之上，整屏一个节拍。
-// ⚠ 必须排在 `useDashboardValues` 之后：两次注入的是同一个键，后者整份覆盖前者
 installDashboardSeries({
   readPoint: values.read,
   readBinding: values.readBinding,
@@ -98,6 +92,7 @@ provide(
   (type: string) => getManifest(type)?.loadingTitle ?? '',
 )
 const selected = shallowRef<TableEvidence | null>(null)
+/** 关闭读数依据弹窗并清除选中态。 */
 function closeEvidence() {
   selected.value?.clear()
   selected.value = null
@@ -113,7 +108,6 @@ const rowBindings = computed(
 watch([displayedHandle, interaction.activeModal], closeEvidence)
 const tree = computed(() => buildNodeTree(nodes.value, getManifest))
 
-// 大屏级卡片外观缺省；模块级覆盖由渲染宿主自己读 config.__cardStyle
 const cardChrome = computed(() =>
   mergeCardChrome(file.dashboard.value?.chromeJson.card, null),
 )
@@ -145,6 +139,7 @@ let observer: ResizeObserver | null = null
 const chromeVisible = ref(true)
 let idleTimer: ReturnType<typeof setTimeout> | null = null
 
+/** 显示返回入口并重置自动隐藏计时。 */
 function keepChromeAwake(): void {
   chromeVisible.value = true
   if (idleTimer !== null) clearTimeout(idleTimer)
@@ -153,12 +148,14 @@ function keepChromeAwake(): void {
   }, CHROME_IDLE_MS)
 }
 
+/** 读取当前路由中的大屏标识。 */
 function dashboardId(): string {
   const raw = route.params.dashboardId
   if (Array.isArray(raw)) return raw[0] ?? ''
   return raw ?? ''
 }
 
+/** 返回上一页，无历史记录时回到工作台。 */
 function back(): void {
   if (previous.value !== null) {
     router.back()
@@ -167,7 +164,6 @@ function back(): void {
   void router.replace('/')
 }
 
-// 地址栏里换一张屏（联动的跨屏跳转）也要重新加载，不能只在挂载时取一次
 watch(
   () => dashboardId(),
   (id) => {
@@ -199,8 +195,6 @@ onBeforeUnmount(() => {
     class="relative h-screen w-screen overflow-hidden bg-surface-base text-text-primary"
     @mousemove="keepChromeAwake"
   >
-    <!-- ⚠ 整屏的加载/错误态只留给「手上一张都没有」：跨屏跳转时把画面整片换掉，
-         墙上每跳一次先白一下。取数失败时 docIo 会把文档置空，于是照样落到这里 -->
     <div
       v-if="file.dashboard.value === null"
       class="flex h-full items-center justify-center"
@@ -244,7 +238,6 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <!-- ⚠ 一个节点都没有的屏整片是底色：跳过来的人分不清是没内容还是没加载出来 -->
     <div
       v-if="file.dashboard.value !== null && nodes.length === 0"
       data-test="dashboard-empty"
@@ -257,8 +250,6 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <!-- 换屏期间上一屏留在原地，所以必须说出来：不声不响地留着，就成了
-         「看起来在跑、实际停在上一张」。同样摆在 chrome 的淡出之外 -->
     <div
       v-if="file.loading.value && file.dashboard.value !== null"
       data-test="dashboard-switching"
@@ -269,7 +260,6 @@ onBeforeUnmount(() => {
       正在切换大屏…
     </div>
 
-    <!-- ⚠ 摆在 chrome 的淡出之外：这条是故障告知，不是装饰 -->
     <RealtimeOfflineNotice />
     <ReadingEvidenceDialog
       v-if="selected && !embed.isEmbedded.value"
@@ -301,7 +291,6 @@ onBeforeUnmount(() => {
 .dt-dashboard-stage:has(:deep(.twin-scene__controls--bottom))
   ~ .dashboard-back {
   top: auto;
-  // 返回入口在缩放舞台之外，底距按舞台比例放大。
   bottom: calc(
     var(--dt-dashboard-letterbox-y) + 4.5rem * max(1, var(--dt-dashboard-scale))
   );

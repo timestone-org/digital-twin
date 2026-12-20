@@ -20,6 +20,7 @@ from platform_server.apps.mcp.manual import Describe, module_manual
 from platform_server.apps.mcp.outline import select_nodes
 from platform_server.apps.mcp.tools import ToolContext, invoke
 
+# 平台 OpenAPI 模式文件路径
 _SCHEMAS = Path(__file__).resolve().parents[2] / "openapi.json"
 
 
@@ -39,9 +40,11 @@ _SCHEMAS = Path(__file__).resolve().parents[2] / "openapi.json"
 async def test_point_probe_distinguishes_access_from_missing_sample(
     status: int, data: object, expected: str
 ) -> None:
+    """验证点位探测区分访问异常与缺失样本。Args: status, data, expected。"""
     cat = Catalog(json.loads(_SCHEMAS.read_text()))
 
     def serve(request: httpx.Request) -> httpx.Response:
+        """返回预设的点位最新值响应。Args: request。"""
         assert request.url.path.endswith("/point-histories/latest")
         return httpx.Response(status, json={"data": data})
 
@@ -75,9 +78,11 @@ async def test_point_probe_distinguishes_access_from_missing_sample(
 async def test_dataset_probe_uses_the_matched_table(
     code: str, expected: str
 ) -> None:
+    """验证数据集探测按匹配数据表返回状态。Args: code, expected。"""
     cat = Catalog(json.loads(_SCHEMAS.read_text()))
 
     def serve(request: httpx.Request) -> httpx.Response:
+        """返回数据表列表或计算值响应。Args: request。"""
         data = (
             {"items": [{"code": "meters", "id": "row"}]}
             if request.url.path.endswith("dataset-tables")
@@ -107,6 +112,7 @@ async def test_dataset_probe_uses_the_matched_table(
 def test_outline_places_children_relative_to_parent_and_preserves_total() -> (
     None
 ):
+    """验证节点大纲按父节点定位子节点并保留节点总数。"""
     parent = {
         "id": "p",
         "parent_id": None,
@@ -141,6 +147,7 @@ def test_outline_places_children_relative_to_parent_and_preserves_total() -> (
 
 
 def test_common_appearance_and_indexed_missing_fields() -> None:
+    """验证通用外观属性读取及数组索引缺失字段处理。"""
     cat = Catalog(json.loads(_SCHEMAS.read_text()))
     module = load_module_catalog()
     spec = module.find("category-combo-chart").model_dump(by_alias=True)
@@ -151,6 +158,7 @@ def test_common_appearance_and_indexed_missing_fields() -> None:
     }
 
     def field(path):
+        """查询指定字段路径的模块手册。Args: path。"""
         return module_manual(
             spec, node, Describe(module_type=spec["type"], field=path), cat
         )
@@ -163,6 +171,7 @@ def test_common_appearance_and_indexed_missing_fields() -> None:
 
 
 def _guide_transport(identifier: str) -> httpx.MockTransport:
+    """构造手册与节点大纲测试用模拟传输。Args: identifier。"""
     modules = load_module_catalog()
     node = {
         "id": identifier,
@@ -178,6 +187,7 @@ def _guide_transport(identifier: str) -> httpx.MockTransport:
     spec = modules.find("text-block").model_dump(by_alias=True)
 
     def edge(request: httpx.Request) -> httpx.Response:
+        """按请求路径返回大纲、节点或模块规格。Args: request。"""
         if request.url.path.endswith("/node-outlines"):
             data = {
                 "row_version": 4,
@@ -197,6 +207,7 @@ def _guide_transport(identifier: str) -> httpx.MockTransport:
 
 
 async def test_wire_guide_and_outline_select_only_requested_fields() -> None:
+    """验证节点大纲与字段手册仅返回请求所需字段。"""
     catalog = Catalog(json.loads(_SCHEMAS.read_text()))
     modules = load_module_catalog()
     identifier = "891d0394-e0b2-41f1-b4a1-a65ba88bcfe4"
@@ -239,6 +250,7 @@ async def test_wire_guide_and_outline_select_only_requested_fields() -> None:
 
 
 def _candidate_arguments(identifier: str) -> dict[str, object]:
+    """构造候选预览调用参数。Args: identifier。"""
     return {
         "dashboard_id": identifier,
         "focus_node_id": identifier,
@@ -254,6 +266,7 @@ def _candidate_arguments(identifier: str) -> dict[str, object]:
 async def test_rendered_candidate_attaches_diff_and_inspection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证候选渲染附带变更差异与绑定检查结果。Args: monkeypatch。"""
     catalog = Catalog(json.loads(_SCHEMAS.read_text()))
     identifier = "891d0394-e0b2-41f1-b4a1-a65ba88bcfe4"
     doc = {
@@ -269,6 +282,7 @@ async def test_rendered_candidate_attaches_diff_and_inspection(
     }
 
     def edge(_request: httpx.Request) -> httpx.Response:
+        """返回测试大屏文档响应。Args: _request。"""
         return httpx.Response(200, json={"data": doc})
 
     render = AsyncMock(
@@ -300,9 +314,11 @@ async def test_rendered_candidate_attaches_diff_and_inspection(
 
 
 async def test_archive_probe_reads_detail_and_isolates_missing_key() -> None:
+    """验证归档探测读取详情键并隔离缺失键槽位。"""
     catalog = Catalog(json.loads(_SCHEMAS.read_text()))
 
     def edge(request: httpx.Request) -> httpx.Response:
+        """校验节点键并返回归档样本。Args: request。"""
         assert request.url.params["node_key"] == "src:meter"
         return httpx.Response(200, json={"data": {"value": 0}})
 
@@ -329,6 +345,7 @@ async def test_archive_probe_reads_detail_and_isolates_missing_key() -> None:
 async def test_timeout_in_optional_probe_preserves_preview_and_prior_slots(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证可选探测超时时保留预览图像与已完成槽位。Args: monkeypatch。"""
     identifier = "891d0394-e0b2-41f1-b4a1-a65ba88bcfe4"
     node = {
         "id": identifier,
@@ -341,6 +358,7 @@ async def test_timeout_in_optional_probe_preserves_preview_and_prior_slots(
     }
 
     def edge(request: httpx.Request) -> httpx.Response:
+        """模拟点位探测超时并正常返回大屏文档。Args: request。"""
         if request.url.path.endswith("/point-histories/latest"):
             raise httpx.ReadTimeout("slow archive")
         return httpx.Response(
@@ -376,6 +394,7 @@ async def test_timeout_in_optional_probe_preserves_preview_and_prior_slots(
 
 
 def test_binding_manual_uses_wire_snake_case_detail_json() -> None:
+    """验证绑定手册使用 snake_case 字段描述绑定详情。"""
     catalog = Catalog(json.loads(_SCHEMAS.read_text()))
     modules = load_module_catalog()
     spec = modules.find("trend-chart").model_dump(by_alias=True)
@@ -408,6 +427,7 @@ def test_binding_manual_uses_wire_snake_case_detail_json() -> None:
 
 
 def test_twin_view_advanced_manual_includes_model_effect_workflow() -> None:
+    """验证孪生视图高级手册包含模型效果工作流指引。"""
     catalog = Catalog(json.loads(_SCHEMAS.read_text()))
     modules = load_module_catalog()
     spec = modules.find("twin-view").model_dump(by_alias=True)
@@ -443,6 +463,7 @@ def test_twin_view_advanced_manual_includes_model_effect_workflow() -> None:
 async def test_topic_manuals_return_live_configuration_guides(
     topic: str, expected_key: str
 ) -> None:
+    """验证主题手册返回对应配置指南。Args: topic, expected_key。"""
     catalog = Catalog(json.loads(_SCHEMAS.read_text()))
     async with httpx.AsyncClient(base_url="http://edge") as client:
         context = ToolContext(catalog, client, asyncio.Semaphore(1))
@@ -462,6 +483,7 @@ async def test_topic_manuals_return_live_configuration_guides(
 
 
 def test_describe_rejects_section_or_field_for_topic() -> None:
+    """验证主题查询拒绝混用章节、字段或操作参数。"""
     with pytest.raises(ValueError, match="模块或节点手册"):
         Describe(topic="model_effects", section="fields")
     with pytest.raises(ValueError, match="必须且只能指定一项"):
@@ -469,10 +491,12 @@ def test_describe_rejects_section_or_field_for_topic() -> None:
 
 
 async def test_durable_command_pending_and_iso_path_forwarding() -> None:
+    """验证持久命令处理中状态返回及时间路径转发。"""
     catalog = Catalog(json.loads(_SCHEMAS.read_text()))
     seen: list[tuple[str, str, str | None]] = []
 
     def edge(request: httpx.Request) -> httpx.Response:
+        """记录请求并返回部署处理中或成功响应。Args: request。"""
         seen.append(
             (
                 request.method,
@@ -548,6 +572,7 @@ async def test_durable_command_pending_and_iso_path_forwarding() -> None:
 
 
 def _preview_bool_doc(node_id: str) -> dict[str, object]:
+    """构造含布尔状态项的预览测试文档。Args: node_id。"""
     item = {
         "valueKind": "boolean",
         "trueText": "▶ 运行",
@@ -570,12 +595,14 @@ def _preview_bool_doc(node_id: str) -> dict[str, object]:
 async def test_preview_supports_patch_config_and_sample_values(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证预览支持配置补丁与样本值注入且不修改原文档。Args: monkeypatch。"""
     catalog = Catalog(json.loads(_SCHEMAS.read_text()))
     modules = load_module_catalog()
     node_id = "891d0394-e0b2-41f1-b4a1-a65ba88bcfe4"
     doc = _preview_bool_doc(node_id)
 
     def edge(_request: httpx.Request) -> httpx.Response:
+        """返回预设的预览测试文档。Args: _request。"""
         return httpx.Response(200, json={"data": doc})
 
     render_mock = AsyncMock(
@@ -625,6 +652,7 @@ async def test_preview_supports_patch_config_and_sample_values(
 
 
 def test_preview_sample_values_validation() -> None:
+    """验证预览样本值的空白键与数量上限校验。"""
     with pytest.raises(ValueError, match="点位键不能为空"):
         tools.Preview.model_validate(
             {

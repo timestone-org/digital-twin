@@ -1,23 +1,35 @@
-/** @fileoverview 风向角归一化与逐槽读数，见 docs/MODULE_WIND_COMPASS_DESIGN.md。 */
+/** @fileoverview 风向角归一化、八方位标签转换与风象读数状态格式化。 */
 import type { ModuleSlotMeta } from '@dt/contracts'
 
 import { fmtNumber } from '../../shared/format'
 import { cellState, reasonOf } from '../../shared/slotState'
 
-const DIRECTIONS = ['北', '东北', '东', '东南', '南', '西南', '西', '西北']
+const DIRECTIONS = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'] // 八方位名称列表
 
-/** 归一到顺时针、正北为零的角度；无效值保持缺失。 */
+/**
+ * 将风向角度归一化到 0 至 360 度范围，无效值返回空。
+ * @param raw 原始风向角数值
+ */
 export function normalizeDirection(raw: unknown): number | null {
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return null
   return ((raw % 360) + 360) % 360
 }
 
-/** 取最接近的八方位名称。 */
+/**
+ * 根据风向角度返回最接近的八方位名称。
+ * @param angle 归一化后的风向角度
+ */
 export function directionLabel(angle: number | null): string {
   return angle === null ? '—' : (DIRECTIONS[Math.round(angle / 45) % 8] ?? '—')
 }
 
-/** 收敛一个读数的状态、文案与有限数值。 */
+/**
+ * 汇总单个风象槽位的状态、显示文案、原因说明与数值。
+ * @param raw 槽位原始值
+ * @param slot 槽位元信息
+ * @param hasSlots 是否存在逐槽元信息
+ * @param precision 小数位数
+ */
 export function windReading(
   raw: unknown,
   slot: ModuleSlotMeta | undefined,

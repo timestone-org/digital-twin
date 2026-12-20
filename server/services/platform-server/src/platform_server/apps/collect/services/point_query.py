@@ -1,4 +1,4 @@
-"""点位状态查询：按批读配置与快照，在筛选后分页。见 COLLECT_DESIGN §9。"""
+"""点位状态查询能力，口径见 COLLECT_DESIGN §9。"""
 
 import asyncio
 import uuid
@@ -33,20 +33,20 @@ from platform_server.apps.collect.services.transactions import (
 )
 from timeseries import compose_node_key
 
-STATUS_QUERY_BATCH_SIZE = 500
-STATUS_QUERY_TIMEOUT_S = 10.0
+STATUS_QUERY_BATCH_SIZE = 500  # 状态查询单批大小
+STATUS_QUERY_TIMEOUT_S = 10.0  # 状态查询超时秒数
 
 
 @dataclass(frozen=True)
 class PointFilters(PointLookup):
-    """点位配置与状态的组合条件。"""
+    """点位配置与状态的组合筛选条件。"""
 
     status: PointStatus = "all"
 
 
 @dataclass(frozen=True)
 class PointQueryContext:
-    """状态查询依赖的旁路读侧与总预算。"""
+    """点位状态查询所需的依赖与超时配置。"""
 
     snapshots: SnapshotSource
     states: SourceStateSource
@@ -55,14 +55,14 @@ class PointQueryContext:
 
 @dataclass
 class _Selection:
-    """全量匹配计数与当前结果页的身份。"""
+    """匹配点位总数与当前分页标识集合。"""
 
     page: PageParams
     ids: list[uuid.UUID] = field(default_factory=list[uuid.UUID])
     total: int = 0
 
     def include(self, point_id: uuid.UUID) -> None:
-        """计数并保留当前页。Args: point_id。"""
+        """累计匹配点位并保留当前页标识。Args: point_id。"""
         if self.page.offset <= self.total < self.page.offset + self.page.size:
             self.ids.append(point_id)
         self.total += 1
@@ -75,7 +75,7 @@ async def list_points(
     filters: PointFilters,
     page: PageParams,
 ) -> Page[PointOut]:
-    """先筛选全部候选，再返回匹配页。Args: session, context, filters, page。"""
+    """按配置与状态条件分页查询点位。Args: session, context, filters, page。"""
     if filters.status == "all":
         return await point_service.list_points(
             session,
@@ -98,6 +98,10 @@ async def _filtered_page(
     filters: PointFilters,
     page: PageParams,
 ) -> Page[PointOut]:
+    """按状态筛选匹配点位并返回目标分页。
+
+    Args: session, context, filters, page。
+    """
     selection = _Selection(page)
     states: dict[uuid.UUID, SourceRuntime] = {}
     after: PointCursor | None = None
@@ -108,7 +112,6 @@ async def _filtered_page(
             after=after,
             limit=STATUS_QUERY_BATCH_SIZE,
         )
-        # ⚠ 只保留值对象，释放事务之后才能读取快照和采集运行态。
         await release_read_transaction(session)
         if not candidates:
             break
@@ -139,7 +142,7 @@ async def _load_states(
     candidates: Sequence[PointCandidate],
     states: dict[uuid.UUID, SourceRuntime],
 ) -> None:
-    """每个源只读一次运行态。Args: context, candidates, states。"""
+    """补齐候选点位所属数据源运行态。Args: context, candidates, states。"""
     missing = sorted({point.source_id for point in candidates} - states.keys())
     if missing:
         found = await context.states.read(missing, is_strict=True)
@@ -155,7 +158,7 @@ def _select_candidates(
     states: Mapping[uuid.UUID, SourceRuntime],
     wanted: PointStatus,
 ) -> None:
-    """累计匹配点位并保留当前页。
+    """筛选候选点位并累计至分页选择集。
 
     Args: selection, candidates, readings, states, wanted。
     """
@@ -169,7 +172,7 @@ def _select_candidates(
 def point_status(
     reading: PointReading | None, source: SourceRuntime
 ) -> PointStatus:
-    """按快照存在性、源运行态及质量分类。Args: reading, source。"""
+    """判定点位的当前状态分类。Args: reading, source。"""
     if reading is None:
         return "waiting"
     if source.state != "online" or not reading.is_current:

@@ -1,8 +1,4 @@
-"""不带拟合的行列清洗算子：类型归一、丢缺失、条件过滤。
-
-分类都是 `preprocess`，与 `preprocess.py` 的区别只有一条：**这几个不学参数**。
-同一类里看时间轴的那个（`resample`）在 `resample.py`，它另有一套桶宽与时区口径。
-"""
+"""提供类型归一、缺失删除与条件过滤等数据清洗算子。"""
 
 import math
 from typing import Any, Literal
@@ -47,18 +43,16 @@ from platform_server.apps.modeling.operators.frame import (
 from platform_server.apps.modeling.operators.registry import register_operator
 from platform_server.apps.modeling.operators.reporting import ReportBlock
 
+# 目标类型与失败处置方式
 type CastTarget = Literal["number", "bool", "string"]
-# 转不动时的处置。⚠ coerce 那一档把转不动的格子变成空值，它的下游通常要接一个
-# 填缺失——不然 `matrix_of` 会在那一行上抛
 type CastErrorAction = Literal["coerce", "error"]
 
-_DTYPE_OF: dict[str, str] = {
+_DTYPE_OF: dict[str, str] = {  # 目标类型到列类型标识的映射
     "number": DTYPE_NUMBER,
     "bool": DTYPE_BOOLEAN,
     "string": DTYPE_STRING,
 }
-# 认得出的真假文本，全小写比对
-_TRUTHY: dict[str, bool] = {
+_TRUTHY: dict[str, bool] = {  # 可识别的布尔文本取值映射
     "true": True,
     "false": False,
     "1": True,
@@ -69,7 +63,7 @@ _TRUTHY: dict[str, bool] = {
 
 
 class CastTypeConfig(OperatorConfig):
-    """类型归一的参数。"""
+    """描述类型归一算子的目标列、目标类型与失败策略。"""
 
     columns: list[str] = column_field(
         title="处理列",
@@ -90,35 +84,33 @@ class CastTypeConfig(OperatorConfig):
 
 @register_operator
 class CastType(OperatorBase):
-    """把几列的类型统一成一种。"""
+    """将所选列转换为统一的目标数据类型。"""
 
-    CODE = "cast_type"
-    NAME = "类型归一"
-    DESCRIPTION = "将所选列转换为数值、布尔值或文本"
-    CATEGORY = "preprocess"
-    ICON = "type"
-    CONFIG_MODEL = CastTypeConfig
+    CODE = "cast_type"  # 算子唯一编码
+    NAME = "类型归一"  # 算子显示名称
+    DESCRIPTION = "将所选列转换为数值、布尔值或文本"  # 算子功能简介
+    CATEGORY = "preprocess"  # 算子所属分类
+    ICON = "type"  # 算子面板图标名
+    CONFIG_MODEL = CastTypeConfig  # 算子参数模型
+    # 输入端口
     INPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输入"),)
+    # 输出端口
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化类型归一算子。Args: config。"""
         super().__init__(config)
         self._cast: CastRun | None = None
 
     @property
     def _config(self) -> CastTypeConfig:
-        # pragma 理由 —— 参数由注册表按算子造，型别不会错
-        if not isinstance(self.config, CastTypeConfig):  # pragma: no cover
+        """返回经类型校验的类型归一配置。"""
+        if not isinstance(self.config, CastTypeConfig):  # pragma: no cover  # 注册表构造  # noqa: E501  # fmt: skip
             raise OperatorError("类型归一拿到了不匹配的参数")
         return self.config
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """逐列转类型，**列定义上的类型跟着改**。
-
-        ⚠ 只换值不改列定义的话，下游 `numbers_of` 仍按旧类型判，一列刚转好的
-        数值会被当成文本拒掉。
-        Args: inputs。
-        """
+        """转换所选列的数据类型并更新列类型定义。Args: inputs。"""
         config = self._config
         source = frame_input(inputs, "frame")
         frame = source
@@ -141,7 +133,7 @@ class CastType(OperatorBase):
         return {"frame": frame}
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """类型归一的三块：转不动的格、类型对照、空值率前后。"""
+        """生成类型归一的转换统计与分布报告块。"""
         return () if self._cast is None else cast_blocks(self._cast)
 
 
@@ -150,7 +142,7 @@ type DropHow = Literal["any", "all"]
 
 
 class DropMissingConfig(OperatorConfig):
-    """丢缺失的参数。⚠ `how` 只管丢行，`max_null_ratio` 只管丢列。"""
+    """描述删除缺失行或列的判定范围与阈值配置。"""
 
     axis: DropAxis = Field(
         default="row",
@@ -180,31 +172,31 @@ class DropMissingConfig(OperatorConfig):
 
 @register_operator
 class DropMissing(OperatorBase):
-    """把缺失太多的行或列去掉。"""
+    """按缺失条件删除行或按空值率上限删除列。"""
 
-    CODE = "drop_missing"
-    NAME = "删除缺失记录或列"
-    DESCRIPTION = "按缺失值条件删除行，或按空值率上限删除列"
-    CATEGORY = "preprocess"
-    ICON = "trash"
-    CONFIG_MODEL = DropMissingConfig
+    CODE = "drop_missing"  # 算子唯一编码
+    NAME = "删除缺失记录或列"  # 算子显示名称
+    DESCRIPTION = "按缺失值条件删除行，或按空值率上限删除列"  # 算子功能简介
+    CATEGORY = "preprocess"  # 算子所属分类
+    ICON = "trash"  # 算子面板图标名
+    CONFIG_MODEL = DropMissingConfig  # 算子参数模型
+    # 输入端口
     INPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输入"),)
+    # 输出端口
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
-    # ⚠ 丢列那一档不改行数，但类变量是静态的、看不见参数：往严了声明。代价是
-    # 它插不进「带拟合的算子 → 切分」之间，而那个位置本来也不该丢缺失
-    CHANGES_ROW_COUNT = True
-    # 推理时只有一行：丢行等于把这次预测丢掉，丢列等于按一行的空值率判——都不对
-    ENABLED_IN_SERVING = False
+    CHANGES_ROW_COUNT = True  # 会改变输出行数
+    ENABLED_IN_SERVING = False  # 推理阶段不启用
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化删除缺失算子。Args: config。"""
         super().__init__(config)
         self._holed: HoledRun | None = None
         self._empty: EmptyRun | None = None
 
     @property
     def _config(self) -> DropMissingConfig:
-        # pragma 理由 —— 参数由注册表按算子造，型别不会错
-        if not isinstance(self.config, DropMissingConfig):  # pragma: no cover
+        """返回经类型校验的删除缺失配置。"""
+        if not isinstance(self.config, DropMissingConfig):  # pragma: no cover  # 注册表构造  # noqa: E501  # fmt: skip
             raise OperatorError("丢缺失拿到了不匹配的参数")
         return self.config
 
@@ -212,7 +204,7 @@ class DropMissing(OperatorBase):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
-        """丢行不改列集；丢列**静态推不出来**——丢谁取决于数据，不取决于参数。
+        """推断删除缺失后的输出列名，按列删除时无法静态确定。
 
         Args: config, inputs。
         """
@@ -221,22 +213,20 @@ class DropMissing(OperatorBase):
         return {"frame": inputs.get("frame")}
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """按参数丢行或丢列。丢光了就报错，不交一份空帧下去。
-
-        Args: inputs。
-        """
+        """按配置删除缺失行或空值率超限列。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         if self._config.axis == "col":
             return {"frame": self._without_empty_columns(frame)}
         return {"frame": self._without_holed_rows(frame)}
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """丢行档讲行数账与判据列空值率，丢列档讲列数账、丢了谁、空值率对阈值。"""
+        """生成删除缺失的统计与空值率报告块。"""
         if self._holed is not None:
             return holed_blocks(self._holed)
         return () if self._empty is None else empty_blocks(self._empty)
 
     def _without_empty_columns(self, frame: Frame) -> Frame:
+        """删除空值率超过上限的列。Args: frame。"""
         limit = self._config.max_null_ratio
         keys = self._config.subset or list(frame.keys)
         for key in keys:
@@ -256,6 +246,7 @@ class DropMissing(OperatorBase):
         return kept
 
     def _without_holed_rows(self, frame: Frame) -> Frame:
+        """按缺失判定条件删除行。Args: frame。"""
         keys = self._config.subset or list(frame.keys)
         positions = [frame.position_of(key) for key in keys]
         kept = [
@@ -276,17 +267,15 @@ class DropMissing(OperatorBase):
         return picked
 
 
-# 闭合的比较运算。⚠ 这里**不许**变成一段表达式：那是一个任意代码执行面
-# （docs/MODELING_DESIGN.md §9.3 防线②）
+# 支持的闭合比较运算符集合
 type CompareOp = Literal[
     "eq", "ne", "gt", "gte", "lt", "lte", "is_blank", "not_blank"
 ]
-# 不看比较值的那两档
-_BLANK_OPS = ("is_blank", "not_blank")
+_BLANK_OPS = ("is_blank", "not_blank")  # 无需比较值的空值判定运算
 
 
 class FilterRowsConfig(OperatorConfig):
-    """条件过滤的参数：一列 + 一个运算 + 一个值，三样都是闭合的。"""
+    """描述条件过滤算子的目标列、运算符与比较值。"""
 
     column: str = column_field(
         title="筛选列", description="使用该列的值判断是否满足筛选条件"
@@ -311,39 +300,37 @@ class FilterRowsConfig(OperatorConfig):
 
 @register_operator
 class FilterRows(OperatorBase):
-    """只留下符合条件的行。"""
+    """仅保留指定列满足筛选条件的行。"""
 
-    CODE = "filter_rows"
-    NAME = "条件过滤"
-    DESCRIPTION = "仅保留指定列满足筛选条件的行"
-    CATEGORY = "preprocess"
-    ICON = "list-checks"
-    CONFIG_MODEL = FilterRowsConfig
+    CODE = "filter_rows"  # 算子唯一编码
+    NAME = "条件过滤"  # 算子显示名称
+    DESCRIPTION = "仅保留指定列满足筛选条件的行"  # 算子功能简介
+    CATEGORY = "preprocess"  # 算子所属分类
+    ICON = "list-checks"  # 算子面板图标名
+    CONFIG_MODEL = FilterRowsConfig  # 算子参数模型
+    # 输入端口
     INPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输入"),)
+    # 输出端口
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
-    CHANGES_ROW_COUNT = True
-    # 推理时只有一行，筛掉它等于这次预测算不出数
-    ENABLED_IN_SERVING = False
+    CHANGES_ROW_COUNT = True  # 会改变输出行数
+    ENABLED_IN_SERVING = False  # 推理阶段不启用
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化条件过滤算子。Args: config。"""
         super().__init__(config)
         self._filtered: FilterRun | None = None
 
     @property
     def _config(self) -> FilterRowsConfig:
-        # pragma 理由 —— 参数由注册表按算子造，型别不会错
-        if not isinstance(self.config, FilterRowsConfig):  # pragma: no cover
+        """返回经类型校验的条件过滤配置。"""
+        if not isinstance(self.config, FilterRowsConfig):  # pragma: no cover  # 注册表构造  # noqa: E501  # fmt: skip
             raise OperatorError("条件过滤拿到了不匹配的参数")
         return self.config
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """筛行。一行都不剩就报错，不交一份空帧下去。
-
-        Args: inputs。
-        """
+        """按条件筛选输入帧的行并报错拒绝空结果。Args: inputs。"""
         config = self._config
         frame = frame_input(inputs, "frame")
-        # 布尔列直接读值，交给 `_keeps` 当 0/1 比；文本列仍由 `numbers_of` 拒
         values = (
             frame.values_of(config.column)
             if config.op in _BLANK_OPS
@@ -373,17 +360,14 @@ class FilterRows(OperatorBase):
         return {"frame": picked}
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """条件过滤的两块：行数账（含因空丢弃）、判据列的分布与阈值线。"""
+        """生成条件过滤的行数与分布报告块。"""
         return () if self._filtered is None else filter_blocks(self._filtered)
 
 
 def _cast_one(
     value: CellValue, target: CastTarget, on_error: CastErrorAction, key: str
 ) -> CellValue:
-    """把一个格子转成目标类型。转不动时按参数放过或报错。
-
-    Args: value, target, on_error, key。
-    """
+    """将单个单元格值转换为目标类型。Args: value, target, on_error, key。"""
     if value is None:
         return None
     converted = _converted(value, target)
@@ -393,10 +377,7 @@ def _cast_one(
 
 
 def _converted(value: CellValue, target: CastTarget) -> CellValue:
-    """转得动就给结果，转不动给 `None`。
-
-    Args: value, target。
-    """
+    """按目标类型尝试转换值，失败时返回 None。Args: value, target。"""
     if target == "string":
         return str(value)
     if target == "bool":
@@ -405,6 +386,7 @@ def _converted(value: CellValue, target: CastTarget) -> CellValue:
 
 
 def _as_bool(value: CellValue) -> bool | None:
+    """将单元格值尝试转换为布尔值。Args: value。"""
     if isinstance(value, bool):
         return value
     if isinstance(value, (int | float)):
@@ -413,6 +395,7 @@ def _as_bool(value: CellValue) -> bool | None:
 
 
 def _as_float(value: CellValue) -> float | None:
+    """将单元格值尝试转换为有限浮点数。Args: value。"""
     if isinstance(value, bool):
         return 1.0 if value else 0.0
     try:
@@ -429,21 +412,13 @@ def _as_float(value: CellValue) -> float | None:
 def _is_holed(
     row: tuple[CellValue, ...], positions: list[int], how: DropHow
 ) -> bool:
-    """这一行按判据算不算「缺失」。
-
-    Args: row, positions, how。
-    """
+    """判断行在指定列上是否满足缺失条件。Args: row, positions, how。"""
     blanks = [row[position] is None for position in positions]
     return all(blanks) if how == "all" else any(blanks)
 
 
 def _keeps(value: CellValue, op: CompareOp, threshold: float) -> bool:
-    """这一行留不留。
-
-    ⚠ 空值在比较那几档里一律**不留**：拿它当 0 去比会静默把「没测到」当成一个
-    真实取值，而那正是台账那边一路守着不许 coalesce 的东西。
-    Args: value, op, threshold。
-    """
+    """判断单个取值是否满足过滤条件。Args: value, op, threshold。"""
     if op == "is_blank":
         return value is None
     if op == "not_blank":
@@ -454,10 +429,7 @@ def _keeps(value: CellValue, op: CompareOp, threshold: float) -> bool:
 
 
 def _compare(value: float, op: CompareOp, threshold: float) -> bool:
-    """六档数值比较。
-
-    Args: value, op, threshold。
-    """
+    """执行数值比较运算。Args: value, op, threshold。"""
     if op == "eq":
         return value == threshold
     if op == "ne":

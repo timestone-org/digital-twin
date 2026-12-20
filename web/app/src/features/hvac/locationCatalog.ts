@@ -3,8 +3,13 @@ import type { AcUnit, Page, Room } from '@dt/contracts'
 
 import { listAcUnits, listRooms, type PageQuery } from '@/api/hvac'
 
-const PAGE_SIZE = 200
+const PAGE_SIZE = 200 // 单页读取上限
 
+/**
+ * 循环分页读取全部选项并按标识去重。
+ * @param read 单页读取函数
+ * @param signal 请求取消信号
+ */
 async function allOptions<T extends { id: string }>(
   read: (query: PageQuery) => Promise<Page<T>>,
   signal: AbortSignal,
@@ -38,7 +43,11 @@ export function listCatalogRooms(
   )
 }
 
-/** 获取房间内的机组。@param roomId 房间标识。@param signal 取消信号。 */
+/**
+ * 获取指定房间内的机组选项。
+ * @param roomId 房间标识
+ * @param signal 请求取消信号
+ */
 export function listRoomUnits(
   roomId: string,
   signal: AbortSignal,

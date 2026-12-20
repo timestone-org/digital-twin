@@ -1,4 +1,4 @@
-"""三维特效插件主表、不可变版本表与模型特效引用关系表。"""
+"""定义三维特效插件、插件版本及模型特效引用关系表。"""
 
 import uuid
 from datetime import datetime
@@ -21,7 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from lib.db import TimestampMixin
 from platform_server.apps.assets.models.base import Base
 
-PLUGIN_CATEGORIES = (
+PLUGIN_CATEGORIES = (  # 特效插件分类集合
     "fluid",
     "thermal",
     "mechanics",
@@ -31,18 +31,23 @@ PLUGIN_CATEGORIES = (
     "composite",
     "custom",
 )
-PLUGIN_SOURCES = ("builtin", "uploaded")
-PLUGIN_RUNTIMES = ("declarative", "shader", "esm")
+PLUGIN_SOURCES = ("builtin", "uploaded")  # 特效插件来源集合
+PLUGIN_RUNTIMES = ("declarative", "shader", "esm")  # 特效插件运行时集合
+# 特效插件生命周期状态集合
 PLUGIN_STATUSES = ("draft", "published", "deprecated", "disabled")
 
+# 已知插件分类 SQL 字面量集合
 _KNOWN_CATEGORIES = ", ".join(f"'{item}'" for item in PLUGIN_CATEGORIES)
+# 已知插件来源 SQL 字面量集合
 _KNOWN_SOURCES = ", ".join(f"'{item}'" for item in PLUGIN_SOURCES)
+# 已知插件运行时 SQL 字面量集合
 _KNOWN_RUNTIMES = ", ".join(f"'{item}'" for item in PLUGIN_RUNTIMES)
+# 已知插件状态 SQL 字面量集合
 _KNOWN_STATUSES = ", ".join(f"'{item}'" for item in PLUGIN_STATUSES)
 
 
 class EffectPlugin(TimestampMixin, Base):
-    """全局可复用的三维特效插件身份行。"""
+    """表示全局可复用的三维特效插件记录。"""
 
     __tablename__ = "effect_plugins"
 
@@ -92,7 +97,7 @@ class EffectPlugin(TimestampMixin, Base):
 
 
 class EffectPluginVersion(TimestampMixin, Base):
-    """特效插件的一个不可变版本：文件落在对象存储，清单与文件哈希落库。"""
+    """表示特效插件的不可变版本记录。"""
 
     __tablename__ = "effect_plugin_versions"
 
@@ -154,7 +159,7 @@ class EffectPluginVersion(TimestampMixin, Base):
 
 
 class AssetModelEffectPlugin(Base):
-    """模型特效方案对插件版本的显式引用关系，用于删除守卫与影响面查询。"""
+    """表示模型特效方案与插件版本的引用关系。"""
 
     __tablename__ = "asset_model_effect_plugins"
 

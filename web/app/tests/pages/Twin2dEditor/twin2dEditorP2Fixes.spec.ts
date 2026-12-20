@@ -1,7 +1,5 @@
 /**
- * @fileoverview 回归测试：Twin2dEditor 预置样式冲突处理（BUG-285）、Esc 取消手势与弹窗隔离（BUG-286）、
- * EdgeStyleInspector 虚线草稿防吃空格（BUG-292）、twin2d.patch_config 动态/可空/联合与数组匹配（BUG-303）、
- * AI 快照全选上限截断（BUG-313）。
+ * @fileoverview 2D 孪生编辑器回归测试，覆盖预置样式冲突保护、Esc 键取消优先级、虚线输入空格保留、配置补丁契约与选区快照截断。
  */
 import type { AssistantToolCall } from '@dt/contracts'
 import {
@@ -32,10 +30,12 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证预置样式 ID 在导入与粘贴流程中的冲突保护策略。 */
 describe('BUG-285: 预置样式 ID 冲突在导入与粘贴中均受保护', () => {
   const builtinNode = TWIN_2D_BUILTIN_NODE_STYLE_MAP.get('circuit-resistor')
   const builtinEdge = TWIN_2D_EDGE_PRESETS.find((s) => s.id === 'steam')
 
+  /** 验证样式包导入时重命名与跳过策略保留内置样式且覆盖策略显式更新样式。 */
   it('importTwin2dStyles 默认 rename/skip 不覆盖内置样式，overwrite 显式覆盖', () => {
     if (builtinNode === undefined || builtinEdge === undefined) {
       throw new Error('缺少内置样式夹具')
@@ -84,6 +84,7 @@ describe('BUG-285: 预置样式 ID 冲突在导入与粘贴中均受保护', () 
     expect(overwritten.config.styles[0]?.name).toBe('魔改电阻')
   })
 
+  /** 验证粘贴含改写内置样式的实体时沿用目标图内置样式并返回提示。 */
   it('carryStyles 粘贴改写过的内置样式时沿用目标图内置样式并给出差异提示', () => {
     if (builtinNode === undefined) throw new Error('缺少内置样式夹具')
     const source = normalizeTwin2dConfig({
@@ -146,7 +147,9 @@ describe('BUG-285: 预置样式 ID 冲突在导入与粘贴中均受保护', () 
   })
 })
 
+/** 验证 Esc 键在覆盖层打开、手势进行中与常规选中态下的优先级。 */
 describe('BUG-286: Esc 优先取消手势且覆盖层开启时不清空画布选中', () => {
+  /** 验证覆盖层打开时忽略 Esc 且有活动手势时优先取消手势而非清空选中。 */
   it('覆盖层打开时忽略 Esc，有活动手势时先取消手势而不清选中', () => {
     const config = normalizeTwin2dConfig({
       nodes: [{ id: 'n1', styleId: 'water-tank', x: 10, y: 10 }],
@@ -187,7 +190,9 @@ describe('BUG-286: Esc 优先取消手势且覆盖层开启时不清空画布选
   })
 })
 
+/** 验证连线样式检查器虚线输入在获焦期间保留末尾空格。 */
 describe('BUG-292: EdgeStyleInspector 虚线框获焦期间保留末尾空格', () => {
+  /** 验证获焦编辑虚线序列时保留分隔空格并在失焦后规范化显示。 */
   it('把 "6 6" 删成 "6 " 后继续输入 "8" 不会粘成 [68]', async () => {
     const preset = TWIN_2D_EDGE_PRESETS[0]
     if (preset === undefined) throw new Error('缺少连线样式')
@@ -196,6 +201,7 @@ describe('BUG-292: EdgeStyleInspector 虚线框获焦期间保留末尾空格', 
         { ...preset, id: 'custom-e', flow: { enabled: true, dash: [6, 6] } },
       ],
     })
+    /** 读取测试配置中的首个自定义连线样式。 */
     const getStyle = () => {
       const found = cfg.edgeStyles[0]
       if (found === undefined) throw new Error('缺少样式')
@@ -238,7 +244,9 @@ describe('BUG-292: EdgeStyleInspector 虚线框获焦期间保留末尾空格', 
   })
 })
 
+/** 验证配置补丁工具的参数校验契约与大选区快照体积截断。 */
 describe('BUG-303 & BUG-313: twin2d.patch_config 宽松契约与 snapshot 全选上限', () => {
+  /** 验证各类补丁结构、非法输入拒绝及大选区快照截断行为。 */
   it('支持 tags/patch/font/nullable/union/数组乱序键与精简 slots，并截断超大选区快照', async () => {
     const config = normalizeTwin2dConfig({
       styles: [
@@ -309,6 +317,10 @@ describe('BUG-303 & BUG-313: twin2d.patch_config 宽松契约与 snapshot 全选
       selected_truncated: true,
     })
 
+    /**
+     * 调用配置补丁工具并传入指定参数。
+     * @param args 工具调用参数对象
+     */
     const run = (args: Record<string, unknown>) =>
       surface.run({
         call_id: 'c1',

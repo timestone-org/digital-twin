@@ -4,6 +4,7 @@ from ai_assistant.apps.chat.services.tools.catalog.modules import detail_of
 
 
 def test_history_subslot_retains_constraints() -> None:
+    """验证历史子槽元数据在目录详情中保留约束信息。"""
     got = detail_of(
         {
             "bindings": [

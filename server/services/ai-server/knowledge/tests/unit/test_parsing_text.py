@@ -1,7 +1,4 @@
-"""纯文本族里 markdown 以外的三路：逐行纯文本、html、json。
-
-markdown 那一路在 `test_parsing_markdown.py`。
-"""
+"""验证纯文本、HTML 与 JSON 解析、容错回退及截断上报契约。"""
 
 from knowledge_server.apps.knowledge.services.parsing import RawItem
 from knowledge_server.apps.knowledge.services.parsing.text import (
@@ -11,26 +8,26 @@ from knowledge_server.apps.knowledge.services.parsing.text import (
 
 
 def _raw(name: str, body: str) -> RawItem:
+    """构造测试用文本原件。Args: name, body。"""
     return RawItem(
         filename=name, media_type="text/plain", content=body.encode("utf-8")
     )
 
 
 def test_blank_lines_never_become_blocks() -> None:
+    """验证纯文本空行不会生成文本块。"""
     made = TextParser().parse(_raw("a.txt", "甲\n\n\n乙\n"))
     assert [one.text for one in made.blocks] == ["甲", "乙"]
 
 
 def test_a_nameless_item_falls_back_to_plain_text() -> None:
-    """⚠ 靠 media type 选中的条目常常没有像样的文件名（外部系统拉回来的那一
-    批）。按 markdown 读它们会凭空造出标题层级。"""
+    """验证无后缀条目回退按纯文本解析。"""
     made = TextParser().parse(_raw("没有后缀", "# 甲\n乙\n"))
     assert [one.kind for one in made.blocks] == ["paragraph", "paragraph"]
 
 
 def test_html_script_and_style_are_dropped() -> None:
-    """⚠ 收进来的话，一段 minified js 会占满整个块，而它读起来像乱码；
-    更要紧的是我们不该把别人系统里的脚本当正文对待。"""
+    """验证 HTML 解析过滤脚本与样式内容。"""
     made = TextParser().parse(
         _raw(
             "a.html",
@@ -43,6 +40,7 @@ def test_html_script_and_style_are_dropped() -> None:
 
 
 def test_html_headings_become_a_path() -> None:
+    """验证 HTML 标题构建层级定位路径。"""
     made = TextParser().parse(
         _raw("a.html", "<h1>一</h1><h2>1.1</h2><p>正文</p>")
     )
@@ -50,6 +48,7 @@ def test_html_headings_become_a_path() -> None:
 
 
 def test_json_is_flattened_into_path_equals_value() -> None:
+    """验证 JSON 对象展开为点分路径键值对。"""
     made = TextParser().parse(
         _raw("a.json", '{"unit": {"name": "1号机", "limit": 65}}')
     )
@@ -58,6 +57,7 @@ def test_json_is_flattened_into_path_equals_value() -> None:
 
 
 def test_json_arrays_are_indexed() -> None:
+    """验证 JSON 数组元素按索引展开。"""
     made = TextParser().parse(_raw("a.json", '{"rows": ["甲", "乙"]}'))
     assert [one.text for one in made.blocks] == [
         "rows.0 = 甲",
@@ -66,14 +66,13 @@ def test_json_arrays_are_indexed() -> None:
 
 
 def test_broken_json_falls_back_to_plain_text() -> None:
-    """⚠ 解不动就当纯文本，不抛：一份后缀写错的文本仍然值得摄取。"""
+    """验证非法 JSON 回退按纯文本解析。"""
     made = TextParser().parse(_raw("a.json", "这不是 json"))
     assert made.blocks[0].text == "这不是 json"
 
 
 def test_undecodable_bytes_never_fail_the_document() -> None:
-    """⚠ 现场的文本文件常带一两个非法字节，为一个字符让整份文档摄取失败
-    不值得。"""
+    """验证包含非法编码字节时仍可完成解析。"""
     made = TextParser().parse(
         RawItem(
             filename="a.txt",
@@ -85,8 +84,7 @@ def test_undecodable_bytes_never_fail_the_document() -> None:
 
 
 def test_truncation_is_reported() -> None:
-    """⚠ 悄悄截断的话，后面会把「我看到的就是全部」当成事实，然后下
-    「这份文档里没有这一节」这种结论。"""
+    """验证超出块数上限时显式标记截断。"""
     made = TextParser().parse(_raw("a.txt", "行\n" * (MAX_BLOCKS + 10)))
     assert made.is_truncated is True
     assert len(made.blocks) == MAX_BLOCKS

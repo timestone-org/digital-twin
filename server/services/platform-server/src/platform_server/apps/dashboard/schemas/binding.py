@@ -1,4 +1,4 @@
-"""绑定面的入参与出参。"""
+"""定义大屏数据绑定相关的入参与出参模型。"""
 
 import uuid
 from typing import Any, ClassVar
@@ -17,7 +17,7 @@ from platform_server.apps.dashboard.source_kinds import SourceKind
 
 
 class BindingOut(OutputModel):
-    """一条绑定。id 一经创建永不改变——实时推送以它作关联键。"""
+    """表示单条数据绑定详情。"""
 
     id: uuid.UUID
     node_id: uuid.UUID
@@ -33,7 +33,7 @@ class BindingOut(OutputModel):
 
 
 class BindingCreateIn(InputModel):
-    """新增一条绑定。`id` 由调用方自带时用它，便于批量替换里指名道姓。"""
+    """定义新增数据绑定的请求参数。"""
 
     id: uuid.UUID | None = None
     field_key: FieldKey
@@ -46,13 +46,9 @@ class BindingCreateIn(InputModel):
 
 
 class BindingUpdateIn(UpdateModel):
-    """改绑定。缺省的字段表示本次不涉及。
+    """定义修改数据绑定的请求参数。"""
 
-    ⚠ `field_key` 不在这里：改槽等于换一条绑定，而 id 是实时推送的关联键。
-    要换槽就删了重建。
-    """
-
-    # 其余几格的 null 是「清空」，只有来源种类是非空列
+    # 禁止显式置空的字段
     NON_NULLABLE: ClassVar[frozenset[str]] = frozenset({"source_kind"})
 
     source_kind: SourceKind | None = None
@@ -64,6 +60,6 @@ class BindingUpdateIn(UpdateModel):
 
 
 class BindingListParams(InputModel):
-    """绑定列表的过滤条件。"""
+    """定义绑定列表的过滤条件。"""
 
     node_id: uuid.UUID = Field(description="按画布节点过滤，必填")

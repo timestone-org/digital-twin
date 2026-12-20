@@ -1,9 +1,4 @@
-/**
- * @fileoverview 运行参数：按 section 读有效值、整组写覆盖值、整组恢复默认。
- *
- * ⚠ 「恢复默认」是删掉覆盖行而不是写回一份默认值：环境变量是永久默认值，
- * 抄一份进库之后运维改 .env 就再也不生效了。
- */
+/** @fileoverview 运行参数接口封装，支持按分组读取有效值、保存覆盖值与恢复默认配置。 */
 import type { RuntimeParamItem, RuntimeParamSection } from '@dt/contracts'
 
 import {
@@ -16,12 +11,9 @@ import { onPlatform } from './dashboard'
 import type { RuntimeParamItemWire } from './runtimeParamsWire'
 import { toRuntimeParamItem } from './runtimeParamsWire'
 
-/**
- * 提交了目录里没有的键（领域 10），HTTP 400。
- * ⚠ 按码分支，不按 message：文案会改、会翻译。
- */
-export const RUNTIME_PARAM_UNKNOWN_CODE = 41020
+export const RUNTIME_PARAM_UNKNOWN_CODE = 41020 // 未知运行参数键的业务错误码
 
+// 各参数分组对应的后端接口路径
 const PATHS: Record<RuntimeParamSection, string> = {
   opcua: '/runtime-params',
   dashboard: '/runtime-params',
@@ -36,13 +28,18 @@ const PATHS: Record<RuntimeParamSection, string> = {
   knowledge: '/runtime-params',
 }
 
+// 独立部署服务承载的参数分组集合
 const STANDALONE_SECTIONS: ReadonlySet<RuntimeParamSection> = new Set([
   'opcua',
   'assistant',
   'knowledge',
 ])
 
-/** 按参数分组选择目标服务前缀。 */
+/**
+ * 按参数分组为请求补充目标服务基础地址。
+ * @param section 参数分组
+ * @param options 原始请求选项
+ */
 function target(
   section: RuntimeParamSection,
   options: RequestOptions,
@@ -90,7 +87,10 @@ export async function saveRuntimeParams(
   return rows.map(toRuntimeParamItem)
 }
 
-/** 把一组参数整体恢复默认，此后它们重新跟随环境变量。 */
+/**
+ * 将指定分组的运行参数整体恢复为默认值。
+ * @param section 参数分组
+ */
 export async function resetRuntimeParams(
   section: RuntimeParamSection,
 ): Promise<RuntimeParamItem[]> {

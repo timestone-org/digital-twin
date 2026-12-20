@@ -1,8 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 快捷键帮助弹窗：只负责排版，清单本身在 `../shortcuts`。
- * ⚠ 修饰键按平台变形，判定串拼上 userAgent——`navigator.platform` 在部分
- * 浏览器已废弃，取不到时按非 Mac 显示 Ctrl。
+ * @fileoverview 快捷键帮助弹窗，按平台展示编辑器的快捷键分组清单。
  */
 import { DtModal } from '@dt/ui'
 import { computed } from 'vue'

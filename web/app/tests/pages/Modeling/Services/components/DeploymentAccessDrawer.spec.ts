@@ -5,6 +5,7 @@ import { expect, it } from 'vitest'
 import DeploymentAccessDrawer from '@/pages/Modeling/Services/components/DeploymentAccessDrawer.vue'
 import { deployment } from '@/testing/modelingTemplateFixtures'
 
+/** 验证不同模型任务仅展示对应的唯一调用入口与结果说明。 */
 it.each<{
   task: ModelingTask
   label: string

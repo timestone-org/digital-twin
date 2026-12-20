@@ -1,8 +1,4 @@
-"""两份打 auth-server 的客户端的连接池：一个进程一份，跨调用复用，关停时关掉。
-
-⚠ 每次调用现造一个 `httpx.AsyncClient` 再关掉，等于每次调用都重新握一次
-TCP 手——而取权限码挂在**每一次 WS 握手与每一次换票**上。
-"""
+"""验证 auth-server HTTP 客户端的连接池复用、关闭与重建契约。"""
 
 import uuid
 
@@ -10,8 +6,8 @@ import httpx
 from realtime_hub.apps.channel.services.code_catalog import CodeCatalog
 from realtime_hub.apps.channel.services.user_codes import UserCodeSource
 
-SERVICE_KEY = "k" * 32
-USER = uuid.UUID("0198f0c0-0000-7000-8000-0000000000d1")
+SERVICE_KEY = "k" * 32  # 测试用服务密钥
+USER = uuid.UUID("0198f0c0-0000-7000-8000-0000000000d1")  # 测试用户标识
 
 
 def ok_transport(body: object) -> httpx.MockTransport:
@@ -45,6 +41,7 @@ def code_catalog() -> CodeCatalog:
 
 
 async def test_two_handshakes_go_through_the_same_pool() -> None:
+    """验证连续查询用户权限码时复用同一连接池。"""
     source = user_codes()
     await source.codes_of(USER)
     pooled = source._client()
@@ -54,6 +51,7 @@ async def test_two_handshakes_go_through_the_same_pool() -> None:
 
 
 async def test_two_catalog_reads_go_through_the_same_pool() -> None:
+    """验证连续读取权限码目录时复用同一连接池。"""
     catalog = code_catalog()
     await catalog.known_codes()
     pooled = catalog._client()
@@ -63,6 +61,7 @@ async def test_two_catalog_reads_go_through_the_same_pool() -> None:
 
 
 async def test_closing_gives_the_pool_back() -> None:
+    """验证关闭客户端后会关闭底层连接池。"""
     source = user_codes()
     await source.codes_of(USER)
     pooled = source._client()
@@ -71,7 +70,7 @@ async def test_closing_gives_the_pool_back() -> None:
 
 
 async def test_a_handshake_after_close_gets_a_fresh_pool() -> None:
-    # ⚠ 关停之后仍可能有在途握手，那时要的是一份新池子而不是一个异常
+    """验证关闭连接池后再次请求会获得可用新连接池。"""
     source = user_codes()
     await source.codes_of(USER)
     pooled = source._client()

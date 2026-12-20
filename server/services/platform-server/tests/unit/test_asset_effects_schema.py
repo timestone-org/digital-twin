@@ -15,6 +15,7 @@ from platform_server.apps.assets.services import model_effect
 
 
 def _sample_variables() -> list[dict[str, object]]:
+    """构造示例特效变量配置。"""
     return [
         {
             "key": "fanFrequency",
@@ -36,6 +37,7 @@ def _sample_variables() -> list[dict[str, object]]:
 
 
 def _sample_definition() -> dict[str, object]:
+    """构造示例模型特效定义。"""
     return {
         "schemaVersion": 1,
         "name": "AHU-01 全息气流特效",
@@ -73,6 +75,7 @@ def _sample_definition() -> dict[str, object]:
 
 
 def test_extract_manifest_reads_all_sections() -> None:
+    """验证清单提取涵盖全部特效定义段落。"""
     definition = ModelEffectDefinitionIn.model_validate(_sample_definition())
     manifest = extract_manifest(definition)
     assert [v.key for v in manifest.variables] == ["fanFrequency", "faultState"]
@@ -84,6 +87,7 @@ def test_extract_manifest_reads_all_sections() -> None:
 
 
 def test_duplicate_variable_keys_are_rejected() -> None:
+    """验证重复的变量标识会被拒绝。"""
     raw = _sample_definition()
     raw["variables"] = [
         {"key": "dup", "label": "变量1"},
@@ -94,6 +98,7 @@ def test_duplicate_variable_keys_are_rejected() -> None:
 
 
 def test_model_effect_key_lives_under_public_model_prefix() -> None:
+    """验证模型特效对象键位于公开模型前缀下。"""
     asset_id = uuid.UUID("0192f0aa-0000-7000-8000-000000000001")
     effect_id = uuid.UUID("0192f0aa-0000-7000-8000-000000000002")
     obj_key = keys.model_effect_key(asset_id, effect_id)
@@ -103,6 +108,7 @@ def test_model_effect_key_lives_under_public_model_prefix() -> None:
 
 
 def test_extract_manifest_parses_scenarios_and_rejects_bad_operator() -> None:
+    """验证场景清单解析并拒绝非法比较符。"""
     raw = _sample_definition()
     raw["scenarios"] = [
         {
@@ -147,6 +153,10 @@ def test_extract_manifest_parses_scenarios_and_rejects_bad_operator() -> None:
 def test_serialize_definition_rejects_oversized_payload(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证超出体积上限的特效定义会被拒绝序列化。
+
+    Args: monkeypatch。
+    """
     definition = ModelEffectDefinitionIn.model_validate(_sample_definition())
     monkeypatch.setattr(model_effect, "MAX_EFFECT_BYTES", 32)
     with pytest.raises(ModelEffectInvalid, match="2 MiB"):

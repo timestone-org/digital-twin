@@ -1,12 +1,4 @@
-/**
- * @fileoverview 「模型内部长什么样」这一块的算料：六样各自可缺，各折成一张图要
- * 的形状，外加每张图下那行必须有的文字结论。
- *
- * ⚠ 逻辑放在这里而不是组件里：退化分支（一样都没有 / 只有一条轴 / 曲线只有一个
- * 点 / 载荷全零 / 代表树只有一个根）只有当纯函数才测得到。
- * ⚠ 载荷有正有负，零在中间：用顺序色阶会把 −0.62 与 +0.02 画成同一个深浅。这里
- * 出的是「方块面积 = 绝对值、负载荷画成空心」，颜色不作唯一编码（规格 §2-P6）。
- */
+/** @fileoverview 将模型结构报告块转换为重要性、区间、部分依赖、碎石图、载荷矩阵与代表树视图数据。 */
 import type { BarListItem } from './barList'
 import type { BlockNote } from './blockNotes'
 import { notesOf, sortedNotes } from './blockNotes'
@@ -14,49 +6,69 @@ import { grouped, niceNumber, percentText } from './numbers'
 import type { PdpCurve } from './reportBlocks'
 import { recordOf, structureOf } from './reportBlocks'
 
+/** 通用报告对象字典。 */
 type Item = Record<string, unknown>
 
-/** 逐样的硬上限，与后端 `reporting.py` 逐字对齐。 */
-export const MAX_IMPORTANCES = 60
-export const MAX_RANGES = 60
-export const MAX_TREE_NODES = 31
-export const MAX_PDP = 10
-export const MAX_LOADING_WIDTH = 20
-export const MAX_EXPLAINED = 20
+export const MAX_IMPORTANCES = 60 // 特征重要性展示上限
+export const MAX_RANGES = 60 // 训练取值区间展示上限
+export const MAX_TREE_NODES = 31 // 代表树节点展示上限
+export const MAX_PDP = 10 // 部分依赖曲线展示上限
+export const MAX_LOADING_WIDTH = 20 // 载荷矩阵列展示上限
+export const MAX_EXPLAINED = 20 // 解释方差主成分展示上限
 
-/** 累计解释方差过了这条线就够用了，碎石图上画一条（规格 §5-12）。 */
-const ENOUGH = 0.8
+const ENOUGH = 0.8 // 碎石图累计解释方差参考线阈值
 
-/** 载荷格的画幅（SVG 用户坐标）。 */
-const CELL = 16
-const LABEL_WIDTH = 68
-const HEAD_HEIGHT = 44
-const PAD = 6
-/** 顶部列名逆时针旋转 45° 向右上延伸，右侧需预留足量余量避免被 SVG 裁切。 */
-const RIGHT_PAD = 44
-/** 行列名印到这么多字为止，全名挂在格子的 `<title>` 上。 */
-const NAME_CHARS = 8
+const CELL = 16 // 载荷单元格尺寸（SVG 单位）
+const LABEL_WIDTH = 68 // 载荷行标签区域宽度
+const HEAD_HEIGHT = 44 // 载荷列标签区域高度
+const PAD = 6 // 载荷画幅底部边距
+const RIGHT_PAD = 44 // 载荷画幅右侧留白
+const NAME_CHARS = 8 // 行列短名称最大字符数
 
+/**
+ * 将未知值安全读取为字符串。
+ * @param value 原始值
+ */
 function textOf(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
+/**
+ * 将未知值安全读取为有限数值。
+ * @param value 原始值
+ */
 function numberOf(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+/**
+ * 将未知值安全读取为计数数值，无效时返回 0。
+ * @param value 原始值
+ */
 function countOf(value: unknown): number {
   return numberOf(value) ?? 0
 }
 
+/**
+ * 将未知值安全读取为数组。
+ * @param value 原始值
+ */
 function listOf(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
+/**
+ * 将未知数组转换为字符串数组。
+ * @param value 原始值
+ */
 function textsOf(value: unknown): string[] {
   return listOf(value).map((one) => textOf(one))
 }
 
+/**
+ * 提取未知数组中的有限数值列表。
+ * @param value 原始值
+ */
 function numbersOf(value: unknown): number[] {
   const kept: number[] = []
   for (const one of listOf(value)) {
@@ -67,11 +79,10 @@ function numbersOf(value: unknown): number[] {
 }
 
 /**
- * 顶到上限时的实话（规格 §2-P5）。
- *
- * ⚠ 只说得出「顶到了」说不出「一共多少」：后端截断时没有把原始条数留下来，
- * 硬编一个总数就是假数。
- * Args: count 拿到几项；limit 硬上限；what 这一串叫什么。
+ * 生成达到展示上限时的截断提示。
+ * @param count 当前获取项数
+ * @param limit 展示上限
+ * @param what 展示内容名称
  */
 export function capNote(count: number, limit: number, what: string): string {
   return count < limit
@@ -79,12 +90,18 @@ export function capNote(count: number, limit: number, what: string): string {
     : `${what}已达到 ${limit} 项的展示上限，部分结果可能未包含在摘要中。`
 }
 
-/** 这一块上挂着的话，告警在前。 */
+/**
+ * 提取并排序报告块上的提示信息。
+ * @param payload 报告块载荷
+ */
 export function blockNotes(payload: Item): BlockNote[] {
   return sortedNotes(notesOf(payload))
 }
 
-/** 名字印到 `NAME_CHARS` 个字为止；全名另有出处，这里只管排得下。 */
+/**
+ * 按最大字符数截断显示名称。
+ * @param name 原始名称
+ */
 function shortName(name: string): string {
   const glyphs = [...name]
   return glyphs.length <= NAME_CHARS
@@ -92,7 +109,10 @@ function shortName(name: string): string {
     : `${glyphs.slice(0, NAME_CHARS).join('')}…`
 }
 
-/** 置换重要性 / 树重要性排行。⚠ 后端这一串的名字键是 `key` 不是 `name`。 */
+/**
+ * 提取特征重要性条形图行数据。
+ * @param payload 报告块载荷
+ */
 export function importanceRows(payload: Item): BarListItem[] {
   return structureOf(payload).importances.map((item) => ({
     name: textOf(item['key']) || textOf(item['name']),
@@ -101,7 +121,10 @@ export function importanceRows(payload: Item): BarListItem[] {
   }))
 }
 
-/** 每个特征在训练集上的取值区间。 */
+/**
+ * 提取特征训练取值区间条形图行数据。
+ * @param payload 报告块载荷
+ */
 export function rangeRows(payload: Item): BarListItem[] {
   return structureOf(payload).ranges.map((item) => ({
     name: textOf(item['key']),
@@ -111,7 +134,10 @@ export function rangeRows(payload: Item): BarListItem[] {
   }))
 }
 
-/** 重要性那一排的文字结论。 */
+/**
+ * 生成特征重要性排行摘要文案。
+ * @param rows 重要性条形图行列表
+ */
 export function importanceSummary(rows: readonly BarListItem[]): string {
   const known = rows.filter(
     (row): row is BarListItem & { value: number } =>
@@ -127,7 +153,10 @@ export function importanceSummary(rows: readonly BarListItem[]): string {
   return `共 ${rows.length} 列，最重要的是「${top.name}」${niceNumber(top.value)}${share}`
 }
 
-/** 训练取值区间那一排的文字结论。⚠ 「不外推」这句必须在，它是树独有的坑。 */
+/**
+ * 生成特征训练取值区间摘要文案。
+ * @param rows 取值区间行列表
+ */
 export function rangeSummary(rows: readonly BarListItem[]): string {
   const [first] = rows
   if (first === undefined) return '暂无各特征的训练取值范围'
@@ -135,7 +164,7 @@ export function rangeSummary(rows: readonly BarListItem[]): string {
   return `${head}。输入超出训练范围时，树模型仍会返回对应叶节点的预测值，请谨慎解读。`
 }
 
-/** 一条部分依赖曲线折出来的样子。 */
+/** 部分依赖曲线面板视图数据。 */
 export interface PdpPanel {
   readonly key: string
   readonly name: string
@@ -143,7 +172,10 @@ export interface PdpPanel {
   readonly summary: string
 }
 
-/** 曲线两端与升降跨度；点不够时照实说，不画一条假的平线。 */
+/**
+ * 生成单条部分依赖曲线的摘要文案。
+ * @param curve 部分依赖曲线数据
+ */
 function pdpSummary(curve: PdpCurve): string {
   const points = curve.points
   const first = points[0]
@@ -159,6 +191,10 @@ function pdpSummary(curve: PdpCurve): string {
   return `「${curve.key}」从 ${niceNumber(first[0])} 走到 ${niceNumber(last[0])}，预测值随之从 ${niceNumber(first[1])} 变到 ${niceNumber(last[1])}，上下跨度 ${niceNumber(span)}`
 }
 
+/**
+ * 提取所有部分依赖曲线面板数据。
+ * @param payload 报告块载荷
+ */
 export function pdpPanels(payload: Item): PdpPanel[] {
   return structureOf(payload).pdp.map((curve, seat) => ({
     key: `${seat}:${curve.key}`,
@@ -168,17 +204,20 @@ export function pdpPanels(payload: Item): PdpPanel[] {
   }))
 }
 
-/** 解释方差：每条轴占多少、到第几条够用。 */
+/** 解释方差碎石图视图数据。 */
 export interface ExplainedView {
   readonly isBlank: boolean
   readonly rows: readonly BarListItem[]
   readonly curve: readonly (readonly [number, number])[]
-  /** 碎石图上那条「够用了」的横线画在哪。 */
-  readonly enoughRule: number
+  readonly enoughRule: number // 累计解释方差参考线位置
   readonly summary: string
 }
 
-/** 累计曲线：后端给了就用它的，没给就按每条轴的占比一路加上去。 */
+/**
+ * 获取或累加主成分的累计解释方差曲线。
+ * @param payload 报告块载荷
+ * @param shares 各主成分解释方差占比
+ */
 function cumulativeOf(payload: Item, shares: readonly number[]): number[] {
   const given = numbersOf(payload['cumulative'])
   if (given.length === shares.length) return given
@@ -189,12 +228,19 @@ function cumulativeOf(payload: Item, shares: readonly number[]): number[] {
   })
 }
 
-/** 到第几条轴累计过了 80%；一条都没过给 0。 */
+/**
+ * 计算累计解释方差首次达到阈值的主成分数量，未达到返回 0。
+ * @param cumulative 累计解释方差序列
+ */
 function enoughAt(cumulative: readonly number[]): number {
   const seat = cumulative.findIndex((value) => value >= ENOUGH)
   return seat < 0 ? 0 : seat + 1
 }
 
+/**
+ * 构建解释方差与碎石图视图数据。
+ * @param payload 报告块载荷
+ */
 export function explainedView(payload: Item): ExplainedView {
   const shares = structureOf(payload).explained
   const names = textsOf(payload['loading_rows'])
@@ -213,8 +259,6 @@ export function explainedView(payload: Item): ExplainedView {
       value: share,
       tone: 'primary',
     })),
-    // ⚠ 从「零条轴解释掉零」起画：只画实际那几条时纵轴会从 0.97 起，80% 那条
-    // 线整个落在画幅之外，读者看不到「到第几条够用」这件事
     curve: [
       [0, 0],
       ...cumulative.map((value, seat): [number, number] => [seat + 1, value]),
@@ -227,7 +271,7 @@ export function explainedView(payload: Item): ExplainedView {
   }
 }
 
-/** 载荷格里的一格：方块面积 = 绝对值，负载荷画成空心。 */
+/** 载荷矩阵单个单元格视图数据。 */
 export interface LoadingCell {
   readonly key: string
   readonly left: number
@@ -237,6 +281,7 @@ export interface LoadingCell {
   readonly hint: string
 }
 
+/** 载荷矩阵坐标轴标签视图数据。 */
 interface LoadingLabel {
   readonly key: string
   readonly text: string
@@ -245,7 +290,7 @@ interface LoadingLabel {
   readonly y: number
 }
 
-/** 载荷热力格折出来的样子。 */
+/** 载荷矩阵热力格视图数据。 */
 export interface LoadingsView {
   readonly isBlank: boolean
   readonly viewBox: string
@@ -257,6 +302,7 @@ export interface LoadingsView {
   readonly summary: string
 }
 
+// 空载荷矩阵占位视图
 const BLANK_LOADINGS: LoadingsView = {
   isBlank: true,
   viewBox: '0 0 1 1',
@@ -268,21 +314,36 @@ const BLANK_LOADINGS: LoadingsView = {
   summary: '暂无载荷矩阵',
 }
 
-/** 一行的名字：后端给了就用它的，没给按第几条轴叫。 */
+/**
+ * 获取载荷矩阵指定行的展示名称。
+ * @param names 行名列表
+ * @param seat 行索引
+ */
 function rowName(names: readonly string[], seat: number): string {
   return names[seat] ?? `第 ${seat + 1} 主成分`
 }
 
+/**
+ * 获取载荷矩阵指定列的展示名称。
+ * @param names 列名列表
+ * @param seat 列索引
+ */
 function columnName(names: readonly string[], seat: number): string {
   return names[seat] ?? `第 ${seat + 1} 列`
 }
 
+/** 载荷矩阵绝对值峰值描述。 */
 interface Peak {
   readonly size: number
   readonly text: string
 }
 
-/** 绝对值最大的那一格：方块面积按它归一，文字结论也点它的名。 */
+/**
+ * 查找载荷矩阵中绝对值最大的项及其描述。
+ * @param loadings 载荷二维数组
+ * @param rows 行名列表
+ * @param columns 列名列表
+ */
 function peakOf(
   loadings: readonly (readonly number[])[],
   rows: readonly string[],
@@ -300,6 +361,12 @@ function peakOf(
   return { size, text }
 }
 
+/**
+ * 生成载荷矩阵全部单元格的几何与提示数据。
+ * @param loadings 载荷二维数组
+ * @param names 行列名集合
+ * @param peak 矩阵最大绝对值
+ */
 function cellsOf(
   loadings: readonly (readonly number[])[],
   names: { rows: readonly string[]; columns: readonly string[] },
@@ -324,11 +391,8 @@ function cellsOf(
 }
 
 /**
- * 载荷矩阵折成一张格子图。
- *
- * ⚠ 行列名必须与矩阵切在同一处：矩阵按上限截了而名字没截的话，每一行都对着错
- * 的那条轴，而图看着完全正常（后端 `pcablocks._pca_structure` 同款口径）。
- * Args: payload。
+ * 构建载荷矩阵图表视图数据。
+ * @param payload 报告块载荷
  */
 export function loadingsView(payload: Item): LoadingsView {
   const loadings = structureOf(payload).loadings
@@ -369,7 +433,7 @@ export function loadingsView(payload: Item): LoadingsView {
   }
 }
 
-/** 代表树上的一个节点。 */
+/** 代表树原始节点数据。 */
 interface TreeNode {
   readonly id: number
   readonly parent: number
@@ -381,15 +445,15 @@ interface TreeNode {
   readonly isLeaf: boolean
 }
 
-/** 摆成一层套一层的样子。 */
+/** 代表树层级分支视图节点。 */
 export interface TreeBranch {
   readonly key: string
-  /** 走到这一枝的条件；空串 = 根，没有条件。 */
-  readonly condition: string
+  readonly condition: string // 进入该分支的条件描述，根节点为空串
   readonly text: string
   readonly children: readonly TreeBranch[]
 }
 
+/** 代表树整体视图数据。 */
 export interface TreeView {
   readonly isBlank: boolean
   readonly depth: number
@@ -399,6 +463,7 @@ export interface TreeView {
   readonly summary: string
 }
 
+// 空代表树占位视图
 const BLANK_TREE: TreeView = {
   isBlank: true,
   depth: 0,
@@ -408,6 +473,10 @@ const BLANK_TREE: TreeView = {
   summary: '暂无代表树数据',
 }
 
+/**
+ * 将原始字典解析为代表树节点对象。
+ * @param raw 原始节点字典
+ */
 function nodeOf(raw: Item): TreeNode {
   return {
     id: countOf(raw['id']),
@@ -421,7 +490,11 @@ function nodeOf(raw: Item): TreeNode {
   }
 }
 
-/** 走到这一枝的条件。⚠ 条件挂在**父**节点的列与阈值上，不是自己的。 */
+/**
+ * 根据父节点切分信息生成分支条件文本。
+ * @param parent 父节点定义
+ * @param branch 分支方向标识
+ */
 function conditionOf(parent: TreeNode | undefined, branch: string): string {
   if (parent === undefined || parent.key === '' || parent.threshold === null) {
     return branch === '' ? '' : '（无法解析切分条件）'
@@ -430,6 +503,10 @@ function conditionOf(parent: TreeNode | undefined, branch: string): string {
   return `${parent.key} ${sign} ${niceNumber(parent.threshold)}`
 }
 
+/**
+ * 生成代表树节点的展示文案。
+ * @param node 树节点定义
+ */
 function nodeText(node: TreeNode): string {
   const rows = `${grouped(node.samples)} 行`
   if (node.isLeaf) return `预测 ${niceNumber(node.value)} · ${rows}`
@@ -438,7 +515,13 @@ function nodeText(node: TreeNode): string {
     : `再按「${node.key}」切 · ${rows}`
 }
 
-/** 一层套一层地摆开。⚠ 带 `seen` 是防自环：一条坏边就能把渲染转死。 */
+/**
+ * 构造单个节点及其后代的分支视图。
+ * @param node 当前节点
+ * @param kids 父节点到子节点列表的映射
+ * @param parent 父节点
+ * @param seen 已访问节点编号集合
+ */
 function branchOf(
   node: TreeNode,
   kids: Map<number, TreeNode[]>,
@@ -455,7 +538,11 @@ function branchOf(
   }
 }
 
-/** 按父节点归堆。⚠ 自指的那条边不收：它会让这一枝既是自己的父也是自己的子。 */
+/**
+ * 构建有效父节点编号到直接子节点列表的映射。
+ * @param nodes 树节点列表
+ * @param seats 全部有效节点编号集合
+ */
 function kidsOf(
   nodes: readonly TreeNode[],
   seats: ReadonlySet<number>,
@@ -468,7 +555,11 @@ function kidsOf(
   return kids
 }
 
-/** 根节点先按哪一列切在哪个值上——这棵树要回答的就是这一句。 */
+/**
+ * 生成代表树结构摘要文案。
+ * @param root 根节点
+ * @param count 节点总数
+ */
 function treeSummary(root: TreeNode | undefined, count: number): string {
   if (root === undefined) return '代表树中没有节点'
   if (root.isLeaf || root.key === '' || root.threshold === null) {
@@ -478,9 +569,8 @@ function treeSummary(root: TreeNode | undefined, count: number): string {
 }
 
 /**
- * 代表树折成一层套一层的样子。
- *
- * Args: payload。
+ * 构建代表树层级视图数据。
+ * @param payload 报告块载荷
  */
 export function treeView(payload: Item): TreeView {
   const raw = structureOf(payload).tree
@@ -493,8 +583,6 @@ export function treeView(payload: Item): TreeView {
   const seen = new Set<number>()
   const heads = nodes.filter((one) => !seats.has(one.parent))
   const roots = heads.map((one) => branchOf(one, kids, undefined, seen))
-  // 挂不上任何一棵的节点也摆出来：静默丢掉之后，「这一枝没画」与「模型里没有
-  // 这一枝」在界面上分不出来
   for (const node of nodes) {
     if (seen.has(node.id)) continue
     roots.push(branchOf(node, kids, owner.get(node.parent), seen))

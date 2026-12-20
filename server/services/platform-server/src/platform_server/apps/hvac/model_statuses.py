@@ -1,16 +1,15 @@
-"""模型状态的取值目录 —— 建表 CHECK、训练消费者与对外契约共用的唯一真源。
+"""模型状态取值目录。
 
-开机训练从 queued 经 training 到 ready 或 failed；仅关机配置为 not_requested。
-口径见 docs/AC_MODEL_DESIGN.md §3.1。
+状态流转口径见 docs/AC_MODEL_DESIGN.md §3.1。
 """
 
-MODEL_STATUS_QUEUED = "queued"
-MODEL_STATUS_NOT_REQUESTED = "not_requested"
-MODEL_STATUS_TRAINING = "training"
-MODEL_STATUS_READY = "ready"
-MODEL_STATUS_FAILED = "failed"
+MODEL_STATUS_QUEUED = "queued"  # 已排队等待训练
+MODEL_STATUS_NOT_REQUESTED = "not_requested"  # 未请求训练
+MODEL_STATUS_TRAINING = "training"  # 训练中
+MODEL_STATUS_READY = "ready"  # 已就绪可用
+MODEL_STATUS_FAILED = "failed"  # 训练失败
 
-MODEL_STATUSES: frozenset[str] = frozenset(
+MODEL_STATUSES: frozenset[str] = frozenset(  # 全部合法模型状态
     {
         MODEL_STATUS_NOT_REQUESTED,
         MODEL_STATUS_QUEUED,
@@ -20,5 +19,4 @@ MODEL_STATUSES: frozenset[str] = frozenset(
     }
 )
 
-# 半衰期下限（天）。短于一周的半衰期等于只看最近几条样本
-MIN_HALF_LIFE_DAYS = 7.0
+MIN_HALF_LIFE_DAYS = 7.0  # 时间衰减半衰期下限（天）

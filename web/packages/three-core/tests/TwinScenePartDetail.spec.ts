@@ -26,10 +26,14 @@ vi.mock('../src/modelLoader', () => ({
   loadTwinModel: seams.loadTwinModel,
 }))
 
-const ORIGINAL = 'asset:0192f0aa-0000-7000-8000-000000000001'
-const REPLACEMENT = 'asset:0192f0aa-0000-7000-8000-000000000002'
-const BROKEN = 'asset:0192f0aa-0000-7000-8000-000000000003'
+const ORIGINAL = 'asset:0192f0aa-0000-7000-8000-000000000001' // 初始模型资源标识
+const REPLACEMENT = 'asset:0192f0aa-0000-7000-8000-000000000002' // 替换模型资源标识
+const BROKEN = 'asset:0192f0aa-0000-7000-8000-000000000003' // 异常模型资源标识
 
+/**
+ * 构造包含单个测试部件的场景配置。
+ * @param asset 模型资源引用
+ */
 function sceneConfig(asset: string) {
   return normalizeTwinConfig({
     model: { asset },
@@ -39,6 +43,7 @@ function sceneConfig(asset: string) {
   })
 }
 
+/** 构造用于测试的已装载模型资产。 */
 function loadedAsset(): TwinModelAsset {
   const root = new THREE.Group()
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1))
@@ -60,6 +65,7 @@ afterEach(() => {
   resetTwinModelHost()
 })
 
+/** 验证换模成功保留详情、失败后关闭以及恢复后可重开。 */
 it('成功换模保留详情，装载失败后关闭，恢复时可再次打开', async () => {
   const action = { sequence: 1, partId: 'fixture', kind: 'detail' } as const
   const scene = mount(TwinScene, {

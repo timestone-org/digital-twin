@@ -1,22 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 样式预览：拿一个临时节点跑 `Twin2dNodeBox`，边改样式边看最终节点长
- * 什么样，并把交互态、状态四档、尺寸与示例读数摆成开关——变体配了不切换就一格都看不见。
- *
- * ⚠ 渲染件复用 `@dt/twin2d` 的 `Twin2dNodeBox`，不另画一份示意图：编辑器与大屏所见即
- *   所得靠的就是两边同一个渲染件，示意图会把「这个样式长什么样」推回给用户去试。
- * ⚠ 收的是**当下生效**的那一份样式（文档里的优先，落不到才回预置库）：喂预置库那一份
- *   会让预览里看不到自己刚落下的那份覆盖，而界面上只表现为「改了没反应」（§13.4）。
- * ⚠ 本层不挂 sprite 宿主（`Twin2dIconSprite`）：那是画布壳的活，两处都挂会让同一份
- *   symbol 在文档里重号，而重号之后浏览器只认头一个。
- * ⚠ **不喂 `idPrefix`**，让 `Twin2dNodeBox` 回落它自己那份 `useId()`：局部渐变的 DOM id
- *   是 `t2g-<前缀>-<渐变 id>`，按样式 id 拼前缀的话，同一份样式的两张预览（右栏一张、
- *   编辑面一张，开编辑面时必然同时在场）会把同一个 id 写两遍，`url(#…)` 只认头一个，
- *   于是第二张的渐变悄悄取到第一张那份。sprite 的 `<use href="#…">` 指的是**全局**
- *   symbol id、本就不带实例前缀，那一路不受影响。
- * 图标沿用 `Twin2dNodeBox` 的素材库解析和 HTTPS 图片渲染。
- * ⚠ 五档交互态里只有 `hover` 有运行期驱动（`Twin2dNodeBox` 自检），另外四档舞台目前
- *   一档都不喂；这里照样摆出来，否则配了那几条变体连在编辑器里都验不了。
+ * @fileoverview 节点样式预览组件，支持切换交互态、状态、尺寸及示例读数以查看样式渲染效果。
  */
 import { TWIN_2D_STATES, TWIN_2D_STATUSES, Twin2dNodeBox } from '@dt/twin2d'
 import type {
@@ -37,27 +21,23 @@ import {
   twin2dPreviewShots,
 } from '../scripts/stylePreview'
 
-/** 缩略框最多放大几倍：接线点只有 6×6，按框铺满会糊成一大块。 */
-const MAX_ZOOM = 3
+const MAX_ZOOM = 3 // 缩略框最大放大倍数
 
-/** 预览框的缺省边长（CSS 像素）。 */
-const DEFAULT_BOX: Twin2dNodeSize = { w: 208, h: 132 }
+const DEFAULT_BOX: Twin2dNodeSize = { w: 208, h: 132 } // 预览框默认宽高（px）
 
-/** 尺寸取值域；0 与负数画不出东西来。 */
-const SIZE_RANGE = { min: 1, step: 1, precision: 0 }
+const SIZE_RANGE = { min: 1, step: 1, precision: 0 } // 预览尺寸输入范围
 
-/** 示例读数取值域：负数也是合法读数，所以不给上下限。 */
-const SAMPLE_RANGE = { step: 1 }
+const SAMPLE_RANGE = { step: 1 } // 示例读数输入步长
 
-/** 跟样式缺省状态走的那一档。 */
-const STATUS_INHERIT = ''
+const STATUS_INHERIT = '' // 跟随样式默认状态的枚举值
 
+// 预览状态下拉选项
 const STATUS_OPTIONS = [
   { value: STATUS_INHERIT, label: '跟样式缺省' },
   ...enumOptions(TWIN_2D_STATUSES, TWIN_2D_PREVIEW_STATUS_LABELS),
 ]
 
-/** 尺寸两档。 */
+// 预览尺寸模式选项
 const SIZE_OPTIONS = [
   { value: 'style', label: '样式缺省' },
   { value: 'custom', label: '自定义' },
@@ -72,9 +52,6 @@ const props = defineProps<{
   compact?: boolean
 }>()
 
-// ⚠ 两项缺省都走 computed，不走 withDefaults：`defineProps` 会被提到 setup 外，
-// 缺省工厂里引用不了模块里的常量；而 exactOptionalPropertyTypes 下 withDefaults
-// 的读取端本来也仍是 `| undefined`，往下传照样在调用点报错
 const box = computed<Twin2dNodeSize>(() => props.box ?? DEFAULT_BOX)
 const compact = computed(() => props.compact ?? false)
 
@@ -84,9 +61,6 @@ const sizeMode = ref<string>('style')
 const sample = ref<number | undefined>(TWIN_2D_PREVIEW_SAMPLE)
 const custom = ref<Twin2dNodeSize>({ ...DEFAULT_BOX })
 
-// immediate 兼作初值：在 setup 根作用域直接读 props 会丢响应性
-// ⚠ 换样式时自定义尺寸跟着回到新样式的缺省：留着上一份的数，切过去第一眼看到的是
-// 一个被拉伸过的符号，而尺寸格里写着的正是那两个数，看不出哪里不对
 watch(
   () => props.nodeStyle.id,
   () => {
@@ -139,14 +113,12 @@ function setStatus(value: string): void {
 }
 
 /**
- * 换一档尺寸来源；认不出的取值当没切。
- * @param value 分段控件给回来的裸字符串
+ * 切换预览尺寸来源模式。
+ * @param value 尺寸模式值
  */
 function setSizeMode(value: string): void {
   const found = SIZE_OPTIONS.find((item) => item.value === value)
   if (found === undefined) return
-  // ⚠ 进自定义档时按**当下**的样式缺省重新种一次：只在换样式 id 时种的话，
-  //   同一份样式改完缺省尺寸再切过来，种进去的还是改之前那两个数
   if (found.value === 'custom') custom.value = { ...props.nodeStyle.size }
   sizeMode.value = found.value
 }
@@ -265,7 +237,6 @@ function setCustom(axis: 'w' | 'h', value: number | undefined): void {
 </template>
 
 <style scoped lang="scss">
-// 预览框：溢出的部分（画在盒外的标签这类）裁掉
 .t2sp-stage {
   position: relative;
   overflow: hidden;
@@ -283,7 +254,6 @@ function setCustom(axis: 'w' | 'h', value: number | undefined): void {
   left: 50%;
 }
 
-// ⚠ 尺寸读数单占框下一行：压在框里的话，铺满的节点右下角（状态点）正好被它盖住
 .t2sp-size {
   align-self: flex-end;
   margin-top: -4px;

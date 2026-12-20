@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左栏的供应商列表卡片：骨架 / 错误 / 空态 / 列表四态。
- * 选择与刷新都冒泡给主从工作区，本组件不发请求。
- */
+/** @fileoverview 供应商列表卡片，展示加载、错误、空态和列表并转发选择与刷新事件。 */
 import type { LlmProvider, LlmProviderKind } from '@dt/contracts'
 import {
   DtButton,

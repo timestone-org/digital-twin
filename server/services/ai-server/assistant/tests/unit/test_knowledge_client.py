@@ -1,8 +1,4 @@
-"""知识库客户端的失败处置：4xx 要说出真实状态，不能一律读成「暂时不可用」。
-
-守的是「填错库 id，助手告诉用户知识库挂了」：404 与 503 在模型眼里是两件事，
-前者该换个 id，后者才该稍后再试。
-"""
+"""验证知识库客户端的错误语义映射、窗口参数传递与身份头转发契约。"""
 
 import uuid
 
@@ -14,7 +10,10 @@ from lib.errors import AppError
 
 
 def _client(status: int, body: dict[str, object]) -> KnowledgeClient:
+    """构造返回固定状态码与响应体的测试客户端。Args: status, body。"""
+
     def handler(_request: httpx.Request) -> httpx.Response:
+        """返回预设状态码与 JSON 响应体。Args: _request。"""
         return httpx.Response(status, json=body)
 
     client = KnowledgeClient(base_url="http://knowledge.test", timeout_s=5)
@@ -23,6 +22,7 @@ def _client(status: int, body: dict[str, object]) -> KnowledgeClient:
 
 
 async def test_a_missing_base_says_so_instead_of_sounding_down() -> None:
+    """验证知识库不存在时保留 404 状态与上游错误说明。"""
     client = _client(404, {"code": 40003, "message": "知识库不存在"})
     with pytest.raises(KnowledgeUnavailable) as caught:
         await client.search({}, str(uuid.uuid4()), {"query": "甲"})
@@ -32,6 +32,7 @@ async def test_a_missing_base_says_so_instead_of_sounding_down() -> None:
 
 
 async def test_a_server_error_still_reads_as_unavailable() -> None:
+    """验证上游服务端异常时报告知识库暂时不可用。"""
     client = _client(503, {})
     with pytest.raises(KnowledgeUnavailable) as caught:
         await client.search({}, str(uuid.uuid4()), {"query": "甲"})
@@ -40,6 +41,7 @@ async def test_a_server_error_still_reads_as_unavailable() -> None:
 
 
 async def test_removed_chunk_requires_retrieval_instead_of_retry() -> None:
+    """验证读取已删除知识块时提示重新检索并保留 404 状态。"""
     client = KnowledgeClient(base_url="http://knowledge.test", timeout_s=1)
     client.use_transport(
         httpx.MockTransport(
@@ -56,7 +58,10 @@ async def test_removed_chunk_requires_retrieval_instead_of_retry() -> None:
 
 
 async def test_chunk_read_keeps_the_requested_window_and_identity() -> None:
+    """验证读取知识块时保留分片窗口参数、身份头与链路标识。"""
+
     def handler(request: httpx.Request) -> httpx.Response:
+        """断言请求参数与请求头后返回模拟知识块内容。Args: request。"""
         assert request.method == "GET"
         assert request.url.path.endswith("/knowledge-bases/base/chunks/chunk")
         assert dict(request.url.params) == {"offset": "1200", "limit": "400"}
@@ -84,6 +89,7 @@ async def test_chunk_read_keeps_the_requested_window_and_identity() -> None:
 async def test_unknown_404_is_not_mistaken_for_a_deleted_object(
     body: object,
 ) -> None:
+    """验证未知格式的 404 响应按不可用处理而非已删除对象。Args: body。"""
     client = KnowledgeClient(base_url="http://knowledge.test", timeout_s=1)
     client.use_transport(
         httpx.MockTransport(lambda _request: httpx.Response(404, json=body))

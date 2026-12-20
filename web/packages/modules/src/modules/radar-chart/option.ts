@@ -1,24 +1,4 @@
-/**
- * @fileoverview radar-chart 的 option：把 `AxisView[]` 铺成一套逐轴量程的雷达网格、
- * 本组与对比组两个封闭形状，以及一条把「哪根轴画不出来、为什么」说清楚的图例。
- * 颜色只从主题与已解析的 `var(--…)` 来，取不到就省掉那个键、交回 echarts 默认。
- *
- * ⚠ 画不出来的那根轴**整根不进 `radar.indicator`**：echarts 的雷达没有「跳过某一维」
- * 的语义，`null` / `NaN` / `'-'` / `undefined` 四种写法出的 SVG 路径与喂 0 逐字节相同，
- * 都落在圆心上——那在图上是一个真实的凹陷，而不是一段空白。
- * ⚠ 剔掉的那几根轴改由图例交代，而图例只认「名字等于某条 series 的 `name`」这一条
- * 认领路径（雷达族的数据项名不参与认领，实测图例里放一个不对应任何 series 的名字，
- * 那一条根本不会被创建）。所以每根被剔掉的轴都以一条 `data: []` 的空 series 出现，
- * 名字由 series 自己带着，图例才列得出来。
- * ⚠ `radar` 必须进 `partialMerge`：轮子上有几根轴是由**实时值**决定的（某根轴取不到
- * 就少一根），只换 series 的话轴还停在上一帧，值与形状当场对不上。
- * ⚠ 超出量程的读数**不会被 echarts 夹回去**（实测 `[0,100]` 的轴上喂 200 会把顶点
- * 画到最外圈之外、压在轴名上）。几何这里自己夹，文案照说原值。
- * ⚠ 数据标签只挂在图元上：`symbol: 'none'` 会让整片标签静默消失，故本族恒画符号。
- * ⚠ 提示框的函数 formatter 返回值被 echarts 原样 `innerHTML`，拼进去的轴名与单位
- * 全是编辑器里的自由输入，一律过 `escapeHtml()`；反过来 series 的标签走 canvas，
- * 不解析 HTML 实体，转义了只会把 `&` 显示成字面量。
- */
+/** @fileoverview 雷达图配置生成模块，将归一化逐轴视图转换为图表网格、系列、图例、提示框及联动取值。 */
 import {
   animationOpts,
   escapeHtml,
@@ -72,63 +52,60 @@ import {
   type RadarStyle,
 } from './options'
 
-/** 轮子的位置与大小；有图例时整体上提，给底部那条图例让位。 */
-const CENTER_X = '50%'
-const CENTER_Y = '50%'
-const CENTER_Y_WITH_LEGEND = '46%'
-const RADIUS = '60%'
+const CENTER_X = '50%' // 雷达圆心水平位置
+const CENTER_Y = '50%' // 无图例时的圆心垂直位置
+const CENTER_Y_WITH_LEGEND = '46%' // 有图例时的圆心垂直位置
+const RADIUS = '60%' // 雷达外圈半径比例
 
-/** 轴名与数据标签的字号，与 chartKit 各处缺省同值。 */
-const LABEL_FONT_SIZE = 11
+const LABEL_FONT_SIZE = 11 // 轴名与数据标签字号
 
-/** 形状的描边宽度与顶点符号大小。 */
-const LINE_WIDTH = 2
-const SYMBOL_SIZE = 4
+const LINE_WIDTH = 2 // 系列描边宽度
+const SYMBOL_SIZE = 4 // 顶点标记大小
 
-/** 网格分隔线的淡化程度：轮子是背景，不该压过两个形状。 */
-const SPLIT_ALPHA = 0.6
+const SPLIT_ALPHA = 0.6 // 网格分隔线透明度
 
-/** 提示框里轴名与读数之间那个分隔。 */
-const JOIN = ' '
+const JOIN = ' ' // 提示框内轴名与数值分隔符
 
+/**
+ * 将数值限制在闭区间内。
+ * @param value 待限制的数值
+ * @param low 区间下限
+ * @param high 区间上限
+ */
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
 }
 
-/** echarts 回调参数里我们只用这一个下标，收窄成它免得把整包 params 摊进类型。 */
+/**
+ * 从图表回调参数中读取系列下标，缺失时返回 -1。
+ * @param params 图元回调参数
+ */
 function seriesIndexOf(params: unknown): number {
   return readNumber(readRecord(params).seriesIndex, -1)
 }
 
-/**
- * 一根轴上画出来的那个点：`raw` 是要说给人听的原值，`plotted` 是夹进量程后的坐标。
- * ⚠ 两个数一起带着走：夹的是几何不是数，标签与提示框照说原值，
- * 否则「超了多少」这条信息就没了。
- */
+/** 包含原始读数与夹取后绘图值的单轴读数。 */
 interface GroupReading extends AxisReading {
   plotted: number
 }
 
-/**
- * 一条要进 option 的曲线：本组、对比组，以及每根被剔掉的轴各占一条。
- * ⚠ 后两类的 `readings` 是 `null`：它们只为在图例上占一条名字而存在，`data` 给空数组。
- */
+/** 雷达图中的单个系列或状态图例项定义。 */
 export interface RadarGroup {
-  /** series 与图例上的名字，画不出来时带上原因后缀。 */
+  /** 系列与图例显示名称。 */
   name: string
-  /** 点这一组上抛的联动值；空串 = 点了不上抛。 */
+  /** 点击时上抛的联动值，空串表示不上抛。 */
   emitValue: string
-  /** 逐轴配好对的读数；`null` = 只占一条图例，不画形状。 */
+  /** 配对读数列表，null 表示仅用于图例说明。 */
   readings: GroupReading[] | null
-  /** 描边与图元的颜色。 */
+  /** 系列颜色。 */
   color: string
-  /** 图例文字要不要置灰：画不出来的那几条置灰。 */
+  /** 图例文字是否置灰显示。 */
   isMuted: boolean
 }
 
 /**
- * 把一组配好对的读数夹进各自那根轴的量程。
- * @param readings 逐轴配好对的读数
+ * 生成夹取到各轴量程内的绘图读数列表。
+ * @param readings 配对读数列表
  */
 function plotted(readings: readonly AxisReading[]): GroupReading[] {
   return readings.map((item) => ({
@@ -138,10 +115,10 @@ function plotted(readings: readonly AxisReading[]): GroupReading[] {
 }
 
 /**
- * 本组那一条。
- * @param axes 进了轮子的那几根轴
- * @param name 本组的称呼
- * @param color 本组的颜色
+ * 构建主系列分组数据。
+ * @param axes 可绘制的指标轴列表
+ * @param name 主系列名称
+ * @param color 主系列颜色
  */
 function ownGroup(
   axes: readonly DrawnAxis[],
@@ -158,11 +135,10 @@ function ownGroup(
 }
 
 /**
- * 对比组那一条。画不全时只留一条名字带原因的空 series，一个顶点都不画。
- * @param axes 进了轮子的那几根轴
- * @param compare 对比组整条的结论
- * @param name 对比组的称呼
- * @param color 对比组的颜色
+ * 构建对比组分组数据，画不全时仅保留带原因的图例项。
+ * @param compare 对比组评估结果
+ * @param name 对比组名称
+ * @param color 对比组颜色
  */
 function compareGroupOf(
   compare: CompareGroup,
@@ -188,9 +164,9 @@ function compareGroupOf(
 }
 
 /**
- * 被剔掉的那根轴在图例上占的那一条：只有名字与原因，没有任何数据。
- * @param view 这根轴
- * @param theme 当前主题色
+ * 构建异常指标轴的状态图例项。
+ * @param view 异常指标轴视图
+ * @param theme 当前主题色配置
  */
 function noteGroupOf(view: AxisView, theme: ChartTheme): RadarGroup {
   return {
@@ -203,12 +179,11 @@ function noteGroupOf(view: AxisView, theme: ChartTheme): RadarGroup {
 }
 
 /**
- * 一整块要画的那几条。
- * ⚠ 被剔掉的轴排在两组之后：图例是按这个顺序铺的，两组的名字要先被看见。
- * @param views 这一块的全部轴
- * @param names 两组的称呼
+ * 组装主系列、对比组及异常轴说明所需的全部图例分组。
+ * @param views 全部指标轴视图
+ * @param names 主系列与对比组名称
  * @param palette 已解析的色板
- * @param theme 当前主题色
+ * @param theme 当前主题色配置
  */
 export function buildGroups(
   views: readonly AxisView[],
@@ -226,8 +201,8 @@ export function buildGroups(
 }
 
 /**
- * 逐轴量程 → echarts 的 indicator。名字不带后缀：带后缀的那几根根本不在这里。
- * @param axes 进了轮子的那几根轴
+ * 将可绘制指标轴转换为雷达网格指示器配置。
+ * @param axes 可绘制的指标轴列表
  */
 function indicatorsOf(axes: readonly DrawnAxis[]): OptionFragment[] {
   return axes.map((axis) => ({
@@ -238,11 +213,11 @@ function indicatorsOf(axes: readonly DrawnAxis[]): OptionFragment[] {
 }
 
 /**
- * 网格本体。两组共用这一套量程，故形状之间可以直接比长短。
- * @param config 该节点落库的配置
- * @param axes 进了轮子的那几根轴
- * @param theme 当前主题色
- * @param centerY 圆心的纵向位置
+ * 构建雷达网格与坐标轴样式配置。
+ * @param config 节点配置对象
+ * @param axes 可绘制的指标轴列表
+ * @param theme 当前主题色配置
+ * @param centerY 圆心垂直位置
  */
 function radarGrid(
   config: Record<string, unknown>,
@@ -276,16 +251,14 @@ function radarGrid(
         ),
       },
     },
-    // 隔行底色会把两个半透明的形状搅成四五种深浅，谁压着谁看不出来
     splitArea: { show: false },
   }
 }
 
 /**
- * 逐轴的数据标签。⚠ 只有 `dimensionIndex` 是可靠的：`params.value` 是夹过的坐标，
- * 说真话要回查这一组自己的原值。
- * @param group 这一条
- * @param format 整块的数值口径
+ * 生成数据标签格式化函数，展示原始读数与对应单位。
+ * @param group 所属系列分组
+ * @param format 整块数值格式配置
  */
 function labelFormatter(
   group: RadarGroup,
@@ -300,12 +273,10 @@ function labelFormatter(
 }
 
 /**
- * 一条 series。画不出来的那几条以 `data: []` 进 option——名字由 series 自己带着，
- * 图例才认领得到；有几条这样的空 series，图例上就有几条状态。
- * @param group 这一条
- * @param axes 进了轮子的那几根轴
- * @param style 描边还是填充
- * @param opts 数值标签与填充不透明度
+ * 构建单个雷达系列配置。
+ * @param group 所属系列分组
+ * @param style 描边或填充样式
+ * @param opts 标签开关、填充不透明度与数值格式
  */
 function radarSeries(
   group: RadarGroup,
@@ -316,7 +287,6 @@ function radarSeries(
   return {
     type: 'radar',
     name: group.name,
-    // ⚠ 恒画符号：雷达的数据标签挂在图元上，symbol 关掉标签会整片静默消失
     symbol: 'circle',
     symbolSize: SYMBOL_SIZE,
     itemStyle: paint,
@@ -345,10 +315,9 @@ function radarSeries(
 }
 
 /**
- * 提示框那一段：这一组在每根轴上各是多少。
- * ⚠ 返回值被原样 innerHTML，逐段转义。
- * @param groups 这一块要画的那几条
- * @param format 整块的数值口径
+ * 生成提示框内容格式化函数，展示分组名称与各轴读数。
+ * @param groups 全部系列分组
+ * @param format 整块数值格式配置
  */
 function tooltipFormatter(
   groups: readonly RadarGroup[],
@@ -367,11 +336,9 @@ function tooltipFormatter(
 }
 
 /**
- * 图例逐条的名字与配色。
- * ⚠ 这一份的每个名字都得有一条同名的 series，否则那一条图例不会被创建。
- * ⚠ 画不出来的那几条文字取 `textMuted` 置灰——图例是这一档唯一能说话的地方。
- * @param groups 这一块要画的那几条
- * @param theme 当前主题色
+ * 生成图例条目名称与配色列表。
+ * @param groups 全部系列分组
+ * @param theme 当前主题色配置
  */
 function legendData(
   groups: readonly RadarGroup[],
@@ -387,14 +354,10 @@ function legendData(
 }
 
 /**
- * 点某一条上抛的联动值：这一组配置里写的称呼。
- * ⚠ 不上抛轴名：雷达的图元点击落在整条折线上，`params` 里没有可靠的维度下标，
- * 猜一根轴出来会让配好的联动规则接到另一根轴上。
- * ⚠ 被剔掉的那几根轴对应的空 series 排在两组之后，下标越界即空串——它们不是
- * 一组数据，点了不上抛。这份顺序必须与 `buildGroups` 一致，有一条用例钉着。
- * @param config 该节点落库的配置
- * @param views 这一块的全部轴
- * @param params echarts 的图元点击回调参数
+ * 解析点击图元对应的系列联动值，未命中有效系列时返回空串。
+ * @param config 节点配置对象
+ * @param views 全部指标轴视图
+ * @param params 图元点击回调参数
  */
 export function pickedGroupValue(
   config: Record<string, unknown>,
@@ -410,10 +373,8 @@ export function pickedGroupValue(
 }
 
 /**
- * 逐条 series 共用的那几样：标签开关、填充浓度与数值口径。
- * ⚠ 浓度按百分比配、按 0–1 用，且夹进可配区间：手编的配置绕得过面板的 min / max，
- * 填满会让后画的那一组把先画的整个盖掉。
- * @param config 该节点落库的配置
+ * 提取各系列共用的标签开关、填充不透明度与数值格式。
+ * @param config 节点配置对象
  */
 function seriesOptsOf(config: Record<string, unknown>): {
   showLabel: boolean
@@ -433,10 +394,10 @@ function seriesOptsOf(config: Record<string, unknown>): {
 }
 
 /**
- * 提示框与图例这两块。图例是逐轴原因唯一的承载面，缺省开着。
- * @param config 该节点落库的配置
- * @param groups 这一块要画的那几条
- * @param theme 当前主题色
+ * 构建提示框与图例配置片段。
+ * @param config 节点配置对象
+ * @param groups 全部系列分组
+ * @param theme 当前主题色配置
  */
 function chromeOf(
   config: Record<string, unknown>,
@@ -455,8 +416,6 @@ function chromeOf(
     legend: readBoolean(config.showLegend, true)
       ? legendStyle(theme, {
           data: legendData(groups, theme),
-          // ⚠ 图例不许点：一半的条目背后是没有数据的空 series，点了什么都不会发生，
-          //   一半能点一半点不动比整条都点不动更难解释
           selectedMode: false,
         })
       : { show: false },
@@ -464,13 +423,11 @@ function chromeOf(
 }
 
 /**
- * 一整块的 option。
- * ⚠ 画得出来的轴不足 `RADAR_MIN_AXES` 根时**连轮子带 series 一起不写**：两根轴的
- * 雷达是一条线段，空态文案是透明的一层字，压在那条线段上两边都读不清。
- * @param config 该节点落库的配置
- * @param views 这一块的全部轴
- * @param theme 当前主题色
- * @param resolve 变量名 → 实际色值
+ * 生成完整的多维雷达图渲染配置。
+ * @param config 节点配置对象
+ * @param views 全部指标轴视图
+ * @param theme 当前主题色配置
+ * @param resolve 颜色变量解析函数
  */
 export function buildRadarOption(
   config: Record<string, unknown>,

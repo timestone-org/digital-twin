@@ -13,6 +13,12 @@ import { blank, clipped, readFrame, text } from './observationModel'
 import { correlations, quantiles } from './observationStatistics'
 import { recordOf } from './reportBlocks'
 
+/**
+ * 将表帧输出摘要适配为观察图数据。
+ *
+ * @param o 观察卡片定义
+ * @param f 解析后的表帧数据
+ */
 function fromFrame(o: ModelingObservation, f: Frame): FigureData {
   switch (o.kind) {
     case 'missing_rate':
@@ -29,6 +35,13 @@ function fromFrame(o: ModelingObservation, f: Frame): FigureData {
       return blank('此图需要评估指标输出')
   }
 }
+/**
+ * 将评估指标输出摘要适配为观察图数据。
+ *
+ * @param o 观察卡片定义
+ * @param raw 原始输出摘要对象
+ * @param shares 是否按行内占比展示混淆矩阵
+ */
 function fromMetrics(
   o: ModelingObservation,
   raw: Raw,
@@ -55,6 +68,13 @@ function fromMetrics(
       return blank('此图需要表帧输出')
   }
 }
+/**
+ * 按摘要类型分发并生成观察图数据及附加说明。
+ *
+ * @param o 观察卡片定义
+ * @param raw 原始输出摘要对象
+ * @param shares 是否按行内占比展示混淆矩阵
+ */
 function adapt(o: ModelingObservation, raw: Raw, shares: boolean): FigureData {
   const note = text(raw['note'])
   if (note) return blank(note)
@@ -69,7 +89,14 @@ function adapt(o: ModelingObservation, raw: Raw, shares: boolean): FigureData {
   if (frame.cappedSource) notes.push('数据源取数已触顶')
   return { ...data, summary: notes.join(' · ') }
 }
-/** 读取指定口。调用方可用状态覆盖已有缓存并避免陈旧结果闪现。 */
+/**
+ * 读取指定节点输出的摘要并生成观察图数据。
+ *
+ * @param o 观察卡片定义
+ * @param detail 源节点运行详情
+ * @param statusText 用于覆盖结果展示的状态提示文本
+ * @param shares 是否按行内占比展示混淆矩阵
+ */
 export function observationData(
   o: ModelingObservation,
   detail: ModelingNodeRun | undefined,

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 「数据与达标」写操作：在飞期间换了空调，回执不许写进新那台的状态。
+ * @fileoverview 空调数据绑定写操作在切换目标空调时的竞态隔离测试。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computed, ref } from 'vue'
@@ -14,8 +14,12 @@ import {
 } from '@/pages/Hvac/Units/scripts/acDataOps'
 import { emptyWinter } from '@/pages/Hvac/Units/scripts/seasonalLimitForm'
 
-const STAMP = '2026-01-01T00:00:00.000Z'
+const STAMP = '2026-01-01T00:00:00.000Z' // 测试固定时间戳
 
+/**
+ * 构造测试用的空调数据绑定记录。
+ * @param source 数据源对象名称
+ */
 function binding(source: string): AcDataBinding {
   return {
     dataset: 'raw_minute',
@@ -25,6 +29,10 @@ function binding(source: string): AcDataBinding {
   }
 }
 
+/**
+ * 构造测试用的空调配置共享状态。
+ * @param unit 当前空调标识持有对象
+ */
 function state(unit: { id: string }): ConfigState {
   return {
     acUnitId: () => unit.id,
@@ -50,7 +58,9 @@ function state(unit: { id: string }): ConfigState {
   }
 }
 
+/** 创建可手动控制的异步结果句柄。 */
 function deferred<T>() {
+  /** 占位的异步结算回调。 */
   let resolve: (value: T) => void = () => undefined
   const promise = new Promise<T>((done) => {
     resolve = done
@@ -62,7 +72,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 写操作跨空调切换的隔离测试。 */
 describe('写操作跨空调', () => {
+  /** 验证保存绑定期间切换空调后旧响应不写入新空调状态。 */
   it('⚠ 保存绑定在飞时换了空调，回执不写进新那台', async () => {
     const pending = deferred<AcDataBinding>()
     const put = vi
@@ -79,6 +91,7 @@ describe('写操作跨空调', () => {
     expect(config.bindings.value).toEqual([binding('VIEW_B')])
   })
 
+  /** 验证解除绑定期间切换空调后不清空新空调绑定。 */
   it('⚠ 解除绑定在飞时换了空调，不清新那台的绑定', async () => {
     const pending = deferred<undefined>()
     vi.spyOn(hvac, 'deleteAcDataBinding').mockReturnValue(pending.promise)

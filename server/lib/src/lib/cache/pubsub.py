@@ -1,18 +1,5 @@
-"""Redis 发布订阅：把一条消息扇给所有监听该频道的进程。
+"""提供跨进程即发即弃的消息发布与频道订阅能力。"""
 
-用于「同一份消息要发给分布在多个副本上的持有者」这类场景。
-
-⚠ 它是**即发即弃**的：没有持久化、没有补发、没有投递保证。订阅方断开期间
-发出的消息就是丢了。要「不许丢」的场景不能用它——那需要队列，不是这里。
-⚠ 也**没有顺序保证**跨频道成立。要序号的消费方必须自己带序号，不能靠到达
-顺序推断。
-"""
-
-# ⚠ 整份文件关掉这两条 pyright 规则，而不是逐行贴 pragma：redis-py 的
-# `pubsub()` / `get_message()` 在它自己的类型里就是部分未知的，逐行抑制会让
-# 这个不足百行的适配器里有一半是 pragma，且行长与 black 的换行反复打架。
-# 本文件的**全部职责**就是把这个未类型化的 API 包成一个有类型的窄面——
-# 未知类型止步于此，`listen()` 与 `publish()` 的对外签名是完全具体的。
 # pyright: reportUnknownMemberType=false, reportUnknownVariableType=false
 
 import json
@@ -29,18 +16,19 @@ from lib.logging.trace import current_traceparent
 
 _logger = get_logger("lib.pubsub")
 
-# 订阅侧每次等消息的上限。⚠ 不能设成 None（永久阻塞）：那样取消这个任务时
-# 它卡在 C 层的读上，关停会挂到超时才结束
-_POLL_TIMEOUT_S = 1.0
+_POLL_TIMEOUT_S = 1.0  # 单次等待消息的超时秒数
 
-# 信封里承载 trace 的键名，与 api-contract §10 的消息契约同名
-TRACEPARENT_KEY = "traceparent"
+TRACEPARENT_KEY = "traceparent"  # 消息信封中的链路追踪键名
 
 
 class PubSub:
-    """一个 Redis 连接上的发布订阅面。"""
+    """封装单个连接上的消息发布与订阅接口。"""
 
     def __init__(self, *, url: str, timeout_s: float = 1.0) -> None:
+        """初始化发布订阅客户端连接配置。
+
+        Args: url, timeout_s。
+        """
         self._client: Redis = Redis.from_url(
             url,
             decode_responses=True,
@@ -49,15 +37,7 @@ class PubSub:
         )
 
     async def publish(self, channel: str, payload: dict[str, Any]) -> int:
-        """往频道发一条消息，返回收到它的订阅者数。
-
-        ⚠ 返回 0 不是错误：可能确实没人在听。调用方要据它判断「该不该有人
-        在听」时，得自己有别的依据——Redis 只数当前连着的订阅者。
-
-        ⚠ 信封里必须带 `traceparent`：pub/sub 是跨进程的异步交接，
-        contextvars 传不过去。不带它，链路就在这里齐断：发送侧握着一条完整
-        的调用链，而订阅方那边只剩一段无根的日志。载荷已带的 traceparent
-        优先：跨服务那一段的上游 span 只有调用方知道，当前上下文顶替不了。
+        """向指定频道发布消息并返回当前接收到的订阅者数量。
 
         Args: channel, payload。
         """
@@ -74,10 +54,7 @@ class PubSub:
     async def listen(
         self, channels: Sequence[str]
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
-        """订阅若干频道并逐条产出 `(频道, 载荷)`。
-
-        ⚠ 解不出来的载荷**跳过并记一条日志**，不抛：一条坏消息不该让整条
-        订阅循环退出，那会让该副本上所有连接一起停止收数据。
+        """订阅指定频道集合并逐条产出合法消息。
 
         Args: channels。
         """
@@ -100,16 +77,13 @@ class PubSub:
             await pubsub.aclose()
 
     def _open(self) -> RedisPubSub:
-        """开一个订阅面。
-
-        抑制见文件头。
-        """
+        """打开底层频道订阅句柄。"""
         handle: RedisPubSub = self._client.pubsub()
         return handle
 
     @staticmethod
     async def _next(pubsub: RedisPubSub) -> object:
-        """等下一条消息；超时返回 None。
+        """等待并返回下一条订阅消息。
 
         Args: pubsub。
         """
@@ -119,12 +93,12 @@ class PubSub:
         return message
 
     async def close(self) -> None:
-        """关闭连接。"""
+        """关闭发布订阅客户端并释放连接资源。"""
         await self._client.aclose()
 
 
 def _decode(message: object) -> tuple[str, dict[str, Any]] | None:
-    """把 redis-py 的消息字典解成 `(频道, 载荷)`；解不出返回 None。
+    """将底层消息对象解析为频道与载荷字典。
 
     Args: message。
     """

@@ -13,6 +13,7 @@ vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
+/** 记录的测试请求信息。 */
 interface RecordedRequest {
   path: string
   url: string
@@ -28,6 +29,11 @@ let onWrite: ((request: RecordedRequest) => Response) | undefined
 let onList: ((url: URL) => Response) | undefined
 let ask = vi.fn().mockResolvedValue(true)
 
+/**
+ * 构造模型实例测试数据。
+ * @param id 实例标识与默认名称编码
+ * @param overrides 需要覆盖的实例字段
+ */
 function instance(id: string, overrides: Partial<ModelingInstance> = {}) {
   if (!configuration.instance) throw new Error('缺少实例夹具')
   return {
@@ -39,12 +45,22 @@ function instance(id: string, overrides: Partial<ModelingInstance> = {}) {
     ...overrides,
   } satisfies ModelingInstance
 }
+/**
+ * 构造符合统一信封格式的响应对象。
+ * @param data 响应业务载荷
+ * @param status HTTP 状态码
+ * @param message 响应提示信息
+ */
 function response(data: unknown, status = 200, message = 'ok'): Response {
   return Response.json(
     { code: status < 400 ? 0 : 41432, message, data, trace_id: 'test-trace' },
     { status },
   )
 }
+/**
+ * 写入当前测试用户的权限集合。
+ * @param permissions 用户拥有的权限码列表
+ */
 function signIn(permissions = ['modeling:view', 'modeling:run']): void {
   useAuthStore().user = {
     id: 'u1',
@@ -63,9 +79,15 @@ function signIn(permissions = ['modeling:view', 'modeling:run']): void {
     direct_permissions: [],
   }
 }
+/** 返回所有已记录的非 GET 写请求。 */
 function writes() {
   return requests.filter((request) => request.method !== 'GET')
 }
+/**
+ * 按精确文案查找组件内的按钮。
+ * @param wrapper 组件包装器
+ * @param label 目标按钮文案
+ */
 function button(wrapper: VueWrapper, label: string) {
   const found = wrapper
     .findAll('button')
@@ -73,6 +95,10 @@ function button(wrapper: VueWrapper, label: string) {
   if (!found) throw new Error(`没有按钮：${label}`)
   return found
 }
+/**
+ * 以指定权限挂载实例列表页面并等待加载完成。
+ * @param permissions 可选的用户权限码列表
+ */
 async function open(permissions?: string[]) {
   signIn(permissions)
   const wrapper = mount(Instances, {
@@ -90,9 +116,18 @@ async function open(permissions?: string[]) {
   await flushPromises()
   return wrapper
 }
+/**
+ * 勾选当前页全选复选框。
+ * @param wrapper 组件包装器
+ */
 async function selectAll(wrapper: VueWrapper) {
   await wrapper.get('input[aria-label="选择本页"]').setValue(true)
 }
+/**
+ * 切换归档状态筛选条件并等待请求刷新。
+ * @param wrapper 组件包装器
+ * @param value 目标归档筛选取值
+ */
 async function filter(wrapper: VueWrapper, value: string) {
   const field = wrapper
     .findAllComponents(ui.DtSelect)
@@ -102,6 +137,10 @@ async function filter(wrapper: VueWrapper, value: string) {
   await flushPromises()
 }
 
+/**
+ * 按请求查询参数构造默认实例列表分页响应。
+ * @param url 当前请求的 URL 对象
+ */
 function listResponse(url: URL): Response {
   const archived = url.searchParams.get('archived') ?? 'active'
   const items = rows.filter(
@@ -117,6 +156,7 @@ function listResponse(url: URL): Response {
   })
 }
 
+/** 校验实例列表以危险态标签突出最近一次训练失败。 */
 it('实例列表强调最近一次训练失败', async () => {
   rows = [
     instance('训练失败的实例', { latest_run: { ...run, status: 'failed' } }),
@@ -128,6 +168,11 @@ it('实例列表强调最近一次训练失败', async () => {
   expect(status?.props('intent')).toBe('danger')
 })
 
+/**
+ * 解析并记录请求后分发至对应响应构造逻辑。
+ * @param input fetch 请求地址或对象
+ * @param options fetch 请求选项
+ */
 function handleRequest(
   input: Parameters<typeof fetch>[0],
   options?: RequestInit,
@@ -149,6 +194,11 @@ function handleRequest(
   return reply(request, url)
 }
 
+/**
+ * 根据请求方法与测试回调生成对应响应。
+ * @param request 已记录的请求信息
+ * @param url 当前请求的 URL 对象
+ */
 function reply(request: RecordedRequest, url: URL): Response {
   if (request.method === 'GET') return onList?.(url) ?? listResponse(url)
   return onWrite?.(request) ?? response(run, 202)
@@ -176,6 +226,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** 校验缺少训练权限时不展示批量选择与批量操作入口。 */
 it.each([['modeling:view'], ['modeling:view', 'modeling:publish']])(
   '缺少训练权限不提供批量选择与操作：%s',
   async (...permissions) => {
@@ -186,6 +237,7 @@ it.each([['modeling:view'], ['modeling:view', 'modeling:publish']])(
   },
 )
 
+/** 校验批量提交训练仅确认一次并跳过不适用实例。 */
 it('确认一次并逐项提交训练，跳过归档与正在训练的实例', async () => {
   rows = [
     instance('可训练'),
@@ -208,6 +260,7 @@ it('确认一次并逐项提交训练，跳过归档与正在训练的实例', a
   expect(wrapper.text()).toContain('已有训练正在进行')
 })
 
+/** 校验批量归档与恢复均携带对应行修订号和幂等键。 */
 it('批量归档与恢复分别带行修订号并保留名称和语义', async () => {
   rows = [instance('实例甲', { revision: 7 })]
   onWrite = (request) => {
@@ -239,6 +292,7 @@ it('批量归档与恢复分别带行修订号并保留名称和语义', async (
   expect(wrapper.text()).not.toContain('删除实例')
 })
 
+/** 校验批量归档或恢复会跳过当前状态不适用的实例。 */
 it.each([
   { label: '批量归档实例', target: '在用', action: 'archive' },
   { label: '批量恢复实例', target: '已归档', action: 'restore' },
@@ -260,6 +314,7 @@ it.each([
   expect(wrapper.text()).toContain('未执行')
 })
 
+/** 校验单项引用冲突时展示失败原因并继续处理其余实例。 */
 it('引用冲突按项显示失败并继续其他项，不把拒绝当成训练或归档完成', async () => {
   onWrite = (request) =>
     request.path.includes(encodeURIComponent('实例甲'))
@@ -274,6 +329,7 @@ it('引用冲突按项显示失败并继续其他项，不把拒绝当成训练�
   expect(wrapper.text()).toContain('实例甲 · 失败：实例仍有部署引用')
 })
 
+/** 校验网络结果未知时立即中止后续项且不自动重试。 */
 it('网络结果未知立即停止剩余项且不会自动重试', async () => {
   onWrite = () => {
     throw new Error('network unavailable')
@@ -288,6 +344,7 @@ it('网络结果未知立即停止剩余项且不会自动重试', async () => {
   expect(button(wrapper, '批量提交训练').attributes('disabled')).toBeDefined()
 })
 
+/** 校验视图切换保留选择而查询条件或分页变化会清空选择。 */
 it('表格卡片切换保留选择，搜索、翻页、条数和归档筛选清空选择', async () => {
   const wrapper = await open()
   await selectAll(wrapper)
@@ -310,6 +367,7 @@ it('表格卡片切换保留选择，搜索、翻页、条数和归档筛选清�
   expect(wrapper.find('[aria-label="批量操作"]').exists()).toBe(false)
 })
 
+/** 校验取消统一确认后不发出任何写请求。 */
 it('取消统一确认不提交任何单项写请求', async () => {
   ask.mockResolvedValue(false)
   const wrapper = await open()
@@ -319,6 +377,7 @@ it('取消统一确认不提交任何单项写请求', async () => {
   expect(writes()).toHaveLength(0)
 })
 
+/** 校验权限撤销后清空既有选择并隐藏批量操作入口。 */
 it('权限撤销会清除既有选择并移除批量操作入口', async () => {
   const wrapper = await open()
   await selectAll(wrapper)
@@ -330,6 +389,7 @@ it('权限撤销会清除既有选择并移除批量操作入口', async () => {
   expect(writes()).toHaveLength(0)
 })
 
+/** 校验提交检索会向后端发送查询词并回到第一页。 */
 it('提交检索发送后端q并回第一页，可展示首屏外结果且不再本地过滤', async () => {
   onList = (url) =>
     response({
@@ -356,6 +416,7 @@ it('提交检索发送后端q并回第一页，可展示首屏外结果且不再
   )
 })
 
+/** 校验归档末页最后一项后自动回退到有效前页。 */
 it('归档末页最后一个实例后只纠正一次页码，返回仍有内容的前页', async () => {
   let archived = false
   onList = (url) => {
@@ -392,6 +453,7 @@ it('归档末页最后一个实例后只纠正一次页码，返回仍有内容�
   expect(wrapper.text()).not.toContain('末页实例')
 })
 
+/** 校验工具条不占标签行且筛选控件保留可访问名称。 */
 it('工具条不占标签行，筛选仍有可访问名称', async () => {
   const wrapper = await open()
   const toolbar = wrapper.get('.dt-data-view__toolbar')

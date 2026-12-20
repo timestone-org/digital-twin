@@ -4,18 +4,20 @@ import { computed, ref } from 'vue'
 import { DtButton, DtInput, DtNotice, DtSelect } from '@dt/ui'
 import { dateToken, type DateUnit } from '../scripts/apiSourceForm'
 
-const MAX_SHIFT = 1200
+const MAX_SHIFT = 1200 // 允许的最大日期偏移量
 const emit = defineEmits<{ add: [name: string, token: string] }>()
 const name = ref('')
 const unit = ref<DateUnit>('month')
 const shift = ref('0')
 const layout = ref('')
 const error = ref('')
+// 日期计算单位选项
 const UNITS = [
   { value: 'year', label: '年' },
   { value: 'month', label: '月' },
   { value: 'day', label: '日' },
 ]
+// 日期输出格式选项
 const LAYOUTS = [
   { value: '', label: '只取该单位（2026 / 11 / 06）' },
   { value: 'YYYY', label: '年 2026' },
@@ -35,10 +37,12 @@ const token = computed(() =>
     ? dateToken(unit.value, shiftNumber.value, layout.value)
     : '',
 )
+/** 设置日期计算单位。 @param value 计算单位取值 */
 function setUnit(value: string): void {
   if (value === 'year' || value === 'month' || value === 'day')
     unit.value = value
 }
+/** 校验并向父级发出新增日期参数事件。 */
 function add(): void {
   error.value = ''
   if (!name.value.trim()) {

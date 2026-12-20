@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""镜像闸：Dockerfile 必须拷齐它依赖的每个 workspace 成员。
-
-⚠ 这条只在**真构建镜像**时才暴露，而流水线不建镜像（镜像断言在 nightly）。
-于是「测试全绿、合进 main、部署当场起不来」是它的标准剧本：`uv sync --frozen`
-按锁文件找本地成员，少拷一个就报 `Distribution not found at file:///src/...`，
-而报错发生在装依赖那层，与「谁依赖了它」隔着两个文件。
-"""
+"""校验各服务 Dockerfile 是否完整拷贝所依赖的 workspace 成员。"""
 
 from __future__ import annotations
 
@@ -15,13 +9,12 @@ from pathlib import Path
 
 from _report import SERVER, GateError, Violation, at, main, read, service_dirs
 
-# `lib` 与 `domain/*` 都是本仓的 workspace 成员，依赖名即目录名
-WORKSPACE_ROOTS = ("lib", "domain")
-DEPENDENCY = re.compile(r"^\s*[\"']([a-z][a-z0-9_-]*)")
+WORKSPACE_ROOTS = ("lib", "domain")  # 本地 workspace 成员根目录
+DEPENDENCY = re.compile(r"^\s*[\"']([a-z][a-z0-9_-]*)")  # 依赖项名称模式
 
 
 def _declared_dependencies(service: Path) -> set[str]:
-    """读服务 pyproject 的 dependencies，取出裸包名（去掉 extras 与版本）。
+    """提取服务声明的依赖包名集合。
 
     Args: service。
     """
@@ -40,7 +33,7 @@ def _declared_dependencies(service: Path) -> set[str]:
 
 
 def _workspace_members() -> dict[str, str]:
-    """本仓 workspace 成员 → 相对 server/ 的目录。"""
+    """建立 workspace 成员包名到相对 server 目录路径的映射。"""
     root = SERVER
     if not root.is_dir():
         raise GateError(f"server 目录不存在：{root}")
@@ -65,7 +58,7 @@ def _workspace_members() -> dict[str, str]:
 
 
 def check_dockerfile_copies_every_member_it_needs() -> list[Violation]:
-    """依赖了哪个 workspace 成员，Dockerfile 就要拷它的 pyproject 与源码。"""
+    """校验 Dockerfile 均拷齐服务依赖的 workspace 成员配置与源码。"""
     members = _workspace_members()
     found: list[Violation] = []
     for service in service_dirs():
@@ -96,7 +89,7 @@ def check_dockerfile_copies_every_member_it_needs() -> list[Violation]:
     return found
 
 
-CHECKS = (check_dockerfile_copies_every_member_it_needs,)
+CHECKS = (check_dockerfile_copies_every_member_it_needs,)  # 本门禁检查项
 
 
 if __name__ == "__main__":

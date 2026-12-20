@@ -1,4 +1,4 @@
-"""发布配置与组合时间点位的数据访问。"""
+"""提供模型发布配置与运行组合绑定点位的数据访问能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -16,15 +16,16 @@ from platform_server.apps.hvac.models import (
 
 
 class AcModelPublicationCrud(CrudBase[AcModelPublication]):
-    """`hvac_ac_model_publications` 的数据访问。"""
+    """提供模型发布配置记录的数据访问能力。"""
 
     def __init__(self) -> None:
+        """初始化模型发布配置数据访问对象。"""
         super().__init__(AcModelPublication)
 
     async def find(
         self, session: AsyncSession, model_id: uuid.UUID
     ) -> AcModelPublication | None:
-        """取一个模型的发布配置；没配过给 None。
+        """查询指定模型的发布配置，未配置时返回 None。
 
         Args: session, model_id。
         """
@@ -33,10 +34,7 @@ class AcModelPublicationCrud(CrudBase[AcModelPublication]):
     async def list_enabled(
         self, session: AsyncSession
     ) -> list[AcModelPublication]:
-        """全部已启用的发布配置，按模型 id 升序。
-
-        ⚠ 排序是为了让发布循环每一拍走同一个次序：不排序时「一拍的时间预算
-        用完了、剩下的下一拍再说」会永远轮不到同几个模型。
+        """按模型标识升序查询全部已启用的发布配置。
 
         Args: session。
         """
@@ -50,7 +48,10 @@ class AcModelPublicationCrud(CrudBase[AcModelPublication]):
     async def claim_write(
         self, session: AsyncSession, model_id: uuid.UUID
     ) -> datetime | None:
-        """为正式发布保留当前配置直到写入完成。"""
+        """申请并保留指定模型的正式发布写入租约。
+
+        Args: session, model_id。
+        """
         return await session.scalar(
             update(AcModelPublication)
             .where(
@@ -67,7 +68,7 @@ class AcModelPublicationCrud(CrudBase[AcModelPublication]):
     async def delete_by_model(
         self, session: AsyncSession, model_id: uuid.UUID
     ) -> bool:
-        """解绑，返回本来配没配过。组合绑定随复合外键 CASCADE 一起走。
+        """删除指定模型的发布配置并返回此前是否存在。
 
         Args: session, model_id。
         """
@@ -80,15 +81,16 @@ class AcModelPublicationCrud(CrudBase[AcModelPublication]):
 
 
 class AcModelSetBindingCrud(CrudBase[AcModelSetBinding]):
-    """`hvac_ac_model_set_bindings` 的数据访问。"""
+    """提供模型组合时间点位绑定记录的数据访问能力。"""
 
     def __init__(self) -> None:
+        """初始化模型组合绑定数据访问对象。"""
         super().__init__(AcModelSetBinding)
 
     async def list_of_model(
         self, session: AsyncSession, model_id: uuid.UUID
     ) -> list[AcModelSetBinding]:
-        """一个模型的全部组合绑定，按 `set_key` 升序。
+        """按组合键升序查询指定模型的全部有效组合绑定。
 
         Args: session, model_id。
         """
@@ -103,9 +105,7 @@ class AcModelSetBindingCrud(CrudBase[AcModelSetBinding]):
     async def list_of_models(
         self, session: AsyncSession, model_ids: Sequence[uuid.UUID]
     ) -> list[AcModelSetBinding]:
-        """一批模型的全部组合绑定。
-
-        ⚠ 发布循环一拍要处理多个模型，逐个回查就是 N+1，而它每分钟跑一次。
+        """按组合键升序批量查询多个模型的有效组合绑定。
 
         Args: session, model_ids。
         """
@@ -120,6 +120,10 @@ class AcModelSetBindingCrud(CrudBase[AcModelSetBinding]):
         return list(result.scalars().all())
 
     async def expire_claims(self, session: AsyncSession) -> None:
+        """清理已过期的点位写入占用记录。
+
+        Args: session。
+        """
         await session.execute(
             delete(AcModelSetBinding).where(
                 AcModelSetBinding.observed_until <= func.now()
@@ -129,6 +133,10 @@ class AcModelSetBindingCrud(CrudBase[AcModelSetBinding]):
     async def has_claim(
         self, session: AsyncSession, model_id: uuid.UUID
     ) -> bool:
+        """判断指定模型当前是否存在有效写入占用。
+
+        Args: session, model_id。
+        """
         if await session.scalar(
             select(AcModelPublication.model_id).where(
                 AcModelPublication.model_id == model_id,
@@ -151,7 +159,10 @@ class AcModelSetBindingCrud(CrudBase[AcModelSetBinding]):
     async def claim(
         self, session: AsyncSession, rows: Sequence[AcModelSetBinding]
     ) -> dict[uuid.UUID, uuid.UUID]:
-        """由实例和点位唯一键裁决并发写入。Args: session, rows。"""
+        """为指定组合点位申请写入占用并返回已占用的点位映射。
+
+        Args: session, rows。
+        """
         if not rows:
             return {}
         await self.expire_claims(session)
@@ -190,6 +201,10 @@ class AcModelSetBindingCrud(CrudBase[AcModelSetBinding]):
     async def release(
         self, session: AsyncSession, keys: Sequence[uuid.UUID]
     ) -> None:
+        """释放指定的临时点位写入占用记录。
+
+        Args: session, keys。
+        """
         await session.execute(
             delete(AcModelSetBinding).where(
                 AcModelSetBinding.id.in_(keys),
@@ -198,10 +213,7 @@ class AcModelSetBindingCrud(CrudBase[AcModelSetBinding]):
         )
 
     async def clear(self, session: AsyncSession, model_id: uuid.UUID) -> None:
-        """删光一个模型的组合绑定。
-
-        ⚠ 改实例之前必须先调它：复合外键指着「模型 + 实例」，实例先变会让
-        旧绑定当场违反外键。
+        """删除指定模型的全部组合绑定记录。
 
         Args: session, model_id。
         """
@@ -215,7 +227,7 @@ class AcModelSetBindingCrud(CrudBase[AcModelSetBinding]):
     async def add_all(
         self, session: AsyncSession, rows: Sequence[AcModelSetBinding]
     ) -> None:
-        """挂上一批组合绑定。
+        """批量添加组合绑定记录。
 
         Args: session, rows。
         """

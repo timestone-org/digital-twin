@@ -1,12 +1,4 @@
-"""文档的读写编排：签直传凭证、登记、列、删、重新解析。
-
-⚠ 直传那两步刻意分开（签凭证 / 登记）。签凭证那一步**不落行**：没传成的
-文档不会在库里留下半条记录，界面上也就不会出现一份永远停在 pending 的鬼影。
-
-⚠ 登记之后才投队列，且**必须在事务提交之后**投：提交前投出去的话，worker
-可能先于提交读到——那时文档行还不存在，它只能当成「文档已删」丢掉，
-而原件其实好好的。
-"""
+"""提供知识库文档的上传签发、登记、查询、重试、删除与预览编排能力。"""
 
 import asyncio
 import hashlib
@@ -73,17 +65,13 @@ from lib.web import Page, PageParams
 
 _logger = get_logger("knowledge.document")
 
-DUPLICATE_CONTENT = "这份内容已经在这个库里了"
-# 直传凭证的存活时长。⚠ 短一点：这张表单能往我们的桶里写字节，签出去之后
-# 谁拿到都能用
-UPLOAD_TTL_S = 15 * 60
-# 允许的最小字节数。⚠ 不是 0：一份 0 字节的文件传得上去、解出来是空的、
-# 状态却是 ready，而那与「这份文档里确实没这句话」长得一模一样
-MIN_UPLOAD_BYTES = 1
+DUPLICATE_CONTENT = "这份内容已经在这个库里了"  # 重复内容提示语
+UPLOAD_TTL_S = 15 * 60  # 上传凭证有效时长（秒）
+MIN_UPLOAD_BYTES = 1  # 上传文件最小字节数
 
 
 def document_out(row: KnowledgeDocument) -> DocumentOut:
-    """一行文档摊成出参。
+    """将文档记录转换为对外响应模型。
 
     Args: row。
     """
@@ -106,7 +94,7 @@ def document_out(row: KnowledgeDocument) -> DocumentOut:
 def document_page(
     rows: Sequence[KnowledgeDocument], params: PageParams, total: int
 ) -> Page[DocumentOut]:
-    """一页文档摊成分页出参。
+    """将文档记录列表转换为分页响应模型。
 
     Args: rows, params, total。
     """
@@ -121,13 +109,7 @@ def document_page(
 def _checked_suffix(
     filename: str, external: tuple[ExternalParserBackend, ...]
 ) -> str:
-    """取一个这套部署认得的后缀；认不出就当场拒。
-
-    ⚠ 在**签凭证那一步**就拒，不等到摄取时：让用户传完 200 MB 再告诉他
-    「不收这种格式」是两次浪费，而第二次那句错还夹在异步管线里。
-
-    ⚠ `external` 必须真的传进来：漏了的话名单里只有本地那几路，于是接了
-    MinerU 之后传 PDF 仍会在这一步被拒——而能力面那边说的是「收 .pdf」。
+    """校验并返回当前部署支持的文件后缀。
 
     Args: filename, external。
     """
@@ -146,12 +128,9 @@ async def presign_upload(
     body: UploadTicketIn,
     external: tuple[ExternalParserBackend, ...],
 ) -> UploadTicketOut:
-    """铸一个文档 id 并签一张直传表单。**不落行**。
+    """生成文档标识并签发直传上传凭证。
 
-    ⚠ id 在这一步就铸好并编进对象键：登记那一步只认这个键，客户端没法把字节
-    传到一个 id 下、再拿另一个 id 来登记。
-
-    Args: store, base_id, body, external（接了哪几路外部解析后端）。
+    Args: store, base_id, body, external。
     """
     suffix = _checked_suffix(body.filename, external)
     if body.size_bytes > MAX_RAW_BYTES:
@@ -173,6 +152,10 @@ async def presign_upload(
 async def _presign(
     store: ObjectStore, key: str, body: UploadTicketIn
 ) -> PresignedPost:
+    """向对象存储请求直传上传凭证。
+
+    Args: store, key, body。
+    """
     try:
         return await store.presign_post(
             key,
@@ -187,13 +170,7 @@ async def _presign(
 
 
 async def _hashed(store: ObjectStore, staging: str) -> tuple[str, int]:
-    """读一遍暂存的字节，回内容哈希与字节数。
-
-    ⚠ 哈希在**服务端**算，不信客户端报的：客户端报什么我们就存什么的话，
-    去重就成了一句空话——两份不同内容报同一个哈希，第二份会被当成重复丢掉。
-
-    ⚠ 哈希放进线程里算：几十兆的原件在事件循环上算一遍要上百毫秒，期间连探针
-    都答不了。
+    """读取暂存对象并计算其内容摘要与字节数。
 
     Args: store, staging。
     """
@@ -208,7 +185,7 @@ async def _hashed(store: ObjectStore, staging: str) -> tuple[str, int]:
 
 
 def _sha256_of(content: bytes) -> str:
-    """一段字节的 SHA-256 十六进制串。
+    """计算字节内容的 SHA-256 摘要十六进制串。
 
     Args: content。
     """
@@ -216,10 +193,7 @@ def _sha256_of(content: bytes) -> str:
 
 
 async def _drop_staging(store: ObjectStore, staging: str) -> None:
-    """尽力删暂存件。
-
-    ⚠ 删失败只留下一份没人引用的字节，不影响正确性，
-    所以不因此让整次登记失败。
+    """尝试清理已不再需要的暂存对象。
 
     Args: store, staging。
     """
@@ -241,13 +215,7 @@ async def _admit(
     staging: str,
     final: str,
 ) -> tuple[str, int]:
-    """判重，不重复才把暂存件挪进正式键；回内容哈希与字节数。
-
-    ⚠ 判重在挪件**之前**：撞唯一键时事务已失败，无从核对正式键归不归自己，
-    而同一文档 id 的并发登记里它就是胜出方的原件，不能在那时删。
-
-    ⚠ 读原件与挪件之前都先了结只读事务：两者都是跨网络的外部 IO，而走到这里
-    之前只查过库、一行都没写过。
+    """校验内容重复性并将暂存对象移至正式存储位置。
 
     Args: session, store, base_id, staging, final。
     """
@@ -268,9 +236,7 @@ async def _admit(
 async def _upload_source(
     session: AsyncSession, base_id: uuid.UUID, document_id: uuid.UUID
 ) -> uuid.UUID:
-    """这个库的上传通道；这个文档 id 已经登记过就当场拒。
-
-    ⚠ 第一次登记已把暂存件挪走，不先拒的话再登记一次只会撞「原件不在」。
+    """查询知识库的上传来源并校验文档尚未登记。
 
     Args: session, base_id, document_id。
     """
@@ -291,10 +257,7 @@ async def register_upload(
     body: RegisterDocumentIn,
     external: tuple[ExternalParserBackend, ...],
 ) -> DocumentOut:
-    """确认直传完成：算哈希、挪进正式键、落一行文档。
-
-    ⚠ 这一步**不投队列**：投递要等事务提交之后。调用方拿到出参之后调
-    `queue_ingest`。
+    """完成直传文档的校验、转存与入库登记。
 
     Args: session, store, base_id, body, external。
     """
@@ -319,13 +282,9 @@ async def register_upload(
             ),
         )
     except IntegrityError as error:
-        # ⚠ 翻成一句人话再抛。不翻的话冒上去的是一条 500，而那句里写着
-        # 「duplicate key value violates unique constraint」——用户看不懂，
-        # 而它其实是一件完全正常的事：这份内容已经在库里了
         raise DuplicateDocument(DUPLICATE_CONTENT) from error
     row = await crud.document.get_document(session, body.document_id)
-    # pragma 理由：刚 flush 进去的行，取不到即数据库出了别的问题
-    if row is None:  # pragma: no cover
+    if row is None:  # pragma: no cover  # 写入后立即查询正常不应为空
         raise DocumentNotFound("文档刚登记就取不到了")
     return document_out(row)
 
@@ -337,20 +296,13 @@ def queue_ingest(
     document: DocumentOut,
     generation: uuid.UUID | None = None,
 ) -> None:
-    """事务提交之后把摄取任务投进队列。
-
-    ⚠ 挂在 after-commit 钩子上而不是当场投：当场投的话，worker 可能先于提交
-    读到，那时文档行还不存在。
-
-    ⚠ `stream` 与 `group` 分成两个形参而不是打成一包：打包那一版把
-    `StreamGroup` 当成了包本身，于是 `target.stream` 取到的是**流的名字**
-    （一个字符串）而不是客户端——而它只在投递时炸，被那条「投递失败不回滚」
-    的兜底吞成一行日志。真库用例才逮到。
+    """在事务提交后投递文档摄取任务。
 
     Args: session, stream, group, document, generation。
     """
 
     async def dispatch() -> None:
+        """投递当前文档的摄取任务消息。"""
         await ingest_queue.dispatch_ingest(
             stream,
             group,
@@ -367,7 +319,7 @@ def queue_ingest(
 async def read_document(
     session: AsyncSession, document_id: uuid.UUID
 ) -> KnowledgeDocument:
-    """取一份文档；没有就抛。
+    """按标识查询文档记录，不存在时抛出异常。
 
     Args: session, document_id。
     """
@@ -384,11 +336,7 @@ async def requeue_document(
     document_id: uuid.UUID,
     is_generation_enabled: bool,
 ) -> DocumentOut:
-    """把一份文档退回待处理并重新排队。
-
-    ⚠ 这是这条链路上**唯一**的重试入口，而且它由人按（runtime-resilience §4：
-    一条链路只有一层负责重试）。一份解不动的文档自动重试一万次也解不动，
-    只会把 worker 占满。
+    """将文档重置为待处理并重新投递摄取任务。
 
     Args: session, stream, group, document_id, is_generation_enabled。
     """
@@ -402,8 +350,6 @@ async def requeue_document(
         and not is_generation_enabled
         and row.ingest_generation is not None
     ):
-        # ⚠ 第二次滚动时旧配置副本不能复投新期次；否则会造两个同 generation
-        # 的 entry，而 entry 级 owner 保护不了同一文档的两条消息。
         raise DocumentIngestInProgress("摄取期次正在切换，请稍后再重新解析")
     generation = (
         uuid7()
@@ -424,13 +370,7 @@ async def requeue_document(
 async def drop_document(
     session: AsyncSession, store: ObjectStore, document_id: uuid.UUID
 ) -> None:
-    """删一份文档：先删行，提交之后再清对象。
-
-    ⚠ 顺序不能反。先清对象再删行的话，删行失败会留下一行指着不存在的原件，
-    而它看起来是一份正常文档，重新解析时才炸。
-
-    ⚠ 清对象挂在提交之后：事务里禁做外部 IO。清失败只留下一份没人引用的
-    字节，不影响正确性。
+    """删除文档记录并在事务提交后清理关联对象。
 
     Args: session, store, document_id。
     """
@@ -440,6 +380,7 @@ async def drop_document(
     await crud.document.delete_document(session, document_id)
 
     async def sweep() -> None:
+        """删除文档原件及其派生对象。"""
         if key:
             await store.delete(key)
         await store.delete_prefix(derived)
@@ -449,13 +390,11 @@ async def drop_document(
 
 @dataclass(frozen=True)
 class FigureBytes:
-    """一张图连它的字节，交给端点直接吐出去。"""
+    """表示文档图片的内容字节与响应元数据。"""
 
     content: bytes
     media_type: str
-    # 内容哈希，当 ETag 用。⚠ 用它而不是 `updated_at`：同一张图重新解析之后
-    # 哈希不变，浏览器那份缓存因此仍然有效
-    etag: str
+    etag: str  # 内容摘要 ETag
 
 
 async def read_figure(
@@ -464,14 +403,7 @@ async def read_figure(
     document_id: uuid.UUID,
     figure_id: uuid.UUID,
 ) -> FigureBytes:
-    """取一张图的字节。
-
-    ⚠ **流字节而不是发预签名 URL。** 预签名 URL 一旦生成就是一条「谁拿到谁能
-    看」的链接，而边缘那条 `/oss/` 是免认证 location；流字节则每一次都经
-    `auth_request` 判过权限。图一般几十 KB，过一趟服务的代价可以接受。
-
-    ⚠ 按 `(document_id, figure_id)` 一起取：只按图 id 取的话，换一个文档 id
-    就能把别的库的图取出来——而那两个 id 单看都是合法的 uuid。
+    """按文档与图片标识读取图片字节与元数据。
 
     Args: session, store, document_id, figure_id。
     """
@@ -485,8 +417,6 @@ async def read_figure(
     try:
         content = await store.get_bytes(object_key)
     except ObjectNotFound as error:
-        # ⚠ 与「没这一行」分开报：行还在而字节没了意味着桶被清过，
-        # 而那是运维要知道的事，不是「用户点了个不存在的图」
         raise FigureBytesGone("这张图的字节已不在对象存储里") from error
     return FigureBytes(
         content=content,
@@ -497,26 +427,20 @@ async def read_figure(
 
 @dataclass(frozen=True)
 class RawBytes:
-    """一份原件连它的字节，交给端点直接吐出去。"""
+    """表示文档原件或预览件的内容字节与响应元数据。"""
 
     content: bytes
     media_type: str
-    # 下载时显示的名字，即文档行上那个原始文件名
-    filename: str
-    # 内容哈希，当 ETag 用
-    etag: str
-    # 能不能让浏览器当场摊开。⚠ 为假时端点回 `attachment`
-    is_inline: bool
-    # 预览端点拿不到派生 PDF 时为真；响应必须禁缓存，稍后重开才能切到 PDF
-    is_fallback: bool = False
+    filename: str  # 下载文件名
+    etag: str  # 内容摘要 ETag
+    is_inline: bool  # 是否允许内联展示
+    is_fallback: bool = False  # 是否为非派生预览内容
 
 
 async def read_raw(
     session: AsyncSession, store: ObjectStore, document_id: uuid.UUID
 ) -> RawBytes:
-    """经鉴权返回原件字节，供预览与下载。
-
-    对象键后缀决定媒体类型，直传凭证的 `MAX_RAW_BYTES` 限制内存占用。
+    """经鉴权读取文档原件字节与响应元数据。
 
     Args: session, store, document_id。
     """
@@ -526,20 +450,16 @@ async def read_raw(
 
 
 async def _read_raw(store: ObjectStore, row: KnowledgeDocument) -> RawBytes:
-    """读取已登记原件的字节及响应元数据。
+    """根据文档记录读取原件字节与响应元数据。
 
     Args: store, row。
     """
     if not row.object_key:
-        # ⚠ 与「没这份文档」分开报：外部系统那一路的一行压根没有过原件，
-        # 而它明明就在那张表里列着
         raise RawItemAbsent("这份文档来自外部系统，没有可看的原件")
     media_type = media_type_of(suffix_of(row.object_key))
     try:
         content = await store.get_bytes(row.object_key)
     except ObjectNotFound as error:
-        # ⚠ 与「没有原件」分开报：行还在而字节没了意味着桶被清过，
-        # 那是运维要知道的事
         raise RawBytesGone("这份原件的字节已不在对象存储里") from error
     return RawBytes(
         content=content,
@@ -553,7 +473,7 @@ async def _read_raw(store: ObjectStore, row: KnowledgeDocument) -> RawBytes:
 async def read_preview(
     session: AsyncSession, store: ObjectStore, document_id: uuid.UUID
 ) -> RawBytes:
-    """读取 PDF 原件，或优先取 DOCX 的 PDF 派生物。
+    """读取文档的页面预览内容（PDF 原件或 DOCX 派生预览）。
 
     Args: session, store, document_id。
     """
@@ -580,7 +500,7 @@ async def read_preview(
 
 
 def _fallback_preview(raw: RawBytes) -> RawBytes:
-    """原件标成不可缓存的兼容预览。
+    """将原件响应标记为不可缓存的兼容预览。
 
     Args: raw。
     """
@@ -595,7 +515,7 @@ def _fallback_preview(raw: RawBytes) -> RawBytes:
 
 
 def _preview_filename(filename: str) -> str:
-    """原文件名换成 PDF 后缀。
+    """将文件名后缀替换为 PDF 后缀。
 
     Args: filename。
     """

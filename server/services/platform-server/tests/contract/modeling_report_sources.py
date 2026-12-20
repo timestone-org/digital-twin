@@ -1,4 +1,4 @@
-"""外部观测取数的报告负载。"""
+"""外部观测取数算子的报告契约负载夹具。"""
 
 from typing import Any
 
@@ -15,7 +15,7 @@ type _Case = tuple[dict[str, Any], dict[str, Any]]
 
 
 def source_frames(wide: Frame, categorical: Frame) -> dict[str, Frame]:
-    """共用输入帧。Args: wide, categorical。"""
+    """汇总外部观测取数算子共用的输入帧集合。Args: wide, categorical。"""
     return {
         **bdm_frames(wide, categorical),
         **hvac_frames(wide),
@@ -24,7 +24,7 @@ def source_frames(wide: Frame, categorical: Frame) -> dict[str, Frame]:
 
 
 def source_loads(pool: dict[str, Frame]) -> dict[str, tuple[_Case, ...]]:
-    """来源算子的最坏配置。Args: pool。"""
+    """构造外部观测来源算子的报告测试负载配置。Args: pool。"""
     return {
         "bdm_source": bdm_loads(pool),
         "hvac_startup_events": (

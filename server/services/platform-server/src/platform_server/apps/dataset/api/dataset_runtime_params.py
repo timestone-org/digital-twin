@@ -1,19 +1,4 @@
-"""台账采集那一组运行参数。读用 `dataset:view`，写用 `dataset:manage`。
-
-参数目录与读写编排复用 `apps/runtime_params` 的 services 公开面；这条路由单列
-是因为写权限码不同——闸 2 的声明是挂在路由上的静态属性，一条路由声明不出两个码。
-
-⚠ 路径挂在 `dataset-tables/` 之下而不是另起一个顶层资源段：闸 1 的规则表在
-**auth-server**，`dataset-tables*` 那一摞已经把「GET → dataset:view、其余 →
-dataset:manage」的阶梯铺好了，正是这一面要的两个码。另起一个顶层的
-`dataset-runtime-params` 就要在另一个服务里补一条规则，而没补上的表现是它掉进
-900 那条按方法兜底的规则——「改台账采集节拍要 `ac:manage`」，管空调的人能改、
-管台账的人反而不能。
-
-⚠ 这条路由必须登记在 `dataset_tables.router` **之前**：`GET /dataset-tables/
-{table_id}` 的 `table_id` 是 UUID，`runtime-params` 落到它身上是一条 422，
-不会回落到本路由。顺序由 tests/contract 里的路由用例钉着。
-"""
+"""提供台账采集运行参数的查询、修改与恢复默认接口。"""
 
 from typing import Annotated
 
@@ -46,7 +31,7 @@ router = APIRouter(
 def get_settings(
     container: Annotated[Container, Depends(get_container)],
 ) -> Settings:
-    """取本进程的配置对象（默认值每次现取，不是启动时抄一份）。
+    """获取当前进程的配置对象。
 
     Args: container。
     """
@@ -70,7 +55,7 @@ async def list_dataset_runtime_params(
     _viewer: ViewDep,
     section: str | None = None,
 ) -> ApiResponse[list[RuntimeParamOut]]:
-    """列出台账采集那一组运行参数。给了 `section` 就只回那一组。
+    """查询台账采集运行参数目录及当前取值。
 
     Args: session, settings, _viewer, section。
     """
@@ -93,7 +78,7 @@ async def replace_dataset_runtime_params(
     settings: SettingsDep,
     writer: WriteDep,
 ) -> ApiResponse[list[RuntimeParamOut]]:
-    """改一个分组里的若干项。没给的项不动，改回默认值即删掉覆盖行。
+    """更新指定分组的台账采集运行参数。
 
     Args: section, payload, session, settings, writer。
     """
@@ -119,7 +104,7 @@ async def reset_dataset_runtime_params(
     settings: SettingsDep,
     writer: WriteDep,
 ) -> ApiResponse[list[RuntimeParamOut]]:
-    """删掉该分组的覆盖行，此后重新跟随环境变量。
+    """将指定分组的台账采集运行参数恢复为默认值。
 
     Args: section, session, settings, writer。
     """

@@ -1,4 +1,4 @@
-"""组合根：把配置拧成各个协作对象。装配只在这里发生，模块顶层不做副作用。"""
+"""装配 AI 助手进程内的全部长生命周期协作对象。"""
 
 from dataclasses import dataclass
 
@@ -39,56 +39,34 @@ from lib.idempotency import IdempotencyStore
 from lib.resilience import CircuitBreaker
 from llmcore import CatalogCache
 
-# 保留 Redis 命名空间，以便跨版本重放已受理的请求。
-IDEMPOTENCY_NAMESPACE = "ai-assistant"
+IDEMPOTENCY_NAMESPACE = "ai-assistant"  # 幂等记录命名空间
 
 
 @dataclass(frozen=True)
 class Container:
-    """一个进程内的全部长生命周期对象。"""
+    """提供 AI 助手进程内的全部长生命周期对象容器。"""
 
     settings: Settings
     database: Database
     cache: Cache
     idempotency: IdempotencyStore
     attachments: AttachmentParser
-    # ⚠ 没开模型时是 `None`，而不是一个「调了会报错」的壳：这与前端那套 ports
-    # 范式同口径——能力缺席就如实缺席，由调用方决定怎么说这件事
-    model: GuardedModel | None
-    # 打业务面的客户端。⚠ 连接池一个进程一份、长活——每次调用现造一个再关掉，
-    # 等于每次都重新握一次 TCP 手
-    platform: PlatformClient
-    # 给长回合的委托身份续签的客户端。⚠ 与 platform 分开一个字段只为关停时
-    # 收得掉它的连接池；调用方一律经 platform，不直接用它
-    auth: AuthClient
-    # 这套部署接了哪几路模型。⚠ 与 `model` 分开：能力面要在模型关着时
-    # 也能如实回答「这里本来能接哪几路」
-    models: ModelRegistry
-    # 外部 MCP 那一路的工具目录。⚠ 一个进程一份、长活：连接池与各路的断路器
-    # 都要跨请求活着，每次现造一个的话断路器永远停在「closed」，等于没有它。
-    # 没配任何一路时它仍在，只是 `servers` 是空的——空目录报空清单，
-    # 与「装不上就如实缺席」同一口径
-    mcp: McpCatalog
-    # 要登录的那几路此刻登没登录（ADR-0041）。⚠ 只问不写：登录态归 platform，
-    # 与那一路供应商同属主
-    logins: PlatformLogins
-    # 嵌入那一路（ADR-0030）。⚠ 没配时是 `None`：长期记忆仍然记得住
-    # （存文本、标没有向量），只是检索用不了——能力缺席就如实缺席
-    embedder: EmbeddingAdapter | None
-    # 知识库读侧。⚠ 没配地址时是 `None`——那两个工具照样进规格表，
-    # 由 `KnowledgeTools.run` 抛一句点得出名字的错
-    knowledge: KnowledgeClient | None
-    # 模型目录（ADR-0039）：平台上配的「各用途走哪一路模型」，按 TTL 重拉。
-    # ⚠ 一个进程一份：注册表与嵌入那一路读的都是它的快照，各造一份的话
-    # 两边看到的目录可以在同一次回合里不一样
-    catalog: CatalogCache
+    model: GuardedModel | None  # 模型调用入口；未启用时为 None
+    platform: PlatformClient  # 平台业务接口客户端
+    auth: AuthClient  # 委托身份续签客户端
+    models: ModelRegistry  # 可用模型注册表
+    mcp: McpCatalog  # 外部 MCP 工具目录
+    logins: PlatformLogins  # 模型供应商登录态查询入口
+    embedder: EmbeddingAdapter | None  # 向量嵌入客户端；未配置时为 None
+    knowledge: KnowledgeClient | None  # 知识库只读客户端；未配置时为 None
+    catalog: CatalogCache  # 模型目录缓存
     workflow_model: GuardedModel
     skills: SkillCatalog | None = None
     identity: DelegatedIdentity | None = None
 
 
 def _build_database(settings: Settings) -> Database:
-    """按连接池画像建库连接。
+    """按配置创建数据库连接管理器。
 
     Args: settings。
     """
@@ -108,23 +86,7 @@ def _build_database(settings: Settings) -> Database:
 def _build_model(
     settings: Settings, registry: ModelRegistry, *, is_catalog_on: bool
 ) -> GuardedModel | None:
-    """按配置装模型；一路都没接、目录也没接时才不装。
-
-    ⚠ 目录在时**总是**装得出来：模型面是启动时装一次的，而目录是运行期可改的
-    ——不装的话，在界面上新配出来的那一路要重启才用得上，而现象是「配好了、
-    助手仍说没接模型」。
-
-    ⚠ 断路器一个进程一份、跟着模型一起活：每次调用现造一个的话它永远停在
-    「closed」，等于没有断路器。
-
-    ⚠ **每一格 (档位, 用途) 各有一份断路器**：共用一份的话，订阅账号那一路
-    挂掉会把按量那一路一起短路，而后者本来好好的。用途这一维同理——看图那一档
-    可以配成另一家端点（`ASSISTANT_VISION_BASE_URL`），它连挂几次不该把同一路
-    的对话一起短路掉，而那时用户看到的是「助手整个不能说话了」。
-
-    ⚠ 那一本册子**按需生长**：档位来自运行期可改的目录，启动时一次建完的话，
-    之后在界面上新配的那一路会落到兜底那一个上——于是一路挂掉会把别的路一起
-    短路，而那几路本来好好的（`llm/breakers.py`）。
+    """按配置与模型目录装配模型调用入口。
 
     Args: settings, registry, is_catalog_on。
     """
@@ -133,11 +95,7 @@ def _build_model(
     return GuardedModel(
         source=registry.resolve,
         is_streaming=settings.model_stream_enabled,
-        # ⚠ 订阅账号那几路要改线形（不认工具名里的点号）；外壳在 llmcore、
-        # 两个服务共用，特例只能以钩子注进去。⚠ 「是不是那一路」问注册表而不是
-        # 比字面量：档位名是目录里那一路的 id
         rewire=CodexRewire(is_codex=registry.is_codex),
-        # 兜底那一份只在「档位认不出、用途也没登记」时用得上
         breaker=_breaker_of(settings, DEFAULT_PROFILE, "chat"),
         breakers=BreakerBook(
             lambda profile, kind: _breaker_of(settings, profile, kind)
@@ -146,6 +104,10 @@ def _build_model(
 
 
 def _breaker_of(settings: Settings, profile: str, kind: str) -> CircuitBreaker:
+    """为指定档位与用途创建熔断器。
+
+    Args: settings, profile, kind。
+    """
     return CircuitBreaker(
         name=f"model:{profile}:{kind}",
         failure_threshold=settings.model_breaker_failures,
@@ -154,10 +116,7 @@ def _breaker_of(settings: Settings, profile: str, kind: str) -> CircuitBreaker:
 
 
 def _build_mcp(settings: Settings) -> McpCatalog:
-    """按配置装出 MCP 目录。一路一个断路器。
-
-    ⚠ 断路器**按 server 分**，不共用一个：一个 server 挂掉不该把其余几路一起
-    短路，而它们本来好好的（ADR-0031 决策四）。
+    """按配置装配外部 MCP 工具目录。
 
     Args: settings。
     """
@@ -187,7 +146,7 @@ def _build_mcp(settings: Settings) -> McpCatalog:
 def build_container(
     settings: Settings, *, model_clients: ModelClientsFactory | None = None
 ) -> Container:
-    """按配置装配容器。Args: settings, model_clients。"""
+    """按配置装配并返回 AI 助手运行时容器。Args: settings, model_clients。"""
     cache = Cache(url=settings.url(), timeout_s=settings.redis_timeout_s)
     clients = (model_clients or ModelClientsFactory()).build(settings)
     adapter_deps = AdapterDeps(
@@ -199,7 +158,6 @@ def build_container(
         service_key=settings.edge_service_key.get_secret_value(),
         timeout_s=settings.auth_timeout_s,
     )
-    # ⚠ platform 与知识库共用一份：各造一份的话同一个人要各签一趟
     identity = DelegatedIdentity(auth)
     return Container(
         settings=settings,
@@ -214,7 +172,6 @@ def build_container(
             cache, IDEMPOTENCY_NAMESPACE
         ),
         attachments=AttachmentParser(),
-        # 目录存在时模型面可在运行期间接入供应商。
         model=_build_model(settings, registry, is_catalog_on=True),
         workflow_model=build_workflow_model(
             settings, clients.catalog, clients.tokens
@@ -238,13 +195,9 @@ def build_container(
 def _build_knowledge(
     settings: Settings, identity: DelegatedIdentity
 ) -> KnowledgeClient | None:
-    """按配置装知识库读侧；没配地址就是这套部署没接它。
+    """按配置装配知识库只读客户端；未配置地址时返回 None。
 
-    ⚠ 与 platform 同样接上 `DelegatedIdentity`：一个回合能跑几分钟，而边缘签的
-    那组头只有几十秒——不续的话回合后半段每一次检索都是 401，而现象是
-    「knowledge.search 没跑成」，原因却在身份头上。
-
-    Args: settings, identity（与 platform 共用的那一份）。
+    Args: settings, identity。
     """
     if not settings.knowledge_base_url.strip():
         return None

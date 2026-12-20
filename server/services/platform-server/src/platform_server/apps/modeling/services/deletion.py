@@ -50,20 +50,28 @@ from platform_server.apps.modeling.services.pipeline_service import (
 )
 from platform_server.apps.modeling.services.template_service import record_audit
 
+# 存在进行中任务时的阻塞提示
 _ACTIVE = "训练或模型发布仍在进行，请等待完成后重新预览"
+# 存在台账公式绑定时的阻塞提示
 _BINDINGS = "模型仍被台账公式绑定，请先手动解绑"
+# 存在空调预测绑定时的阻塞提示
 _HVAC = "模型仍用于空调预测，请先解除绑定"
+# 缺少模型发布权限时的阻塞提示
 _PUBLISH = "删除工作流下的模型需要模型发布权限"
 
 
 @dataclass(frozen=True)
 class DeletionContext:
+    """封装执行删除操作所需的调用方与来源信息。"""
+
     caller: CallerContext
     source_ip: str | None
 
 
 @dataclass(frozen=True)
 class _Plan:
+    """描述一次删除操作覆盖的资源范围与阻塞状态。"""
+
     run_ids: list[uuid.UUID]
     version_ids: list[uuid.UUID]
     deployments: list[ModelingDeployment]
@@ -99,6 +107,7 @@ class _Plan:
     def blocked_reason(
         self, target: DeletionTarget, caller: CallerContext
     ) -> str | None:
+        """返回阻止当前删除操作的原因文本。Args: target, caller。"""
         if self.needs_publish(target, caller):
             return _PUBLISH
         if self.has_active_run:
@@ -110,6 +119,7 @@ class _Plan:
     def needs_publish(
         self, target: DeletionTarget, caller: CallerContext
     ) -> bool:
+        """判断删除操作是否需要模型发布权限。Args: target, caller。"""
         return (
             target.kind == "pipeline"
             and bool(self.version_ids)
@@ -194,6 +204,7 @@ async def execute(
 async def _pipeline_id(
     session: AsyncSession, target: DeletionTarget
 ) -> uuid.UUID:
+    """解析删除目标所属的工作流标识。Args: session, target。"""
     if target.kind == "pipeline":
         return target.id
     found = await deletion_crud.pipeline_id(session, target)
@@ -207,6 +218,10 @@ async def _pipeline_id(
 async def _plan(
     session: AsyncSession, target: DeletionTarget, *, should_lock: bool
 ) -> _Plan:
+    """收集删除目标的关联资源并生成删除计划。
+
+    Args: session, target, should_lock。
+    """
     runs = await deletion_crud.runs(session, target, should_lock=should_lock)
     versions = await deletion_crud.version_ids(
         session, target, should_lock=should_lock
@@ -244,6 +259,7 @@ async def _plan(
 
 
 def _is_active(run: RunReference) -> bool:
+    """判断训练记录是否仍处于活跃或待发布状态。Args: run。"""
     return (
         run.status in ACTIVE_RUN_STATUSES or run.publication_status == "pending"
     )
@@ -252,6 +268,10 @@ def _is_active(run: RunReference) -> bool:
 def _require_confirmed(
     plan: _Plan, target: DeletionTarget, token: str, caller: CallerContext
 ) -> None:
+    """校验删除权限、阻塞条件与确认令牌。
+
+    Args: plan, target, token, caller。
+    """
     if plan.needs_publish(target, caller):
         raise PermissionDenied(_PUBLISH)
     if plan.has_active_run:
@@ -267,6 +287,7 @@ def _require_confirmed(
 def _audit(
     session: AsyncSession, actor: Actor, target: DeletionTarget, plan: _Plan
 ) -> None:
+    """记录级联删除操作的审计日志。Args: session, actor, target, plan。"""
     record_audit(
         session,
         actor,

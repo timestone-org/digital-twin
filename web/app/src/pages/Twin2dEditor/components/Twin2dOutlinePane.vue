@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 左栏：计数与样式库入口钉在顶上，大纲与调色板各自滚动。
- *
- * ⚠ 两段共用一个滚动容器的话，节点一多调色板就被挤到最下面，点调色板时计数行与
- * 样式库入口也一起滚出视野。
+ * @fileoverview 左栏容器，顶部展示实体计数与样式库入口，下方分别承载可独立滚动的大纲与节点调色板。
  */
 import type { Twin2dConfig } from '@dt/twin2d'
 import { DtButton } from '@dt/ui'

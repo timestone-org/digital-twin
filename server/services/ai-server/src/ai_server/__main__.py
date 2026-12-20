@@ -43,6 +43,7 @@ def main() -> None:
 def _worker_settings(
     settings: Settings, knowledge: KnowledgeSettings
 ) -> KnowledgeSettings:
+    """将共享进程运行参数合并到知识库配置。Args: settings, knowledge。"""
     return knowledge.model_copy(
         update={
             "app_name": settings.app_name,

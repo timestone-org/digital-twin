@@ -23,21 +23,15 @@ from lib.lifespan import LifespanHook
 
 @dataclass(frozen=True)
 class LlmParts:
-    """模型供应商那一面的长生命周期件。没配加密密钥时四格全是 `None`。
+    """模型供应商功能相关的长生命周期组件集合。设计见 ADR-0039、ADR-0041。"""
 
-    ⚠ 四件同生共死：密钥、登录态读写、设备码登录、打上游的 http 客户端都吊在
-    同一把 `AI_LLM_PROVIDER_SECRET` 上。没配即「这套部署没开目录」——
-    对外端点如实回 503、内部目录回空，两个消费方退回各自环境变量那一档。
-    ⚠ 收成一件而不是在容器上平铺四格：`build_container` 那一段贴着 50 行的上限。
-    """
-
-    #: 供应商密钥与登录令牌共用的加解密器（ADR-0039）
+    #: 供应商密钥与登录令牌共用的加解密器
     cipher: SecretCipher | None = None
-    #: 订阅账号登录态的读写与自动续期（ADR-0041）
+    #: 订阅账号登录态读写与自动续期组件
     credentials: CredentialStore | None = None
-    #: 设备码登录的两步
+    #: 设备码登录流程服务
     device_login: DeviceLogin | None = None
-    #: 打上游 OAuth 端点的客户端。⚠ 建了就要在关停时收掉（见 app.py）
+    #: 供应商 OAuth 通信客户端
     oauth_http: httpx.AsyncClient | None = None
 
 
@@ -97,10 +91,7 @@ def build_catalog_container(
 def _llm_parts(
     settings: Settings, database: Database, cache: Cache
 ) -> LlmParts:
-    """模型供应商那一面的四件；没配加密密钥就一件都不装（目录整个缺席）。
-
-    ⚠ 客户端自己也带超时：逐个请求写的那份只兜住走 `_post` 的路径，
-    而「每个跨进程调用必须有超时」守的是整条连接。
+    """构建模型供应商相关组件集合。
 
     Args: settings, database, cache。
     """

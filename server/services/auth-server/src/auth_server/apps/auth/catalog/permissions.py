@@ -1,92 +1,60 @@
-"""权限码目录 —— 全系统权限口径的唯一真源。
-
-只登记**已经有消费方**的码：无端点无页面的占位码不进目录，否则角色配置界面
-会摆出一排点了没有任何效果的开关。划分口径与四个档位见 auth-server 的
-CONTEXT.md。
-"""
+"""定义全系统权限码常量、权限目录与分组查询函数。"""
 
 from auth_server.apps.auth.catalog.permissions_assets import (
     build_asset_permissions,
 )
 from auth_server.apps.auth.catalog.specs import PermissionGroup, PermissionSpec
 
-USER_VIEW = "user:view"
-USER_MANAGE = "user:manage"
-USER_DELETE = "user:delete"
-USER_GRANT = "user:grant"
-ROLE_MANAGE = "role:manage"
-ROUTE_RULE_VIEW = "route_rule:view"
-ROUTE_RULE_MANAGE = "route_rule:manage"
-# platform-server 的 apps/hvac 消费这两个码。服务之间不许互相 import，
-# 那边的 apps/hvac/catalog.py 只是复述，两边必须逐字一致
-AC_VIEW = "ac:view"
-AC_MANAGE = "ac:manage"
-OPCUA_VIEW = "opcua:view"
-OPCUA_OPERATE = "opcua:operate"
-OPCUA_MANAGE = "opcua:manage"
-# platform-server 的 apps/dashboard 与 apps/collect 各复述一份，同上
-DASHBOARD_VIEW = "dashboard:view"
-DASHBOARD_EDIT = "dashboard:edit"
-DASHBOARD_MANAGE = "dashboard:manage"
-COLLECT_VIEW = "collect:view"
-COLLECT_OPERATE = "collect:operate"
-COLLECT_MANAGE = "collect:manage"
-ASSET_VIEW = "asset:view"
-ASSET_MANAGE = "asset:manage"
-EFFECT_PLUGIN_MANAGE = "effect_plugin:manage"
-# platform-server 的 apps/dataset 复述一份，同上。⚠ 台账的划分依据是**爆炸半径**
-# 而不是「读 / 写」，完整的八个码见 docs/DATASET_DESIGN.md §9；这里只登记已经有
-# 端点的五个，导出与公式库那三个各自随端点落地时再加
-# ai-server 复述一份，同上。⚠ **助手不是绕过权限的通道**：它改的是浏览器里
-# 的草稿，最终保存仍走 `dashboard:edit`；服务端工具代表用户调 platform 时也带着
-# 用户自己的身份头。所以这两个码管的只是「能不能用助手」，不是「能改什么」
-# ⚠ manage 管的是**模型凭据**（`/credentials*` 那一族），不是「看得见别人的
-# 会话」——后者是在同一个 URL 上按调用者分支判的，而闸 1 的规则按 路径 + 方法
-# 匹配，表达不了它；一个没有任何规则要它的码，在角色配置界面上就是一个点了
-# 没效果的开关。凭据面有自己的路径，所以它登记得起来。
-ASSISTANT_USE = "assistant:use"
-ASSISTANT_MANAGE = "assistant:manage"
-DATASET_VIEW = "dataset:view"
-DATASET_MANAGE = "dataset:manage"
-DATASET_RECORD_WRITE = "dataset:record:write"
-DATASET_OVERRIDE = "dataset:override"
-DATASET_BACKFILL = "dataset:backfill"
-# 导出台账原始数据。⚠ 与「查看」分家：界面上一次看几十行，导出一次拿走
-# 整段历史；能看不等于能带走
-DATASET_RECORD_EXPORT = "dataset:record:export"
-# 公式库是**跨台账的全局资源**，故与台账那五个码分家：改一条库公式会同时改掉
-# 所有引用它的台账列，爆炸半径大一个量级（docs/DATASET_DESIGN.md §9）
-FORMULA_VIEW = "formula:view"
-FORMULA_MANAGE = "formula:manage"
-# platform-server 的 apps/modeling 复述一份，同上。⚠ `run` 与 `publish` 必须
-# 分家：能跑实验 ≠ 能把模型接进生产台账——发布之后，引用那条公式条目的每一张
-# 台账的数值都会跟着变，爆炸半径与 `formula:manage` 同一量级
-REPORT_VIEW = "report:view"
-REPORT_MANAGE = "report:manage"
-REPORT_RENDER = "report:render"
-REPORT_SCHEDULE = "report:schedule"
+USER_VIEW = "user:view"  # 查看用户与角色
+USER_MANAGE = "user:manage"  # 管理用户
+USER_DELETE = "user:delete"  # 删除用户
+USER_GRANT = "user:grant"  # 授予角色与直权
+ROLE_MANAGE = "role:manage"  # 管理角色与权限
+ROUTE_RULE_VIEW = "route_rule:view"  # 查看路由规则
+ROUTE_RULE_MANAGE = "route_rule:manage"  # 管理路由规则
+AC_VIEW = "ac:view"  # 查看空调与空间
+AC_MANAGE = "ac:manage"  # 管理空调与空间
+OPCUA_VIEW = "opcua:view"  # 查看 OPC UA 服务
+OPCUA_OPERATE = "opcua:operate"  # 起停实例与写节点
+OPCUA_MANAGE = "opcua:manage"  # 管理实例与接入凭据
+DASHBOARD_VIEW = "dashboard:view"  # 查看组态大屏
+DASHBOARD_EDIT = "dashboard:edit"  # 编辑大屏内容
+DASHBOARD_MANAGE = "dashboard:manage"  # 管理项目与大屏
+COLLECT_VIEW = "collect:view"  # 查看采集配置与历史
+COLLECT_OPERATE = "collect:operate"  # 连测现场与下发写值
+COLLECT_MANAGE = "collect:manage"  # 管理数据源与点位
+ASSET_VIEW = "asset:view"  # 查看素材
+ASSET_MANAGE = "asset:manage"  # 管理素材
+EFFECT_PLUGIN_MANAGE = "effect_plugin:manage"  # 管理特效插件
+ASSISTANT_USE = "assistant:use"  # 使用 AI 助手
+ASSISTANT_MANAGE = "assistant:manage"  # 管理助手模型凭据
+DATASET_VIEW = "dataset:view"  # 查看数据台账
+DATASET_MANAGE = "dataset:manage"  # 管理数据台账
+DATASET_RECORD_WRITE = "dataset:record:write"  # 录入与修改台账数据
+DATASET_OVERRIDE = "dataset:override"  # 人工修正点位汇总值
+DATASET_BACKFILL = "dataset:backfill"  # 重算与回填台账
+DATASET_RECORD_EXPORT = "dataset:record:export"  # 导出台账原始数据
+FORMULA_VIEW = "formula:view"  # 查看公式库
+FORMULA_MANAGE = "formula:manage"  # 管理公式库
+REPORT_VIEW = "report:view"  # 查看报告
+REPORT_MANAGE = "report:manage"  # 管理报告模板
+REPORT_RENDER = "report:render"  # 生成与下载报告
+REPORT_SCHEDULE = "report:schedule"  # 管理报告定时规则
 
-MODELING_VIEW = "modeling:view"
-MODELING_MANAGE = "modeling:manage"
-MODELING_RUN = "modeling:run"
-MODELING_PUBLISH = "modeling:publish"
-# ai-server 复述一份，同上。⚠ 粒度是**这个库**而不是这份文档：
-# 一期不做文档级权限，界面上要说清这件事，别让人以为传进去的东西只有自己看得见。
-# ⚠ 三个码按「读 / 写内容 / 管库」分档，而闸 1 按 路径 + 方法 匹配——所以它们
-# 各有自己的路径段（见 rules_knowledge.py），码才不会成为点了没效果的勾
-KNOWLEDGE_USE = "knowledge:use"
-KNOWLEDGE_WRITE = "knowledge:write"
-KNOWLEDGE_MANAGE = "knowledge:manage"
-# platform-server 的 apps/llm_providers 复述一份，同上。模型供应商是**整套部署
-# 共用的**：一个端点同时喂助手与知识库，换掉它等于替所有人换了说话的模型，
-# 故自成一族而不是挂在 `assistant:*` 或 `knowledge:*` 下（ADR-0039）
-LLM_VIEW = "llm:view"
-LLM_MANAGE = "llm:manage"
+MODELING_VIEW = "modeling:view"  # 查看分析建模
+MODELING_MANAGE = "modeling:manage"  # 管理分析流水线
+MODELING_RUN = "modeling:run"  # 发起分析运行
+MODELING_PUBLISH = "modeling:publish"  # 发布模型并接入公式
+KNOWLEDGE_USE = "knowledge:use"  # 使用知识库
+KNOWLEDGE_WRITE = "knowledge:write"  # 维护知识库内容
+KNOWLEDGE_MANAGE = "knowledge:manage"  # 管理知识库
+LLM_VIEW = "llm:view"  # 查看模型供应商
+LLM_MANAGE = "llm:manage"  # 管理模型供应商
 
-HIERARCHY_VIEW = "hierarchy:view"
-HIERARCHY_MANAGE = "hierarchy:manage"
+HIERARCHY_VIEW = "hierarchy:view"  # 查看层级图
+HIERARCHY_MANAGE = "hierarchy:manage"  # 管理层级图
 
-PERMISSIONS: tuple[PermissionSpec, ...] = (
+PERMISSIONS: tuple[PermissionSpec, ...] = (  # 全系统权限目录
     PermissionSpec(
         code=USER_VIEW,
         name="查看用户与角色",
@@ -551,14 +519,15 @@ PERMISSIONS: tuple[PermissionSpec, ...] = (
     ),
 )
 
+# 全部权限码集合
 ALL_CODES: frozenset[str] = frozenset(item.code for item in PERMISSIONS)
-VIEW_CODES: tuple[str, ...] = tuple(
+VIEW_CODES: tuple[str, ...] = tuple(  # 全部查看档权限码
     item.code for item in PERMISSIONS if item.kind == "view"
 )
 
 
 def grouped_permissions() -> tuple[PermissionGroup, ...]:
-    """按 `group_code` 归组，组内按 `sort_order` 升序。"""
+    """按权限分组返回已排序的权限定义列表。"""
     order: list[str] = []
     buckets: dict[str, list[PermissionSpec]] = {}
     for item in PERMISSIONS:

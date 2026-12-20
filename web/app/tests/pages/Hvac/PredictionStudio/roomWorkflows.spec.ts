@@ -18,8 +18,6 @@ import {
   clickButton,
 } from '@/testing/hvacStudioFixtures'
 vi.mock('@/api/modeling')
-// ⚠ 避免 defineAsyncComponent 在环境拆除后继续动态加载 ResultView；
-// `__esModule` 不可省，否则异步组件不会取 default。
 vi.mock('@/pages/Modeling/Runs/components/RunResultsDialog.vue', () => ({
   __esModule: true,
   default: {
@@ -46,6 +44,7 @@ beforeEach(() => {
   vi.mocked(modeling.listModelingRunHistory).mockResolvedValue(history)
   vi.mocked(modeling.startModelingRun).mockResolvedValue(frozen())
 })
+/** 挂载房间工作流列表组件。 */
 const open = () =>
   mount(Workflows, {
     props: { roomId: room.id, models: [] },
@@ -56,6 +55,7 @@ const open = () =>
       },
     },
   })
+/** 验证工作流加载失败可重试、切换工作流更新历史且触发训练。 */
 it('工作流读取失败可恢复，换工作流重新加载历史，训练后刷新', async () => {
   vi.mocked(modeling.listModelingPipelines).mockRejectedValueOnce(
     new Error('offline'),
@@ -83,6 +83,7 @@ it('工作流读取失败可恢复，换工作流重新加载历史，训练后�
   expect(wrapper.getComponent(Use).props('pipelineId')).toBe('second')
   expect(modeling.startModelingRun).not.toHaveBeenCalled()
 })
+/** 验证历史加载与训练失败给出处理入口并可查看与关闭结果弹窗。 */
 it('历史请求和训练失败各给出处理入口', async () => {
   vi.mocked(modeling.listModelingRunHistory).mockRejectedValueOnce(
     new Error('offline'),
@@ -105,6 +106,7 @@ it('历史请求和训练失败各给出处理入口', async () => {
   await flushPromises()
   expect(wrapper.find('[data-test="run-results-dialog"]').exists()).toBe(false)
 })
+/** 验证可从已发布版本打开采用弹窗并向外发出配置标识。 */
 it('从明确版本采用模型，返回配置身份供页面跳转', async () => {
   const wrapper = open()
   await flushPromises()
@@ -119,6 +121,7 @@ it('从明确版本采用模型，返回配置身份供页面跳转', async () =
   wrapper.getComponent(Use).vm.$emit('created', 'config-2')
   expect(wrapper.emitted('applied')).toEqual([['config-2']])
 })
+/** 验证无工作流与无训练历史空态以及只读账号权限隐藏。 */
 it('没有任何工作流和没有训练历史显示各自空态，只读账号没有训练动作', async () => {
   vi.mocked(modeling.listModelingPipelines).mockResolvedValueOnce({
     ...workflows,
@@ -142,6 +145,7 @@ it('没有任何工作流和没有训练历史显示各自空态，只读账号�
   ).toBe(false)
 })
 
+/** 验证封存完成后轮询结果自动展示版本采用入口。 */
 it('成功记录等待封存完成后自动出现版本采用入口', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   try {

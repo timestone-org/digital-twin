@@ -21,6 +21,11 @@ vi.mock('vue-router', async () => {
 })
 const wrappers: VueWrapper[] = []
 const cursor = 'opaque:after/+==%原样'
+/**
+ * 构造训练记录游标分页测试响应。
+ * @param id 当前页训练记录标识
+ * @param hasMore 是否存在下一页数据
+ */
 function page(id = 'r1', hasMore = true): CursorPage<ModelingRunSummary> {
   return {
     items: [
@@ -30,6 +35,11 @@ function page(id = 'r1', hasMore = true): CursorPage<ModelingRunSummary> {
     has_more: hasMore,
   }
 }
+/**
+ * 按无障碍标签或文本查找页面按钮。
+ * @param wrapper 组件挂载包装器
+ * @param name 目标按钮标签或文本
+ */
 function button(wrapper: VueWrapper, name: string) {
   const found = wrapper
     .findAll('button')
@@ -39,6 +49,7 @@ function button(wrapper: VueWrapper, name: string) {
   if (!found) throw new Error(`缺少按钮：${name}`)
   return found
 }
+/** 挂载训练记录页面并等待首屏请求完成。 */
 async function open() {
   const wrapper = mount(Runs, {
     global: {
@@ -52,11 +63,22 @@ async function open() {
   await flushPromises()
   return wrapper
 }
+/**
+ * 输入关键词并提交训练记录检索表单。
+ * @param wrapper 组件挂载包装器
+ * @param text 检索关键词
+ */
 async function search(wrapper: VueWrapper, text: string): Promise<void> {
   await wrapper.get('input[type="search"]').setValue(text)
   await wrapper.get('form').trigger('submit')
   await flushPromises()
 }
+/**
+ * 触发指定下拉筛选控件的值变更事件。
+ * @param wrapper 组件挂载包装器
+ * @param label 下拉控件标签
+ * @param value 选中值
+ */
 function select(wrapper: VueWrapper, label: string, value: string): void {
   const field = wrapper
     .findAllComponents(DtSelect)
@@ -85,6 +107,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证游标透传、上下页切换与刷新保持当前页且不伪造总数。 */
 it('原样传递游标、上一页重放入口，刷新保留当前页且不伪造总数', async () => {
   const list = vi.mocked(modeling.listModelingRunHistory)
   const wrapper = await open()
@@ -122,6 +145,7 @@ it('原样传递游标、上一页重放入口，刷新保留当前页且不伪�
   expect(wrapper.text()).toContain('第 1 页 · 本页 1 条')
 })
 
+/** 验证检索、状态及每页条数变更均重置游标并交由后端处理。 */
 it('提交后端检索、状态和每页数量均重置游标，不在客户端再次过滤结果', async () => {
   const list = vi.mocked(modeling.listModelingRunHistory)
   const wrapper = await open()
@@ -165,6 +189,7 @@ it('提交后端检索、状态和每页数量均重置游标，不在客户端�
   )
 })
 
+/** 验证工作流目录选择更新筛选条件且无需额外拉取名称详情。 */
 it('后端工作流目录选择更新筛选且不逐行读取名称，当前选中名称无需再请求详情', async () => {
   const pipeline = {
     id: 'p350',
@@ -209,6 +234,7 @@ it('后端工作流目录选择更新筛选且不逐行读取名称，当前选�
   )
 })
 
+/** 验证并发检索时取消旧请求、忽略迟到响应且卸载取消在途请求。 */
 it('快速提交检索取消旧请求并忽略迟到响应，卸载取消最新读取', async () => {
   const list = vi.mocked(modeling.listModelingRunHistory)
   const wrapper = await open()
@@ -237,6 +263,7 @@ it('快速提交检索取消旧请求并忽略迟到响应，卸载取消最新�
   expect(signal?.aborted).toBe(true)
 })
 
+/** 验证带工作流标识直达仅读取当前详情并在切换时取消旧请求。 */
 it('带工作流ID直达只读取该条详情，切换时取消旧名称请求', async () => {
   useRoute().query = { pipeline_id: 'first' }
   let finish:

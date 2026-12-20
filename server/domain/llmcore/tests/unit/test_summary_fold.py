@@ -1,9 +1,4 @@
-"""窗口外那一截怎么折成一段，以及折出来的那段什么时候能原样复用。
-
-⚠ **同一个台阶内必须原样复用**是本模块存在的全部理由：重折出来的字句一定与上
-一轮不同，而摘要排在历史区最前面——那就是一个新的前缀断点，后面整段历史跟着
-作废，且没有任何运行期迹象，只有账单和延迟会慢慢变难看（ADR-0025）。
-"""
+"""验证历史摘要的生成、复用判定、序列化往返与失败兜底契约。"""
 
 import json
 from typing import Any
@@ -23,53 +18,68 @@ from llmcore.memory import summarize as fold
 from llmcore.openai_compat import OpenAiCompatAdapter
 from llmcore.reasoning import ReasoningChatOpenAI
 
-STAMP = "std:summary"
+STAMP = "std:summary"  # 测试用摘要来源标识
 
 
 def _row(role: str, text: str, seq: int) -> HistoryRow:
+    """构造测试用历史消息行。
+
+    Args: role, text, seq。
+    """
     return HistoryRow(role=role, seq=seq, content_json={"text": text})
 
 
 def _summary(through: int = 10, model: str = STAMP) -> Summary:
+    """构造测试用摘要对象。
+
+    Args: through, model。
+    """
     return Summary(through_seq=through, text="早先聊了锅炉", model=model)
 
 
 class _Boom:
-    """怎么问都不成的那一路。"""
+    """模拟固定抛出模型不可用异常的响应器。"""
 
     async def respond(self, **kwargs: Any) -> AIMessage:
+        """抛出模型不可用异常以模拟调用失败。
+
+        Args: kwargs。
+        """
         del kwargs
         raise ModelUnavailable("端点不通")
 
 
 def test_the_stamp_tells_which_route_and_tier_folded_it() -> None:
+    """验证摘要标识由模型档位与类别组合生成。"""
     got = fold.stamp_of(ModelChoice(kind="summary", profile="std"))
 
     assert got == "std:summary"
 
 
 def test_the_same_step_reuses_the_stored_text_verbatim() -> None:
+    """验证边界与来源标识一致时原样复用已有摘要。"""
     stored = _summary(through=10)
 
     assert fold.reuse(stored, 10, STAMP) is stored
 
 
 def test_crossing_a_step_forces_a_refold() -> None:
-    """⚠ 台阶变了还复用，摘要覆盖的范围就与窗口对不上了。"""
+    """验证边界序号变化时不复用已有摘要。"""
     assert fold.reuse(_summary(through=10), 20, STAMP) is None
 
 
 def test_switching_models_forces_a_refold() -> None:
-    """⚠ 两截摘要由不同模型折出来时口径可以差很远，而拼在一起看不出接缝。"""
+    """验证摘要来源标识变化时不复用已有摘要。"""
     assert fold.reuse(_summary(model="std:summary"), 10, "fast:summary") is None
 
 
 def test_nothing_stored_means_nothing_to_reuse() -> None:
+    """验证无历史摘要时复用判定返回空值。"""
     assert fold.reuse(None, 10, STAMP) is None
 
 
 def test_the_summary_hangs_at_the_very_front_of_the_history() -> None:
-    """⚠ 挂到末尾去的话，模型会把它读成「刚刚发生的事」。"""
+    """验证摘要转换为前置历史消息且保留摘要正文。"""
     got = fold.messages_of(_summary())
 
     assert len(got) == 1
@@ -77,10 +87,12 @@ def test_the_summary_hangs_at_the_very_front_of_the_history() -> None:
 
 
 def test_no_summary_hangs_nothing() -> None:
+    """验证无摘要时返回空消息列表。"""
     assert fold.messages_of(None) == []
 
 
 def test_summary_identity_requires_an_internal_human_message_marker() -> None:
+    """验证摘要消息识别要求同时满足消息类型与内部标记。"""
     summary = fold.messages_of(_summary())[0]
 
     assert fold.is_summary_message(summary)
@@ -93,7 +105,7 @@ def test_summary_identity_requires_an_internal_human_message_marker() -> None:
 
 
 def _response_output() -> list[dict[str, object]]:
-    """提供 Responses 的可见输出块。"""
+    """构造测试用 Responses 接口输出块列表。"""
     return [
         {
             "type": "message",
@@ -108,7 +120,10 @@ def _response_output() -> list[dict[str, object]]:
 
 
 def _wire_reply(is_responses: bool) -> dict[str, object]:
-    """生成两个真实模型序列化协议的最小成功回包；Args: is_responses。"""
+    """构造模拟对话接口的最小成功响应体。
+
+    Args: is_responses。
+    """
     if is_responses:
         return {
             "id": "r1",
@@ -144,7 +159,7 @@ def _wire_reply(is_responses: bool) -> dict[str, object]:
 
 
 async def _wire_model() -> ReasoningChatOpenAI:
-    """通过生产适配器构造实际序列化模型。"""
+    """通过适配器构造用于验证请求序列化的模型实例。"""
     endpoint = ChatEndpoint(
         base_url="https://model.invalid",
         api_key=SecretStr("test-key"),
@@ -165,11 +180,19 @@ async def _wire_model() -> ReasoningChatOpenAI:
 async def test_internal_summary_marker_does_not_reach_the_model_wire(
     is_responses: bool,
 ) -> None:
+    """验证内部摘要标记不会泄漏到发往模型的请求体中。
+
+    Args: is_responses。
+    """
     messages = fold.messages_of(_summary())
     assert fold.is_summary_message(messages[0])
     requests: list[bytes] = []
 
     def handle(request: httpx2.Request) -> httpx2.Response:
+        """校验请求内容并返回模拟成功响应。
+
+        Args: request。
+        """
         requests.append(request.content)
         assert request.url.path == (
             "/responses" if is_responses else "/chat/completions"
@@ -202,13 +225,14 @@ async def test_internal_summary_marker_does_not_reach_the_model_wire(
 
 
 def test_a_summary_survives_a_round_trip_through_the_column() -> None:
+    """验证摘要对象经 JSON 编解码往返后保持一致。"""
     made = _summary()
 
     assert fold.stored_of(fold.as_json(made)) == made
 
 
 def test_a_dirty_column_reads_as_no_summary_instead_of_blowing_up() -> None:
-    """⚠ JSONB 是无类型的，一行脏数据不该让这个会话从此发不出任何一句。"""
+    """验证格式非法或字段缺失的存储数据安全解析为空摘要。"""
     assert fold.stored_of(None) is None
     assert fold.stored_of("不是对象") is None
     assert fold.stored_of({"through_seq": "十", "text": "x"}) is None
@@ -217,13 +241,14 @@ def test_a_dirty_column_reads_as_no_summary_instead_of_blowing_up() -> None:
 
 
 async def test_the_null_summarizer_folds_nothing_and_says_so() -> None:
-    """⚠ 装不上就如实缺席，而不是假装折了一段空的。"""
+    """验证空摘要器直接返回空结果。"""
     got = await fold.NullSummarizer().fold([_row("user", "问", 1)], 10, None)
 
     assert got is None
 
 
 async def test_a_real_fold_carries_the_boundary_and_the_stamp() -> None:
+    """验证模型摘要器生成的摘要包含边界序号与来源标识。"""
     responder = ScriptedResponder([AIMessage(content="聊过锅炉参数")])
     folder = fold.ModelSummarizer(model=responder, profile="std")
 
@@ -240,6 +265,7 @@ async def test_a_real_fold_carries_the_boundary_and_the_stamp() -> None:
 
 
 async def test_structured_summary_keeps_text_and_excludes_reasoning() -> None:
+    """验证结构化模型响应仅提取正文文本并排除推理块。"""
     responder = ScriptedResponder(
         [
             AIMessage(
@@ -288,6 +314,10 @@ async def test_structured_summary_keeps_text_and_excludes_reasoning() -> None:
 async def test_summary_text_shapes(
     content: str | list[str | dict[str, Any]], expected: str | None
 ) -> None:
+    """验证各类模型输出形态的摘要文本提取结果。
+
+    Args: content, expected。
+    """
     responder = ScriptedResponder([AIMessage(content=content)])
     folder = fold.ModelSummarizer(model=responder, profile="std")
 
@@ -297,8 +327,7 @@ async def test_summary_text_shapes(
 
 
 async def test_folding_feeds_the_previous_summary_not_the_whole_past() -> None:
-    """⚠ 不给 `previous` 的话，每跨一个台阶就要把从头到现在的全部脱落消息再喂
-    一遍——会话越长这一次调用越贵，最后贵过它省下来的那点上下文。"""
+    """验证增量折叠会将上一版摘要纳入模型输入。"""
     responder = ScriptedResponder([AIMessage(content="又聊了给水泵")])
     folder = fold.ModelSummarizer(model=responder, profile="std")
 
@@ -309,7 +338,7 @@ async def test_folding_feeds_the_previous_summary_not_the_whole_past() -> None:
 
 
 async def test_tool_messages_never_reach_the_summary() -> None:
-    """⚠ 过程不是结论：把工具回执折进去，摘要会被一堆 JSON 占满。"""
+    """验证工具回执消息不会被送入摘要生成输入。"""
     responder = ScriptedResponder([AIMessage(content="折好了")])
     folder = fold.ModelSummarizer(model=responder, profile="std")
 
@@ -324,7 +353,7 @@ async def test_tool_messages_never_reach_the_summary() -> None:
 async def test_a_failed_fold_gives_none_instead_of_taking_the_turn_down() -> (
     None
 ):
-    """⚠ 折叠失败退回「直接丢」是可接受的降级；让整个回合发不出去不是。"""
+    """验证摘要生成失败时返回空值而不中断调用流程。"""
     folder = fold.ModelSummarizer(model=_Boom(), profile="std")
 
     got = await folder.fold([_row("user", "问", 1)], 10, None)

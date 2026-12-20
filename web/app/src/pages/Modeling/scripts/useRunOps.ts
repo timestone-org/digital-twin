@@ -9,6 +9,7 @@ import { describeError } from '@/composables/useAsyncList'
 import { BizError } from '@/api/client'
 import { useModelingDeletion } from './useModelingDeletion'
 
+/** 训练记录操作共享的界面状态与生命周期控制。 */
 interface ActionState {
   busyId: Ref<string>
   confirm: ReturnType<typeof useConfirm>
@@ -17,6 +18,11 @@ interface ActionState {
   onDone: () => void
   confirmRemoval: ReturnType<typeof useModelingDeletion>
 }
+/**
+ * 发布训练产出的模型，并在调用格式变更时请求用户二次确认。
+ * @param runId 训练记录 ID
+ * @param state 共享操作状态
+ */
 async function deployWithConfirmation(runId: string, state: ActionState) {
   try {
     return await deployModelingRun(runId)
@@ -34,6 +40,11 @@ async function deployWithConfirmation(runId: string, state: ActionState) {
     return deployModelingRun(runId, true)
   }
 }
+/**
+ * 确认并发布指定训练记录生成的模型。
+ * @param runId 训练记录 ID
+ * @param state 共享操作状态
+ */
 async function publish(runId: string, state: ActionState): Promise<void> {
   if (state.busyId.value || state.isDisposed()) return
   const accepted = await state.confirm.ask({
@@ -55,6 +66,11 @@ async function publish(runId: string, state: ActionState): Promise<void> {
     if (!state.isDisposed()) state.busyId.value = ''
   }
 }
+/**
+ * 经删除影响确认后删除指定训练记录。
+ * @param row 目标训练记录摘要
+ * @param state 共享操作状态
+ */
 async function remove(
   row: ModelingRunSummary,
   state: ActionState,
@@ -69,6 +85,11 @@ async function remove(
     if (!state.isDisposed()) state.busyId.value = ''
   }
 }
+/**
+ * 请求取消指定训练记录的运行。
+ * @param row 目标训练记录摘要
+ * @param state 共享操作状态
+ */
 async function cancel(
   row: ModelingRunSummary,
   state: ActionState,
@@ -86,6 +107,10 @@ async function cancel(
     if (!state.isDisposed()) state.busyId.value = ''
   }
 }
+/**
+ * 提供训练记录发布、取消与删除操作及忙碌状态。
+ * @param onDone 操作成功后的刷新回调
+ */
 export function useRunOps(onDone: () => void) {
   let isDisposed = false
   onBeforeUnmount(() => {

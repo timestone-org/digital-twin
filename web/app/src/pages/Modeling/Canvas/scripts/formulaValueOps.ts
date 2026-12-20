@@ -1,8 +1,13 @@
-/** @fileoverview 固定文本、数值函数、替换与列间运算的公式和错误策略。 */
+/** @fileoverview 文本、数值变换、值替换与列间运算算子的公式说明。 */
 import type { FormulaContext } from './formulaArgs'
 import { textAt } from './formulaArgs'
 import { tableExplanation } from './formulaTabularArgs'
 
+/**
+ * 生成无效输入或异常计算策略对应的提示文案。
+ * @param context 公式上下文
+ * @param scope 异常场景描述
+ */
 function invalidNote(context: FormulaContext, scope: string): string {
   const policy = textAt(context.config, 'on_invalid')
   return policy === 'error'
@@ -11,6 +16,10 @@ function invalidNote(context: FormulaContext, scope: string): string {
       ? `${scope}时该格留空，不以零替代。`
       : `${scope}时按配置选择整步报错或该格留空。`
 }
+/**
+ * 构建文本转换算子的公式说明。
+ * @param context 公式上下文
+ */
 function textTransform(context: FormulaContext) {
   const method = textAt(context.config, 'method')
   const expressions: Record<string, string> = {
@@ -42,6 +51,10 @@ function textTransform(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 构建数值变换算子的公式说明。
+ * @param context 公式上下文
+ */
 function numericTransform(context: FormulaContext) {
   const method = textAt(context.config, 'method')
   const expressions: Record<string, string> = {
@@ -78,6 +91,10 @@ function numericTransform(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 构建值替换算子的公式说明。
+ * @param context 公式上下文
+ */
 function replaceValues(context: FormulaContext) {
   const fill = context.config['should_include_missing']
   return tableExplanation(context, {
@@ -104,6 +121,10 @@ function replaceValues(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 构建列间运算算子的公式说明。
+ * @param context 公式上下文
+ */
 function columnMath(context: FormulaContext) {
   const method = textAt(context.config, 'method')
   const mode = textAt(context.config, 'right_mode')
@@ -150,6 +171,7 @@ function columnMath(context: FormulaContext) {
     ],
   })
 }
+// 值操作算子公式构建器映射
 export const VALUE_FORMULAS = {
   text_transform: [textTransform],
   numeric_transform: [numericTransform],

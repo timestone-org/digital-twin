@@ -56,7 +56,10 @@ async def _published_values(
     author: dict[str, str],
     node_writer: FakeNodeWriter,
 ) -> tuple[object, object, object]:
-    """配置三个 OPC UA 点位并读取一次发布写入的值。"""
+    """配置三个 OPC UA 点位并读取一次发布写入的值。
+
+    Args: client, path, keys, author, node_writer。
+    """
     instance, recommendation, single, combination = (
         uuid.uuid4() for _ in range(4)
     )
@@ -87,7 +90,7 @@ async def _published_values(
 
 
 def _use_warm_readings(ac_source: FakeAcSource) -> None:
-    """给下发链路提供相同的超限房间读数。"""
+    """给下发链路提供相同的超限房间读数。Args: ac_source。"""
     ac_source.samples = [
         {
             "CT": (
@@ -105,7 +108,10 @@ async def test_workflow_predictions_reach_trials_and_opcua(
     ac_source: FakeAcSource,
     node_writer: FakeNodeWriter,
 ) -> None:
-    """单机版本优先于房间版本，试算保留区间，发布只发时长。"""
+    """单机版本优先于房间版本，试算保留区间，发布只发时长。
+
+    Args: app_context, sign, ac_source, node_writer。
+    """
     client = app_context.client
     author = sign(TRAIN_PERMISSIONS)
     seeded, model_id, startup, pooled = await calibrated_room(
@@ -149,7 +155,10 @@ async def test_exact_combination_version_is_selected_and_published(
     ac_source: FakeAcSource,
     node_writer: FakeNodeWriter,
 ) -> None:
-    """精确组合与房间及单机绑定共存，按各自时长下发。"""
+    """精确组合与房间及单机绑定共存，按各自时长下发。
+
+    Args: app_context, sign, ac_source, node_writer。
+    """
     client = app_context.client
     author = sign(TRAIN_PERMISSIONS)
     seeded, model_id, startup, pooled = await calibrated_room(
@@ -194,6 +203,7 @@ async def test_exact_combination_version_is_selected_and_published(
 async def _legacy_pair(
     context: AppContext, author: dict[str, str]
 ) -> tuple[Seeded, AcModel, uuid.UUID]:
+    """创建不含新快照的旧批次与模型配对夹具。Args: context, author。"""
     seeded = await seed_room(context.session)
     await seed_training_episodes(context.session, seeded)
     row = await create_model(
@@ -217,7 +227,10 @@ async def _legacy_pair(
 async def test_precomputed_workflow_does_not_require_a_native_artifact(
     app_context: AppContext, sign: SignHeaders
 ) -> None:
-    """已计算批次不依赖旧快照，绑定拒绝未经配对的内置工件。"""
+    """验证已计算批次不依赖旧快照且拒绝未配对内置工件。
+
+    Args: app_context, sign。
+    """
     client = app_context.client
     author = sign(TRAIN_PERMISSIONS)
     seeded, model, batch_id = await _legacy_pair(app_context, author)
@@ -259,7 +272,10 @@ async def test_precomputed_workflow_does_not_require_a_native_artifact(
 async def test_binding_requires_both_management_permissions(
     app_context: AppContext, sign: SignHeaders, permission: str
 ) -> None:
-    """只拥有空调管理权或分析发布权均不能更改绑定。"""
+    """验证仅持单一管理或发布权限无法修改绑定。
+
+    Args: app_context, sign, permission。
+    """
     seeded = await seed_room(app_context.session)
     client = app_context.client
     model = await create_model(
@@ -279,7 +295,7 @@ async def test_binding_requires_both_management_permissions(
 async def test_binding_rejects_a_version_from_another_room(
     app_context: AppContext, sign: SignHeaders
 ) -> None:
-    """发布版本冻结的训练房间不能经绑定改变。"""
+    """验证绑定拒绝其他房间训练的工作流版本。Args: app_context, sign。"""
     seeded = await seed_room(app_context.session)
     await seed_training_episodes(app_context.session, seeded)
     candidate = await train_version(app_context, seeded, None)
@@ -299,7 +315,7 @@ async def test_binding_rejects_a_version_from_another_room(
 
 
 def _shutdown_rows(hold_minutes: int) -> list[dict[str, object]]:
-    """返回五次已观察停机及最新运行读数。"""
+    """返回五次已观察停机及最新运行读数。Args: hold_minutes。"""
     rows: list[dict[str, object]] = []
     for day in range(1, 6):
         start = datetime.fromisoformat(f"2026-08-{day:02d}T14:00:00")
@@ -326,7 +342,7 @@ def _shutdown_rows(hold_minutes: int) -> list[dict[str, object]]:
 async def test_workflow_prediction_is_independent_of_historical_interval(
     app_context: AppContext, sign: SignHeaders
 ) -> None:
-    """工作流结果超出现有区间时保留内置估计。"""
+    """验证工作流预测不受现有历史区间限制。Args: app_context, sign。"""
     client, session = app_context.client, app_context.session
     author = sign(TRAIN_PERMISSIONS)
     seeded = await seed_room(session)
@@ -365,7 +381,7 @@ async def test_workflow_prediction_is_independent_of_historical_interval(
 async def test_bound_workflow_version_cannot_be_retired_or_archived(
     app_context: AppContext, sign: SignHeaders
 ) -> None:
-    """归档与删除不能让空调点位的固定工作流版本消失。"""
+    """验证已绑定工作流版本禁止退场、删除或归档。Args: app_context, sign。"""
     client = app_context.client
     seeded = await seed_room(app_context.session)
     await seed_training_episodes(app_context.session, seeded)
@@ -397,7 +413,7 @@ async def test_bound_workflow_version_cannot_be_retired_or_archived(
 async def test_workflow_training_requires_hvac_data_permission(
     app_context: AppContext, sign: SignHeaders
 ) -> None:
-    """具备分析运行权的账号仍需能读取空调观测。"""
+    """验证运行空调工作流训练仍需具备空调查看权限。Args: app_context, sign。"""
     client = app_context.client
     seeded = await seed_room(app_context.session)
     pipeline = await create_pipeline(

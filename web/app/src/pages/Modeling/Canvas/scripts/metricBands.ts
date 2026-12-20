@@ -1,14 +1,17 @@
 /** @fileoverview 指标名称、单位和说明，按列名索引的结果保留原始列名。 */
+/** 指标字典键空间类型。 */
 export type MetricSpace = 'metric' | 'column'
 
+/** 单个指标的显示名称与说明。 */
 interface MetricSpec {
   label: string
   hint: string
 }
 
-const SCALED = '单位与预测目标相同'
-const FOLD_SCORE = '回归使用 R²，分类使用准确率'
+const SCALED = '单位与预测目标相同' // 随目标量纲变化的通用提示
+const FOLD_SCORE = '回归使用 R²，分类使用准确率' // 交叉验证折分数的通用提示
 
+// 预定义指标的显示名称与说明映射。
 const SPECS: Record<string, MetricSpec> = {
   r2: { label: 'R²', hint: '决定系数，衡量预测对实际值变化的解释程度' },
   mape: {
@@ -104,37 +107,49 @@ const SPECS: Record<string, MetricSpec> = {
   score_worst: { label: '最差一折', hint: FOLD_SCORE },
 }
 
-/** 这个键是不是后端定死的那些指标键之一。 */
+/**
+ * 判断键名是否属于已定义指标。
+ * @param key 指标或列名键
+ */
 function isKnown(key: string): boolean {
   return Object.hasOwn(SPECS, key)
 }
 
 /**
- * 一份指标字典的键空间。有一个键认不出来就整份当 `column`。
- *
- * ⚠ 只兜到「按列名建的键里至少有一个不是指标名」为止：唯一一列恰好叫 `mape`
- * 的重要性表仍会被当成指标。根治是后端把列名搬进 `breakdown` 块（规格 §4.3）。
- * Args: keys 这份字典的全部键。
+ * 判断指标字典属于预定义指标空间还是列名空间。
+ * @param keys 字典的全部键名
  */
 export function metricSpaceOf(keys: readonly string[]): MetricSpace {
   return keys.every(isKnown) ? 'metric' : 'column'
 }
 
-/** 指标的中文名。不认识的原样显示，不吞掉。Args: key, space。 */
+/**
+ * 获取指标对应的显示名称，未知键原样返回。
+ * @param key 指标或列名键
+ * @param space 键所属空间
+ */
 export function labelOf(key: string, space: MetricSpace = 'metric'): string {
   if (space === 'column') return key
   return SPECS[key]?.label ?? key
 }
 
-/** 带单位的那几个指标。MAPE 是百分数。 */
-const UNITS: Record<string, string> = { mape: '%' }
+const UNITS: Record<string, string> = { mape: '%' } // 指标显示单位映射
 
-/** 这个指标的单位；没有单位给空串。Args: key, space。 */
+/**
+ * 获取指标对应的单位字符串，无单位时返回空串。
+ * @param key 指标或列名键
+ * @param space 键所属空间
+ */
 export function unitOf(key: string, space: MetricSpace = 'metric'): string {
   if (space === 'column') return ''
   return UNITS[key] ?? ''
 }
 
+/**
+ * 获取指标的说明文字，列名空间或未定义指标返回空串。
+ * @param key 指标或列名键
+ * @param space 键所属空间
+ */
 export function metricHintOf(
   key: string,
   space: MetricSpace = 'metric',

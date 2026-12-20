@@ -1,11 +1,4 @@
-/**
- * @fileoverview 造特征这七个算子的公式骨架（规格 §5 的 9–15 条）。
- *
- * ⚠ 标准差一律是**总体口径**（除 n，不是 n−1）：写不写出来决定了用户拿 Excel
- * 的 STDEV 核对时对不对得上——两家默认口径正好相反。
- * ⚠ 滞后与滚动按**行序**而不是按时刻走：中间插了一步改行序的算子，这两个算子
- * 会整片错，而图上的校验也拦不住。
- */
+/** @fileoverview 特征工程算子的公式展示规格定义。 */
 import type { FormulaNode } from './formula'
 import {
   cases,
@@ -37,13 +30,11 @@ import {
 import { niceNumber } from './numbers'
 import { recordOf } from './reportBlocks'
 
-/** 载荷项里最多摊开这么多列，再多公式会横过一屏。 */
-const MAX_TERMS = 6
+const MAX_TERMS = 6 // 公式中最多展开的项数
 
 /**
- * 代入了中心与跨度的那一行。⚠ 跨度为 0 时不画那条分式：除数是 0 的式子印出来
- * 比不印更糟。
- * Args: head——列名与它那份拟合参数。
+ * 生成代入中心与尺度参数后的标准化公式行。
+ * @param head 列名与对应的拟合参数
  */
 function scaleLine(head: [string, Record<string, unknown>] | null) {
   if (head === null) return null
@@ -59,6 +50,10 @@ function scaleLine(head: [string, Record<string, unknown>] | null) {
   ]
 }
 
+/**
+ * 构建标准化或归一化算子的公式规格。
+ * @param context 公式渲染上下文
+ */
 function standardScale(context: FormulaContext): FormulaSpec {
   const head = firstParams(fitParamsOf(blockAt(context.blocks, 'fits')))
   const method = textAt(context.config, 'method')
@@ -91,6 +86,10 @@ function standardScale(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 构建独热编码算子的公式规格。
+ * @param context 公式渲染上下文
+ */
 function oneHotRule(context: FormulaContext): FormulaSpec {
   const items = breakdownItems(blockAt(context.blocks, 'breakdown'))
   const names = items
@@ -129,6 +128,10 @@ function oneHotRule(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 构建特征选择评分算子的公式规格。
+ * @param context 公式渲染上下文
+ */
 function selectScore(context: FormulaContext): FormulaSpec {
   const method = textAt(context.config, 'method')
   const topK = numberAt(context.config, 'top_k')
@@ -169,7 +172,11 @@ function selectScore(context: FormulaContext): FormulaSpec {
   }
 }
 
-/** 第 k 名与第 k+1 名之间那条线：分数断层在哪比排名本身更能指导调参。 */
+/**
+ * 生成保留阈值与下一候选分数的截断说明行。
+ * @param items 评分明细列表
+ * @param topK 保留的特征数量
+ */
 function cutLine(
   items: readonly Record<string, unknown>[],
   topK: number | null,
@@ -195,6 +202,10 @@ function cutLine(
   ]
 }
 
+/**
+ * 构建主成分分析算子的公式规格。
+ * @param context 公式渲染上下文
+ */
 function pcaTerms(context: FormulaContext): FormulaSpec {
   const items = fitParamsOf(blockAt(context.blocks, 'fits'))
   const head = firstParams(items)
@@ -222,7 +233,10 @@ function pcaTerms(context: FormulaContext): FormulaSpec {
   }
 }
 
-/** 一条主成分里的一项：权重、中心点与列名，缺一样就不成一项。 */
+/**
+ * 解析单条主成分载荷项。
+ * @param raw 原始载荷项数据
+ */
 function pcTerm(
   raw: unknown,
 ): { key: string; weight: number; center: number } | null {
@@ -234,7 +248,11 @@ function pcTerm(
   return { key, weight, center }
 }
 
-/** 一条主成分的代入式。⚠ 负权重拆成减号：连着写会印成「+ −0.51」。 */
+/**
+ * 生成单条主成分的线性组合展开式。
+ * @param key 主成分列名
+ * @param params 主成分拟合参数
+ */
 function pcTerms(
   key: string,
   params: Record<string, unknown>,
@@ -260,6 +278,10 @@ function pcTerms(
   return [run(...line, ...tail)]
 }
 
+/**
+ * 构建时间特征提取算子的公式规格。
+ * @param context 公式渲染上下文
+ */
 function timeParts(context: FormulaContext): FormulaSpec {
   const axis = blockAt(context.blocks, 'axis')
   const offset =
@@ -304,6 +326,10 @@ function timeParts(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 构建滞后特征算子的公式规格。
+ * @param context 公式渲染上下文
+ */
 function lagShift(context: FormulaContext): FormulaSpec {
   const lags = numbersAt(context.config, 'lags')
   const kept = [...new Set(lags)].sort((left, right) => left - right)
@@ -349,6 +375,10 @@ function lagShift(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 构建滚动窗口特征算子的公式规格。
+ * @param context 公式渲染上下文
+ */
 function rollingWindow(context: FormulaContext): FormulaSpec {
   const width = numberAt(context.config, 'window')
   const stats = textsAt(context.config, 'stats')
@@ -390,6 +420,7 @@ function rollingWindow(context: FormulaContext): FormulaSpec {
   }
 }
 
+// 特征工程算子与公式规格列表映射
 export const FEATURE_FORMULAS = {
   standardize: [standardScale],
   one_hot: [oneHotRule],

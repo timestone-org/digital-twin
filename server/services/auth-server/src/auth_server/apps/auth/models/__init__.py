@@ -1,7 +1,4 @@
-"""`auth` schema 的全部 ORM 模型。
-
-alembic 的 `env.py` 通过本文件收集元数据，故须维护 `__all__`：漏一个即迁移漏表。
-"""
+"""导出认证模块的数据库 ORM 模型与相关常量。"""
 
 from auth_server.apps.auth.models.api_key import (
     KEY_TAG,

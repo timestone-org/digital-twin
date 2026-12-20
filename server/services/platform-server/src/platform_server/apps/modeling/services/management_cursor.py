@@ -16,6 +16,7 @@ from platform_server.apps.modeling.schemas.management import (
 
 
 def query_fingerprint(query: ManagementListQuery, resource: str) -> str:
+    """计算资源类型与过滤条件对应的查询指纹。Args: query, resource。"""
     excluded = {"page", "size", "after", "limit", "pagination"}
     if isinstance(query, VersionListQuery):
         if query.folder_id is None:
@@ -29,6 +30,7 @@ def query_fingerprint(query: ManagementListQuery, resource: str) -> str:
 def read_cursor(
     query: ManagementListQuery, resource: str
 ) -> ManagementCursor | None:
+    """解析并校验分页游标与当前查询范围是否匹配。Args: query, resource。"""
     if query.after is None:
         return None
     try:
@@ -51,6 +53,10 @@ def paginate[ItemT: BaseModel](
     query: ManagementListQuery,
     resource: str,
 ) -> Page[ItemT] | CursorPage[ItemT]:
+    """按查询模式返回页码分页或游标分页结果。
+
+    Args: items, total, query, resource。
+    """
     if query.pagination == "page":
         return Page(items=items, page=query.page, size=query.size, total=total)
     has_more = len(items) > query.limit

@@ -1,10 +1,4 @@
-"""运行参数面（大屏 scope）。读用 `dashboard:view`，写用 `dashboard:edit`。
-
-⚠ 分组已按写权限码拆成两条路由：本文件只服务 `DASHBOARD_SCOPE`，采集/归档
-两组走 `apps/collect/api/collect_runtime_params.py`（`collect:*` 码）。闸 2 的
-声明是挂在路由上的静态属性，它看不见路径参数里的分组名，一条路由声明不出
-两个码——分组落错路由就是拿大屏的码改采集参数。
-"""
+"""运行参数 HTTP 路由，提供参数目录读取、修改与恢复默认接口。"""
 
 from typing import Annotated
 
@@ -51,7 +45,7 @@ async def list_runtime_params(
     _viewer: ViewDep,
     section: str | None = None,
 ) -> ApiResponse[list[RuntimeParamOut]]:
-    """列出运行参数。给了 `section` 就只回那一组。
+    """列出当前作用域内的运行参数。
 
     Args: session, settings, _viewer, section。
     """
@@ -74,7 +68,7 @@ async def replace_runtime_params(
     settings: SettingsDep,
     writer: WriteDep,
 ) -> ApiResponse[list[RuntimeParamOut]]:
-    """改一个分组里的若干项。没给的项不动，改回默认值即删掉覆盖行。
+    """更新指定分组的运行参数覆盖值。
 
     Args: section, payload, session, settings, writer。
     """
@@ -100,7 +94,7 @@ async def reset_runtime_params(
     settings: SettingsDep,
     writer: WriteDep,
 ) -> ApiResponse[list[RuntimeParamOut]]:
-    """删掉该分组的覆盖行，此后重新跟随环境变量。
+    """恢复指定分组运行参数的默认值。
 
     Args: section, session, settings, writer。
     """
@@ -112,6 +106,7 @@ async def reset_runtime_params(
 
 
 def module_router(name: str, path: str, view: str, manage: str) -> APIRouter:
+    """构造业务模块运行参数路由器。Args: name, path, view, manage。"""
     routes = APIRouter(prefix=f"{API_PREFIX}/{path}", tags=["runtime-param"])
 
     @routes.get("", summary="读取业务运行参数")
@@ -121,6 +116,7 @@ def module_router(name: str, path: str, view: str, manage: str) -> APIRouter:
         _viewer: Annotated[CallerContext, Depends(require(view))],
         section: str | None = None,
     ) -> ApiResponse[list[RuntimeParamOut]]:
+        """读取业务模块运行参数。Args: session, settings, _viewer, section。"""
         state = await param_service.read_items(
             session, settings=settings, section=section, scope=(name,)
         )
@@ -134,6 +130,10 @@ def module_router(name: str, path: str, view: str, manage: str) -> APIRouter:
         settings: SettingsDep,
         writer: Annotated[CallerContext, Depends(require(manage))],
     ) -> ApiResponse[list[RuntimeParamOut]]:
+        """更新业务模块运行参数。
+
+        Args: section, payload, session, settings, writer。
+        """
         param_service.require_in_scope(section, (name,))
         state = await param_service.write_section(
             session,
@@ -151,6 +151,10 @@ def module_router(name: str, path: str, view: str, manage: str) -> APIRouter:
         settings: SettingsDep,
         writer: Annotated[CallerContext, Depends(require(manage))],
     ) -> ApiResponse[list[RuntimeParamOut]]:
+        """恢复业务模块运行参数默认值。
+
+        Args: section, session, settings, writer。
+        """
         param_service.require_in_scope(section, (name,))
         state = await param_service.reset_section(
             session,

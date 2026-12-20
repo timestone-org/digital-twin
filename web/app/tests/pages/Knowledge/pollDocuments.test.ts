@@ -1,4 +1,6 @@
-/** @fileoverview 摄取轮询只重读文档：不抹掉页面上的错误、不重读库统计、不转刷新圈。 */
+/**
+ * @fileoverview 知识库文档后台轮询的错误保留与无感刷新测试。
+ */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as api from '@/api/knowledge'
@@ -13,7 +15,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 文档后台轮询相关测试。 */
 describe('pollDocuments', () => {
+  /** 验证后台轮询保留既有错误提示且不重复拉取库统计信息。 */
   it('保留上一次动作留下的错误，且不重读库统计', async () => {
     const page = useKnowledgePage()
     page.selectedId.value = 'b1'
@@ -24,6 +28,7 @@ describe('pollDocuments', () => {
     expect(page.error.value).toBe('这份内容已经在这个库里了')
   })
 
+  /** 验证后台轮询不会触发顶栏刷新加载状态。 */
   it('后台轮询不转顶栏的刷新圈', async () => {
     const page = useKnowledgePage()
     page.selectedId.value = 'b1'

@@ -17,6 +17,7 @@ const push = vi.fn((to: { params: { publicToken: string } }) => {
 })
 vi.mock('vue-router', () => ({
   useRoute: () => ({
+    /** 返回当前路由对应的公开票据参数。 */
     get params() {
       return { publicToken: ticket.value }
     },
@@ -55,6 +56,7 @@ vi.mock(import('@/api/dashboardShare'), async (importOriginal) => ({
     getPublicDashboard(token, signal),
 }))
 
+// 测试用导航页签节点
 const TABS: DashboardNodeView = {
   id: 'tabs',
   parentId: null,
@@ -75,6 +77,10 @@ const TABS: DashboardNodeView = {
   bindings: [],
 }
 
+/**
+ * 构造指定标题的公开大屏测试文档。
+ * @param title 大屏标题。
+ */
 function documentFor(title: string): PublicDashboardPayload {
   return {
     name: title,
@@ -124,6 +130,11 @@ function documentFor(title: string): PublicDashboardPayload {
   }
 }
 
+/**
+ * 向指定主题的监听器推送一条温度读数。
+ * @param topic 订阅主题名称。
+ * @param value 推送的数值。
+ */
 function frame(topic: string, value: number): void {
   for (const handler of streams.get(topic) ?? [])
     handler({
@@ -139,8 +150,17 @@ function frame(topic: string, value: number): void {
     })
 }
 
+/** 挂起一次公开大屏文档请求并返回控制句柄。 */
 function deferDocument() {
+  /**
+   * 结束待决文档请求并返回载荷。
+   * @param doc 公开大屏文档载荷。
+   */
   let resolve: (doc: PublicDashboardPayload) => void = () => undefined
+  /**
+   * 以错误结束待决文档请求。
+   * @param error 失败原因。
+   */
   let reject: (error: Error) => void = () => undefined
   const promise = new Promise<PublicDashboardPayload>((ok, fail) => {
     resolve = ok
@@ -150,6 +170,7 @@ function deferDocument() {
   return { resolve, reject }
 }
 
+/** 挂载公开大屏并完成初始数据推送校验。 */
 async function openDashboard() {
   const page = mount(PublicDashboard)
   await flushPromises()
@@ -177,7 +198,9 @@ beforeEach(() => {
   getPublicDashboard.mockReset().mockResolvedValue(documentFor('A 画面'))
 })
 
+/** 验证公开大屏切换过程中的画面、页签与订阅行为。 */
 describe('公开大屏切换', () => {
+  /** 验证切换页签期间保留原画面并在新文档就绪后恢复订阅。 */
   it('点击明细页签后保留总览画面及其选中态，按新文档恢复同点位订阅', async () => {
     const page = await openDashboard()
     const next = deferDocument()
@@ -220,6 +243,7 @@ describe('公开大屏切换', () => {
     stop()
   })
 
+  /** 验证返回原文档时恢复票据订阅且离开后可独立释放。 */
   it('回到仍展示的文档时嵌套取数恢复原票据，离开后原订阅可以单独释放', async () => {
     const page = await openDashboard()
     const receive = vi.fn()
@@ -255,6 +279,7 @@ describe('公开大屏切换', () => {
     expect(page.get('.ic-value').text()).toBe('28')
   })
 
+  /** 验证快速切换时忽略迟到文档并在目标失败时清理旧画面。 */
   it('快速改跳后忽略迟到文档；目标失败时撤掉旧画面与订阅', async () => {
     const page = await openDashboard()
     const slow = deferDocument()

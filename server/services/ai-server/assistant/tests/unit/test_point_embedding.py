@@ -18,7 +18,7 @@ from llmcore.catalog import (
 from llmcore.endpoints import EmbeddingEndpoint
 from llmcore.openai_embedding import OpenAiCompatEmbeddingAdapter
 
-PROFILE = service.PointEmbeddingProfile(
+PROFILE = service.PointEmbeddingProfile(  # 测试用嵌入配置
     EmbeddingEndpoint(
         base_url="https://embed.test/v1",
         api_key=SecretStr("test-only"),
@@ -33,6 +33,10 @@ PROFILE = service.PointEmbeddingProfile(
 def adapter_for(
     handler: Callable[[httpx.Request], httpx.Response],
 ) -> OpenAiCompatEmbeddingAdapter:
+    """构造使用指定模拟响应处理器的嵌入适配器。
+
+    Args: handler。
+    """
     client = AsyncOpenAI(
         api_key="test-only",
         base_url="https://embed.test/v1",
@@ -48,20 +52,33 @@ def adapter_for(
     "vector", [[], [0.0, 0.0], [float("nan"), 1.0], [float("inf"), 1.0]]
 )
 def test_invalid_vectors_are_rejected(vector: list[float]) -> None:
+    """验证空向量、零向量及含非法数值的向量会被拒绝。
+
+    Args: vector。
+    """
     with pytest.raises(ValueError, match="嵌入向量"):
         service.normalized(vector)
 
 
 def test_vector_normalization_preserves_direction() -> None:
+    """验证向量归一化后保持方向并单位化长度。"""
     assert service.normalized([3.0, 4.0]) == [0.6, 0.8]
 
 
 async def test_long_descriptions_are_split_and_pooled_without_losing_the_tail(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证超长文本分段嵌入后聚合结果并保留尾部信息。
+
+    Args: monkeypatch。
+    """
     seen: list[str] = []
 
     def response(request: httpx.Request) -> httpx.Response:
+        """记录输入片段并返回模拟向量响应。
+
+        Args: request。
+        """
         inputs = json.loads(request.content)["input"]
         seen.extend(inputs)
         return httpx.Response(
@@ -90,6 +107,10 @@ async def test_long_descriptions_are_split_and_pooled_without_losing_the_tail(
 async def test_wrong_result_count_is_rejected_and_client_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证上游返回向量数量不匹配时报错并关闭客户端。
+
+    Args: monkeypatch。
+    """
     adapter = adapter_for(
         lambda _: httpx.Response(
             200,
@@ -108,6 +129,10 @@ async def test_wrong_result_count_is_rejected_and_client_closed(
 async def test_embed_texts_rejects_unavailable_embedding_profile(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证嵌入配置不可用时拒绝执行文本嵌入。
+
+    Args: monkeypatch。
+    """
     monkeypatch.setattr(service, "build_openai_embedding", lambda _: None)
     with pytest.raises(ValueError, match="嵌入档"):
         await service.embed_texts(PROFILE, ["温度"])
@@ -116,6 +141,10 @@ async def test_embed_texts_rejects_unavailable_embedding_profile(
 def _catalog(
     *assignments: tuple[str, str, str], is_dedicated_enabled: bool = True
 ) -> ModelCatalog:
+    """构造包含指定模型用途分配的测试模型目录。
+
+    Args: assignments, is_dedicated_enabled。
+    """
     providers = (
         ProviderSpec(
             id="p-kb",
@@ -161,6 +190,7 @@ def _catalog(
 
 
 def test_resolve_profile_prefers_platform_and_falls_back() -> None:
+    """验证模型档位解析优先选用专用配置并在缺失时回退。"""
     fallback = service.resolve_profile(
         _catalog(("knowledge.embedding", "p-kb", "embed-kb"))
     )
@@ -187,6 +217,7 @@ def test_resolve_profile_prefers_platform_and_falls_back() -> None:
 
 
 def test_resolve_profile_skips_fallback_when_dedicated_disabled() -> None:
+    """验证专用供应商被禁用时不回退到通用嵌入配置。"""
     resolved = service.resolve_profile(
         _catalog(
             ("knowledge.embedding", "p-kb", "embed-kb"),
@@ -200,10 +231,17 @@ def test_resolve_profile_skips_fallback_when_dedicated_disabled() -> None:
 async def test_embed_texts_splits_large_input_into_bounded_sub_batches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-165: 点位嵌入拆成 ≤10 条子批发送，兼容 DashScope 单次上限。"""
+    """验证批量嵌入会将大输入拆分为受控大小的子批并关闭客户端。
+
+    Args: monkeypatch。
+    """
     batch_sizes: list[int] = []
 
     def response(request: httpx.Request) -> httpx.Response:
+        """记录子批大小并返回等长模拟向量响应。
+
+        Args: request。
+        """
         inputs = json.loads(request.content)["input"]
         batch_sizes.append(len(inputs))
         return httpx.Response(

@@ -27,6 +27,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证工作栏各操作入口及只读和脏态展示。 */
 it('工作栏提供配置与历史入口，并准确展示只读和草稿状态', async () => {
   vi.spyOn(useAuthStore(), 'can').mockReturnValue(true)
   const state = {
@@ -87,6 +88,7 @@ it('工作栏提供配置与历史入口，并准确展示只读和草稿状态'
   wrapper.unmount()
 })
 
+/** 验证空图时禁用自动整理并阻止触发整理事件。 */
 it('空图不能触发自动整理', async () => {
   vi.spyOn(useAuthStore(), 'can').mockReturnValue(true)
   const wrapper = mount(CanvasWorkspaceBar, {
@@ -113,6 +115,7 @@ it('空图不能触发自动整理', async () => {
   wrapper.unmount()
 })
 
+/** 验证窄容器下撤销重做保持常驻且次要操作可从溢出浮层触发。 */
 it('工作栏在窄容器下保持撤销重做常驻，次要操作收进更多浮层仍可触发', async () => {
   vi.spyOn(useAuthStore(), 'can').mockReturnValue(true)
   const wrapper = mount(CanvasWorkspaceBar, {
@@ -152,6 +155,7 @@ it('工作栏在窄容器下保持撤销重做常驻，次要操作收进更多�
   document.body.innerHTML = ''
 })
 
+/** 验证各模板初始相邻节点之间保留足够的连线间距。 */
 it.each(['regression', 'tree', 'classification'])(
   '%s 初始节点之间保留连线空间',
   (key) => {
@@ -163,6 +167,7 @@ it.each(['regression', 'tree', 'classification'])(
   },
 )
 
+/** 验证模板筛选、配置说明展示与空搜索恢复行为。 */
 it('模板按用途筛选，选中模板展示配置说明，搜索无结果时可恢复', async () => {
   vi.mocked(templatesApi.listBuiltinTemplates).mockImplementation((query) =>
     Promise.resolve(
@@ -201,6 +206,7 @@ it('模板按用途筛选，选中模板展示配置说明，搜索无结果时�
   wrapper.unmount()
 })
 
+/** 验证新建工作流提交选中模板并在重新打开时重置默认值与脏态。 */
 it('新建提交选择的模板和名称，再次打开恢复缺省模板并清除脏态', async () => {
   const draft = { id: null, name: '', code: 'model_test', description: '' }
   const wrapper = mount(PipelineFormDialog, {
@@ -242,6 +248,7 @@ it('新建提交选择的模板和名称，再次打开恢复缺省模板并清�
   wrapper.unmount()
 })
 
+/** 验证保存中禁止重复提交与关闭且编辑模式不提供替换模板。 */
 it('保存期间禁止再次提交和关闭，编辑信息不提供替换模板', async () => {
   const wrapper = mount(PipelineFormDialog, {
     props: {
@@ -264,6 +271,7 @@ it('保存期间禁止再次提交和关闭，编辑信息不提供替换模板'
   wrapper.unmount()
 })
 
+/** 验证只读模式下工具栏仍保留缩放、吸附展示与适应视图操作。 */
 it('视口操作保留缩放和吸附语义，只读仍可适应视图', async () => {
   const wrapper = mount(CanvasToolbar, {
     props: { zoom: 0.75, isSnapping: true, isReadonly: true, hasNodes: true },
@@ -280,6 +288,7 @@ it('视口操作保留缩放和吸附语义，只读仍可适应视图', async (
   wrapper.unmount()
 })
 
+/** 验证各建模路由下侧边导航仅展示规定入口。 */
 it.each([
   '/modeling/pipelines',
   '/modeling/templates',
@@ -313,6 +322,7 @@ it.each([
   wrapper.unmount()
 })
 
+/** 验证创建请求进行中忽略重复提交且组件卸载后不触发完成回调。 */
 it('创建期间重复提交只发送一次，离开后不触发导航回调', async () => {
   let finish: (() => void) | undefined
   const create = vi
@@ -337,6 +347,7 @@ it('创建期间重复提交只发送一次，离开后不触发导航回调', a
     )
   const done = vi.fn()
   const host = defineComponent({
+    /** 初始化工作流操作组合式实例。 */
     setup() {
       return { ops: usePipelineOps(done) }
     },

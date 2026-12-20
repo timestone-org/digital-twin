@@ -1,14 +1,18 @@
-/** @fileoverview 模型特效包元信息与声明清单类型。 */
+/** @fileoverview 模型特效包元信息与声明清单类型契约。 */
 
+/** 模型特效变量值类型。 */
 export type ModelEffectVarKind = 'number' | 'boolean' | 'enum'
+/** 模型特效图层类型。 */
 export type ModelEffectLayerKind =
   'airflow' | 'thermal' | 'mechanics' | 'holoFloor'
 
+/** 特效枚举选项。 */
 export interface ModelEffectOption {
   value: string
   label: string
 }
 
+/** 模型特效可调变量定义。 */
 export interface ModelEffectVariable {
   key: string
   label: string
@@ -22,12 +26,14 @@ export interface ModelEffectVariable {
   options: readonly ModelEffectOption[]
 }
 
+/** 模型特效主题定义。 */
 export interface ModelEffectTheme {
   key: string
   label: string
   swatch: string
 }
 
+/** 模型特效图层定义。 */
 export interface ModelEffectLayer {
   key: string
   label: string
@@ -35,6 +41,7 @@ export interface ModelEffectLayer {
   defaultEnabled: boolean
 }
 
+/** 模型特效相机预设。 */
 export interface ModelEffectCameraPreset {
   key: string
   label: string
@@ -43,6 +50,7 @@ export interface ModelEffectCameraPreset {
   fov: number
 }
 
+/** 模型特效场景预设。 */
 export interface ModelEffectScenario {
   key: string
   label: string
@@ -51,6 +59,7 @@ export interface ModelEffectScenario {
   presetValues: Readonly<Record<string, number>>
 }
 
+/** 模型特效声明清单。 */
 export interface ModelEffectManifest {
   variables: readonly ModelEffectVariable[]
   themes: readonly ModelEffectTheme[]
@@ -60,6 +69,7 @@ export interface ModelEffectManifest {
   scenarios: readonly ModelEffectScenario[]
 }
 
+/** 模型特效包记录。 */
 export interface ModelEffect {
   id: string
   assetId: string

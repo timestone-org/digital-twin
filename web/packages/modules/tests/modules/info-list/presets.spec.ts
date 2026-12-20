@@ -1,10 +1,5 @@
 /**
- * @fileoverview 八套预设逐个真挂一遍：修饰类、CSS 变量、以及它声称要画的那几件是不是
- * 真在 DOM 里。再把每个枚举字段的每一档各挂一次，兜住「某一档模板忘了写」这类静默留白。
- *
- * ⚠ 预设的数据面（键集合、簇的键序、颜色写法）在 `presets.test.ts`；这一份守的是
- * 「配出来的观感真画得出来」——预设写对了而模板没接那一档，两边都不报错。
- * ⚠ 期望表按 id 逐条对上，新增一套预设而忘了写期望时，这里当场红。
+ * @fileoverview 验证 info-list 各配置预设的渲染结果及全部枚举档位的可挂载性。
  */
 import type { ConfigField } from '@dt/contracts'
 import { mount } from '@vue/test-utils'
@@ -18,8 +13,9 @@ import { LIST_SLOT_KEY } from '../../../src/modules/info-list/rows'
 import { configDefaults } from '../../../src/shared/config'
 import ScrollList from '../../../src/shared/ScrollList.vue'
 
-const DEFAULTS = configDefaults(manifest.configSchema)
+const DEFAULTS = configDefaults(manifest.configSchema) // 清单缺省配置
 
+// 预设渲染测试用列表项
 const ITEMS = [
   {
     label: '一号机',
@@ -43,6 +39,7 @@ const ITEMS = [
   },
 ]
 
+// 预设渲染测试用槽位数据
 const VALUES = {
   [LIST_SLOT_KEY]: [
     {
@@ -70,7 +67,7 @@ const VALUES = {
   ],
 }
 
-/** 只判上限的一条规则，给「活动告警」那一套现场补上——它出厂不带阈值。 */
+// 告警类预设测试用超限规则
 const OVER_RULE = [
   {
     op: 'gt',
@@ -82,22 +79,17 @@ const OVER_RULE = [
   },
 ]
 
-/** 一套预设该看到什么。 */
+/** 单套预设渲染期望定义。 */
 interface Expected {
-  /** 必须挂在列表根上的档位类。 */
   classes: string[]
-  /** 必须出现在根内联样式里的片段。 */
   vars: string[]
-  /** 必须画出来的件。 */
   present: string[]
-  /** 必须没有的件。 */
   absent: string[]
-  /** 每项滚过视区的秒数。 */
   speed: number
-  /** 这一套要现场补的配置（出厂不带阈值的那两套用得上）。 */
   extra: Record<string, unknown>
 }
 
+// 各预设的渲染断言期望映射
 const EXPECTED: Record<string, Expected> = {
   'reading-rank': {
     classes: ['il--layout-stack', 'il--divider-none', 'il--hover-tint'],
@@ -200,7 +192,7 @@ const EXPECTED: Record<string, Expected> = {
   },
 }
 
-/** 一套都没写期望时的底；哪一套漏了由上面那条 id 覆盖闸当场报出来。 */
+// 未登记预设的兜底期望对象
 const NOTHING_EXPECTED: Expected = {
   classes: [],
   vars: [],
@@ -211,13 +203,17 @@ const NOTHING_EXPECTED: Expected = {
 }
 
 /**
- * 取一套预设的期望。
- * @param id 预设 id
+ * 获取指定预设对应的渲染期望对象。
+ * @param id 预设标识
  */
 function expectedOf(id: string): Expected {
   return EXPECTED[id] ?? NOTHING_EXPECTED
 }
 
+/**
+ * 按合并配置挂载信息列表组件。
+ * @param config 需要覆盖的配置对象
+ */
 function render(config: Record<string, unknown>) {
   return mount(Component, {
     props: {
@@ -227,13 +223,16 @@ function render(config: Record<string, unknown>) {
   })
 }
 
+/** 验证全部预设均具备期望定义并按声明渲染。 */
 describe('八套预设逐个挂起来', () => {
+  /** 验证期望表与预设列表标识集合完全一致。 */
   it('期望表覆盖了每一套，一套都不落下', () => {
     expect(Object.keys(EXPECTED).sort()).toEqual(
       INFO_LIST_PRESETS.map((preset) => preset.id).sort(),
     )
   })
 
+  /** 验证指定预设渲染出期望的类名、变量、元素及滚动速度。 */
   it.each(INFO_LIST_PRESETS.map((preset) => [preset.id, preset] as const))(
     '%s 画出它声称的那几件',
     async (id, preset) => {
@@ -256,7 +255,9 @@ describe('八套预设逐个挂起来', () => {
   )
 })
 
+/** 验证无默认阈值预设在有无规则时的展示行为。 */
 describe('两套出厂不带阈值的预设', () => {
+  /** 验证活动告警预设未配规则时显示无活动告警空态。 */
   it('活动告警那一套没配规则时一行都不留，写的是无告警而不是无数据', async () => {
     const preset = INFO_LIST_PRESETS.find((item) => item.id === 'alarm-rows')
     const wrapper = render({ ...preset?.config })
@@ -266,6 +267,7 @@ describe('两套出厂不带阈值的预设', () => {
     expect(wrapper.get('.il-empty').text()).toBe('无活动告警')
   })
 
+  /** 验证指标维护表预设在配置规则后渲染徽章且副读数取目标值。 */
   it('指标维护表那一套的徽章要配了规则才出，副读数取的是行内目标值', async () => {
     const preset = INFO_LIST_PRESETS.find(
       (item) => item.id === 'target-badge-list',
@@ -281,7 +283,9 @@ describe('两套出厂不带阈值的预设', () => {
   })
 })
 
+/** 验证容器卡双进度条与工单条目状态时刻取值。 */
 describe('容器卡与工单条目的两处取值', () => {
+  /** 验证容器卡两条进度条分别取占比与液位值。 */
   it('容器卡的两条进度条各自取值，占比与液位不是同一个数', async () => {
     const preset = INFO_LIST_PRESETS.find((item) => item.id === 'vessel-card')
     const wrapper = render({ ...preset?.config })
@@ -294,6 +298,7 @@ describe('容器卡与工单条目的两处取值', () => {
     )
   })
 
+  /** 验证工单条目通过等值规则展示状态文案并读取绑定时刻。 */
   it('工单三档状态由三条等值规则给出文案，时刻取的是绑定文本', async () => {
     const preset = INFO_LIST_PRESETS.find((item) => item.id === 'work-order')
     const wrapper = render({ ...preset?.config })
@@ -308,19 +313,26 @@ describe('容器卡与工单条目的两处取值', () => {
   })
 })
 
-/** 一档要挂一次的配置。 */
+/** 单个枚举档位渲染用例定义。 */
 interface EnumCase {
   at: string
   config: Record<string, unknown>
 }
 
+/**
+ * 将未知值安全收窄为键值记录对象。
+ * @param value 待转换的输入值
+ */
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {}
 }
 
-/** 一层子字段自己的缺省，用来当「只改这一个键」的底。 */
+/**
+ * 收集一组子字段的默认值构成基础记录对象。
+ * @param fields 子字段定义列表
+ */
 function rowDefaults(fields: readonly ConfigField[]): Record<string, unknown> {
   const row: Record<string, unknown> = {}
   for (const field of fields) {
@@ -329,6 +341,12 @@ function rowDefaults(fields: readonly ConfigField[]): Record<string, unknown> {
   return row
 }
 
+/**
+ * 生成父字段下单个枚举子字段的全档位用例。
+ * @param parent 父配置字段定义
+ * @param child 子枚举字段定义
+ * @param wrap 将子记录包装为父字段值的回调
+ */
 function casesOfChild(
   parent: ConfigField,
   child: ConfigField,
@@ -342,8 +360,8 @@ function casesOfChild(
 }
 
 /**
- * 一个顶层枚举字段的每一档各一例。
- * @param field 顶层字段
+ * 生成顶层枚举字段的全部档位测试用例。
+ * @param field 顶层配置字段定义
  */
 function casesOfTop(field: ConfigField): EnumCase[] {
   if (field.type !== 'enum') return []
@@ -354,8 +372,8 @@ function casesOfTop(field: ConfigField): EnumCase[] {
 }
 
 /**
- * 一个字段下那一层子枚举的每一档各一例：簇内子键与数组行内字段都算。
- * @param field 顶层字段
+ * 生成对象或数组字段下所有嵌套枚举字段的档位用例。
+ * @param field 顶层配置字段定义
  */
 function casesOfNested(field: ConfigField): EnumCase[] {
   const inCluster = (field.fields ?? [])
@@ -367,7 +385,7 @@ function casesOfNested(field: ConfigField): EnumCase[] {
   return [...inCluster, ...inRows]
 }
 
-/** 每个枚举字段的每一档各一例，簇内与数组行内的枚举也算。 */
+/** 收集清单中所有顶层与嵌套枚举字段的档位用例。 */
 function enumCases(): EnumCase[] {
   return manifest.configSchema.flatMap((field) => [
     ...casesOfTop(field),
@@ -375,7 +393,9 @@ function enumCases(): EnumCase[] {
   ])
 }
 
+/** 验证全部枚举档位配置均可正常渲染非空内容。 */
 describe('枚举档位穷举', () => {
+  /** 验证枚举档位扫描覆盖顶层、对象簇与数组行内枚举。 */
   it('扫出来的档位不是空的，穷举本身没有空转', () => {
     const found = enumCases()
 
@@ -384,6 +404,7 @@ describe('枚举档位穷举', () => {
     expect(found.map((item) => item.at)).toContain('rowLines.left=meter2')
   })
 
+  /** 验证每个枚举档位均可挂载且渲染非空根节点。 */
   it('每一档都挂得起来且根节点有内容——某一档模板忘了写就是一片留白', () => {
     const blank = enumCases().filter((item) => {
       const wrapper = render({

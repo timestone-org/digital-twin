@@ -13,6 +13,10 @@ import type { FramePreview } from './preview'
 import { previewOf } from './preview'
 import { recordOf } from './reportBlocks'
 
+/**
+ * 将值规范化为键有序的结构以便稳定比较。
+ * @param value 待规范化的值
+ */
 function canonicalValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalValue)
   if (value && typeof value === 'object')
@@ -23,6 +27,10 @@ function canonicalValue(value: unknown): unknown {
     )
   return value
 }
+/**
+ * 生成计算节点与拓扑连线的规范化结构指纹。
+ * @param graph 建模流程图
+ */
 export function computationShape(graph: ModelingGraph): string {
   const nodes = graph.nodes
     .map(({ id, operator, config }) =>
@@ -37,6 +45,10 @@ export function computationShape(graph: ModelingGraph): string {
   return JSON.stringify([nodes, edges])
 }
 
+/**
+ * 按目标节点汇总规范化后的入边描述。
+ * @param graph 建模流程图
+ */
 function incomingOf(graph: ModelingGraph): Map<string, string[]> {
   const map = new Map<string, string[]>()
   for (const edge of graph.edges) {
@@ -48,6 +60,11 @@ function incomingOf(graph: ModelingGraph): Map<string, string[]> {
   return map
 }
 
+/**
+ * 生成单个节点的配置与入边指纹。
+ * @param node 目标节点
+ * @param incoming 该节点的入边描述列表
+ */
 function nodeSignature(
   node: ModelingGraph['nodes'][number] | undefined,
   incoming: readonly string[],
@@ -57,7 +74,11 @@ function nodeSignature(
     : JSON.stringify([node.operator, canonicalValue(node.config), incoming])
 }
 
-/** 计算相较上次运行已发生配置或上游拓扑变更的节点集合（含全部下游传导）。 */
+/**
+ * 计算相较基线图已发生变更或受上游传导影响的节点编号集合。
+ * @param current 当前建模流程图
+ * @param baseline 基线建模流程图
+ */
 export function staleNodeIdsOf(
   current: ModelingGraph,
   baseline: ModelingGraph | undefined,
@@ -88,13 +109,21 @@ export function staleNodeIdsOf(
   return stale
 }
 
+/**
+ * 生成单个观察定义的序列化摘要。
+ * @param item 观察项定义
+ */
 function definition(item: ModelingObservation | undefined): string {
   return JSON.stringify(
     item && [item.kind, item.source_node, item.source_port, item.columns],
   )
 }
 
-/** 计算能力可以复用，挂载错误只沿用到相同的观察定义。 */
+/**
+ * 将已有图校验结果中仍匹配的观察问题过滤到当前图。
+ * @param checked 先前已校验的图与校验结果
+ * @param graph 当前建模流程图
+ */
 export function matchingObservationCheck(
   checked: { graph: ModelingGraph; result: ModelingGraphCheck },
   graph: ModelingGraph,
@@ -112,6 +141,12 @@ export function matchingObservationCheck(
   return { ...checked.result, observation_issues: issues }
 }
 
+/**
+ * 判断输出预览是否包含时间索引。
+ * @param raw 原始预览载荷
+ * @param preview 解析后的表格预览
+ * @param output 观察输出元信息
+ */
 function timeIndex(
   raw: Record<string, unknown>,
   preview: FramePreview,
@@ -122,6 +157,12 @@ function timeIndex(
   return output?.has_time_index ?? null
 }
 
+/**
+ * 提取指定输出口的时间索引标识与可用数值列。
+ * @param output 观察输出元信息
+ * @param detail 节点运行详情
+ * @param port 输出端口名称
+ */
 export function timeColumns(
   output: ModelingObservationOutput | undefined,
   detail: ModelingNodeRun | undefined,
@@ -153,7 +194,12 @@ export function timeColumns(
   }
 }
 
-/** 寻找源卡右下方的空白位置，已有卡片保持原位。 */
+/**
+ * 为新增观察卡片计算源节点右下方不重叠的放置坐标。
+ * @param sourceId 源节点编号
+ * @param nodes 现有卡片矩形区域列表
+ * @param fallback 缺省锚点坐标
+ */
 export function observerPosition(
   sourceId: string,
   nodes: readonly NodeRect[],

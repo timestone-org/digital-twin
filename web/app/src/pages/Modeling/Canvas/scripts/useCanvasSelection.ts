@@ -1,19 +1,17 @@
-/**
- * @fileoverview 画布选中：单选、加选、框选，以及「选中了什么」的唯一真源。
- *
- * ⚠ 选中集只认**节点 id 与边 id**，不认对象引用：节点数组在运行态每秒重建一次
- * （染色走 provide/inject 挡在数组之外，但列表本身仍会因保存而换新），拿引用
- * 当键会让选中在每次重建后静默消失。
- */
+/** @fileoverview 管理画布节点与连线的单选、加选、框选及有效集合收敛。 */
 import { computed, ref } from 'vue'
 
-/** 一个可被选中的东西。 */
+/** 画布中可被选中的目标对象描述。 */
 export interface Selectable {
   kind: 'node' | 'edge'
   id: string
 }
 
-/** 只有目标是这一类时才选中它。 */
+/**
+ * 仅在目标类型匹配时返回包含其标识的单元素集合。
+ * @param target 选中目标对象或空值
+ * @param kind 需要匹配的目标类型
+ */
 function onlyOf(
   target: Selectable | null,
   kind: Selectable['kind'],
@@ -21,7 +19,11 @@ function onlyOf(
   return new Set(target?.kind === kind ? [target.id] : [])
 }
 
-/** 只留下还活着的那些 id。 */
+/**
+ * 过滤集合，仅保留仍存在于有效列表中的标识。
+ * @param current 当前选中标识集合
+ * @param live 现存有效标识列表
+ */
 function keepAlive(
   current: ReadonlySet<string>,
   live: readonly string[],
@@ -30,7 +32,7 @@ function keepAlive(
   return new Set([...current].filter((id) => alive.has(id)))
 }
 
-/** 画布上的选中状态。 */
+/** 提供画布节点与连线的选中状态与操作方法。 */
 export function useCanvasSelection() {
   const nodeIds = ref<ReadonlySet<string>>(new Set())
   const edgeIds = ref<ReadonlySet<string>>(new Set())
@@ -41,13 +43,19 @@ export function useCanvasSelection() {
   const selectedNodeIds = computed(() => [...nodeIds.value])
   const selectedEdgeIds = computed(() => [...edgeIds.value])
 
-  /** 只选中这一个，其余清掉。 */
+  /**
+   * 仅选中指定目标并清空其他选中项。
+   * @param target 目标对象，传 null 时清空全部选中
+   */
   function select(target: Selectable | null): void {
     nodeIds.value = onlyOf(target, 'node')
     edgeIds.value = onlyOf(target, 'edge')
   }
 
-  /** 加选或反选一个。按住 Shift / Meta 时走它。 */
+  /**
+   * 切换指定目标的选中状态。
+   * @param target 待加选或取消选中的目标对象
+   */
   function toggle(target: Selectable): void {
     const bucket = target.kind === 'node' ? nodeIds : edgeIds
     const next = new Set(bucket.value)
@@ -55,17 +63,19 @@ export function useCanvasSelection() {
     bucket.value = next
   }
 
-  /** 框选的结果：整体替换节点选中集，边不参与框选。 */
+  /**
+   * 用指定节点标识列表替换当前节点选中集并清空边选中集。
+   * @param ids 需要选中的节点标识列表
+   */
   function selectNodes(ids: readonly string[]): void {
     nodeIds.value = new Set(ids)
     edgeIds.value = new Set()
   }
 
   /**
-   * 图变了之后把选中集收拢到还存在的那些上。
-   *
-   * ⚠ 不收拢的话，撤销掉一个节点之后它仍留在选中集里，接着按删除键会提交一步
-   * 什么都没删的撤销、顺手清掉重做栈，而界面上什么都看不出来。
+   * 按现存图元素收敛选中集，移除已失效的节点与边标识。
+   * @param liveNodeIds 当前仍存在的节点标识列表
+   * @param liveEdgeIds 当前仍存在的边标识列表
    */
   function prune(
     liveNodeIds: readonly string[],
@@ -82,11 +92,8 @@ export function useCanvasSelection() {
     select,
     toggle,
     selectNodes,
-    /** 清空。 */
     clear: () => select(null),
-    /** 这个节点被选中了吗。 */
     isNodeSelected: (id: string) => nodeIds.value.has(id),
-    /** 这条边被选中了吗。 */
     isEdgeSelected: (id: string) => edgeIds.value.has(id),
     prune,
   }

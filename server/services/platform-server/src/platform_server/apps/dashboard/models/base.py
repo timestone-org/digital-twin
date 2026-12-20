@@ -1,4 +1,4 @@
-"""本模块全部表的声明基类，绑定 `platform` schema（ADR-0003 写独占）。"""
+"""定义大屏组态数据表共用的声明基类与默认空 JSON 表达式。"""
 
 from sqlalchemy import text
 
@@ -7,5 +7,5 @@ from platform_server.settings import DB_SCHEMA
 
 Base = make_declarative_base(DB_SCHEMA)
 
-EMPTY_JSON = text("'{}'::jsonb")  # 空覆盖 = 回退内置默认
-EMPTY_JSON_ARRAY = text("'[]'::jsonb")  # 一个都还没建
+EMPTY_JSON = text("'{}'::jsonb")  # 空对象默认值
+EMPTY_JSON_ARRAY = text("'[]'::jsonb")  # 空数组默认值

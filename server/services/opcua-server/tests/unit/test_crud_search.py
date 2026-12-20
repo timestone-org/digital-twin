@@ -13,11 +13,13 @@ from opcua_server.apps.instance.services.presenter import node_id_of
 
 
 def _compile_pg(statement: Select[Any]) -> tuple[str, dict[str, object]]:
+    """将查询语句编译为 PostgreSQL SQL 与参数字典。Args: statement。"""
     compiled = statement.compile(dialect=postgresql.asyncpg.dialect())
     return str(compiled), dict(compiled.params)
 
 
 def test_instance_and_node_search_escape_like_wildcards() -> None:
+    """验证实例与节点关键词搜索会转义 LIKE 通配符与转义符。"""
     keyword = r"line_01%50\a"
     expected_pattern = r"%line\_01\%50\\a%"
 
@@ -79,6 +81,7 @@ def test_canonical_numeric_node_id_search_matches_legacy_leading_zeros() -> (
             )
 
         def query_ids(keyword: str) -> list[str]:
+            """按关键字查询匹配的节点标识列表。Args: keyword。"""
             statement = node_crud.build_query(
                 instance_id=instance_id, keyword=keyword
             ).with_only_columns(Node.id)
@@ -96,6 +99,5 @@ def test_canonical_numeric_node_id_search_matches_legacy_leading_zeros() -> (
         assert query_ids("ns=2;i=0") == ["legacy-000"]
         assert query_ids("ns=2;s=007") == ["string-007"]
         assert query_ids("ns=2;i=not_a_number") == ["bad-legacy"]
-        # 超出 UInt32 上限或非法格式不触发归一化分支
         assert query_ids("ns=2;i=4294967296") == []
         assert query_ids("ns=2;i=") == []

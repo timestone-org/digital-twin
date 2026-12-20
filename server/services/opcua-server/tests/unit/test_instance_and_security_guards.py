@@ -44,6 +44,7 @@ def _make_cert_pem(
     subject_attrs: list[x509.NameAttribute[str]],
     san_entries: list[x509.GeneralName] | None = None,
 ) -> str:
+    """生成测试用自签名 PEM 证书。Args: subject_attrs, san_entries。"""
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     now = datetime.now(UTC)
     builder = (
@@ -66,6 +67,7 @@ def _make_cert_pem(
 
 
 def _fk_error(constraint_name: str) -> IntegrityError:
+    """构造带指定约束名的模拟外键冲突异常。Args: constraint_name。"""
     driver_error = Exception(constraint_name)
     driver_error.constraint_name = constraint_name  # type: ignore[attr-defined]  # 模拟 asyncpg 属性
     orig = Exception(constraint_name)
@@ -74,10 +76,14 @@ def _fk_error(constraint_name: str) -> IntegrityError:
 
 
 async def test_lock_creation_executes_pg_advisory_xact_lock() -> None:
+    """验证实例创建锁会执行事务级咨询锁语句。"""
     statements: list[Any] = []
 
     class _Session:
+        """记录执行 SQL 语句的模拟会话。"""
+
         async def execute(self, statement: object) -> None:
+            """保存收到的语句对象。Args: statement。"""
             statements.append(statement)
 
     await instance_crud.lock_creation(cast(AsyncSession, _Session()))
@@ -88,12 +94,16 @@ async def test_lock_creation_executes_pg_advisory_xact_lock() -> None:
 async def test_create_instance_locks_creation_before_capacity_and_port(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证创建实例先加锁再做容量与端口校验。Args: monkeypatch。"""
     order: list[str] = []
     session = AsyncMock(spec=AsyncSession)
 
     class _FakeDb:
+        """提供模拟数据库会话的上下文。"""
+
         @asynccontextmanager
         async def session(self) -> AsyncIterator[AsyncSession]:
+            """产出模拟异步会话。"""
             yield session
 
     supervisor = cast(
@@ -113,12 +123,15 @@ async def test_create_instance_locks_creation_before_capacity_and_port(
     )
 
     async def fake_lock(_session: object) -> None:
+        """记录创建锁执行顺序。Args: _session。"""
         order.append("lock_creation")
 
     async def fake_guard(_session: object, _name: str) -> None:
+        """记录容量校验执行顺序。Args: _session, _name。"""
         order.append("guard_capacity")
 
     async def fake_port(_session: object, _wanted: int | None) -> int:
+        """记录端口分配执行顺序并返回测试端口。Args: _session, _wanted。"""
         order.append("resolve_port")
         return 4840
 
@@ -160,11 +173,15 @@ async def test_create_instance_locks_creation_before_capacity_and_port(
 async def test_port_pool_ignores_out_of_pool_ports_in_used_and_available(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证端口池统计忽略池外已占端口。Args: monkeypatch。"""
     session = AsyncMock(spec=AsyncSession)
 
     class _FakeDb:
+        """提供模拟数据库会话的上下文。"""
+
         @asynccontextmanager
         async def session(self) -> AsyncIterator[AsyncSession]:
+            """产出模拟异步会话。"""
             yield session
 
     supervisor = cast(
@@ -197,6 +214,7 @@ async def test_port_pool_ignores_out_of_pool_ports_in_used_and_available(
 
 
 def test_parse_certificate_fallbacks_for_empty_subject_dn() -> None:
+    """验证空主题证书按 SAN 或指纹回退生成显示主题。"""
     uri_pem = _make_cert_pem(
         subject_attrs=[],
         san_entries=[x509.UniformResourceIdentifier("urn:scada:client-1")],
@@ -215,6 +233,7 @@ def test_parse_certificate_fallbacks_for_empty_subject_dn() -> None:
 
 
 async def test_pki_remove_and_supervisor_weak_locks(tmp_path: Path) -> None:
+    """验证证书清理幂等性及实例锁对象回收。Args: tmp_path。"""
     store = PkiStore(tmp_path, valid_days=30)
     instance_id = uuid.uuid4()
     material = await store.ensure(
@@ -236,7 +255,6 @@ async def test_pki_remove_and_supervisor_weak_locks(tmp_path: Path) -> None:
     assert not material.private_key_path.exists()
     assert not cert_tmp.exists()
     assert not key_tmp.exists()
-    # 重复清理幂等
     await store.remove(instance_id)
 
     supervisor = InstanceSupervisor(
@@ -252,11 +270,15 @@ async def test_pki_remove_and_supervisor_weak_locks(tmp_path: Path) -> None:
 async def test_delete_instance_cleans_pki_and_tolerates_oserror(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证删实例会清证书且容忍文件错误。Args: monkeypatch。"""
     session = AsyncMock(spec=AsyncSession)
 
     class _FakeDb:
+        """提供模拟数据库会话的上下文。"""
+
         @asynccontextmanager
         async def session(self) -> AsyncIterator[AsyncSession]:
+            """产出模拟异步会话。"""
             yield session
 
     remove_mock = AsyncMock(side_effect=OSError("disk busy"))
@@ -294,17 +316,22 @@ async def test_delete_instance_cleans_pki_and_tolerates_oserror(
 async def test_security_service_locks_parent_and_maps_fk_errors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证安全配置写入会锁定父实例并映射外键冲突。Args: monkeypatch。"""
     session = AsyncMock(spec=AsyncSession)
     lock_flags: list[bool] = []
 
     class _FakeDb:
+        """提供模拟数据库会话的上下文。"""
+
         @asynccontextmanager
         async def session(self) -> AsyncIterator[AsyncSession]:
+            """产出模拟异步会话。"""
             yield session
 
     async def fake_get(
         _session: object, _id: uuid.UUID, *, should_lock: bool = False
     ) -> SimpleNamespace:
+        """记录锁定标记并返回模拟实例对象。Args: _session, _id, should_lock。"""
         lock_flags.append(should_lock)
         return SimpleNamespace(id=_id)
 

@@ -23,14 +23,12 @@ from platform_server.apps.hvac.schemas.common import (
     WorkshopRef,
 )
 
-# 模型描述的长度上限：页面只给 200 字，留出余量给接口调用方
-MAX_DESCRIPTION = 500
-# 半衰期上限（天）：十年等于不衰减，再大就是在骗自己配了衰减
-_MAX_HALF_LIFE_DAYS = 3650.0
+MAX_DESCRIPTION = 500  # 模型描述最大长度
+_MAX_HALF_LIFE_DAYS = 3650.0  # 时间衰减半衰期上限（天）
 
 
 class ErrorStatsOut(OutputModel):
-    """一组折外预测的误差统计。`coverage` 标称 80%，显著更低说明区间在撒谎。"""
+    """表示一组折外预测的误差与置信区间统计。"""
 
     count: int
     mae: float
@@ -38,19 +36,12 @@ class ErrorStatsOut(OutputModel):
     rmse: float
     coverage: float
     mean_width: float
-    # 折外 p50 对实际的决定系数，可为负。⚠ null = 老评估没算过，或实际值没有
-    # 离散度（含单样本）故无定义——不是 0 也不是 1
     r2: float | None
-    # 按平均区间宽度分档：reliable / indicative / weak
     reliability: str
 
 
 class MetricsBlockOut(OutputModel):
-    """一组折外预测的评估：整体 + 热行（实际>0）单独一份。
-
-    ⚠ 整体 MAE 被大量「一开机就已达标」的零行灌水，判断模型好坏看 `hot`；
-    热行、判零与 R² 字段在老评估上是 None，重训后补齐。
-    """
+    """表示整体与热行两套折外预测评估指标。"""
 
     count: int
     mae: float
@@ -62,24 +53,19 @@ class MetricsBlockOut(OutputModel):
     reliability: str
     hot: ErrorStatsOut | None
     zero_count: int | None
-    # 零行判零率与热行判出率；对应的行不存在（或老评估）时为 None
     zero_hit_rate: float | None
     hot_hit_rate: float | None
 
 
 class ModelMetricsOut(OutputModel):
-    """总体 + 按服务组合的评估。⚠ 没样本的组合是 null 不是零。"""
+    """表示总体及按服务组合分组的评估结果，无样本组合为空。"""
 
     overall: MetricsBlockOut
     by_set: dict[str, MetricsBlockOut | None]
 
 
 class AcModelOut(OutputModel):
-    """一个模型的完整对外形态。
-
-    ⚠ `failed` 行上的 `metrics` 可能仍是上一次成功的产物（重训失败保留
-    上一份），配着 `error` 一起读。
-    """
+    """表示单个达标时长模型的完整对外信息。"""
 
     id: uuid.UUID
     name: str
@@ -100,8 +86,6 @@ class AcModelOut(OutputModel):
     window_end: Utc | None
     precomputed_batch_id: uuid.UUID | None = None
     metrics: ModelMetricsOut | None
-    # ⚠ 数据已更新（当前批次指纹 ≠ 训练时的）或特征口径已更新时提示重训；
-    # 训练产物本身仍然可用，这两个位只是提示不是失效
     is_batch_stale: bool
     is_feature_stale: bool
     created_by: str
@@ -110,7 +94,7 @@ class AcModelOut(OutputModel):
 
 
 class AcModelCreateIn(InputModel):
-    """建模入参。服务组合选的是服务面不是训练集（AC_MODEL_DESIGN §1）。"""
+    """定义建模入参。口径见 AC_MODEL_DESIGN §1。"""
 
     room_id: uuid.UUID
     training_pipeline_id: uuid.UUID | None = None
@@ -126,7 +110,7 @@ class AcModelCreateIn(InputModel):
 
     @model_validator(mode="after")
     def check_startup_sets(self) -> Self:
-        """启用开机预测时至少选择一个服务组合。"""
+        """校验预测模式、工作流来源与服务组合的一致性。"""
         if (
             self.prediction_mode == "shutdown"
             and self.startup_workflow_version_id is not None
@@ -167,10 +151,9 @@ class AcModelCreateIn(InputModel):
 
 
 class AcModelPatchIn(InputModel):
-    """改名、改描述或改服务组合。⚠ 改组合就地重汇总评估，不触发重训。"""
+    """定义模型改名、改描述或调整服务组合的入参。"""
 
     name: Label | None = None
-    # 空串（含纯空白）即清空成 NULL；省略或 null 不改
     description: str | None = Field(default=None, max_length=MAX_DESCRIPTION)
     serving_sets: list[list[str]] | None = None
 
@@ -200,13 +183,12 @@ class ModelPredictionOut(OutputModel):
     fold: int
 
 
-# ⚠ JSON 里的 Infinity/NaN 一律拒绝：非有限值进了特征，模型推理当场抛异常。
-# 越出可信区间的温度不在这里拒，由推理侧按缺测处理，与实时读数同一口径
+# 仅接受有限浮点数
 FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 
 
 class PredictReadingsIn(InputModel):
-    """试算时一台机组的读数。⚠ 缺测就省略字段，不要填 0——0 是真实读数。"""
+    """定义试算时单台机组的读数，缺测时省略字段。"""
 
     sampled_at: UtcIn | None = None
     raw_sampled_at: UtcIn | None = None
@@ -235,10 +217,7 @@ class PredictReadingsIn(InputModel):
 
 
 class PredictIn(InputModel):
-    """试算入参：一个假想的开机条件。
-
-    `at` 省略即当下（决定时段与季节特征）；`idle_minutes` 省略按未知处理。
-    """
+    """定义试算的假想开机条件入参。"""
 
     running_set: list[str] = Field(min_length=1)
     readings: dict[str, PredictReadingsIn] = Field(default_factory=dict)
@@ -247,21 +226,15 @@ class PredictIn(InputModel):
 
 
 class PredictOut(OutputModel):
-    """试算结果：三分位达标时长与可靠性。
-
-    ⚠ `is_in_serving_sets` 为假表示这是对服务组合之外的外推——不拒绝，
-    但要说清楚。
-    """
+    """定义试算结果，包含分位达标时长、可靠性与外推标记。"""
 
     p10: float | None
     p50: float
     p90: float | None
     interval_width_minutes: float | None
-    # 开机即达标（时长 0）的概率，0~1
     instant_probability: float | None
     reliability: str | None
     is_in_serving_sets: bool
-    # 真 = 这个组合的专属子模型在答话；假 = 组合样本不足，房间共用模型兜底
     is_dedicated: bool
     selection_model_id: uuid.UUID | None = None
     trained_at: Utc
@@ -275,10 +248,7 @@ class PredictOut(OutputModel):
 
 
 class RecommendIn(InputModel):
-    """推荐入参：同一个起始条件，让全部服务组合同台比。
-
-    字段口径同 `PredictIn`，只是不选组合——组合就是被比的对象。
-    """
+    """定义推荐对比的起始条件入参。"""
 
     readings: dict[str, PredictReadingsIn] = Field(default_factory=dict)
     at: UtcIn | None = None
@@ -290,7 +260,7 @@ class RecommendIn(InputModel):
 
 
 class RecommendEntryOut(OutputModel):
-    """推荐结果里一个组合的成绩。"""
+    """表示推荐结果中单个服务组合的评估项。"""
 
     running_set: list[str]
     set_key: str
@@ -301,14 +271,13 @@ class RecommendEntryOut(OutputModel):
     instant_probability: float | None
     reliability: str | None
     is_dedicated: bool
-    # 排序口径见 AC_MODEL_DESIGN §5.4：先比 p50，再比 p90，最后少开机组优先
     is_recommended: bool
     is_in_serving_sets: bool = True
     workflow_model_version_id: uuid.UUID | None = None
 
 
 class RecommendOut(OutputModel):
-    """推荐结果：全部服务组合按「更快达标」排好序，第一名带推荐标。"""
+    """表示按达标速度排序后的服务组合推荐结果。"""
 
     items: list[RecommendEntryOut]
     selection_model_id: uuid.UUID | None = None

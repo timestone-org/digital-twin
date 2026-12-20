@@ -8,10 +8,15 @@ import type {
 import { fieldsOf } from '@/features/modeling-config/scripts/schemaForm'
 import type { WorkflowCopilotChange } from './workflowCopilotView'
 
+/** 算子标识到定义的只读映射。 */
 type Operators = ReadonlyMap<string, ModelingOperator>
+/** 节点标识到图节点对象的只读映射。 */
 type Nodes = ReadonlyMap<string, ModelingGraphNode>
 
-/** 将图参数转换成与对象字段顺序无关的 JSON。 */
+/**
+ * 将任意值序列化为字段顺序稳定的 JSON 字符串。
+ * @param value 待序列化的值
+ */
 export function stableJson(value: unknown): string {
   return JSON.stringify(value, (_key, nested: unknown) => {
     if (nested === null || typeof nested !== 'object' || Array.isArray(nested))
@@ -24,10 +29,19 @@ export function stableJson(value: unknown): string {
   })
 }
 
+/**
+ * 获取节点在变更摘要中展示的显示名称。
+ * @param node 目标图节点
+ * @param operators 算子定义映射
+ */
 function nodeLabel(node: ModelingGraphNode, operators: Operators): string {
   return node.alias || operators.get(node.operator)?.name || node.operator
 }
 
+/**
+ * 将参数值格式化为适合变更摘要展示的简短文案。
+ * @param value 待格式化的参数值
+ */
 function valueLabel(value: unknown): string {
   if (value === null || value === undefined || value === '') return '未填写'
   if (typeof value === 'boolean') return value ? '开启' : '关闭'
@@ -35,6 +49,12 @@ function valueLabel(value: unknown): string {
   return text.length > 56 ? `${text.slice(0, 55)}…` : text
 }
 
+/**
+ * 生成两个节点版本间的变更说明文本。
+ * @param base 变更前的节点
+ * @param next 变更后的节点
+ * @param operators 算子定义映射
+ */
 function editsOf(
   base: ModelingGraphNode,
   next: ModelingGraphNode,
@@ -49,6 +69,12 @@ function editsOf(
   return [...changes, ...parameterChanges(base, next, operators)].join(' · ')
 }
 
+/**
+ * 对比节点配置并生成可读的参数变更条目列表。
+ * @param base 变更前的节点
+ * @param next 变更后的节点
+ * @param operators 算子定义映射
+ */
 function parameterChanges(
   base: ModelingGraphNode,
   next: ModelingGraphNode,
@@ -74,6 +100,12 @@ function parameterChanges(
   return changes
 }
 
+/**
+ * 计算前后节点集合之间新增、更新与移除的变更项。
+ * @param before 变更前的节点映射
+ * @param after 变更后的节点映射
+ * @param operators 算子定义映射
+ */
 function nodeChanges(
   before: Nodes,
   after: Nodes,
@@ -103,6 +135,10 @@ function nodeChanges(
   return changes
 }
 
+/**
+ * 生成用于比对连线唯一性的序列化键值。
+ * @param edge 目标连线
+ */
 function edgeKey(edge: ModelingGraphEdge): string {
   return JSON.stringify([
     edge.from_node,
@@ -112,6 +148,12 @@ function edgeKey(edge: ModelingGraphEdge): string {
   ])
 }
 
+/**
+ * 生成连线两端节点与端口的可读名称。
+ * @param edge 目标连线
+ * @param nodes 连线所属图的节点映射
+ * @param operators 算子定义映射
+ */
 function edgeName(
   edge: ModelingGraphEdge,
   nodes: Nodes,
@@ -124,6 +166,12 @@ function edgeName(
   return `${out} · ${edge.from_port} → ${into} · ${edge.to_port}`
 }
 
+/**
+ * 计算前后工作流图之间新增与移除的连线变更项。
+ * @param before 变更前的工作流图
+ * @param after 变更后的工作流图
+ * @param operators 算子定义映射
+ */
 function edgeChanges(
   before: ModelingGraph,
   after: ModelingGraph,
@@ -155,6 +203,12 @@ function edgeChanges(
   return changes
 }
 
+/**
+ * 对比两份工作流图并返回供审阅的节点与连线变更列表。
+ * @param before 变更前的工作流图
+ * @param after 变更后的工作流图
+ * @param operators 算子定义映射
+ */
 export function workflowChanges(
   before: ModelingGraph,
   after: ModelingGraph,

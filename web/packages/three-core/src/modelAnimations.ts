@@ -1,9 +1,4 @@
-/**
- * @fileoverview GLB 自带动画的播放层：按配置决定播哪几段、多快，每帧推进。
- *
- * ⚠ 动画剪辑属于模型，换模型必须整层重建；只换配置则原地开关，
- * 重建会让动画从头跳一下。
- */
+/** @fileoverview 模型内置动画播放控制器，根据配置与实时值驱动动画启停、循环与倍速。 */
 import {
   animationCondition,
   type TwinAnimationControl,
@@ -12,27 +7,29 @@ import {
 } from '@dt/twin-config'
 import * as THREE from 'three'
 
-/** 没配 clips 时播全部，这是「留空 = 全播」的落点。 */
+/**
+ * 解析配置中需要播放且模型实际存在的动画名称集合。
+ * @param config 归一化后的动画配置
+ * @param available 模型可用的全部动画名称
+ */
 function activeNames(
   config: TwinModelAnimations,
   available: readonly string[],
 ): Set<string> {
   if (config.clips.length === 0) return new Set(available)
-  // ⚠ 只留模型里真有的那些：配置里留着已改名的旧 clip 名不该让整段配置失效
   return new Set(config.clips.filter((name) => available.includes(name)))
 }
 
-/**
- * 一个模型的动画播放。宿主在装载后建、每帧 `update`、配置变了 `apply`、卸载 `dispose`。
- */
+/** 模型动画播放控制器，负责管理剪辑播放状态与帧推进。 */
 export class ModelAnimations {
   private readonly mixer: THREE.AnimationMixer | null
   private readonly active = new Set<string>()
   private readonly actions = new Map<string, THREE.AnimationAction>()
 
   /**
-   * @param root 模型根
-   * @param clips GLB 里的动画剪辑；空数组时整层是个空壳
+   * 为指定模型创建动画播放控制器。
+   * @param root 模型根对象
+   * @param clips 模型自带的动画剪辑列表
    */
   constructor(root: THREE.Object3D, clips: readonly THREE.AnimationClip[]) {
     if (clips.length === 0) {
@@ -48,12 +45,12 @@ export class ModelAnimations {
     this.mixer = mixer
   }
 
-  /** 模型里有几段动画；宿主据此决定要不要每帧推进。 */
+  /** 模型包含的全部动画剪辑名称。 */
   get clipNames(): readonly string[] {
     return [...this.actions.keys()]
   }
 
-  /** 当前正在播的那些。 */
+  /** 当前正在播放的动画剪辑名称。 */
   get playingNames(): readonly string[] {
     return [...this.actions.entries()]
       .filter(([, action]) => action.isRunning())
@@ -61,10 +58,9 @@ export class ModelAnimations {
   }
 
   /**
-   * 按配置开关每一段并调速。
-   * ⚠ 停的那些要 `stop()` 而不是只把权重调 0：权重 0 的 action 仍在被 mixer
-   * 每帧求值，十几段动画的模型上白烧一份 CPU。
+   * 按配置与实时值更新各段动画的启停、循环及速度。
    * @param config 归一化后的动画配置
+   * @param values 各动画关联的实时点位值
    */
   apply(config: TwinModelAnimations, values: TwinAnimationValues = {}): void {
     if (this.mixer === null) return
@@ -101,6 +97,12 @@ export class ModelAnimations {
     }
   }
 
+  /**
+   * 应用单段动画的条件控制规则。
+   * @param action 动画动作实例
+   * @param control 单段动画控制配置
+   * @param value 当前绑定的点位值
+   */
   private applyControl(
     action: THREE.AnimationAction,
     control: TwinAnimationControl,
@@ -139,16 +141,15 @@ export class ModelAnimations {
   }
 
   /**
-   * 推进一帧。
-   * @param deltaS 距上一帧过了多少秒
+   * 推进动画播放时间。
+   * @param deltaS 距上一帧经过的秒数
    */
   update(deltaS: number): void {
     this.mixer?.update(deltaS)
   }
 
+  /** 停止全部动画并释放播放资源。 */
   dispose(): void {
-    // ⚠ `stopAllAction` 之外还要 uncache：mixer 内部按 clip 缓存着求值器，
-    // 反复换模型时那份缓存会一直涨
     this.mixer?.stopAllAction()
     for (const action of this.actions.values()) {
       this.mixer?.uncacheAction(action.getClip())

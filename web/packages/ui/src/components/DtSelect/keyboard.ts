@@ -1,16 +1,14 @@
-/**
- * @fileoverview DtSelect 的键盘语义：按键 → 动作的分派表。
- * 不用原生 `<select>` 就得自己把 listbox 的键盘契约实现完整，
- * 抽出来是为了它能被单独单元测试，而不是只能靠挂载组件敲键盘。
- */
+/** @fileoverview 下拉选择器的键盘按键到动作映射。 */
 
+/** 解析按键时所需的下拉状态。 */
 export interface SelectKeyState {
   isOpen: boolean
-  /** 有搜索框时空格是正常输入，不能拿去开合。 */
+  /** 是否启用搜索框。 */
   hasSearch: boolean
   hasQuery: boolean
 }
 
+/** 按键映射产生的下拉动作联合类型。 */
 export type SelectAction =
   | { kind: 'open' }
   | { kind: 'move'; delta: number }
@@ -18,12 +16,13 @@ export type SelectAction =
   | { kind: 'pick' }
   | { kind: 'clear-query' }
   | { kind: 'toggle' }
-  /** ⚠ `stop` 只在真的要关下拉时给：外层 DtModal 也监听 Esc，一律拦下
-   *  会让「下拉已经关着，再按 Esc 关不掉弹窗」。 */
+  /** 关闭动作；`stop` 表示是否阻止事件继续冒泡。 */
   | { kind: 'close'; stop: boolean }
 
+/** 按键解析函数类型。 */
 type Resolver = (state: SelectKeyState) => SelectAction | null
 
+// 按键与动作的映射表。
 const HANDLERS: Readonly<Record<string, Resolver>> = {
   ArrowDown: (state) =>
     state.isOpen ? { kind: 'move', delta: 1 } : { kind: 'open' },
@@ -39,12 +38,14 @@ const HANDLERS: Readonly<Record<string, Resolver>> = {
       ? { kind: 'clear-query' }
       : { kind: 'close', stop: true }
   },
-  // ⚠ 焦点这时可能在浮层的搜索框里，而浮层马上要被卸载：不先收回触发器
-  // 的话焦点会掉到 body，下一次 Tab 从页首重来，而不是走到下一个字段。
   Tab: (state) => (state.isOpen ? { kind: 'close', stop: false } : null),
 }
 
-/** 按键落在哪个动作上；不归下拉管的键返回 null，交给浏览器默认行为。 */
+/**
+ * 将按键解析为下拉动作。
+ * @param key 按键名称
+ * @param state 当前下拉状态
+ */
 export function resolveKey(
   key: string,
   state: SelectKeyState,

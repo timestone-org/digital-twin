@@ -1,4 +1,4 @@
-/** @fileoverview 挂起的写或确认在卸载后不得写任何状态、派发或发起恢复读取。 */
+/** @fileoverview 台账历史回填组合式函数的生命周期契约测试，验证卸载或上下文变更后在途操作不产生副作用。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -13,7 +13,8 @@ vi.mock('@dt/ui', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('@dt/ui')),
   useConfirm: () => ({ ask: confirm }),
 }))
-const STAMP = '2026-01-01T00:00:00.000Z'
+const STAMP = '2026-01-01T00:00:00.000Z' // 测试用固定时间戳
+// 测试用台账对象
 const TABLE: DatasetTable = {
   id: 't1',
   code: 'energy',
@@ -29,6 +30,7 @@ const TABLE: DatasetTable = {
   updated_at: STAMP,
   columns: [],
 }
+// 测试用回填任务对象
 const JOB: DatasetBackfillJob = {
   table_id: 't1',
   table_code: 'energy',
@@ -54,7 +56,9 @@ const JOB: DatasetBackfillJob = {
   message: '',
   notes: [],
 }
+/** 创建可手动完成的状态延迟对象。 */
 function deferred<T>() {
+  /** 延迟任务的默认完成回调，未初始化时抛出异常。 */
   let resolve: (value: T) => void = () => {
     throw new Error('promise not initialized')
   }
@@ -63,11 +67,13 @@ function deferred<T>() {
   })
   return { promise, resolve }
 }
+/** 挂载回填逻辑宿主并初始化打开状态与时间范围。 */
 async function harness() {
   let task: ReturnType<typeof useDatasetBackfill> | undefined
   const target = ref(TABLE)
   const wrapper = mount(
     defineComponent({
+      /** 初始化回填控制逻辑并返回空占位节点。 */
       setup() {
         task = useDatasetBackfill(() => target.value)
         return () => h('div')
@@ -81,6 +87,10 @@ async function harness() {
   task.until.value = STAMP
   return { wrapper, task, target }
 }
+/**
+ * 监听回填控制状态的任何字段变动。
+ * @param task 回填控制对象
+ */
 function observe(task: ReturnType<typeof useDatasetBackfill>) {
   const changed = vi.fn()
   const stop = watch(
@@ -125,7 +135,9 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证宿主卸载或上下文变更后挂起操作的状态隔离契约。 */
 describe('卸载后的挂起动作', () => {
+  /** 验证确认恢复前发生切换、关闭或撤权时释放忙状态且不执行写操作。 */
   it.each([
     ['start', 'switch'],
     ['cancel', 'switch'],
@@ -189,6 +201,7 @@ describe('卸载后的挂起动作', () => {
     },
   )
 
+  /** 验证确认恢复前卸载宿主时不写入状态且不发起后续请求。 */
   it.each(['start', 'cancel'] as const)(
     '确认 %s 已恢复但调用方续体前卸载：仍不写状态或派发',
     async (action) => {
@@ -217,6 +230,7 @@ describe('卸载后的挂起动作', () => {
     },
   )
 
+  /** 验证挂起请求在卸载后完成时不写入状态且不追加读取。 */
   it.each(['POST', 'DELETE'])(
     '挂起 %s 卸载后回执落地：零 ref 写、零新增请求',
     async (method) => {
@@ -252,6 +266,7 @@ describe('卸载后的挂起动作', () => {
     },
   )
 
+  /** 验证挂起确认在卸载后获批时不写入状态且不派发请求。 */
   it.each(['start', 'cancel'] as const)(
     '挂起 %s 确认卸载后批准：零 ref 写、零派发',
     async (action) => {

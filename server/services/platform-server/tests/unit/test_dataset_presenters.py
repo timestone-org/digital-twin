@@ -1,9 +1,4 @@
-"""出参转换的防御面：一格脏数据不许把整张台账打成 500。
-
-⚠ 取值本身另有兜底（`effective.apply_overrides`），这里守的是**痕迹**那一侧：
-半截的修正条目、类型不对的样本数与错误原因，一律不往外发而不是抛出去
-（docs/DATASET_DESIGN.md §7.7）。
-"""
+"""验证台账记录出参转换对异常字段的容错契约。"""
 
 import uuid
 from datetime import UTC, datetime
@@ -12,12 +7,12 @@ from typing import Any
 from platform_server.apps.dataset.models import DatasetRecord
 from platform_server.apps.dataset.services.presenters import to_record_out
 
-MOMENT = datetime(2026, 8, 23, 10, 0, tzinfo=UTC)
-TRACE_AT = "2026-08-23T10:05:00.000Z"
+MOMENT = datetime(2026, 8, 23, 10, 0, tzinfo=UTC)  # 示例记录时刻
+TRACE_AT = "2026-08-23T10:05:00.000Z"  # 示例修正时刻
 
 
 def make_record(**overrides: Any) -> DatasetRecord:
-    """一行落了库的台账数据。"""
+    """构造测试用台账记录实例。Args: overrides。"""
     fields: dict[str, Any] = {
         "table_id": uuid.uuid4(),
         "ts": MOMENT,
@@ -32,6 +27,7 @@ def make_record(**overrides: Any) -> DatasetRecord:
 
 
 def test_a_complete_trace_is_handed_out_as_is() -> None:
+    """验证完整修正痕迹原样输出。"""
     record = make_record(
         overrides_json={
             "温度": {
@@ -52,22 +48,21 @@ def test_a_complete_trace_is_handed_out_as_is() -> None:
 
 
 def test_a_trace_without_a_timestamp_is_dropped_not_raised() -> None:
-    # ⚠ 半截条目只可能是有人直接改了库；让它把整页列表打成 500，是拿一格脏
-    # 数据毁掉整张台账
+    """验证缺少时间戳的修正条目被丢弃且不抛错。"""
     record = make_record(overrides_json={"温度": {"v": 25.0}})
 
     assert to_record_out(record).overrides is None
 
 
 def test_a_trace_that_is_not_an_object_is_dropped() -> None:
+    """验证非对象形态的修正条目被丢弃。"""
     record = make_record(overrides_json={"温度": "25"})
 
     assert to_record_out(record).overrides is None
 
 
 def test_a_migrated_trace_without_an_author_still_shows_up() -> None:
-    # ⚠ 数据迁移带进来的修正没有 by / by_name：丢掉它等于让那一格的角标消失，
-    # 而那一格的值确实被改过
+    """验证缺少操作人信息的历史修正痕迹仍被保留。"""
     record = make_record(overrides_json={"温度": {"v": 25.0, "at": TRACE_AT}})
 
     out = to_record_out(record)
@@ -77,24 +72,26 @@ def test_a_migrated_trace_without_an_author_still_shows_up() -> None:
 
 
 def test_a_row_without_corrections_gives_null_not_an_empty_object() -> None:
-    # 出参契约：整行没修正就给 null，前端少判一层
+    """验证无修正记录的行输出空值而非空对象。"""
     assert to_record_out(make_record()).overrides is None
 
 
 def test_sample_counts_keep_only_the_entries_that_read_as_integers() -> None:
-    # ⚠ `n = 0` 与「值为空」是两件事，故 0 必须留下；而真假值不是样本数
+    """验证样本数字段仅保留合法整数条目。"""
     record = make_record(samples_json={"温度": 0, "湿度": "多", "风速": True})
 
     assert to_record_out(record).samples == {"温度": 0}
 
 
 def test_a_corrupt_samples_blob_is_treated_as_absent() -> None:
+    """验证异常形态的样本数据按缺失处理。"""
     record = make_record(samples_json=[1, 2])
 
     assert to_record_out(record).samples is None
 
 
 def test_compute_errors_keep_only_the_readable_reasons() -> None:
+    """验证计算错误字段仅保留可读的文本原因。"""
     record = make_record(compute_error={"能耗": "类型不匹配", "产量": 7})
 
     assert to_record_out(record).compute_error == {"能耗": "类型不匹配"}

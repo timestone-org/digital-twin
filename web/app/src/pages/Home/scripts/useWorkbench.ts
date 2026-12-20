@@ -1,7 +1,4 @@
-/**
- * @fileoverview 工作台的状态：项目列表、当前项目的大屏列表、搜索过滤与选中态。
- * 取数本身在 `../workbenchLoad`。
- */
+/** @fileoverview 工作台状态管理，包含项目列表、大屏列表、筛选分页与选中态。 */
 import {
   computed,
   ref,
@@ -22,6 +19,7 @@ import {
   type WorkbenchState,
 } from './workbenchLoad'
 
+/** 工作台对外暴露的状态与操作集合。 */
 export interface Workbench extends WorkbenchState {
   selectedProject: ComputedRef<ProjectSummary | null>
   search: Ref<string>
@@ -36,9 +34,9 @@ export interface Workbench extends WorkbenchState {
 }
 
 /**
- * 按名字过滤，空关键词原样返回。
- * @param items 当前项目下的大屏
- * @param keyword 搜索框里的原始输入
+ * 按名称筛选大屏列表。
+ * @param items 待筛选的大屏列表
+ * @param keyword 搜索关键词
  */
 function filterByName(
   items: readonly DashboardSummary[],
@@ -50,6 +48,7 @@ function filterByName(
     : items.filter((item) => item.name.toLowerCase().includes(needle))
 }
 
+/** 提供工作台的项目、大屏列表及筛选分页状态与操作。 */
 export function useWorkbench(): Workbench {
   const auth = useAuthStore()
   const state: WorkbenchState = {
@@ -70,12 +69,13 @@ export function useWorkbench(): Workbench {
   )
 
   const { serverSearch, ...controls } = useDashboardNavigation(state)
+  /** 重新加载项目列表。 */
   const reloadProjects = (): Promise<void> => loadProjects(state, auth.user)
   watch(state.selectedProjectId, writeLastProject)
+  /** 初始化加载工作台的项目与大屏数据。 */
   async function load(): Promise<void> {
     state.isLoading.value = true
     await reloadProjects()
-    // 项目都没拉到就别拉大屏：它成功时会清掉错误，把失败伪装成「还没有任何项目」
     if (state.error.value === null) await controls.reloadDashboards()
     else state.isLoading.value = false
   }
@@ -85,6 +85,10 @@ export function useWorkbench(): Workbench {
       ? state.dashboards.value
       : filterByName(state.dashboards.value, controls.search.value),
   )
+  /**
+   * 切换当前选中的项目并加载其大屏列表。
+   * @param projectId 目标项目标识
+   */
   function selectProject(projectId: string): void {
     if (projectId === state.selectedProjectId.value) return
     state.selectedProjectId.value = projectId
@@ -101,7 +105,8 @@ export function useWorkbench(): Workbench {
   }
 }
 
-/** 搜索和翻页共用一个竞态控制器，切换项目同步丢弃旧查询。
+/**
+ * 管理大屏列表的搜索与分页导航。
  * @param state 工作台当前状态
  */
 function useDashboardNavigation(state: WorkbenchState) {
@@ -116,6 +121,10 @@ function useDashboardNavigation(state: WorkbenchState) {
     search,
     serverSearch,
   })
+  /**
+   * 切换大屏列表页码并重新加载。
+   * @param next 目标页码
+   */
   function goToPage(next: number): void {
     page.value = next
     void reloadDashboards()
@@ -147,7 +156,14 @@ function useDashboardNavigation(state: WorkbenchState) {
   }
 }
 
-/** 大项目由服务端搜索；小项目直接过滤已完整加载的列表。 */
+/**
+ * 根据当前检索模式管理大屏搜索与触发逻辑。
+ * @param search 搜索关键词状态
+ * @param serverSearch 是否启用服务端检索
+ * @param state 工作台当前状态
+ * @param cancelPending 取消进行中查询的回调
+ * @param goToPage 跳转页码的回调
+ */
 function useDashboardSearch(
   search: Ref<string>,
   serverSearch: Ref<boolean>,
@@ -156,6 +172,7 @@ function useDashboardSearch(
   goToPage: (page: number) => void,
 ) {
   let debounce: ReturnType<typeof setTimeout> | undefined
+  /** 立即执行当前搜索条件查询。 */
   function submitSearch(): void {
     clearTimeout(debounce)
     if (serverSearch.value) goToPage(1)

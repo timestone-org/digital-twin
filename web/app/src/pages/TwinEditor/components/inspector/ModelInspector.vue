@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 模型检查器：模型素材、摆放、外观、内置动画与场景特效。
- *
- * ⚠ 落库的是素材引用 `asset:<uuid>` 不是 URL：URL 换一次部署就 404，而配置里
- * 存的那一份没有任何一处会报错，表现只是这张屏上的模型不见了。
- * ⚠ 收整份 `TwinModelRef`、回整份：就地改 props 的那次界面照常刷新，
- * 但上层按引用比对时会当成「没变」，撤销栈里前后两帧指向同一个对象。
- * ⚠ 不给配「保留原始材质」：本项目从不做统一提亮，一律用 GLB 自带的 PBR，
- * 那个开关关掉也没有另一档行为。字段本身留着，存量数据照常读得出来。
- */
+/** @fileoverview 模型检查器，用于配置模型素材、变换、场景外观、默认动画与特效。 */
 import {
   parseAssetRef,
   type BindingPayload,
@@ -56,10 +47,7 @@ import Vec3Field from '../fields/Vec3Field.vue'
 const props = defineProps<{
   modelValue: TwinModelRef
   animationClips?: readonly ModelAnimationEntry[] | undefined
-  /**
-   * 当前基准的原点（世界坐标），视口算出来的。
-   * ⚠ 不在这里自己算：`center` 那一档要模型的世界包围盒，只有视口手上有。
-   */
+  /** 当前坐标基准原点（世界坐标）。 */
   frameOrigin: Vec3
   cameras?: readonly TwinCamera[]
   bindings?: readonly BindingPayload[]
@@ -73,10 +61,10 @@ const emit = defineEmits<{
   importCameras: [cameras: TwinCamera[]]
 }>()
 
-/** 与归一化的钳制一致；越界值会被存回时静默改写，界面上先拦住。 */
+// 缩放允许范围
 const SCALE_RANGE = { min: 0.001, max: 1000, step: 0.1 } as const
-const ROTATION_STEP = 5
-/** 动画速度：0 表示暂停，负值表示反向播放。 */
+const ROTATION_STEP = 5 // 旋转步进角度
+// 动画速度倍率范围
 const SPEED_RANGE = { min: -4, max: 4, step: 0.05 } as const
 
 const tab = ref('model')
@@ -120,6 +108,10 @@ const showQuickEnableEffect = computed(
     availableEffects.value.length > 0,
 )
 
+/**
+ * 刷新当前模型可用的预设特效列表。
+ * @param id 模型素材标识
+ */
 async function refreshAvailableEffects(id: string | null): Promise<void> {
   effectsFetch.cancel()
   if (id === null) {
@@ -147,6 +139,7 @@ watch(
 )
 onUnmounted(() => effectsFetch.cancel())
 
+/** 一键启用首个可用模型特效并切换至特效分组。 */
 function quickEnableFirstEffect(): void {
   const first = availableEffects.value[0]
   if (first === undefined) return
@@ -165,6 +158,7 @@ function quickEnableFirstEffect(): void {
   tab.value = 'effect'
 }
 
+/** 关闭舞台底座。 */
 function disableStagePedestal(): void {
   write({
     sceneEffects: {
@@ -182,47 +176,79 @@ const clipNames = computed(() =>
 const pickerOpen = ref(false)
 const assetLabel = useAssetName(() => props.modelValue.asset)
 
+/**
+ * 更新模型配置字段。
+ * @param patch 待更新的模型字段
+ */
 function write(patch: Partial<TwinModelRef>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
+/** 生成空的模型特效配置。 */
 function emptyModelEffect(): TwinModelRef['effect'] {
   return { ...DEFAULT_MODEL_EFFECT, layerOverrides: {}, variables: [] }
 }
 
+/**
+ * 切换选中的模型素材引用。
+ * @param assetRef 新的模型素材引用
+ */
 function onPick(assetRef: string): void {
   if (assetRef === props.modelValue.asset) return
   simulation?.clear()
   write({ asset: assetRef, effect: emptyModelEffect() })
 }
 
+/** 清除当前模型素材及其特效配置。 */
 function clearAsset(): void {
   simulation?.clear()
   write({ asset: '', effect: emptyModelEffect() })
 }
 
-/** 缩放没有「空」这一档：清空输入框时回到 1。 */
+/**
+ * 更新模型缩放倍率。
+ * @param next 新的缩放值
+ */
 function writeScale(next: number | undefined): void {
   write({ scale: next ?? 1 })
 }
 
+/**
+ * 更新默认动画播放速度倍率。
+ * @param next 新的速度倍率
+ */
 function writeSpeed(next: number | undefined): void {
   write({ animations: { ...props.modelValue.animations, speed: next ?? 1 } })
 }
 
+/**
+ * 更新默认播放的动画片段列表。
+ * @param clips 动画片段名称列表
+ */
 function writeClips(clips: string[]): void {
   write({ animations: { ...props.modelValue.animations, clips } })
 }
 
+/**
+ * 开关默认动画播放。
+ * @param enabled 是否启用默认动画
+ */
 function writeAnimationsEnabled(enabled: boolean): void {
   write({ animations: { ...props.modelValue.animations, enabled } })
 }
 
+/**
+ * 更新模型旋转角度。
+ * @param rotation 新的欧拉角三元组
+ */
 function writeRotation(rotation: Vec3): void {
   write({ rotation })
 }
 
-/** 分段控件给回来的是裸字符串；对不上闭合联合就当没切。 */
+/**
+ * 切换坐标显示基准。
+ * @param value 选中的坐标基准标识
+ */
 function writeCoordFrame(value: string): void {
   const found = TWIN_COORD_FRAMES.find((item) => item === value)
   if (found !== undefined) write({ coordFrame: found })
@@ -230,7 +256,10 @@ function writeCoordFrame(value: string): void {
 
 const originText = computed(() => coordText(props.frameOrigin))
 
-/** 背景空串 = 透明；关掉开关就是把它清成空串，不是配一个黑。 */
+/**
+ * 切换不透明背景与透明背景。
+ * @param opaque 是否启用不透明背景
+ */
 function toggleBackground(opaque: boolean): void {
   if (!opaque) previousBackground.value = props.modelValue.background
   write({ background: opaque ? previousBackground.value : '' })
@@ -318,7 +347,6 @@ function toggleBackground(opaque: boolean): void {
           @update:model-value="writeScale"
         />
         <fieldset class="model-inspector__vec-group">
-          <!-- 模型自己的位置恒是世界坐标：基准是由它定出来的，跟着基准换算会绕回自身 -->
           <legend class="model-inspector__vec-legend">位置（世界坐标）</legend>
           <Vec3Field
             :model-value="modelValue.position"

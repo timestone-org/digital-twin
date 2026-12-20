@@ -1,4 +1,4 @@
-/** @fileoverview 四类模型族覆盖真实算法清单，说明区分学习目标与校准口径。 */
+/** @fileoverview 验证四类模型族的算法公式覆盖、名称解析与参数可见性过滤。 */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -11,10 +11,16 @@ import {
 } from '@/pages/Modeling/Canvas/scripts/modelPresentation'
 import type { ModelingOperator } from '@dt/contracts'
 
+// 模型算子契约目录路径
 const root = join(
   process.cwd(),
   '../server/services/platform-server/src/platform_server/apps/modeling/operators',
 )
+/**
+ * 从算子配置定义文件中提取指定类型别名的算法枚举值。
+ * @param file 算子配置文件名
+ * @param alias 类型别名名称
+ */
 function algorithms(file: string, alias: string): string[] {
   const text = readFileSync(join(root, file), 'utf8')
   const body = text.match(
@@ -23,11 +29,17 @@ function algorithms(file: string, alias: string): string[] {
   if (!body) throw new Error(`未找到算法契约 ${alias}`)
   return [...body.matchAll(/"([a-z_]+)"/g)].map((match) => match[1] ?? '')
 }
+/**
+ * 获取指定模型算子在给定配置下的首条公式规格。
+ * @param code 算子编码
+ * @param config 算子配置
+ */
 function formula(code: string, config: Record<string, unknown>) {
   const spec = formulasOf(code, { blocks: [], ports: [], config })[0]
   if (!spec) throw new Error(`缺少${code}公式`)
   return spec
 }
+/** 验证各模型族的每个可执行算法均提供专属公式与说明。 */
 it.each([
   ['regression_model', 'supervised_config.py', 'RegressionAlgorithm', 18],
   [
@@ -52,6 +64,7 @@ it.each([
     }
   },
 )
+/** 验证 AdaBoost 与随机森林回归公式使用各自对应的聚合方式。 */
 it('AdaBoostRegressor使用加权中位数，森林使用预测平均', () => {
   expect(
     formulaText(
@@ -64,6 +77,7 @@ it('AdaBoostRegressor使用加权中位数，森林使用预测平均', () => {
     ),
   ).toContain('/ M')
 })
+/** 验证核分类、逻辑回归与 SGD 分类说明保持各自的概率与阈值口径。 */
 it('核分类不提供伪概率，多分类保留真实类别且不沿用二分类阈值', () => {
   expect(
     formula('classification_model', { algorithm: 'svc' }).notes.join(''),
@@ -75,6 +89,7 @@ it('核分类不提供伪概率，多分类保留真实类别且不沿用二分�
     formula('classification_model', { algorithm: 'sgd' }).notes.join(''),
   ).toContain('hinge')
 })
+/** 验证聚类噪声说明及异常模型的指数校准公式口径。 */
 it('聚类明确噪声、整批分析与不可发布；异常模型使用真实指数校准', () => {
   const cluster = formula('clustering_analysis', { algorithm: 'dbscan' })
   expect(cluster.notes.join('')).toContain('-1 噪声')
@@ -85,6 +100,7 @@ it('聚类明确噪声、整批分析与不可发布；异常模型使用真实�
   expect(anomaly.notes.join('')).toContain('不是故障概率')
   expect(anomaly.notes.join('')).toContain('后段校准')
 })
+/** 验证分类宏平均与加权平均公式的口径说明。 */
 it('宏平均逐类排除无定义值，不把平均F1当平均P/R的调和平均', () => {
   const macro = formula('classification_metrics', { average: 'macro' })
   expect(formulaText(macro.symbolic)).toContain('metric_macro')
@@ -93,6 +109,7 @@ it('宏平均逐类排除无定义值，不把平均F1当平均P/R的调和平�
   const weighted = formula('classification_metrics', { average: 'weighted' })
   expect(formulaText(weighted.symbolic)).toContain('support_c')
 })
+// 回归模型算子元数据夹具
 const operator: ModelingOperator = {
   code: 'regression_model',
   name: '通用回归',
@@ -116,6 +133,7 @@ const operator: ModelingOperator = {
   serving_window_required: false,
   serving_channel: 'binary',
 }
+/** 验证算法显示名与检索文本来自配置 Schema 且保留未知算法名。 */
 it('算法名与检索取Schema标签，未知历史算法原样保留', () => {
   expect(algorithmOptions(operator)).toHaveLength(2)
   expect(operatorSearchText(operator)).toContain('支持向量回归')
@@ -137,6 +155,7 @@ it('算法名与检索取Schema标签，未知历史算法原样保留', () => {
     ),
   ).toBe('future_algorithm')
 })
+/** 验证公式实参仅展示当前算法可见的配置参数。 */
 it('公式实参仅显示当前算法可见的参数', () => {
   const specs = formulasOf('regression_model', {
     blocks: [],
@@ -161,6 +180,7 @@ it('公式实参仅显示当前算法可见的参数', () => {
   expect(text).not.toContain('正则强度')
 })
 
+/** 验证梯度提升类算法在回归与分类中均提供原生说明。 */
 it.each(['xgboost', 'lightgbm', 'catboost'])(
   '%s 在回归和分类中具有原生算法说明',
   (algorithm) => {

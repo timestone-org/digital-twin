@@ -15,8 +15,9 @@ from platform_server.apps.modeling.operators import (
 )
 from platform_server.apps.modeling.operators.frame import DataPeriod
 
-MINUTE = 60_000
-HOUR = 60 * MINUTE
+MINUTE = 60_000  # 单分钟毫秒数
+HOUR = 60 * MINUTE  # 单小时毫秒数
+# 固定测试数据来源信息
 PROVENANCE = Provenance(
     table_codes=("execution_audit",),
     since=datetime(1970, 1, 1, tzinfo=UTC),
@@ -26,6 +27,8 @@ PROVENANCE = Provenance(
 
 @dataclass(frozen=True)
 class ExecutionCase:
+    """单条算子执行测试样例定义。"""
+
     code: str
     config: dict[str, object]
     inputs: dict[str, Frame]
@@ -38,6 +41,10 @@ def matrix(
     *,
     should_index: bool = True,
 ) -> Frame:
+    """按列名与行值构造测试用数据帧。
+
+    Args: keys, rows, should_index。
+    """
     columns: list[FrameColumn] = []
     for seat, key in enumerate(keys):
         sample = next((row[seat] for row in rows if row[seat] is not None), 0.0)
@@ -64,16 +71,25 @@ def matrix(
 
 
 def numbers(values: Sequence[CellValue]) -> Frame:
+    """构造单列 value 的测试数据帧。
+
+    Args: values。
+    """
     return matrix(("value",), tuple((value,) for value in values))
 
 
 def unary(
     code: str, config: dict[str, object], source: Frame, expected: Frame
 ) -> ExecutionCase:
+    """构造单输入算子测试样例。
+
+    Args: code, config, source, expected。
+    """
     return ExecutionCase(code, config, {"frame": source}, expected)
 
 
 def cleaning_cases() -> tuple[ExecutionCase, ...]:
+    """返回清洗与列筛选类算子测试样例。"""
     source = numbers([1.0, None, 3.0])
     two = replace(numbers([1.0, 3.0]), index=(0, 2 * MINUTE))
     selected = matrix(("value", "other"), ((1.0, 10.0), (2.0, 20.0)))
@@ -107,6 +123,7 @@ def cleaning_cases() -> tuple[ExecutionCase, ...]:
 
 
 def row_cases() -> tuple[ExecutionCase, ...]:
+    """返回行级操作类算子测试样例。"""
     source = numbers([1.0, 2.0, 3.0])
     return (
         unary(
@@ -145,6 +162,7 @@ def row_cases() -> tuple[ExecutionCase, ...]:
 
 
 def combination_cases() -> tuple[ExecutionCase, ...]:
+    """返回拼接、连接与分组聚合类算子测试样例。"""
     left = matrix(("category", "value"), (("a", 1.0), ("b", 2.0), (None, 3.0)))
     right = matrix(("key", "factor"), (("a", 10.0), ("b", 20.0), (None, 30.0)))
     grouped = matrix(
@@ -186,6 +204,7 @@ def combination_cases() -> tuple[ExecutionCase, ...]:
 
 
 def preparation_cases() -> tuple[ExecutionCase, ...]:
+    """返回重采样、时间偏移与文本处理类算子测试样例。"""
     shifted = replace(
         numbers([1.0, 2.0, 3.0]),
         index=(HOUR, HOUR + MINUTE, HOUR + 2 * MINUTE),
@@ -228,6 +247,7 @@ def preparation_cases() -> tuple[ExecutionCase, ...]:
 
 
 def numeric_cases() -> tuple[ExecutionCase, ...]:
+    """返回数值变换与累积差分统计类算子测试样例。"""
     return (
         unary(
             "binning",
@@ -272,6 +292,7 @@ def numeric_cases() -> tuple[ExecutionCase, ...]:
 
 
 def clock_cases() -> tuple[ExecutionCase, ...]:
+    """返回周期时间与日历特征类算子测试样例。"""
     source = replace(numbers([1.0, 2.0, 3.0]), index=(0, 6 * HOUR, 12 * HOUR))
     cyclic = replace(
         matrix(
@@ -323,6 +344,7 @@ def clock_cases() -> tuple[ExecutionCase, ...]:
 
 
 def window_cases() -> tuple[ExecutionCase, ...]:
+    """返回滞后与滚动窗口类算子测试样例。"""
     source = numbers([1.0, 2.0, 3.0])
     rolling = matrix(
         (
@@ -362,6 +384,7 @@ def window_cases() -> tuple[ExecutionCase, ...]:
 
 
 def fitted_cases() -> tuple[ExecutionCase, ...]:
+    """返回拟合变换类算子测试样例。"""
     selected = matrix(
         ("value", "other", "target"),
         ((1.0, 8.0, 11.0), (2.0, 8.0, 12.0), (3.0, 8.0, 13.0)),
@@ -405,6 +428,7 @@ def fitted_cases() -> tuple[ExecutionCase, ...]:
 
 
 def execution_cases() -> tuple[ExecutionCase, ...]:
+    """汇总并返回全部转换算子的测试样例。"""
     return (
         _event_filter_case(),
         *cleaning_cases(),
@@ -419,6 +443,7 @@ def execution_cases() -> tuple[ExecutionCase, ...]:
 
 
 def _event_filter_case() -> ExecutionCase:
+    """构造空调启动事件筛选算子的测试样例。"""
     source = full_events(numbers([1.0, 2.0]))
     moment = datetime(1970, 1, 1, 0, 1, tzinfo=UTC)
     expected = Frame(

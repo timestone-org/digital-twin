@@ -1,12 +1,4 @@
-"""一个回合跑完之后怎么落库：入向消息、一条助手消息、若干步骤与引用。
-
-⚠ 增量**不进落库那一摞**：回合结束时落的是攒齐的那条助手消息，增量只是它的
-碎片。都留下的话，同一段话在库里会有两份。
-
-⚠ 引用与步骤一样挂在**本回合最后一条消息**上。不落的话它只作为一帧流出去，
-回放会话时整块依据凭空消失——而依据里挂着的正是文档解析出来的那几张图，
-表现是「问的时候看得见图，重开这条对话图就没了」。
-"""
+"""负责将单回合对话的消息、执行步骤与引用依据持久化到数据库。"""
 
 import uuid
 from collections.abc import Callable, Sequence
@@ -28,11 +20,11 @@ from llmcore.memory import history
 from llmcore.turn import TurnOutcome, TurnStep
 
 _logger = get_logger("knowledge.chat.persist")
-_UNKNOWN_STEP_NAME = "unknown_tool"
+_UNKNOWN_STEP_NAME = "unknown_tool"  # 缺失工具名时的占位步骤名
 
 
 def _safe_step_name(name: str) -> str:
-    """将模型幻觉出的空名或超长工具名收敛进数据库列约束。Args: name。"""
+    """将工具名规整为满足长度约束的非空步骤名。Args: name。"""
     cleaned = name.strip()
     if not cleaned:
         return _UNKNOWN_STEP_NAME
@@ -44,21 +36,16 @@ Sessions = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 @dataclass(frozen=True)
 class TurnRecord:
-    """一个回合要落的那几样。
-
-    ⚠ 收成一个对象而不是四个形参：这一层的参数上限是 5（code-style-python），
-    而「这一回合产出了什么」本来就是一件事。
-    """
+    """封装单回合需要持久化的消息、产出、步骤与引用信息。"""
 
     incoming: Sequence[BaseMessage]
     outcome: TurnOutcome
     steps: list[TurnStep]
-    # `citations.as_json` 摊好的那一份；这一轮一条都没引到就是空表
+    # 本回合引用依据列表，未引用时为空表
     citations: list[dict[str, Any]] = field(
         default_factory=list[dict[str, Any]]
     )
-    # 停下来等浏览器时这一回合已发的角标（`citations.as_json` 的形状）。
-    # 续跑那次请求靠它接着编号；回合结束时是空表
+    # 暂停等待客户端时已发出的角标账本，用于续跑接续编号
     ledger: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
 
 
@@ -68,13 +55,12 @@ async def persist(
     chat_session_id: uuid.UUID,
     record: TurnRecord,
 ) -> None:
-    """把这一回合的输入、产出、步骤与引用落库。
+    """持久化单回合的输入消息、产出、执行步骤与引用依据。
 
     Args: sessions, chat_session_id, record。
     """
     async with sessions() as session:
         await session_crud.lock_session(session, chat_session_id)
-        # ⚠ 会话行锁内二次核验待续回执，阻断并发重复写入同一 tool_call_id
         receipt_ids = [
             message.tool_call_id
             for message in record.incoming
@@ -87,8 +73,6 @@ async def persist(
         await session_crud.touch_session(session, chat_session_id)
         last = await session_crud.last_message(session, chat_session_id)
         written = _write_messages(session, chat_session_id, last, record)
-        # ⚠ 先 flush 拿到主键再挂步骤，且**必须自己攥着这些行**：flush 之后
-        # 它们就从 `session.new` 里出去了
         await session.flush()
         _attach_steps(session, written, record)
         _attach_citations(written, record.citations)
@@ -100,6 +84,10 @@ def _write_messages(
     last: ChatMessage | None,
     record: TurnRecord,
 ) -> list[ChatMessage]:
+    """将入向与产出消息写入会话并返回本次涉及的消息行。
+
+    Args: session, chat_session_id, last, record。
+    """
     incoming = [*record.incoming, *record.outcome.messages]
     seq = last.seq if last is not None else 0
     written: list[ChatMessage] = []
@@ -128,6 +116,10 @@ def _write_messages(
 def _same_failed_question(
     row: ChatMessage, role: str, body: dict[str, Any]
 ) -> bool:
+    """判断消息行是否与待写入的用户失败原问相同。
+
+    Args: row, role, body。
+    """
     return (
         role == row.role == "user"
         and row.content_json.get(FAILED_QUESTION_KEY) is True
@@ -138,7 +130,10 @@ def _same_failed_question(
 async def retain_failed_question(
     sessions: Sessions, chat_session_id: uuid.UUID, question: str
 ) -> None:
-    """保留模型失败前已受理的原问，供用户重开会话。"""
+    """保留模型失败前已受理的原问，供用户重开会话。
+
+    Args: sessions, chat_session_id, question。
+    """
     async with sessions() as session:
         await session_crud.lock_session(session, chat_session_id)
         last = await session_crud.last_message(session, chat_session_id)
@@ -159,10 +154,7 @@ async def retain_failed_question(
 def _attach_citations(
     written: list[ChatMessage], citations: list[dict[str, Any]]
 ) -> None:
-    """把引用挂到本回合最后一条消息上。
-
-    ⚠ 空表落成 `NULL` 而不是 `[]`：两者在读侧是同一件事（这一条没有引用），
-    而留一列空数组只是让每一行都多存一格。
+    """将引用依据挂到本回合最后一条消息上。
 
     Args: written, citations。
     """
@@ -174,10 +166,7 @@ def _attach_citations(
 def _attach_steps(
     session: AsyncSession, written: list[ChatMessage], record: TurnRecord
 ) -> None:
-    """把步骤挂到本回合最后一条消息上。
-
-    ⚠ 等浏览器时补一条 `awaiting_client` 的步骤：界面上它是转着圈的那一行，
-    而浏览器回来时要能按它认出自己接的是哪一步。角标账本也落在这一步上。
+    """将执行步骤与待续客户端步骤挂到本回合最后一条消息上。
 
     Args: session, written, record。
     """
@@ -215,6 +204,10 @@ def _attach_steps(
 
 
 def _row_of(message_id: uuid.UUID, order: int, step: TurnStep) -> ChatStep:
+    """将回合步骤转换为待持久化的步骤模型。
+
+    Args: message_id, order, step。
+    """
     return ChatStep(
         message_id=message_id,
         seq=order,

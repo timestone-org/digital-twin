@@ -22,12 +22,14 @@ import {
 import { uploadEffectPluginThumbnail } from '@/api/effectPlugins'
 import { DEFAULT_MODEL_EFFECT } from '@dt/twin-config'
 
+/** 舞台辅助几何对象的最小控制接口。 */
 interface HelperNode {
   visible: boolean
   removeFromParent(): void
   position: { set(x: number, y: number, z: number): void }
 }
 
+/** 舞台坐标轴与包围盒辅助对象状态集合。 */
 export interface StageHelpersState {
   axes: HelperNode | null
   axesDisposables: DisposableResource[]
@@ -35,6 +37,7 @@ export interface StageHelpersState {
   bboxDisposables: DisposableResource[]
 }
 
+/** 模型在世界空间下的轴对齐包围盒边界。 */
 interface WorldBounds {
   minX: number
   minY: number
@@ -44,6 +47,10 @@ interface WorldBounds {
   maxZ: number
 }
 
+/**
+ * 计算模型根节点在世界坐标系下的包围盒边界。
+ * @param root 模型根节点
+ */
 function measureWorldBounds(root: TwinModelAsset['root']): WorldBounds | null {
   root.updateMatrixWorld(true)
   let hasPoint = false
@@ -87,6 +94,11 @@ function measureWorldBounds(root: TwinModelAsset['root']): WorldBounds | null {
   return hasPoint ? { minX, minY, minZ, maxX, maxY, maxZ } : null
 }
 
+/**
+ * 移除单个辅助对象并释放其关联资源。
+ * @param node 辅助对象节点
+ * @param disposables 待释放的资源列表
+ */
 function disposeHelperEntry(
   node: HelperNode | null,
   disposables: DisposableResource[],
@@ -96,7 +108,10 @@ function disposeHelperEntry(
   disposables.length = 0
 }
 
-/** 销毁当前挂载的坐标轴与包围盒辅助对象并释放 GPU 资源。 */
+/**
+ * 销毁当前挂载的坐标轴与包围盒辅助对象并释放资源。
+ * @param state 辅助对象状态集合
+ */
 export function disposeStageHelpers(state: StageHelpersState): void {
   disposeHelperEntry(state.axes, state.axesDisposables)
   state.axes = null
@@ -104,6 +119,10 @@ export function disposeStageHelpers(state: StageHelpersState): void {
   state.bbox = null
 }
 
+/**
+ * 构建指定尺寸的三维坐标轴辅助对象。
+ * @param size 坐标轴长度
+ */
 function buildAxesHelper(size: number): {
   node: HelperNode
   disposables: DisposableResource[]
@@ -132,6 +151,10 @@ function buildAxesHelper(size: number): {
   return { node: lines, disposables: [geom, mat] }
 }
 
+/**
+ * 根据世界包围盒边界构建线框辅助对象。
+ * @param bounds 模型世界包围盒边界
+ */
 function buildBboxHelper(bounds: WorldBounds): {
   node: HelperNode
   disposables: DisposableResource[]
@@ -155,7 +178,14 @@ function buildBboxHelper(bounds: WorldBounds): {
   return { node: lines, disposables: [edges, mat] }
 }
 
-/** 按开关状态在场景根上重建坐标轴与包围盒辅助线。 */
+/**
+ * 按开关状态重建舞台中的坐标轴与包围盒辅助线。
+ * @param state 辅助对象状态集合
+ * @param scene 当前舞台场景
+ * @param root 目标模型根节点
+ * @param showAxes 是否显示坐标轴
+ * @param showBbox 是否显示包围盒
+ */
 export function syncStageHelpers(
   state: StageHelpersState,
   scene: SceneCore | null,
@@ -188,7 +218,11 @@ export function syncStageHelpers(
   }
 }
 
-/** 暂时隐藏辅助线并截取 16:9 封面 Data URL，完成后立即恢复辅助线可见性。 */
+/**
+ * 暂时隐藏辅助线并截取干净的舞台画面，完成后恢复可见性。
+ * @param scene 当前舞台场景
+ * @param helpers 辅助对象状态集合
+ */
 export function captureCleanStageSnapshot(
   scene: SceneCore,
   helpers: StageHelpersState,
@@ -205,7 +239,12 @@ export function captureCleanStageSnapshot(
   }
 }
 
-/** 根据模式与配置构造 ModelEffectHost 所需参数与本地覆盖。 */
+/**
+ * 根据变量、主题与透视开关构造模型特效宿主参数与覆盖项。
+ * @param variables 当前模拟变量值
+ * @param previewTheme 预览主题名称
+ * @param previewXray 是否开启外壳透视
+ */
 export function buildStageModelEffectArgs(
   variables: Readonly<Record<string, number>>,
   previewTheme: string,
@@ -227,7 +266,12 @@ export function buildStageModelEffectArgs(
   }
 }
 
-/** 加载真实模型原件或构建单插件预览几何舞台。 */
+/**
+ * 加载真实模型或创建单插件演示几何模型。
+ * @param modelUrl 目标模型地址
+ * @param previewSpec 单插件预览舞台规格
+ * @param signal 可选的中止信号
+ */
 export async function resolveStageModelRoot(
   modelUrl: string | undefined,
   previewSpec: EffectPluginPreviewSpec | undefined,
@@ -249,7 +293,10 @@ export async function resolveStageModelRoot(
   return loaded.root
 }
 
-/** 挂载解析完成的新舞台模型并同步相机、自动坐标变换、辅助几何与结构快照。 */
+/**
+ * 将新模型挂载到舞台并同步相机、坐标变换、辅助线与结构快照。
+ * @param params 挂载目标、预览模式与辅助线显示选项
+ */
 export function attachStageModelRoot(params: {
   scene: SceneCore
   root: TwinModelAsset['root']
@@ -288,7 +335,12 @@ export function attachStageModelRoot(params: {
   return { coordTransform, structure: inspectModelStructure(params.root) }
 }
 
-/** 截取干净画面并上传为特效插件封面，返回最新封面地址或失败原因。 */
+/**
+ * 截取干净画面并上传为特效插件封面。
+ * @param scene 当前舞台场景
+ * @param helpers 辅助对象状态集合
+ * @param pluginId 目标插件 ID
+ */
 export async function captureAndUploadStageCover(
   scene: SceneCore,
   helpers: StageHelpersState,
@@ -309,7 +361,10 @@ export async function captureAndUploadStageCover(
   }
 }
 
-/** 判断单插件舞台是否已就绪并满足自动截封面的全部条件。 */
+/**
+ * 判断单插件舞台是否满足自动截取封面的全部条件。
+ * @param params 自动截封面所需的状态与开关参数
+ */
 export function isReadyForAutoCover(params: {
   mode: 'single' | 'model'
   auto: boolean
@@ -334,7 +389,14 @@ export function isReadyForAutoCover(params: {
   )
 }
 
-/** 按预览相机规格或自动包围盒框住当前舞台模型。 */
+/**
+ * 按预览相机规格或自动包围盒调整当前舞台相机。
+ * @param scene 当前舞台场景
+ * @param root 目标模型根节点
+ * @param mode 当前工作台模式
+ * @param hasRealModel 是否已加载真实模型
+ * @param previewSpec 单插件预览舞台规格
+ */
 export function applyStagePreviewCamera(
   scene: SceneCore,
   root: TwinModelAsset['root'],
@@ -352,7 +414,10 @@ export function applyStagePreviewCamera(
   frameObject(scene, root)
 }
 
-/** 计算单插件实例的身份键（用于判断是否需要重新挂载）。 */
+/**
+ * 生成单插件实例的身份标识键。
+ * @param spec 单插件实例规格
+ */
 export function singleSpecIdentity(
   spec: EffectPluginInstanceSpec | null,
 ): string {
@@ -361,7 +426,10 @@ export function singleSpecIdentity(
     : `${spec.pluginId}:${spec.pluginVersion}:${spec.baseUrl ?? ''}`
 }
 
-/** 将运行态诊断状态映射为舞台 HUD 标签文案与语义配色。 */
+/**
+ * 将运行态诊断状态映射为舞台状态徽标文案与配色意图。
+ * @param diag 插件诊断状态
+ */
 export function diagnosticStatusBadge(
   diag: EffectPluginDiagnostic | null,
 ): { label: string; intent: DtIntent } | null {
@@ -371,13 +439,20 @@ export function diagnosticStatusBadge(
   return null
 }
 
-/** 采集当前舞台相机坐标与视场角，用于沉淀 v2 推荐视角。 */
+/**
+ * 采集当前舞台相机位置、观察目标与视场角快照。
+ * @param scene 当前舞台场景
+ */
 export function captureStageCameraSnapshot(scene: SceneCore | null): {
   position: [number, number, number]
   target: [number, number, number]
   fov: number
 } | null {
   if (scene === null) return null
+  /**
+   * 将数值四舍五入保留两位小数。
+   * @param v 原始坐标数值
+   */
   const r = (v: number): number => Math.round(v * 100) / 100
   return {
     position: [
@@ -394,7 +469,11 @@ export function captureStageCameraSnapshot(scene: SceneCore | null): {
   }
 }
 
-/** 将 v2 推荐视角应用到当前舞台相机。 */
+/**
+ * 将推荐视角预设应用到当前舞台相机。
+ * @param scene 当前舞台场景
+ * @param preset 目标相机视角预设
+ */
 export function applyStageCameraPreset(
   scene: SceneCore | null,
   preset: {

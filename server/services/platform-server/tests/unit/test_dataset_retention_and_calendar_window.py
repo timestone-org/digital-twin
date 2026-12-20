@@ -1,4 +1,4 @@
-"""台账保留期 chunk 重叠查询与月末日历窗口预取下界回归测试（BUG-083/084）。"""
+"""验证台账保留期分块重叠查询与月末日历窗口预取下界契约。"""
 
 from __future__ import annotations
 
@@ -23,16 +23,20 @@ from platform_server.apps.dataset.services import (
 
 
 async def test_chunks_in_span_expands_bounds_for_overlapping_chunks() -> None:
-    """BUG-083: 1 天稳态清理跨度须向两侧扩展 7 天 + 1 秒以命中 7 天 chunk。"""
+    """验证分块跨度查询会扩展边界以覆盖重叠分块。"""
     captured_params: dict[str, object] = {}
 
     class _FakeResult:
+        """返回固定分块名称列表的查询结果替身。"""
+
         def all(self) -> list[SimpleNamespace]:
+            """返回包含单个分块名的结果行列表。"""
             return [
                 SimpleNamespace(chunk_name="_timescaledb_internal._hyper_1_1")
             ]
 
     async def _execute(statement: object) -> _FakeResult:
+        """记录编译后的查询参数并返回替身结果。Args: statement。"""
         compiled = statement.compile()  # type: ignore[attr-defined]  # TextClause
         captured_params.update(compiled.params)
         return _FakeResult()
@@ -52,10 +56,9 @@ async def test_chunks_in_span_expands_bounds_for_overlapping_chunks() -> None:
 async def test_seed_and_external_prefetch_use_min_lower_bound_across_month_end(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-084: 跨月末重算对本表与跨表日历窗取最小下界，避免丢历史。"""
+    """验证跨月末重算时本表与跨表日历窗均取最小下界。Args: monkeypatch。"""
     table_id = uuid4()
     external_table_id = uuid4()
-    # Mar 29 23:00Z -> Feb 28 23:00Z；Mar 31 01:00Z -> Feb 28 01:00Z（早 22h）
     first_ts = datetime(2026, 3, 29, 23, 0, tzinfo=UTC)
     later_ts = datetime(2026, 3, 31, 1, 0, tzinfo=UTC)
     expected_lower = datetime(2026, 2, 28, 1, 0, tzinfo=UTC)
@@ -93,6 +96,7 @@ async def test_seed_and_external_prefetch_use_min_lower_bound_across_month_end(
     async def _fake_load_formula_rows(
         _session: AsyncSession, window: RecordWindow
     ) -> list[object]:
+        """记录预取查询窗口并返回空行集。Args: _session, window。"""
         seen_windows.append(window)
         return []
 

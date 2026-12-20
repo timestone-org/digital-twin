@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""前端依赖闸：project-structure-typescript.md §2 与 §7 第 1–2 条。
+"""前端包依赖方向与无环检查闸。
 
-⚠ TS 的循环依赖不像 Python 那样直接报错，它会让某个 import 在运行时是
-`undefined`——表现为「这个组件有时候渲染不出来」。分层反向依赖同理：
-它不会报错，只会让整张图的底座慢慢塌掉。
+校验共享包登记完整性、分层单向依赖规则与前端模块依赖图无循环。
 """
 
 from __future__ import annotations
@@ -21,8 +19,7 @@ from _report import (
     web_sources,
 )
 
-# 与 project-structure-typescript.md §2 的依赖表逐行对应，只能向上依赖
-ALLOWED: dict[str, frozenset[str]] = {
+ALLOWED: dict[str, frozenset[str]] = {  # 各共享包允许依赖的上游包映射。
     "contracts": frozenset(),
     "tokens": frozenset(),
     "security": frozenset(),
@@ -37,15 +34,23 @@ ALLOWED: dict[str, frozenset[str]] = {
     "runtime": frozenset({"contracts", "modules", "security", "ui"}),
 }
 
+# 静态导入与再导出路径匹配模式。
 IMPORT = re.compile(
     r"""(?:import|export)[\s\S]*?from\s*['"](?P<target>[^'"]+)['"]"""
 )
+# 动态导入路径匹配模式。
 DYNAMIC_IMPORT = re.compile(r"""import\s*\(\s*['"](?P<target>[^'"]+)['"]""")
+# 工作区共享包名匹配模式。
 PACKAGE_IMPORT = re.compile(r"^@dt/(?P<name>[a-z][a-z0-9-]*)")
+# 导入路径补全候选后缀。
 EXTENSIONS = (".ts", ".vue", ".tsx", "/index.ts", "/index.vue")
 
 
 def _package_of(path: Path) -> str | None:
+    """获取文件所属的前端共享包名称。
+
+    Args: path。
+    """
     parts = path.parts
     if "packages" not in parts:
         return None
@@ -53,6 +58,10 @@ def _package_of(path: Path) -> str | None:
 
 
 def _imports(path: Path) -> list[str]:
+    """提取前端文件中的全部静态与动态导入目标。
+
+    Args: path。
+    """
     text = strip_ts_comments(read(path))
     targets = [match.group("target") for match in IMPORT.finditer(text)]
     targets.extend(
@@ -62,7 +71,7 @@ def _imports(path: Path) -> list[str]:
 
 
 def check_packages_declare_their_layer() -> list[Violation]:
-    """新增一个包必须先在依赖表里登记，否则分层闸对它形同虚设。"""
+    """检查所有共享包目录是否已在分层依赖表中登记。"""
     packages = WEB / "packages"
     if not packages.is_dir():
         return []
@@ -78,7 +87,7 @@ def check_packages_declare_their_layer() -> list[Violation]:
 
 
 def check_layer_direction() -> list[Violation]:
-    """箭头只能向上，反向即违规。"""
+    """检查共享包间的导入方向是否严格符合分层依赖表。"""
     found: list[Violation] = []
     for path in web_sources():
         owner = _package_of(path)
@@ -102,7 +111,7 @@ def check_layer_direction() -> list[Violation]:
 
 
 def _resolve(path: Path, target: str) -> Path | None:
-    """把一条 import 解析成仓内文件；解析不到的是第三方包。
+    """将导入目标解析为仓库内的具体文件路径。
 
     Args: path, target。
     """
@@ -125,6 +134,7 @@ def _resolve(path: Path, target: str) -> Path | None:
 
 
 def _graph() -> dict[Path, list[Path]]:
+    """构建全部前端源码文件之间的仓内导入依赖图。"""
     graph: dict[Path, list[Path]] = {}
     for path in web_sources():
         edges = [_resolve(path, target) for target in _imports(path)]
@@ -133,13 +143,17 @@ def _graph() -> dict[Path, list[Path]]:
 
 
 def check_no_import_cycles() -> list[Violation]:
-    """零环。成环的那条 import 在运行时可能是 undefined。"""
+    """检查前端源码依赖图中是否存在循环依赖。"""
     graph = _graph()
     seen: set[Path] = set()
     stack: list[Path] = []
     found: list[Violation] = []
 
     def walk(node: Path) -> None:
+        """从指定模块节点出发检测可达路径中的依赖环。
+
+        Args: node。
+        """
         if node in stack:
             cycle = [*stack[stack.index(node) :], node]
             found.append(
@@ -163,7 +177,7 @@ def check_no_import_cycles() -> list[Violation]:
     return found
 
 
-CHECKS = (
+CHECKS = (  # 本闸执行的全部检查项。
     check_packages_declare_their_layer,
     check_layer_direction,
     check_no_import_cycles,

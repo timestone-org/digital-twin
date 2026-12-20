@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 锚定触发按钮的紧凑确认气泡，复用浮层定位、箭头与外点取消。 */
+/** @fileoverview 锚定在触发元素旁的紧凑确认气泡组件。 */
 import { nextTick, onBeforeUnmount, onMounted, ref, toRef, useId } from 'vue'
 import DtButton from '../DtButton/DtButton.vue'
 import DtIcon from '../DtIcon/DtIcon.vue'
@@ -23,6 +23,10 @@ const overlay = useAnchoredOverlay({
 const { host, style, side, arrowOffset } = overlay
 let disposed = false
 
+/**
+ * 响应退出键并取消当前确认请求。
+ * @param event 原生键盘事件
+ */
 function onEscape(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
   event.preventDefault()

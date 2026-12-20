@@ -7,8 +7,8 @@ from platform_server.apps.modeling.operators.supervised_config import (
     RegressionModelConfig,
 )
 
-MAX_TREE_LEAF_VALUES = 250_000
-TREE_MODEL_ALGORITHMS = frozenset(
+MAX_TREE_LEAF_VALUES = 250_000  # 树模型叶值总数预算上限
+TREE_MODEL_ALGORITHMS = frozenset(  # 受叶值预算约束的树算法集合
     (*TREE_ALGORITHMS, "xgboost", "lightgbm", "catboost")
 )
 

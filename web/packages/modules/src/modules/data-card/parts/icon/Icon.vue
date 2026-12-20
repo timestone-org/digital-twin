@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 图标的画法：格上配的优先，没有则用部件上的回落。
- * ⚠ 两处都没有时整件不画：画一个空框会让一排卡片里没配图标的那几格看着像加载失败。
+ * @fileoverview 数据卡片图标部件的渲染组件，展示数据格图标或默认回落图标。
  */
 import { computed, type CSSProperties } from 'vue'
 
@@ -9,13 +8,11 @@ import type { CardPartProps } from '../../../../cardParts/types'
 import { resolveImageValue } from '../../../../shared/assetImage'
 import { readEnum, readNumber, readText } from '../../../../shared/config'
 
-// ⚠ 三件套一个都不能少：没声明的那个会掉成透传属性，在 DOM 上留下
-//   `meta="[object Object]"` 这种脏东西，而两侧都不报错
 const props = defineProps<CardPartProps>()
 
-const SHAPES = ['none', 'circle', 'square'] as const
+const SHAPES = ['none', 'circle', 'square'] as const // 图标底衬形状
 
-/** 格上配的优先；`cell.icon` 已在归一时解析过，部件上那个要在这里解析。 */
+/** 当前生效的图标地址。 */
 const src = computed(() =>
   props.cell.icon === ''
     ? resolveImageValue(readText(props.part.fallback).trim(), 'icon')
@@ -55,7 +52,6 @@ const style = computed<CSSProperties>(() => {
   object-fit: contain;
 }
 
-/* 底衬：图标缩到八成，余下的边距让底衬看得出来 */
 .dc-icon--circle,
 .dc-icon--square {
   padding: 10%;

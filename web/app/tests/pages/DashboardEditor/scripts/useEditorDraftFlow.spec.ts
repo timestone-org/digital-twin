@@ -1,8 +1,4 @@
-/**
- * @fileoverview 契约：布局或元数据任一轴脏着才落草稿（10 秒定时 / 关页 / 卸载 /
- * 站内跳转前），离开守卫先落盘再问；恢复链一次 apply 回布局（可一步撤销）、
- * 元数据逐段回灌且同构段跳写、editor 段走归一化 setter。
- */
+/** @fileoverview 验证编辑器本地草稿的定时落盘、离开守卫与进屏恢复流程。 */
 import { flushPromises, mount } from '@vue/test-utils'
 import {
   afterEach,
@@ -38,8 +34,12 @@ vi.mock('vue-router', () => ({
   },
 }))
 
-const KEY = 'dt.editor.draft.db1'
+const KEY = 'dt.editor.draft.db1' // 测试大屏本地草稿键名
 
+/**
+ * 构造测试用大屏载荷。
+ * @param over 需要覆盖的大屏字段
+ */
 function payload(over: Partial<DashboardPayload> = {}): DashboardPayload {
   return {
     id: 'db1',
@@ -60,6 +60,10 @@ function payload(over: Partial<DashboardPayload> = {}): DashboardPayload {
   }
 }
 
+/**
+ * 构造测试用节点载荷。
+ * @param id 节点标识
+ */
 function node(id: string): DashboardNodePayload {
   return {
     id,
@@ -80,6 +84,7 @@ function node(id: string): DashboardNodePayload {
   }
 }
 
+/** 草稿流程测试宿主上下文。 */
 interface Harness {
   editor: DashboardEditor
   meta: EditorMeta
@@ -90,6 +95,11 @@ interface Harness {
   wrapper: ReturnType<typeof mount>
 }
 
+/**
+ * 挂载草稿流程组合式函数测试宿主。
+ * @param confirmAnswer 模拟确认弹窗返回值
+ * @param initial 初始大屏载荷
+ */
 function setup(confirmAnswer = false, initial = payload()): Harness {
   const dashboard = shallowRef<DashboardPayload | null>(initial)
   const confirmSpy = vi.fn(() => Promise.resolve(confirmAnswer))
@@ -98,6 +108,7 @@ function setup(confirmAnswer = false, initial = payload()): Harness {
   let meta!: EditorMeta
   let setChromeSection!: Mock<EditorMeta['setChromeSection']>
   const host = defineComponent({
+    /** 挂载测试编辑器状态并接入草稿流程。 */
     setup() {
       editor = useDashboardEditor(() => undefined)
       editor.reset([node('a')])
@@ -125,6 +136,7 @@ function setup(confirmAnswer = false, initial = payload()): Harness {
   }
 }
 
+/** 读取当前存储的本地草稿记录。 */
 function storedDraft(): {
   nodes: DashboardNodePayload[]
   meta: { name: string; themeJson: Record<string, unknown> } | null
@@ -146,7 +158,9 @@ afterEach(() => {
   localStorage.clear()
 })
 
+/** 验证脏状态下的定时本地草稿写入行为。 */
 describe('定时落盘', () => {
+  /** 验证仅修改主题也会触发定时草稿落盘。 */
   it('只改主题也会定时写入本地草稿', () => {
     const ctx = setup()
     ctx.meta.setTheme('light')
@@ -157,6 +171,7 @@ describe('定时落盘', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证双轴均干净时定时任务不写入草稿。 */
   it('两轴都干净时到点也不写', () => {
     const ctx = setup()
 
@@ -166,6 +181,7 @@ describe('定时落盘', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证布局脏时按周期写入包含节点、元数据与基版本的草稿。 */
   it('布局脏着每 10 秒落一次，草稿带上节点、元数据与基版本', () => {
     const ctx = setup()
     ctx.editor.apply((nodes) => [...nodes, node('b')])
@@ -179,6 +195,7 @@ describe('定时落盘', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证仅元数据轴脏时同样触发草稿写入。 */
   it('只有元数据轴脏也落盘——丢 meta 的旧草稿缺陷不再回来', () => {
     const ctx = setup()
     ctx.meta.setField('name', '改过的名字')
@@ -190,7 +207,9 @@ describe('定时落盘', () => {
   })
 })
 
+/** 验证关闭页面与组件卸载时的草稿保护行为。 */
 describe('关页与卸载', () => {
+  /** 验证脏状态下关页会先保存草稿并阻止默认卸载。 */
   it('脏着关页：先落草稿，再 preventDefault 让浏览器问一句', () => {
     const ctx = setup()
     ctx.editor.apply((nodes) => [...nodes, node('b')])
@@ -203,6 +222,7 @@ describe('关页与卸载', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证干净状态下关页不阻止关闭且不写入草稿。 */
   it('干净时关页不拦', () => {
     const ctx = setup()
 
@@ -214,6 +234,7 @@ describe('关页与卸载', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证组件卸载时补写一次本地草稿。 */
   it('卸载时落一次盘（路由切走的兜底）', () => {
     const ctx = setup()
     ctx.editor.apply((nodes) => [...nodes, node('b')])
@@ -224,7 +245,9 @@ describe('关页与卸载', () => {
   })
 })
 
+/** 验证路由离开守卫的放行与确认拦截逻辑。 */
 describe('离开守卫', () => {
+  /** 验证干净状态下直接放行且不弹出确认。 */
   it('干净时放行，不弹确认', async () => {
     const ctx = setup()
 
@@ -234,6 +257,7 @@ describe('离开守卫', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证脏状态下先落草稿再弹确认并在取消时拦截离开。 */
   it('脏着先落草稿再弹危险确认「离开编辑器 / 仍要离开」，拒绝即拦下', async () => {
     const ctx = setup()
     ctx.editor.apply((nodes) => [...nodes, node('b')])
@@ -251,6 +275,7 @@ describe('离开守卫', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证仅元数据轴脏时同样触发离开守卫拦截。 */
   it('元数据轴脏同样触发守卫', async () => {
     const ctx = setup()
     ctx.meta.setField('designWidth', 2560)
@@ -261,7 +286,12 @@ describe('离开守卫', () => {
   })
 })
 
+/** 验证进入编辑器时的草稿提示与恢复行为。 */
 describe('进屏恢复', () => {
+  /**
+   * 预置本地草稿记录供恢复测试使用。
+   * @param over 需要覆盖的草稿元数据字段
+   */
   function seedDraft(
     over: {
       name?: string
@@ -282,6 +312,7 @@ describe('进屏恢复', () => {
     })
   }
 
+  /** 验证确认恢复后主题配置按草稿内容还原。 */
   it.each([{ __base: 'light', custom: { accent: 'kept' } }, {}])(
     '接受恢复后主题袋还原为 %j',
     async (themeJson) => {
@@ -295,6 +326,7 @@ describe('进屏恢复', () => {
     },
   )
 
+  /** 验证恢复缺少主题字段的旧草稿时保留服务端主题。 */
   it('恢复缺少主题字段的旧 v2 草稿时保留服务端主题和旧布局', async () => {
     localStorage.setItem(
       KEY,
@@ -320,6 +352,7 @@ describe('进屏恢复', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证确认恢复后布局整体回填可一步撤销且元数据逐段恢复。 */
   it('接受恢复：布局一次 apply（可一步撤销回加载态），元数据逐段回灌', async () => {
     seedDraft()
     const ctx = setup(true)
@@ -344,6 +377,7 @@ describe('进屏恢复', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证编辑器分节经由专用恢复回调处理而非直接写入配置。 */
   it('editor 段（吸附/栅格）不直写 chromeJson，走归一化回灌口', async () => {
     seedDraft()
     const ctx = setup(true)
@@ -359,6 +393,7 @@ describe('进屏恢复', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证内容相同的分节跳过写入以避免虚假脏状态。 */
   it('段同构时跳写：card 段与当前一致就不动它，不造假脏', async () => {
     seedDraft({ chromeJson: { card: { radius: 8 } } })
     const ctx = setup(true)
@@ -368,6 +403,7 @@ describe('进屏恢复', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证拒绝恢复时清除草稿并保持原文档状态。 */
   it('拒绝恢复即清草稿，文档保持加载态', async () => {
     seedDraft()
     const ctx = setup(false)
@@ -378,6 +414,7 @@ describe('进屏恢复', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证切换到另一张大屏时会重新检测并提议恢复其草稿。 */
   it('换一张大屏时对新屏再提议一次', async () => {
     const ctx = setup(true)
     await flushPromises()
@@ -392,6 +429,7 @@ describe('进屏恢复', () => {
     ctx.wrapper.unmount()
   })
 
+  /** 验证确认恢复期间切换大屏或卸载时放弃旧草稿恢复。 */
   it('恢复确认期间切走大屏或卸载时放弃旧屏恢复，不污染新屏也不误删旧草稿', async () => {
     seedDraft({ name: '旧屏草稿名' })
     let resolveConfirm: ((answer: boolean) => void) | undefined
@@ -405,6 +443,7 @@ describe('进屏恢复', () => {
     let editor!: DashboardEditor
     let meta!: EditorMeta
     const host = defineComponent({
+      /** 挂载测试编辑器状态并接入异步确认草稿流程。 */
       setup() {
         editor = useDashboardEditor(() => undefined)
         editor.reset([node('a')])

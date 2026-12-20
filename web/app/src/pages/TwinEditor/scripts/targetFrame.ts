@@ -28,12 +28,8 @@ export function isUsableTargetSize(
 }
 
 /**
- * 目标格子的宽高，交给样式表算比例框。
- *
- * ⚠ 出的是两个自定义属性而不是算好的宽高：`min()` 与容器查询单位这类现代
- * 语法只能写在样式表里，内联样式一旦被解析器丢掉，框就悄悄退回铺满。
- * ⚠ 拿到它的元素必须同时挂上比例框那个类名，两者缺一个都是「铺满」。
- * @param size 目标尺寸；不合法时返回 undefined = 不锁比例
+ * 生成目标格子的比例自定义属性；尺寸无效时返回 undefined。
+ * @param size 目标尺寸
  */
 export function targetFrameVars(
   size: TwinTargetSize | undefined,
@@ -46,11 +42,9 @@ export function targetFrameVars(
 }
 
 /**
- * 把目标格子等比缩进一个上限框里。
- * ⚠ 格子比上限框还小时倍率大于 1，照样放大：画中画守的是**比例**，
- * 缩到 1:1 以下反而会让小格子在角落里小得看不清。
+ * 计算目标格子在上限框内等比缩放后的预览框尺寸与倍率。
  * @param size 目标尺寸
- * @param limit 画中画能占的最大宽高
+ * @param limit 预览框最大宽高
  */
 export function previewBoxOf(
   size: TwinTargetSize,

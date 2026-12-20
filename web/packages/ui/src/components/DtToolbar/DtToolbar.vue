@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview DtToolbar —— 优先级自适应溢出工具栏。
- * 按容器真实宽度自动将低优先级项收进分组浮层，保持单行不折行、无横向滚动。
+ * @fileoverview DtToolbar 优先级自适应工具栏组件，按可用宽度收纳低优先级操作项。
  */
 import type {
   DtIntent,
@@ -35,7 +34,7 @@ const props = withDefaults(
     moreLabel?: string | undefined
     size?: DtSize | undefined
     gap?: number | undefined
-    /** 显式限定可用宽度（px），缺省按容器实测宽度计算。 */
+    /** 显式限定的工具栏最大可用宽度（px）。 */
     maxWidth?: number | undefined
   }>(),
   {
@@ -96,10 +95,18 @@ const overflowSlotNames = computed(() =>
   ),
 )
 
+/**
+ * 校验并返回已注册的图标名称。
+ * @param name 候选图标名称
+ */
 function toRegisteredIcon(name: string | undefined): IconName | undefined {
   return name !== undefined && isIconName(name) ? name : undefined
 }
 
+/**
+ * 判断指定工具项是否存在自定义插槽渲染。
+ * @param id 工具项标识
+ */
 function hasCustomItemSlot(id: string): boolean {
   return Boolean(slots[`item-${id}`] || slots.item)
 }

@@ -33,42 +33,44 @@ import {
 export { newComposeState, type ComposeState } from '@/composables/useAiCompose'
 export type { ModelChoice } from '@/composables/useAiModelChoice'
 
+/** 助手面板装配参数。 */
 export interface AiPanelOptions {
-  /** 这一页的工作面。⚠ 只在装配时调一次，句柄要一直有效。 */
+  /** 获取当前页面的工作面句柄。 */
   surface: () => AiSurface
-  /** 工作面指向的那个东西的 id（大屏 id / 台账 id）；还没加载出来时给 null。 */
+  /** 获取工作面关联的资源标识，未就绪时返回 null。 */
   refId: () => string | null
 }
 
+/** 助手面板对外状态与操作接口。 */
 export interface AiPanel {
-  /** 这套部署到底有没有助手。为假时入口不出现。 */
+  /** 当前部署是否启用了助手功能。 */
   isAvailable: Ref<boolean>
-  /** 这套部署接了哪几路模型。空 = 不摆那个下拉。 */
+  /** 当前可用的模型配置列表。 */
   models: Ref<AssistantModelProfile[]>
-  /**
-   * 附件收哪些后缀。⚠ 服务端下发的那一份，前端不写死——两份漂开的表现是
-   * 「选得中的文件传上去被拒」，而两边单看都对。
-   */
+  /** 服务端允许上传的附件后缀列表。 */
   attachmentSuffixes: Ref<string[]>
-  /** 这个会话选了哪一路。 */
+  /** 当前会话选中的模型配置。 */
   choice: Ref<ModelChoice>
-  /** 换一路模型。⚠ 落到会话上，不是只改这一屏。 */
+  /** 切换当前会话使用的模型配置。 */
   pickModel: (next: ModelChoice) => Promise<void>
   isPickingModel: Ref<boolean>
   isModelUnconfirmed: Ref<boolean>
   verifyModel: () => Promise<void>
   isOpen: Ref<boolean>
   sessionId: Ref<string | null>
-  /** 这一页的那段对话。开合面板不动它，历史与计划都留在这。 */
+  /** 当前页面的对话运行态。 */
   chat: AiConversation
-  /** 输入区的草稿与附件。开合面板同样不动它。 */
+  /** 输入区的草稿与待发附件状态。 */
   compose: ComposeState
-  /** 打开面板；第一次打开时建会话，随后把库里的历史回放进时间线。 */
+  /** 打开面板并在首次打开时创建会话、恢复历史记录。 */
   open: () => Promise<void>
   close: () => void
 }
 
-/** 把一个页面接进助手。 */
+/**
+ * 装配并接入页面的 AI 助手面板状态与生命周期。
+ * @param options 面板装配参数
+ */
 export function useAiPanel(options: AiPanelOptions): AiPanel {
   const isAvailable = ref(false)
   const models = ref<AssistantModelProfile[]>([])
@@ -125,6 +127,12 @@ export function useAiPanel(options: AiPanelOptions): AiPanel {
   }
 }
 
+/**
+ * 绑定工作面的激活、停用与卸载生命周期清理逻辑。
+ * @param surface 当前工作面实例
+ * @param chat 当前对话运行态
+ * @param abortReplay 取消历史回放的回调函数
+ */
 function useSurfaceLifecycle(
   surface: AiSurface,
   chat: AiConversation,
@@ -143,13 +151,8 @@ function useSurfaceLifecycle(
 }
 
 /**
- * 造「打开面板」这个动作：第一次打开建会话，随后把库里的历史回放进时间线。
- * ⚠ 连点两下不能建两个会话：第二个会拿着一段空历史，而用户看不出
- * 自己在跟哪一个说话。
- *
- * ⚠ 建不出会话时**必须说出来**：入口的两个调用方都是 `void ai.open()`，抛出去
- * 就只剩控制台里一条未处理的 rejection，而界面上是「点了图标没有任何反应」。
- * 这一类表现查起来最贵——它与「按钮坏了」「权限不够」「服务没部署」长得一样。
+ * 创建打开面板的操作函数，首次打开时创建会话并恢复历史记录。
+ * @param parts 打开面板所需的会话与回放依赖
  */
 function openerOf(parts: {
   surfaceKind: AiSurface['kind']

@@ -1,4 +1,4 @@
-"""asyncua 1.1.8 的实例监听适配器，在同步会话激活前异步核验用户身份。"""
+"""提供在会话激活前完成异步身份核验的 OPC UA 服务端适配器。"""
 
 from __future__ import annotations
 
@@ -26,12 +26,16 @@ if TYPE_CHECKING:
     from opcua_server.apps.instance.runtime.identity import VerifiedIdentity
 
 _logger = get_logger("opcua.identity")
-IDENTITY_TIMEOUT_S: Final[float] = 3.0
+IDENTITY_TIMEOUT_S: Final[float] = 3.0  # 身份核验超时（秒）
 
 
 async def _prepare(
     manager: InstanceUserManager, session: InternalSession, body: Buffer
 ) -> VerifiedIdentity:
+    """解析会话激活令牌并执行限时异步身份核验。
+
+    Args: manager, session, body。
+    """
     try:
         params = cast(
             ua.ActivateSessionParameters,
@@ -58,7 +62,7 @@ async def _prepare(
 
 
 class _InstanceProcessor(UaProcessor):
-    """保留上游对签名和令牌的验证，在同一次消息内提供核验结果。"""
+    """在会话激活消息处理前完成异步身份核验的消息处理器。"""
 
     async def _process_message(
         self,
@@ -67,6 +71,10 @@ class _InstanceProcessor(UaProcessor):
         seqhdr: ua.SequenceHeader,
         body: Buffer,
     ) -> bool | None:
+        """处理协议消息并在会话激活前注入身份核验结果。
+
+        Args: typeid, requesthdr, seqhdr, body。
+        """
         scope: AbstractContextManager[None] = nullcontext()
         session = cast(Any, self).session
         is_activation = typeid == ua.NodeId(
@@ -91,9 +99,10 @@ class _InstanceProcessor(UaProcessor):
 
 
 class _InstanceProtocol(OPCUAProtocol):
-    """为本连接建立实例消息处理器。"""
+    """为连接创建支持异步身份核验的消息协议处理器。"""
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
+        """初始化连接对应的消息处理器与收发任务。Args: transport。"""
         own = cast(Any, self)
         own.peer_name = transport.get_extra_info("peername")
         own.transport = transport
@@ -105,11 +114,12 @@ class _InstanceProtocol(OPCUAProtocol):
 
 
 class _InstanceBinaryServer(BinaryServer):
-    """使用实例协议工厂，连接清理沿用 BinaryServer。"""
+    """使用自定义协议处理器的二进制监听服务。"""
 
     _policies: list[SecurityPolicyFactory]
 
     def _make_protocol(self) -> _InstanceProtocol:
+        """创建本服务使用的连接协议实例。"""
         own = cast(Any, self)
         return _InstanceProtocol(
             own.iserver,
@@ -121,12 +131,12 @@ class _InstanceBinaryServer(BinaryServer):
 
 
 class InstanceServer(Server):
-    """用带异步身份核验的监听器启动标准地址空间。"""
+    """支持异步身份核验的 OPC UA 服务端。"""
 
     _policies: list[SecurityPolicyFactory]
 
     async def start(self) -> None:
-        """启动地址空间与监听器，监听启动失败时关闭地址空间。"""
+        """启动地址空间与监听服务，监听失败时回滚已启动资源。"""
         own = cast(Any, self)
         internal = own.iserver
         if internal.certificate is not None:

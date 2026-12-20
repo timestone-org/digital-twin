@@ -1,4 +1,4 @@
-"""抽取批次与分片的数据访问。事件与人工排除在 `ac_startup_events.py`。"""
+"""提供开机事件抽取批次与分片的数据访问能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -17,15 +17,16 @@ from platform_server.apps.hvac.startups import (
 
 
 class AcStartupBatchCrud(CrudBase[AcStartupBatch]):
-    """`hvac_ac_startup_batches` 的数据访问。"""
+    """提供抽取批次记录的数据访问能力。"""
 
     def __init__(self) -> None:
+        """初始化抽取批次数据访问对象。"""
         super().__init__(AcStartupBatch)
 
     async def list_by_room(
         self, session: AsyncSession, room_id: uuid.UUID, *, limit: int
     ) -> list[AcStartupBatch]:
-        """一个房间最近的几个批次，最新的在前。
+        """按创建时间倒序查询指定房间最近的抽取批次。
 
         Args: session, room_id, limit。
         """
@@ -42,10 +43,8 @@ class AcStartupBatchCrud(CrudBase[AcStartupBatch]):
     async def lock(
         self, session: AsyncSession, batch_id: uuid.UUID
     ) -> AcStartupBatch | None:
-        """取一个批次并把它这一行锁到事务结束。
+        """查询并锁定指定抽取批次记录至当前事务结束。
 
-        ⚠ 最后两片可能由两个 worker 同时跑完，两边都会看到「全都完成了」。
-        不加行锁就会各自收尾一次：切换、清理、计数全做两遍。
         Args: session, batch_id。
         """
         result = await session.execute(
@@ -62,9 +61,9 @@ class AcStartupBatchCrud(CrudBase[AcStartupBatch]):
         *,
         should_lock: bool = False,
     ) -> AcStartupBatch | None:
-        """一个房间的当前批次，没有就给 None。
+        """查询指定房间的当前批次，不存在时返回 None。
 
-        Args: session, room_id, should_lock（写路径加 FOR UPDATE 行锁）。
+        Args: session, room_id, should_lock（是否锁定记录）。
         """
         statement = select(AcStartupBatch).where(
             AcStartupBatch.room_id == room_id,
@@ -78,10 +77,7 @@ class AcStartupBatchCrud(CrudBase[AcStartupBatch]):
     async def rooms_with_current(
         self, session: AsyncSession
     ) -> list[uuid.UUID]:
-        """有当前批次的全部房间，按 id 升序。
-
-        ⚠ 排序是为了让每晚的入队次序稳定：不排序时日志里房间的先后每天都变，
-        而「今晚是不是漏了一个房间」正要靠比对这份清单来看。
+        """按房间标识升序查询存在当前批次的全部房间。
 
         Args: session。
         """
@@ -95,7 +91,7 @@ class AcStartupBatchCrud(CrudBase[AcStartupBatch]):
     async def find_running(
         self, session: AsyncSession, room_id: uuid.UUID
     ) -> AcStartupBatch | None:
-        """一个房间正在跑的批次，没有就给 None。
+        """查询指定房间正在执行的批次，不存在时返回 None。
 
         Args: session, room_id。
         """
@@ -112,14 +108,10 @@ class AcStartupBatchCrud(CrudBase[AcStartupBatch]):
     async def promote_current(
         self, session: AsyncSession, batch: AcStartupBatch
     ) -> None:
-        """把一个批次切换成房间的当前批次。
+        """将指定批次切换为所在房间的当前批次。
 
-        ⚠ 让位与就位必须在同一个事务里：先算新批次、校验通过再原子切换，绝不
-        先删后算——中途失败会同时失去新旧两份。
         Args: session, batch。
         """
-        # ⚠ 先落一次盘：批次还没有 id 时，下面那条「除了它自己」的 where 会拿
-        # NULL 去比，旧的当前批次一条也让不出来，随后就撞上部分唯一索引
         await session.flush()
         await session.execute(
             update(AcStartupBatch)
@@ -136,9 +128,8 @@ class AcStartupBatchCrud(CrudBase[AcStartupBatch]):
     async def prune(
         self, session: AsyncSession, room_id: uuid.UUID, *, keep: int
     ) -> list[uuid.UUID]:
-        """只留一个房间最近的 keep 个批次，返回被删掉的批次 id。
+        """仅保留指定房间最近的若干批次并返回被删除的批次标识。
 
-        ⚠ 当前批次永远不在删除范围内：重算期间页面显示的就是它。
         Args: session, room_id, keep。
         """
         keepers = (
@@ -164,15 +155,16 @@ class AcStartupBatchCrud(CrudBase[AcStartupBatch]):
 
 
 class AcStartupShardCrud(CrudBase[AcStartupShard]):
-    """`hvac_ac_startup_shards` 的数据访问。"""
+    """提供抽取分片记录的数据访问能力。"""
 
     def __init__(self) -> None:
+        """初始化抽取分片数据访问对象。"""
         super().__init__(AcStartupShard)
 
     async def seed(
         self, session: AsyncSession, batch_id: uuid.UUID, months: Sequence[str]
     ) -> None:
-        """为一个批次登记全部分片，初始都是待跑。
+        """为指定批次登记初始待执行分片。
 
         Args: session, batch_id, months。
         """
@@ -203,9 +195,8 @@ class AcStartupShardCrud(CrudBase[AcStartupShard]):
         status: str,
         error: str | None = None,
     ) -> None:
-        """按自然键把一片置成某个状态，重复调用是覆盖。
+        """按批次与月份覆盖更新分片状态与错误信息。
 
-        ⚠ 是覆盖不是累加：同一条消息重放一次，进度不该跟着多走一格。
         Args: session, shard, status, error。
         """
         statement = insert(AcStartupShard).values(
@@ -239,7 +230,7 @@ class AcStartupShardCrud(CrudBase[AcStartupShard]):
         status: str,
         error: str | None = None,
     ) -> bool:
-        """只结算仍在等待的分片。Args: session, shard, status, error。"""
+        """仅结算待执行状态的分片。Args: session, shard, status, error。"""
         statement = (
             update(AcStartupShard)
             .where(
@@ -255,7 +246,7 @@ class AcStartupShardCrud(CrudBase[AcStartupShard]):
     async def count_by_status(
         self, session: AsyncSession, batch_id: uuid.UUID
     ) -> dict[str, int]:
-        """一个批次里各状态的分片各有多少片。进度由它数出来。
+        """统计指定批次下各状态的分片数量。
 
         Args: session, batch_id。
         """
@@ -269,7 +260,7 @@ class AcStartupShardCrud(CrudBase[AcStartupShard]):
     async def list_by_batch(
         self, session: AsyncSession, batch_id: uuid.UUID
     ) -> list[AcStartupShard]:
-        """一个批次的全部分片，按月份升序。
+        """按月份升序查询指定批次的全部分片。
 
         Args: session, batch_id。
         """

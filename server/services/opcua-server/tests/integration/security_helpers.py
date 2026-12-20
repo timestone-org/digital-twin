@@ -17,13 +17,13 @@ from opcua_server.settings import API_PREFIX
 if TYPE_CHECKING:
     import httpx
 
-INSTANCES: Final[str] = f"{API_PREFIX}/instances"
-RSA_BITS: Final[int] = 2048
+INSTANCES: Final[str] = f"{API_PREFIX}/instances"  # 实例管理接口路径
+RSA_BITS: Final[int] = 2048  # 测试证书 RSA 密钥位数
 Headers = Callable[..., dict[str, str]]
 
 
 def certificate_pair() -> tuple[str, str]:
-    """造一张自签客户端证书，返回 (证书 PEM, 私钥 PEM)。"""
+    """生成自签测试客户端证书与私钥的 PEM 文本对。"""
     key = rsa.generate_private_key(public_exponent=65537, key_size=RSA_BITS)
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "test-scada")])
     now = dt.datetime.now(dt.UTC)
@@ -49,6 +49,7 @@ def certificate_pair() -> tuple[str, str]:
 async def create_security_instance(
     client: httpx.AsyncClient, headers: Headers
 ) -> str:
+    """创建启用签名加密安全策略的测试实例。Args: client, headers。"""
     response = await client.post(
         INSTANCES,
         json={

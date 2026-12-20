@@ -1,12 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 新建 / 编辑台账的弹窗。
- *
- * ⚠ 编码只在新建时可填：它是大屏绑定键 `ds:{code}:{列key}` 的前半段，建后再改
- * 会让已配好的大屏绑定全部悬空，后端的 `TableUpdateIn` 里因此根本没有这一项。
- * ⚠ 周期以**秒**呈现、以毫秒落库：让人对着 60000 数零没有必要。
- * ⚠ `saved` 第二个参数只有**新建**那次给得出 id：调用方靠它把人送去配列，
- * 编辑那次给 `null`——改完一个名字被扔进详情页是没道理的。
+ * @fileoverview 新建或编辑台账的表单弹窗组件。
  */
 import { computed, ref, watch } from 'vue'
 import type {
@@ -46,6 +40,7 @@ import {
   type TableFormState,
 } from '../scripts/tableForm'
 
+// 取数方式下拉选项
 const COLLECT_MODES: readonly DtSelectOption[] = [
   { value: 'manual', label: '人工录入' },
   { value: 'aggregate', label: '自动采集（从点位历史汇总）' },
@@ -74,7 +69,6 @@ const isCodeTyped = ref(false)
 const busy = ref(false)
 const error = ref<string | null>(null)
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty(
   [
     code,
@@ -105,24 +99,24 @@ watch(
     if (!open) return
     resetTo(props.table)
   },
-  // ⚠ immediate：组件在「已经是打开态」时被挂载时，只监听变化的 watch 一次
-  // 都不会跑，表单会是空的
   { immediate: true },
 )
 
-// 没手打过编码时跟着名称走；打过一次就再也不覆盖——正在填的框被改掉最气人
 watch(name, (next) => {
   nameError.value = ''
   if (isEdit.value || isCodeTyped.value) return
   code.value = suggestCode(next)
 })
 
+/**
+ * 按目标台账重置表单状态。
+ * @param table 待编辑的台账，为 null 时重置为新建默认值
+ */
 function resetTo(table: DatasetTableSummary | null): void {
   const next = formStateOf(table)
   error.value = null
   codeError.value = ''
   nameError.value = ''
-  // 编辑态的编码是既成事实，不该再被名称推着走
   isCodeTyped.value = table !== null
   code.value = next.code
   name.value = next.name
@@ -133,19 +127,29 @@ function resetTo(table: DatasetTableSummary | null): void {
   isEnabled.value = next.isEnabled
 }
 
-/** DtSelect 抛的是 string，用窄化收口而不是 `as` 断言。 */
+/**
+ * 更新取数方式选择值。
+ * @param value 下拉框选中的取数方式值
+ */
 function onCollectMode(value: string): void {
   const found = DATASET_COLLECT_MODES.find((mode) => mode === value)
   if (found !== undefined) collectMode.value = found
 }
 
+/**
+ * 更新台账编码输入值。
+ * @param value 用户输入的编码文本
+ */
 function onCodeInput(value: string): void {
   isCodeTyped.value = true
   codeError.value = ''
   code.value = value
 }
 
-/** 编码被占用是一句**指向某一格**的话，不该弹成通用失败。 */
+/**
+ * 展示提交失败对应的字段错误或全局提示。
+ * @param caught 捕获的异常对象
+ */
 function showFailure(caught: unknown): void {
   if (
     caught instanceof BizError &&
@@ -157,6 +161,7 @@ function showFailure(caught: unknown): void {
   error.value = describeError(caught)
 }
 
+/** 提交新建或编辑台账请求并通知保存结果。 */
 async function save(): Promise<void> {
   const target = props.table
   if (target === null) {
@@ -168,6 +173,7 @@ async function save(): Promise<void> {
   emit('saved', '台账已更新', null)
 }
 
+/** 校验并提交台账表单。 */
 async function onSubmit(): Promise<void> {
   if (busy.value) return
   const found = validateTableForm(state.value, isEdit.value)

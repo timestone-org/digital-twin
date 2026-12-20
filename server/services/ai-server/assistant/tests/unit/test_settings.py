@@ -1,16 +1,11 @@
-"""配置的启动期校验。
-
-守的是 config-and-secrets §3「绝不允许第一次用到时才发现没配」：模型开关开着
-却没有密钥，必须在构造配置时就失败，而不是等到第一次对话——那时服务已经接了
-流量，失败影响的是真实用户。
-"""
+"""验证助手配置对象的启动期校验与默认值约束。"""
 
 import pytest
 from pydantic import SecretStr, ValidationError
 
 from ai_assistant.settings import DB_SCHEMA, HTTP_PORT, Settings
 
-PLACEHOLDER = "assistant-test"
+PLACEHOLDER = "assistant-test"  # 测试用配置占位值
 
 
 def _settings(
@@ -20,7 +15,7 @@ def _settings(
     model_extra_body: str = "",
     **overrides: object,
 ) -> Settings:
-    """一份只连占位值的配置，模型那几项由调用方指定。
+    """构造仅含占位值的助手配置对象并应用覆盖项。
 
     Args: model_enabled, model_api_key, model_extra_body, overrides。
     """
@@ -43,6 +38,7 @@ def _settings(
 
 
 def test_model_is_off_by_default_and_needs_no_key() -> None:
+    """验证模型默认关闭且无需配置密钥。"""
     settings = _settings()
     assert settings.model_enabled is False
     assert settings.model_api_key is None
@@ -50,6 +46,10 @@ def test_model_is_off_by_default_and_needs_no_key() -> None:
 
 @pytest.mark.parametrize("tokens", [-1, 0, 1023])
 def test_context_budget_rejects_too_small_windows(tokens: int) -> None:
+    """验证低于下限的上下文预算会被配置校验拒绝。
+
+    Args: tokens。
+    """
     with pytest.raises(ValidationError) as caught:
         _settings(model_context_tokens=tokens)
     assert caught.value.errors()[0]["loc"] == ("model_context_tokens",)
@@ -57,19 +57,22 @@ def test_context_budget_rejects_too_small_windows(tokens: int) -> None:
 
 @pytest.mark.parametrize("tokens", [1024, 32768])
 def test_context_budget_accepts_minimum_and_default(tokens: int) -> None:
+    """验证最小合法值与默认规模的上下文预算均可通过校验。
+
+    Args: tokens。
+    """
     assert _settings(model_context_tokens=tokens).model_context_tokens == tokens
 
 
 def test_model_on_without_key_is_rejected_at_startup() -> None:
+    """验证启用模型但未提供密钥时启动校验会失败。"""
     with pytest.raises(ValidationError) as error:
         _settings(model_enabled=True)
     assert "ASSISTANT_MODEL_API_KEY" in str(error.value)
 
 
 def test_model_on_with_a_blank_key_is_rejected_too() -> None:
-    # ⚠ `.env` 里写着 `ASSISTANT_MODEL_API_KEY=` 就是空串，而那是最常见的
-    # 「还没填」形态。只判 None 的话它会一路过关，服务照常起、能力面照常说
-    # 「接了模型」，而每一次对话都撞 401
+    """验证启用模型但密钥为空白字符串时启动校验会失败。"""
     for blank in ("", "   "):
         with pytest.raises(ValidationError) as error:
             _settings(model_enabled=True, model_api_key=SecretStr(blank))
@@ -77,50 +80,46 @@ def test_model_on_with_a_blank_key_is_rejected_too() -> None:
 
 
 def test_model_on_with_key_is_accepted() -> None:
+    """验证启用模型并提供非空密钥时可通过校验。"""
     settings = _settings(model_enabled=True, model_api_key=SecretStr("sk-x"))
     assert settings.model_enabled is True
     assert settings.model_api_key is not None
 
 
 def test_service_defaults_match_the_slot_reserved_by_the_architecture() -> None:
+    """验证默认服务端口与数据库 schema 与服务约定常量一致。"""
     settings = _settings()
     assert settings.app_http_port == HTTP_PORT
     assert settings.postgres_schema == DB_SCHEMA
 
 
 def test_an_empty_extra_body_is_simply_not_configured() -> None:
-    """留空是最常见的「还没填」形态，不该是一次启动失败。
-
-    ⚠ 这一格声明成 `dict` 的话，`ASSISTANT_MODEL_EXTRA_BODY=` 会在配置源那一层
-    就炸，报出来的是一句「解析字段失败」——与「这一格可以不填」完全对不上。
-    """
+    """验证空白扩展请求体配置会被视作未配置。"""
     assert _settings(model_extra_body="").extra_body() is None
     assert _settings(model_extra_body="   ").extra_body() is None
 
 
 def test_a_json_object_is_handed_to_the_endpoint_as_is() -> None:
+    """验证合法 JSON 对象形式的扩展请求体会原样解析返回。"""
     given = _settings(model_extra_body='{"enable_thinking": true}')
 
     assert given.extra_body() == {"enable_thinking": True}
 
 
 def test_a_broken_extra_body_refuses_to_start() -> None:
-    """配错了就不许起。
-
-    ⚠ 留到第一次对话才发现的话，报出来的是一条模型端点的 400，
-    而那与「本地这一格写歪了」看着毫无关系。
-    """
+    """验证非 JSON 格式的扩展请求体会在启动期校验失败。"""
     with pytest.raises(ValidationError):
         _settings(model_extra_body="not-json")
 
 
 def test_extra_body_must_be_an_object_not_a_list() -> None:
+    """验证非对象类型的 JSON 扩展请求体会被校验拒绝。"""
     with pytest.raises(ValidationError):
         _settings(model_extra_body="[1, 2]")
 
 
 def test_a_broken_vision_extra_body_refuses_to_start() -> None:
-    """看图那一档与对话档同一条口径：配错了就不许起。"""
+    """验证非法的视觉模型扩展请求体会在启动期校验失败。"""
     with pytest.raises(ValidationError):
         _settings(vision_extra_body="not-json")
 
@@ -128,12 +127,7 @@ def test_a_broken_vision_extra_body_refuses_to_start() -> None:
 def test_a_separate_vision_endpoint_without_its_own_key_refuses_to_start() -> (
     None
 ):
-    """⚠ 不拦的话，回落会拿对话档那把密钥去打另一家的端点。
-
-    每次看图都撞 401，而那一档刻意不打开断路器（是我们配错了，不是下游不行），
-    于是每次都要等一个完整往返才失败——现象是「截图功能时好时坏」，
-    与「这一格没填」看着毫无关系。
-    """
+    """验证独立视觉端点未配置专属密钥时会在启动期校验失败。"""
     with pytest.raises(ValidationError):
         _settings(
             model_enabled=True,
@@ -144,7 +138,7 @@ def test_a_separate_vision_endpoint_without_its_own_key_refuses_to_start() -> (
 
 
 def test_the_same_endpoint_for_both_kinds_needs_no_second_key() -> None:
-    """两档同一家时不必配第二把——那是最常见的部署形态，别给它添麻烦。"""
+    """验证视觉与对话共用同一端点时可复用对话密钥。"""
     settings = _settings(
         model_enabled=True,
         model_api_key=SecretStr("sk-chat"),
@@ -157,8 +151,7 @@ def test_the_same_endpoint_for_both_kinds_needs_no_second_key() -> None:
 
 
 def test_an_mcp_server_needing_auth_without_a_token_refuses_to_start() -> None:
-    """⚠ 不给 WARN continue：留到运行期的话，那一路每次 `tools/list` 都撞 401、
-    断路器打开，现象是「这一路的工具时有时无」，而它指不回这一格。"""
+    """验证需鉴权的 MCP 服务缺少令牌时会在启动期校验失败。"""
     with pytest.raises(ValidationError):
         _settings(
             mcp_servers=(
@@ -168,6 +161,7 @@ def test_an_mcp_server_needing_auth_without_a_token_refuses_to_start() -> None:
 
 
 def test_an_mcp_server_with_its_token_starts_fine() -> None:
+    """验证需鉴权的 MCP 服务在提供令牌时可通过配置校验。"""
     settings = _settings(
         mcp_servers='[{"name":"a","url":"https://a/mcp","is_auth_required":true}]',
         mcp_tokens=SecretStr('{"a":"tok"}'),
@@ -177,14 +171,13 @@ def test_an_mcp_server_with_its_token_starts_fine() -> None:
 
 
 def test_a_non_http_mcp_url_is_refused() -> None:
-    """⚠ MCP 还有 stdio 传输，这套部署不接它——收下的话表现是「配了却一个
-    工具都没有」，而那与「server 连不上」长得一模一样（ADR-0031 决策一）。"""
+    """验证非 HTTP 协议的 MCP 服务地址会被校验拒绝。"""
     with pytest.raises(ValidationError):
         _settings(mcp_servers='[{"name":"a","url":"stdio:///usr/bin/thing"}]')
 
 
 def test_no_mcp_configured_is_simply_empty() -> None:
-    """没配就是空，不是失败——装不上就如实缺席。"""
+    """验证未配置 MCP 服务时返回空列表与空写工具集合。"""
     settings = _settings()
     assert settings.mcp_server_list() == ()
     assert settings.mcp_write_names() == frozenset()

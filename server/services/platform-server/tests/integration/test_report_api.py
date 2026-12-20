@@ -16,10 +16,11 @@ from platform_server.apps.report.models import (
 from platform_server.apps.report.services.render_service import output
 
 pytestmark = pytest.mark.requires_postgres
-PREFIX = "/api/v1/platform"
+PREFIX = "/api/v1/platform"  # 平台接口路径前缀。
 
 
 async def test_report_search_finds_templates_outside_the_first_page(app_client):
+    """验证报告模板搜索能命中首页之外的结果。Args: app_client。"""
     marker = uuid.uuid4().hex
     target = data_of(
         await app_client.post(
@@ -48,6 +49,7 @@ async def test_report_search_finds_templates_outside_the_first_page(app_client):
 async def test_report_template_version_and_render_idempotency(
     app_client: httpx.AsyncClient,
 ):
+    """验证报告模板版本并发控制与渲染请求幂等性。Args: app_client。"""
     body = {
         "code": "report_" + uuid.uuid4().hex,
         "name": "能耗月报",
@@ -96,6 +98,7 @@ async def test_report_template_version_and_render_idempotency(
 async def test_report_trial_reads_current_ledger_contract(
     app_client: httpx.AsyncClient,
 ):
+    """验证报告试算按当前台账契约返回窗口聚合结果。Args: app_client。"""
     table = await create_table(
         app_client, code="energy_" + uuid.uuid4().hex, name="能耗"
     )
@@ -129,6 +132,7 @@ async def test_report_trial_reads_current_ledger_contract(
 async def test_report_download_requires_render_permission(
     app_client: httpx.AsyncClient, sign
 ):
+    """验证下载报告文件需要渲染权限。Args: app_client, sign。"""
     response = await app_client.get(
         f"{PREFIX}/report-renders/{uuid.uuid4()}/files",
         headers=sign(codes=("report:view",)),
@@ -139,6 +143,7 @@ async def test_report_download_requires_render_permission(
 async def test_template_list_validation_delete_and_disabled_generation(
     app_client,
 ):
+    """验证模板列表、校验、删除及停用模板禁止生成。Args: app_client。"""
     created = await app_client.post(
         f"{PREFIX}/report-templates",
         json={
@@ -175,6 +180,7 @@ async def test_template_list_validation_delete_and_disabled_generation(
 
 
 async def test_schedule_management_and_runtime(app_client):
+    """验证定时报告规则的增删改查、删除守卫与运行设置。Args: app_client。"""
     created = await app_client.post(
         f"{PREFIX}/report-templates",
         json={"code": "schedule_" + uuid.uuid4().hex, "name": "定时报告"},
@@ -213,6 +219,7 @@ async def test_schedule_management_and_runtime(app_client):
 
 
 async def test_render_cursor_and_download_before_completion(app_client):
+    """验证渲染记录游标分页及未完成时禁止下载。Args: app_client。"""
     created = await app_client.post(
         f"{PREFIX}/report-templates",
         json={"code": "pages_" + uuid.uuid4().hex, "name": "报告"},
@@ -255,6 +262,7 @@ async def test_render_cursor_and_download_before_completion(app_client):
 async def test_preview_uses_effective_values_and_excludes_next_period(
     app_context,
 ):
+    """验证试算预览使用有效值且排除下一账期数据。Args: app_context。"""
     client, session = app_context.client, app_context.session
     table = await create_table(
         client, code="values_" + uuid.uuid4().hex, name="能耗"
@@ -279,6 +287,7 @@ async def test_preview_uses_effective_values_and_excludes_next_period(
 
 
 async def create_data_report(client, code):
+    """创建包含指标、表格与图表的报告模板并返回 ID。Args: client, code。"""
     response = await client.post(
         f"{PREFIX}/report-templates",
         json={
@@ -317,6 +326,7 @@ async def create_data_report(client, code):
 
 
 async def test_missing_metric_source_is_explicit_and_propagates(app_client):
+    """验证缺失指标来源会显式报错并向派生指标传播。Args: app_client。"""
     response = await app_client.post(
         f"{PREFIX}/report-templates",
         json={
@@ -357,6 +367,7 @@ async def test_missing_metric_source_is_explicit_and_propagates(app_client):
 
 
 async def seed_effective_values(session, table_id):
+    """写入覆盖值、计算值与跨账期测试台账记录。Args: session, table_id。"""
     session.add_all(
         [
             DatasetRecord(
@@ -388,6 +399,7 @@ async def seed_effective_values(session, table_id):
 
 
 async def test_latest_anchor_is_explicitly_marked_stale(app_context):
+    """验证最新锚点取到历史数据时显式标记陈旧与告警。Args: app_context。"""
     client, session = app_context.client, app_context.session
     table = await create_table(
         client, code="stale_" + uuid.uuid4().hex, name="能耗"
@@ -418,6 +430,7 @@ async def test_latest_anchor_is_explicitly_marked_stale(app_context):
 
 
 async def test_idempotent_replay_survives_template_disable(app_client):
+    """验证模板停用后幂等重试仍返回原渲染任务。Args: app_client。"""
     created = data_of(
         await app_client.post(
             f"{PREFIX}/report-templates",
@@ -441,6 +454,7 @@ async def test_idempotent_replay_survives_template_disable(app_client):
 
 
 async def test_queue_backpressure_rejects_excess_work(app_context):
+    """验证渲染队列满时拒绝新增任务。Args: app_context。"""
     session = app_context.session
     session.add_all(
         [
@@ -467,8 +481,7 @@ async def test_queue_backpressure_rejects_excess_work(app_context):
 async def test_the_render_history_page_leaves_the_snapshots_unloaded(
     app_context,
 ):
-    # ⚠ 列表只出状态字段：每行的模板快照与试算结果（含 API 快照）可达数 MB，
-    # 历史页轮询时整页搬一遍再扔掉
+    """验证渲染历史分页查询不加载快照与结果大字段。Args: app_context。"""
     session = app_context.session
     session.add(
         ReportRender(

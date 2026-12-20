@@ -1,12 +1,4 @@
-/**
- * @fileoverview info-card —— 信息卡片：一块摆 1..N 个读数，一格纵向四段
- * 「徽章·标签 ｜ 读数 + 单位 ｜ 涨跌块 ｜ 脚注」，排布、格外壳、标签、数值、单位、图标
- * 六组档位正交可配。参考仓 kpi-card / kpi-group / icon-kpi-group 三个模块收敛成本模块
- * 的五套预设，见 docs/MODULE_INFO_CARD_DESIGN.md。
- *
- * ⚠ 类型 id 是 `info-card` 而不是 `card`：守「零模块类型字面量」的那道闸按已注册的
- * type 逐个 grep 源码，`card` 这种常见词会红在一堆与模块毫不相干的属性上。
- */
+/** @fileoverview 信息卡片模块定义，声明指标格配置项、外观预设、数据绑定与交互能力。 */
 import type { BindingRowLabel } from '@dt/contracts'
 
 import { defineModule } from '../../registry'
@@ -41,10 +33,8 @@ import { INFO_CARD_PRESETS } from './presets'
 import { valueRulesField } from '../../shared/valueRules'
 
 /**
- * 绑点面板上每一格叫什么：名字给人看，联动值给人核对。
- * ⚠ 没配名称的格在墙上不画标签行，但在绑点面板上仍得有个称呼——十几格全靠数行号
- * 认对象，是这套面板最容易接错的地方。
- * @param items 归一化后的格列表
+ * 生成绑点面板使用的各格行标签。
+ * @param items 归一化后的指标格列表
  */
 function rowLabels(
   items: readonly CardItem[],
@@ -98,8 +88,6 @@ export default defineModule({
       help: '每项对应一个绑定行。删除中间项会使后续绑定索引前移，操作后请复核绑定。',
       itemLabelKey: 'label',
       minItems: 1,
-      // ⚠ 出厂给一项：空列表时模块是一块什么都没有的白板，而属性面板上
-      //   「新增一行」不在最显眼的位置，看着像模块坏了
       default: [{ label: '点位 1', unit: '', precision: 1 }],
       span: 'full',
       itemSchema: [
@@ -111,8 +99,6 @@ export default defineModule({
           span: 'half',
           default: '',
           placeholder: '留空则隐藏标签',
-          // ⚠ 留空不是「回落一个默认名」：整行不渲染，档位类名也跟着不挂，
-          //   挂了会多出一列空网格 + 一个列间距，读数偏移几像素
           help: '数据格名称；留空则隐藏标签，绑定面板仍按序号标识。',
         },
         {
@@ -123,7 +109,6 @@ export default defineModule({
           span: 'half',
           default: '',
           placeholder: '例如：℃ / kWh / m³/h',
-          // ⚠ 不去首尾空格：「° C」这类带空格是用户显式的排版意图
           help: '保留首尾空格，可用于控制单位与读数的间距。',
         },
         {
@@ -402,7 +387,6 @@ export default defineModule({
       label: '读数颜色',
       type: 'color',
       group: '数值',
-      // 命中规则的那一格改用规则自己的颜色，这里是没命中时的颜色
       default: 'var(--accent-primary)',
       span: 'half',
       help: '设置未命中取值规则时的颜色；规则命中后优先使用规则颜色。',
@@ -610,8 +594,6 @@ export default defineModule({
           group: '图标排布',
           label: '直径 (px)',
           type: 'range',
-          // ⚠ 下限与参考仓 icon-kpi-group 的 `iconSize` 同为 16，也与取值层的夹取同值：
-          //   这里放宽到 12 的话，面板能拖到 12 而渲染仍按 16 画——「配了不生效」
           default: 20,
           min: 16,
           max: 96,
@@ -771,31 +753,20 @@ export default defineModule({
     {
       key: CARD_SLOT_KEY,
       label: '卡片读数',
-      // ⚠ 只影响 static 常量那一档的输入控件，不过滤可选点位
       dataType: 'number',
       isArray: true,
-      // 格钉在配置里的项上：格数由配置决定，绑一部分格是常态，空出来的格
-      // 不许让其后整体移位（DASHBOARD_DESIGN §4.2）
       isEntityPinned: true,
-      // ⚠ 一个子槽都不给 isRequired：配了 10 格先接 3 个是常态，
-      //   给了会让整块被判 unbound 并盖上状态浮层，逐格四档白画
       arrayFields: [
         { key: 'value', label: '主读数', dataType: 'number' },
         { key: 'aux', label: '对比值（上期 / 目标）', dataType: 'number' },
       ],
     },
   ],
-  // 十格里坏掉一格不该让另外九格一起被浮层盖住，四档由模块自己逐格交代
   ownsStatusDisplay: true,
-  // 点某一格上抛这一格的联动值（配了联动值的格才抛）
   emitsInteractions: true,
-  // 整块可点由宿主接管；格内点击在模板里 `.stop`，否则同一次点击会被兜底再抛一次
   hostClickable: true,
   bindingRowLabels: (config) =>
     rowLabels(readCardItems(config[CARD_ITEMS_KEY])),
-  // ⚠ 格不是用户在绑点面板上随手加的：行号就是格的文档序。不声明行数的话，
-  //   面板会摆出「新增一行」，加出来的那一行永远喂不到任何东西。
-  //   ⚠ 一格都没有时也要给 0，别把键漏掉
   bindingRowCounts: (config) => ({
     [CARD_SLOT_KEY]: readCardItems(config[CARD_ITEMS_KEY]).length,
   }),

@@ -1,7 +1,5 @@
 /**
- * @fileoverview 回归测试：TwinEditor 挑点清理台账残留（BUG-287）、KeepAlive 停用收起右键菜单（BUG-296）、
- * 三大编辑器替换历史点位保留分桶参数（BUG-297）、派生绑定保留精度与禁自引用（BUG-298）、
- * 以及 copy_bindings 重映射派生输入与深拷贝（BUG-301）。
+ * @fileoverview 校验跨编辑器点位绑定清理与替换、页签停用收起右键菜单、派生绑定校验与绑定复制重映射行为。
  */
 import type {
   AssistantToolCall,
@@ -56,6 +54,11 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/**
+ * 构造绑定载荷测试样例。
+ * @param fieldKey 绑定字段键
+ * @param over 待覆盖的绑定字段
+ */
 function makeBinding(
   fieldKey: string,
   over: Partial<BindingPayload> = {},
@@ -76,6 +79,10 @@ function makeBinding(
   }
 }
 
+/**
+ * 构造采集点位测试样例。
+ * @param nodeKey 点位唯一键
+ */
 function fakePoint(nodeKey: string): CollectPoint {
   return {
     id: 'p1',
@@ -97,7 +104,9 @@ function fakePoint(nodeKey: string): CollectPoint {
   }
 }
 
+/** 验证 TwinEditor 在台账槽上选择 OPC-UA 点位时的来源切换行为。 */
 describe('BUG-287: TwinEditor 在 dataset 槽上挑 OPC-UA 点位时切换到 opcua 并清 detailJson', () => {
+  /** 验证台账绑定切换为 OPC-UA 点位后清空原有明细与派生配置。 */
   it('将 dataset 绑定干净转为 opcua 而不残留 sourceKind=dataset 或 detailJson', () => {
     const config = normalizeTwinConfig({
       parts: [
@@ -123,6 +132,7 @@ describe('BUG-287: TwinEditor 在 dataset 槽上挑 OPC-UA 点位时切换到 op
     })
     let api!: ReturnType<typeof useTwinBindings>
     const Host = defineComponent({
+      /** 初始化并暴露 TwinEditor 绑定组合式接口。 */
       setup() {
         api = useTwinBindings(
           () => doc,
@@ -152,7 +162,9 @@ describe('BUG-287: TwinEditor 在 dataset 槽上挑 OPC-UA 点位时切换到 op
   })
 })
 
+/** 验证右键菜单在视图停用或页签失活时自动收起。 */
 describe('BUG-296: KeepAlive 停用或页签失活时收起 Teleport 右键菜单并解绑捕获监听', () => {
+  /** 验证大屏编辑器右键菜单停用或失活后立即移除并停止拦截 Esc。 */
   it('DashboardEditor CanvasContextMenu 停用后立即移除浮层、触发 close 且不再拦截 Esc', async () => {
     const show = ref(true)
     const active = ref(true)
@@ -192,6 +204,7 @@ describe('BUG-296: KeepAlive 停用或页签失活时收起 Teleport 右键菜�
     })
 
     const Inner = defineComponent({
+      /** 渲染大屏画布右键菜单。 */
       setup() {
         return () =>
           h(CanvasContextMenu, {
@@ -201,6 +214,7 @@ describe('BUG-296: KeepAlive 停用或页签失活时收起 Teleport 右键菜�
       },
     })
     const Host = defineComponent({
+      /** 提供工作区页签上下文并承载大屏右键菜单。 */
       setup() {
         provide(WORKSPACE_PAGE_KEY, { key: 'dash', active, cached: true })
         return () => h(KeepAlive, null, () => (show.value ? h(Inner) : null))
@@ -210,7 +224,6 @@ describe('BUG-296: KeepAlive 停用或页签失活时收起 Teleport 右键菜�
     await flushPromises()
     expect(document.body.querySelector('.dt-ctxmenu')).not.toBeNull()
 
-    // KeepAlive 停用：即使父层尚未清掉 menu，浮层也必须立即摘除且不再拦截键盘
     show.value = false
     await flushPromises()
     expect(document.body.querySelector('.dt-ctxmenu')).toBeNull()
@@ -223,7 +236,6 @@ describe('BUG-296: KeepAlive 停用或页签失活时收起 Teleport 右键菜�
     window.dispatchEvent(esc)
     expect(esc.defaultPrevented).toBe(false)
 
-    // 重新激活并再通过页签 active=false 失活
     show.value = true
     await flushPromises()
     expect(document.body.querySelector('.dt-ctxmenu')).not.toBeNull()
@@ -239,6 +251,7 @@ describe('BUG-296: KeepAlive 停用或页签失活时收起 Teleport 右键菜�
     wrapper.unmount()
   })
 
+  /** 验证建模画布右键菜单停用或失活后立即移除并停止拦截 Esc。 */
   it('Modeling CanvasMenu 停用与页签失活后立即移除浮层、触发 close 且不再拦截 Esc', async () => {
     const show = ref(true)
     const active = ref(true)
@@ -262,6 +275,7 @@ describe('BUG-296: KeepAlive 停用或页签失活时收起 Teleport 右键菜�
     })
 
     const Inner = defineComponent({
+      /** 渲染建模画布右键菜单。 */
       setup() {
         return () =>
           h(CanvasMenu, {
@@ -271,6 +285,7 @@ describe('BUG-296: KeepAlive 停用或页签失活时收起 Teleport 右键菜�
       },
     })
     const Host = defineComponent({
+      /** 提供工作区页签上下文并承载建模右键菜单。 */
       setup() {
         provide(WORKSPACE_PAGE_KEY, { key: 'model', active, cached: true })
         return () => h(KeepAlive, null, () => (show.value ? h(Inner) : null))
@@ -308,6 +323,7 @@ describe('BUG-296: KeepAlive 停用或页签失活时收起 Teleport 右键菜�
   })
 })
 
+/** 验证各编辑器替换归档绑定点位时保留分桶与时区参数。 */
 describe('BUG-297: 三大编辑器替换 archive 绑定点位时保留 interval、aggregate 与 timezone', () => {
   const archiveBinding = makeBinding('series[0].value', {
     sourceKind: 'archive',
@@ -321,6 +337,7 @@ describe('BUG-297: 三大编辑器替换 archive 绑定点位时保留 interval�
     },
   })
 
+  /** 验证 withPickedPoint 对归档与普通绑定的点位替换行为。 */
   it('withPickedPoint 保留分桶参数并兜底缺省范围，普通绑定仅写 nodeKey', () => {
     expect(withPickedPoint(archiveBinding, 'src:new_pt').detailJson).toEqual({
       nodeKey: 'src:new_pt',
@@ -343,12 +360,13 @@ describe('BUG-297: 三大编辑器替换 archive 绑定点位时保留 interval�
     ).toBe('src:p3')
   })
 
+  /** 验证大屏、三维孪生与二维孪生编辑器替换归档点位均保留历史参数。 */
   it('DashboardEditor、TwinEditor 与 Twin2dEditor 挑点替换均保留历史分桶参数', () => {
-    // DashboardEditor
     let dashEditor!: DashboardEditor
     let dashActions!: ReturnType<typeof createEditorActions>
     const dashWrap = mount(
       defineComponent({
+        /** 初始化大屏编辑器实例及绑定操作集合。 */
         setup() {
           dashEditor = useDashboardEditor(() => undefined)
           dashEditor.reset([
@@ -391,7 +409,6 @@ describe('BUG-297: 三大编辑器替换 archive 绑定点位时保留 interval�
     })
     dashWrap.unmount()
 
-    // TwinEditor
     const twinDoc = createTwinDoc({
       config: normalizeTwinConfig({}),
       bindings: [archiveBinding],
@@ -406,7 +423,6 @@ describe('BUG-297: 三大编辑器替换 archive 绑定点位时保留 interval�
       timezone: 'Asia/Shanghai',
     })
 
-    // Twin2dEditor
     const twin2dDoc = createTwin2dDoc({
       config: normalizeTwin2dConfig({}),
       bindings: [archiveBinding],
@@ -414,6 +430,7 @@ describe('BUG-297: 三大编辑器替换 archive 绑定点位时保留 interval�
     let t2Bindings!: ReturnType<typeof useTwin2dBindings>
     const t2Wrap = mount(
       defineComponent({
+        /** 初始化二维孪生绑定组合式接口。 */
         setup() {
           t2Bindings = useTwin2dBindings(
             () => twin2dDoc,
@@ -437,7 +454,9 @@ describe('BUG-297: 三大编辑器替换 archive 绑定点位时保留 interval�
   })
 })
 
+/** 验证派生绑定编辑保留精度、禁止自引用输入并检测运行态成环。 */
 describe('BUG-298: 派生绑定编辑保留 precision、界面不提供自槽输入且运行态捕获自环', () => {
+  /** 验证修改派生配置时保留精度、排除自身槽位并报告自环错误。 */
   it('修改运算或勾选输入时保留 precision，并过滤掉自身槽位复选框', async () => {
     const written: BindingPayload[] = []
     const bindings: BindingPayload[] = [
@@ -484,7 +503,6 @@ describe('BUG-298: 派生绑定编辑保留 precision、界面不提供自槽输
     })
     panelWrap.unmount()
 
-    // 直接挂载 BindingSourceEditor 时也防御性过滤自身 key，且无 precision 时不强写该键
     const directWritten: BindingPayload[] = []
     const directWrap = mount(BindingSourceEditor, {
       props: {
@@ -506,7 +524,6 @@ describe('BUG-298: 派生绑定编辑保留 precision、界面不提供自槽输
     expect(directWritten[0]?.computeJson).toEqual({ op: 'max', inputs: ['a'] })
     directWrap.unmount()
 
-    // 运行态自引用判为成环错误，与后端校验口径一致
     const evalOut = computeModuleValues({
       specs: [],
       bindings: [
@@ -524,14 +541,20 @@ describe('BUG-298: 派生绑定编辑保留 precision、界面不提供自槽输
   })
 })
 
+/** 验证复制绑定时重映射派生输入并保持嵌套配置相互独立。 */
 describe('BUG-301: dashboard.copy_bindings 重映射派生输入并深拷贝嵌套载荷', () => {
+  /**
+   * 构造工具调用测试对象。
+   * @param name 工具名称
+   * @param args 工具调用参数
+   */
   const call = (
     name: string,
     args: Record<string, unknown>,
   ): AssistantToolCall => ({ call_id: 'c1', name, arguments: args })
 
+  /** 验证三维与二维孪生编辑器复制派生绑定时重映射输入并隔离引用。 */
   it('TwinEditor 与 Twin2dEditor 复制派生绑定时重映射 inputs 并深拷贝 JSON 载荷', async () => {
-    // TwinEditor 跨面板复制
     const twinConfig = normalizeTwinConfig({
       panels: [
         {
@@ -629,7 +652,6 @@ describe('BUG-301: dashboard.copy_bindings 重映射派生输入并深拷贝嵌�
       twinDoc.bindings.value[1]?.detailJson,
     )
 
-    // Twin2dEditor 跨节点复制
     const t2Config = normalizeTwin2dConfig({
       nodes: [
         { id: 'box1', styleId: 'water-tank', x: 0, y: 0 },
@@ -678,6 +700,7 @@ describe('BUG-301: dashboard.copy_bindings 重映射派生输入并深拷贝嵌�
     ).toEqual({ op: 'sum', inputs: ['nodeValues[2].value'] })
   })
 
+  /** 验证大屏编辑器跨节点重排行复制派生绑定时按名称重映射。 */
   it('DashboardEditor 跨节点重排行复制派生绑定时按名称重映射且不产生自环', async () => {
     const pieManifest: ModuleManifest = {
       type: 'pie-chart',
@@ -707,6 +730,12 @@ describe('BUG-301: dashboard.copy_bindings 重映射派生输入并深拷贝嵌�
       },
       component: () => Promise.resolve({ default: {} }),
     }
+    /**
+     * 构造带指定名称与绑定的大屏饼图节点。
+     * @param id 节点编号
+     * @param names 切片名称列表
+     * @param bindings 节点绑定列表
+     */
     const dashNode = (
       id: string,
       names: string[],
@@ -732,6 +761,7 @@ describe('BUG-301: dashboard.copy_bindings 重映射派生输入并深拷贝嵌�
     let dashSurface!: ReturnType<typeof createEditorSurface>
     const dashWrap = mount(
       defineComponent({
+        /** 初始化大屏编辑器及其工作面实例。 */
         setup() {
           dashEditor = useDashboardEditor(() => pieManifest)
           dashEditor.reset([
@@ -813,6 +843,7 @@ describe('BUG-301: dashboard.copy_bindings 重映射派生输入并深拷贝嵌�
     dashWrap.unmount()
   })
 
+  /** 验证复制计划阶段拦截缺失映射和潜在自环并保留外部共享槽输入。 */
   it('计划阶段拦截缺失输入映射与潜在自环，但允许外部共享槽输入', () => {
     const unmappedPlan = planCopyBindings({
       from: {

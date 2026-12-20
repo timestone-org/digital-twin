@@ -24,7 +24,7 @@ from unit.anomaly_fakes import normal_frame, training_pair
 from unit.modeling_fakes import DirectRunner, edge, execution_of, node
 from unit.test_modeling_channel_b import _estimator_of, _records_of
 
-ALGORITHMS = (
+ALGORITHMS = (  # 待验证的异常检测算法标识列表
     "isolation_forest",
     "local_outlier_factor",
     "one_class_svm",
@@ -33,6 +33,7 @@ ALGORITHMS = (
 
 
 def anomaly_graph(algorithm: str) -> PipelineGraph:
+    """构造指定算法的异常检测测试流程图。Args: algorithm。"""
     return PipelineGraph(
         nodes=[
             node(
@@ -56,6 +57,7 @@ def anomaly_graph(algorithm: str) -> PipelineGraph:
 async def test_pipeline_artifact_publish_and_compiled_single_batch_agree(
     algorithm: str,
 ) -> None:
+    """验证流程产物发布后单条与批量推理一致。Args: algorithm。"""
     graph = anomaly_graph(algorithm)
     outcome = await execute_graph(
         graph,
@@ -83,6 +85,7 @@ async def test_pipeline_artifact_publish_and_compiled_single_batch_agree(
 
 
 def trained(algorithm: str = "isolation_forest"):
+    """训练并返回指定算法的异常检测算子与输出。Args: algorithm。"""
     operator, _ = registry.build(
         "anomaly_model", {"algorithm": algorithm, "n_estimators": 20}
     )
@@ -91,6 +94,7 @@ def trained(algorithm: str = "isolation_forest"):
 
 
 def probe() -> Frame:
+    """构造包含正常与极端样本的探测帧。"""
     return replace(
         normal_frame(),
         rows=((33.65, 40.0, 71.0), (100.0, 100.0, 150.0)),
@@ -102,6 +106,7 @@ def probe() -> Frame:
 def test_all_anomaly_algorithms_train_and_flag_new_extreme_samples(
     algorithm: str,
 ) -> None:
+    """验证各异常检测算法均可训练并识别极端样本。Args: algorithm。"""
     operator, result = trained(algorithm)
     scores = operator.predict_rows(probe())
     assert len(scores) == 2
@@ -121,6 +126,7 @@ def test_all_anomaly_algorithms_train_and_flag_new_extreme_samples(
 def test_native_artifact_and_json_profile_roundtrip(
     algorithm: str,
 ) -> None:
+    """验证二进制产物与 JSON 档案往返后预测一致。Args: algorithm。"""
     operator, _ = trained(algorithm)
     profile = operator.dump_fitted()
     json.dumps(profile, allow_nan=False)
@@ -150,6 +156,7 @@ def test_native_artifact_and_json_profile_roundtrip(
 def test_independent_test_data_never_changes_fitting_or_calibration(
     algorithm: str,
 ) -> None:
+    """验证独立测试集变化不影响拟合与校准档案。Args: algorithm。"""
     first, _ = trained(algorithm)
     pair = training_pair()
     pair["test"] = replace(
@@ -169,6 +176,7 @@ def test_independent_test_data_never_changes_fitting_or_calibration(
 def test_invalid_online_inputs_are_never_encoded_as_normal(
     value: object,
 ) -> None:
+    """验证非法在线输入会被拒绝而不会评分。Args: value。"""
     operator, _ = trained()
     frame = replace(probe(), rows=((value, 40.0, 71.0),))
     with pytest.raises(OperatorError):
@@ -180,6 +188,7 @@ def test_invalid_online_inputs_are_never_encoded_as_normal(
     ["short", "overlap", "time", "order", "role", "columns", "missing", "text"],
 )
 def test_invalid_training_layout_and_values_fail_explicitly(kind: str) -> None:
+    """验证非法训练数据布局或值会显式报错。Args: kind。"""
     pair = training_pair()
     train = pair["train"]
     if kind == "short":
@@ -217,6 +226,7 @@ def test_invalid_training_layout_and_values_fail_explicitly(kind: str) -> None:
 
 
 def test_untrained_or_mismatched_artifact_cannot_predict() -> None:
+    """验证未训练或类型不匹配的产物无法用于预测。"""
     operator, _ = registry.build("anomaly_model", {})
     assert operator.report() == ()
     assert operator.dump_fitted() == {}
@@ -243,12 +253,14 @@ def test_untrained_or_mismatched_artifact_cannot_predict() -> None:
     ],
 )
 def test_corrupt_frozen_profiles_are_rejected(patch: dict[str, object]) -> None:
+    """验证损坏的冻结模型档案会被拒绝。Args: patch。"""
     operator, _ = trained()
     with pytest.raises(OperatorError):
         type(operator).validate_fitted({**operator.dump_fitted(), **patch})
 
 
 def test_wrong_algorithm_profile_and_wrong_column_order_are_rejected() -> None:
+    """验证算法不匹配的档案与错误列顺序会被拒绝。"""
     operator, _ = trained()
     wrong, _ = registry.build("anomaly_model", {"algorithm": "one_class_svm"})
     with pytest.raises(OperatorError):
@@ -273,6 +285,7 @@ def test_wrong_algorithm_profile_and_wrong_column_order_are_rejected() -> None:
 def test_invalid_or_unbounded_hyperparameters_are_rejected(
     config: dict[str, object],
 ) -> None:
+    """验证非法或越界超参数会被校验拒绝。Args: config。"""
     with pytest.raises(ValidationError):
         registry.build("anomaly_model", config)
 
@@ -283,6 +296,7 @@ def test_all_constant_learning_features_cannot_claim_a_usable_model(
     algorithm: str,
     kind: str,
 ) -> None:
+    """验证全常量学习特征无法产出可用模型。Args: algorithm, kind。"""
     pair = training_pair()
     if kind == "all":
         for port, frame in pair.items():
@@ -308,6 +322,7 @@ def test_all_constant_learning_features_cannot_claim_a_usable_model(
 def test_partial_constant_warning_survives_profile_and_artifact_roundtrip(
     algorithm: str,
 ) -> None:
+    """验证部分常量特征提示在往返后保留且预测一致。Args: algorithm。"""
     pair = training_pair()
     for port, frame in pair.items():
         pair[port] = replace(

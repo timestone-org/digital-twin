@@ -57,6 +57,11 @@ watch(
 )
 onUnmounted(raced.cancel)
 
+/**
+ * 提交所选素材引用并更新预览信息。
+ * @param reference 素材引用标识
+ * @param selected 选中的素材对象
+ */
 function pick(reference: string, selected: Asset): void {
   if (!open.value || selected.kind !== props.kind) return
   asset.value = selected
