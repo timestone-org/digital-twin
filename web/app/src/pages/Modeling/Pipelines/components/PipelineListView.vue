@@ -26,15 +26,15 @@ const emit = defineEmits<{ select: [ids: string[]] }>()
 // 工作流列表列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '工作流', card: 'title' },
-  { key: 'code', label: '编码', width: '13.5rem', card: 'meta' },
+  { key: 'code', label: '编码', width: '10.5rem', card: 'meta' },
   { key: 'node_count', label: '算子', width: '4rem', align: 'right' },
-  { key: 'sources', label: '数据来源', width: '8rem' },
-  { key: 'updated_at', label: '更新时间', width: '10.5rem' },
+  { key: 'sources', label: '数据来源', width: '6.5rem' },
+  { key: 'updated_at', label: '更新时间', width: '9.5rem' },
   {
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '12rem',
+    width: '10.5rem',
     card: 'actions',
   },
 ]
@@ -53,7 +53,7 @@ const COLUMNS: readonly DtDataColumn[] = [
     :pagination="list.pager.value"
     :layout="{
       fixedLayout: true,
-      minWidth: '64rem',
+      minWidth: '55rem',
       cardColumns: 3,
       cardMinWidth: '18rem',
     }"

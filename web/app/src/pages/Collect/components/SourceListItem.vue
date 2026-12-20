@@ -28,7 +28,7 @@ defineEmits<{ select: [] }>()
       v-if="active"
       class="absolute left-0 top-1/2 h-6 w-0.5 -translate-y-1/2 rounded-r bg-accent-primary"
     />
-    <div class="flex items-center gap-2">
+    <div class="flex min-w-0 items-center gap-2" data-test="source-name-row">
       <DtIcon
         name="server"
         :size="15"
@@ -42,8 +42,9 @@ defineEmits<{ select: [] }>()
       >
         {{ source.name }}
       </span>
+    </div>
+    <div class="flex min-w-0 items-center" data-test="source-status-row">
       <SourceStateTag
-        class="shrink-0"
         :runtime="source.runtime"
         :is-enabled="source.is_enabled"
       />

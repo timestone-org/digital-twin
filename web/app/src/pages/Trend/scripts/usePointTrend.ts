@@ -10,7 +10,7 @@ import {
   TREND_BUCKET_AUTO,
   type TrendBucket,
 } from '@/features/trend/trendBucket'
-import type { TrendItem } from '@/features/trend/trendSeries'
+import { countTrendPoints, type TrendItem } from '@/features/trend/trendSeries'
 import {
   defaultTrendRange,
   type TrendRangeValue,
@@ -42,6 +42,8 @@ export interface PointTrend {
   /** 聚合间隔标识。 */
   interval: Ref<string>
   series: ComputedRef<DtChartSeries[]>
+  hasQueried: Ref<boolean>
+  pointCount: ComputedRef<number>
   /** 当前查询实际使用的聚合桶配置；未查询时为 null。 */
   bucket: Ref<TrendBucket | null>
   loading: Ref<boolean>
@@ -107,6 +109,9 @@ export function usePointTrend(): PointTrend {
     aggregate: aggregate.value,
     interval: interval.value,
   })
+  const series = computed(() =>
+    pointSeries(state, selection.items.value, selection.selected.value),
+  )
   return {
     picker,
     ...selection,
@@ -114,9 +119,9 @@ export function usePointTrend(): PointTrend {
     aggregate,
     interval,
     bucket: state.bucket,
-    series: computed(() =>
-      pointSeries(state, selection.items.value, selection.selected.value),
-    ),
+    series,
+    hasQueried: state.hasQueried,
+    pointCount: computed(() => countTrendPoints(series.value)),
     loading: state.loading,
     failure: state.failure,
     dirty: computed(() =>

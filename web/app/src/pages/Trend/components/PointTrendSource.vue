@@ -11,6 +11,7 @@ import {
 import { COLLECT_AGGREGATES } from '@dt/contracts'
 import type { DtSelectOption } from '@dt/contracts'
 import {
+  DtEmpty,
   DtHelpTip,
   DtIcon,
   DtInput,
@@ -28,9 +29,13 @@ import { useRacedFetch } from '@/composables/useRacedFetch'
 import { describeError } from '@/composables/useAsyncList'
 import { POINT_PICKER_PAGE_SIZE } from '@/composables/usePointPicker'
 import { trendBucketChoices } from '@/features/trend/trendBucket'
-import { resolveTrendRange } from '@/features/trend/trendRange'
+import {
+  resolveTrendRange,
+  type TrendRangeValue,
+} from '@/features/trend/trendRange'
 import type { PointTrendLink } from '@/features/trend/trendLink'
 import { usePointTrend } from '../scripts/usePointTrend'
+import PointTrendEmpty from './PointTrendEmpty.vue'
 
 // 聚合方式展示文案
 const AGGREGATE_LABELS: Record<string, string> = {
@@ -131,12 +136,39 @@ const listNote = computed(() => {
 /** 曲线底部的聚合与断点说明文案。 */
 const footnote = computed(() => {
   const bucket = trend.bucket.value
-  if (bucket === null) return ''
+  if (bucket === null || trend.pointCount.value === 0) return ''
   return (
     `曲线按 ${bucket.label} 聚合显示。` +
     '缺少新读数时沿用前值，超过点位归档心跳间隔后显示为断点。'
   )
 })
+
+const isPendingQuery = computed(
+  () =>
+    !trend.hasQueried.value &&
+    !trend.loading.value &&
+    !trend.failure.value &&
+    trend.selected.value.length > 0,
+)
+
+const isEmptyResult = computed(
+  () =>
+    trend.hasQueried.value &&
+    !trend.loading.value &&
+    !trend.dirty.value &&
+    !trend.failure.value &&
+    trend.selected.value.length > 0 &&
+    trend.pointCount.value === 0,
+)
+
+/**
+ * 更新时间范围并立即触发一次点位趋势查询。
+ * @param range 新的时间范围
+ */
+function changeRange(range: TrendRangeValue): void {
+  trend.range.value = range
+  void trend.query()
+}
 
 onMounted(() => {
   void trend.picker.loadSources()
@@ -173,6 +205,21 @@ onUnmounted(() => {
     @query="trend.query()"
     @update:range="trend.range.value = $event"
   >
+    <template v-if="isEmptyResult || isPendingQuery" #empty>
+      <PointTrendEmpty
+        v-if="isEmptyResult"
+        :node-keys="trend.selected.value"
+        :preset="trend.range.value.preset"
+        @query="changeRange"
+      />
+      <DtEmpty
+        v-else
+        class="min-h-0 flex-1"
+        icon="chart-line"
+        title="点击「查询」查看趋势曲线"
+        hint="已选择点位，点击上方「查询」加载所选时段的历史数据。"
+      />
+    </template>
     <template #options>
       <div class="w-36">
         <DtSelect

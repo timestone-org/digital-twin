@@ -154,7 +154,11 @@ function emitAction(value: string): void {
   flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.25rem;
+  gap: 0.125rem;
   white-space: nowrap;
+
+  > .dt-btn {
+    padding-inline: 8px;
+  }
 }
 </style>

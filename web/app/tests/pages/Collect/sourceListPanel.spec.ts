@@ -58,3 +58,38 @@ it('计数徽标给总数，不是本页条数', () => {
   })
   expect(wrapper.findAllComponents(DtTag)[0]?.text()).toBe('230')
 })
+
+/** 验证数据源卡片中名称独占首行、状态徽标位于独立行，避免窄栏下挤压截断名称。 */
+it('数据源名称与状态徽标分行排布，窄栏下名称不被停用双徽标挤压', () => {
+  const disabledSource: CollectSource = {
+    ...source(1),
+    name: '阜阳烟厂 · KEPSERVER',
+    is_enabled: false,
+    runtime: {
+      state: 'offline',
+      point_count: 0,
+      error_category: null,
+      error_detail: null,
+      leader_instance: null,
+      updated_at: '2026-08-01T00:00:00.000Z',
+    },
+  }
+  const wrapper = mount(SourceListPanel, {
+    props: {
+      protocol: 'opcua',
+      sources: [disabledSource],
+      total: 1,
+      size: 100,
+      page: 1,
+      loading: false,
+      error: null,
+      activeId: disabledSource.id,
+    },
+  })
+  const nameRow = wrapper.get('[data-test="source-name-row"]')
+  const statusRow = wrapper.get('[data-test="source-status-row"]')
+  expect(nameRow.text()).toContain('阜阳烟厂 · KEPSERVER')
+  expect(nameRow.findAllComponents(DtTag)).toHaveLength(0)
+  expect(statusRow.text()).toContain('已停用')
+  expect(statusRow.text()).toContain('上次已断开')
+})
